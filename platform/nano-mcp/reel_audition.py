@@ -10,14 +10,35 @@ FILES={'video':'preview.mp4','wav':'mix.wav','srt':'cue.srt','receipt':'receipt.
 LIMIT={'video':128*1024*1024,'wav':8*1024*1024,'srt':4096,'receipt':20000}
 
 def details(db,story,refs,formal,out,safe,digest,origin,root,artifact_id,media_sha,cue):
-    p,_,_=reel.plan(db,story,refs,formal,out,safe,origin,'dialogue-unverified-cut',None)
-    if not p['can_render']:raise ValueError('; '.join(p['blockers']))
     old=story.lookup(db,artifact_id)
     if not old:raise ValueError('Exact picture-only reel required')
     parent=story.get(db,old,out,safe,origin)
     if (parent.get('category'),parent.get('purpose'),parent.get('dialogue_status'),parent.get('sha256'),parent.get('frame_count'))!=(
          'edit','production','dialogue-unverified-cut',media_sha,reel.TOTAL) or parent.get('audition'):
         raise ValueError('Audition source must be exact existing 22-second picture cut')
+    intent=parent.get('delivery_intent','review-draft')
+    if intent not in ('review-draft','film-picture-review'):
+        raise ValueError('Audition requires a recognized existing picture-cut intent')
+    if intent=='film-picture-review':
+        directory=out(old['output'])
+        source=safe(directory/parent['relative_path'],directory,True)
+        manifest=safe(source.parent/'manifest.json',directory,True)
+        if not 0<manifest.stat().st_size<=256*1024:
+            raise ValueError('Invalid original picture-cut manifest')
+        archive=json.loads(manifest.read_text(encoding='utf-8-sig'))
+        marker=str(archive.get('reel_recipe_sha256',''))
+        if (not re.fullmatch('[0-9a-f]{64}',marker) or
+            uuid.uuid5(uuid.NAMESPACE_URL,'nano-reel:'+marker).hex!=artifact_id or
+            any(archive.get(k)!=parent.get(k) for k in
+                ('id','sha256','reel_recipe_sha256','delivery_intent','shots','source_sha256','frame_count'))):
+            raise ValueError('Audition requires the original immutable film-picture reel manifest')
+    p,_,_=reel.plan(db,story,refs,formal,out,safe,origin,'dialogue-unverified-cut',None,
+                    project_root=root,delivery_intent=intent)
+    if not p['can_render']:raise ValueError('; '.join(p['blockers']))
+    if intent=='film-picture-review':
+        locks=lambda items:[(x.get('motion_review_id'),x.get('film_art_review_id'),x.get('film_reference_sha256')) for x in items]
+        if locks(parent['shots'])!=locks(p['shots']):
+            raise ValueError('Film picture approvals have changed since this exact reel was encoded')
     slots=lambda xs:[(x['id'],x['candidate_id'],x['sha256'],x['clip_in_frame'],x['clip_out_frame_exclusive']) for x in xs]
     if slots(parent['shots'])!=slots(p['shots']):raise ValueError('Audition does not preserve the exact five original shot candidates')
     if (not isinstance(cue,dict) or set(cue)!= {'start_frame','end_frame','text'} or
