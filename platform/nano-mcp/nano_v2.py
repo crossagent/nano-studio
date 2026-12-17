@@ -90,6 +90,7 @@ import reel_candidates as reel
 import reel_audition as audition
 import film_review as film
 import three_picture_h3 as three
+import clip_handoff as handoff
 import cockpit_profile as cockpit
 import cockpit_h3 as cabin
 import h3_derivative as derivative
@@ -107,6 +108,7 @@ def initialize():
         CREATE TABLE IF NOT EXISTS render (id TEXT PRIMARY KEY, output TEXT NOT NULL, project TEXT NOT NULL, artifact TEXT NOT NULL, status TEXT NOT NULL, config_rev INTEGER NOT NULL, detail TEXT NOT NULL, created_at TEXT NOT NULL);
         """)
         story.init(db)
+        handoff.init(db)
         db.execute("INSERT OR IGNORE INTO settings VALUES (1,0,?,?,?,?)",(str(ROOT),str(OUTPUTS["A"]),str(APPROVED_BLENDER),APPROVED_COMFY[0]))
         files=[("预演合片 · 18 秒","previs","scene-01-formal-clay-review.mp4","video/mp4")]
         for shot in ("010","020","030","040"):
@@ -201,7 +203,7 @@ def nano_open() -> dict:
 def nano_state(include_test_only=False) -> dict:
     """Read the project workbench, the pinned R6 media catalogue and the saved settings."""
     with connect() as db:
-        return {"settings":get_settings(db),"written_storyboard":formal_written(),"story_candidates":[json.loads(r["info"]) for r in db.execute("SELECT info FROM story_candidate WHERE (? OR json_extract(info, '$.purpose') != 'test-only') ORDER BY rowid DESC LIMIT 200",(include_test_only,))],"machine_profile":{"name":"Nano local","file":"machine-profile.json","credentials":"none"},"groups":GROUPS,"categories":CATEGORIES,
+        return {"file_management":{**handoff.listing(db),"queue":handoff.queue(db,ROOT,ensure_safe,digest,ORIGIN)},"settings":get_settings(db),"written_storyboard":formal_written(),"story_candidates":[json.loads(r["info"]) for r in db.execute("SELECT info FROM story_candidate WHERE (? OR json_extract(info, '$.purpose') != 'test-only') ORDER BY rowid DESC LIMIT 200",(include_test_only,))],"machine_profile":{"name":"Nano local","file":"machine-profile.json","credentials":"none"},"groups":GROUPS,"categories":CATEGORIES,
                 "choices":{"projects":[str(ROOT)],"outputs":list(map(str,APPROVED_OUTPUTS.values())),
                     "blenders":[str(BLENDER),str(APPROVED_BLENDER)] if BLENDER!=APPROVED_BLENDER else [str(BLENDER)],"comfy":list(APPROVED_COMFY)},
                 "media":[media_obj(x) for x in db.execute("SELECT * FROM media WHERE id NOT IN (SELECT id FROM story_candidate) AND mime<>'application/x-subrip' ORDER BY rowid")],
@@ -246,6 +248,7 @@ def nano_save_draft(category:str,flow:int,values:list[str],snapshot:bool=False) 
 
 def nano_review_sheet(candidate_id:str,operation:Literal["approve","return","adopt"],note:str="") -> dict:
     """Review or separately adopt a local work sheet, not a source asset or GitHub delivery."""
+    if operation=="adopt":raise ValueError("Legacy selection is historical; export and publish explicitly.")
     if len(note)>500 or (operation=="return" and not note.strip()):raise ValueError("退回需要理由，意见不超过 500 字。")
     with connect() as db:
         db.execute("BEGIN IMMEDIATE")
@@ -263,6 +266,7 @@ def nano_review_sheet(candidate_id:str,operation:Literal["approve","return","ado
 
 def nano_visual_review(media_id:str,sha256:str,seconds:float,action:Literal["approve","return","adopt"],note:str="") -> dict:
     """Review the selected immutable preview at a known time; adoption is a separate local action, never publishes."""
+    if action=="adopt":raise ValueError("Legacy selection is historical; export and publish explicitly.")
     if not math.isfinite(seconds) or seconds<0 or len(note)>500 or (action=="return" and not note.strip()):
         raise ValueError("审核时间和意见无效；退回要填理由。")
     with connect() as db:
@@ -342,9 +346,53 @@ def nano_blender_smoke() -> dict:
     finally:RUN_LOCK.release()
 
 @mcp.tool(annotations=RW,meta={"ui":{"visibility":["model","app"]}})
-def nano_artifact_manage(operation:Literal["browse","detail","review","use","register_receipt"],artifact_id:str="",sha256:str="",time_seconds:float=0,
-                         review:Literal["approve","return"]="approve",note:str="",shot_id:str="",include_test_only:bool=False,dialogue_review:Literal["","approved-original-dialogue","absent","unverified","audition-heard-temp-dub"]="",review_dimension:Literal["","motion-continuity","film-art"]="",look_reference_sha256:str="",reviewed_full_clip:bool=False) -> dict:
+def nano_artifact_manage(operation:Literal["browse","detail","review","use","register_receipt","handoff_queue","workpiece_detail","handoff_detail","review_handoff","publish_handoff","withdraw_handoff"],artifact_id:str="",sha256:str="",time_seconds:float=0,
+                         review:Literal["approve","return"]="approve",note:str="",shot_id:str="",include_test_only:bool=False,dialogue_review:Literal["","approved-original-dialogue","absent","unverified","audition-heard-temp-dub"]="",review_dimension:Literal["","motion-continuity","film-art"]="",look_reference_sha256:str="",reviewed_full_clip:bool=False,white_model_sha256:str="",rendered_f0_sha256:str="",review_frame:int=0,handoff_checks:dict|None=None,handoff_review_id:str="",confirmed:bool=False,handoff_token:str="",expected_source_id:str="",expected_source_sha256:str="",expected_handoff_sha256:str="") -> dict:
     """产物管理：真实素材浏览、详情、审核或明确采用本地预演；不自动发布。register_receipt 仅查验本机诊断工单的既有自动登记。"""
+    if operation in ("handoff_queue","workpiece_detail","handoff_detail","review_handoff","publish_handoff","withdraw_handoff"):
+        with connect() as db:
+            if operation=="handoff_queue":return {"shots":handoff.queue(db,ROOT,ensure_safe,digest,ORIGIN)}
+            if operation=="workpiece_detail":return handoff.native_info(db,artifact_id,ROOT,approved_output,ensure_safe,digest)[0]
+            def current_for(art):
+                draft,_,_=handoff.challenge(ROOT,ensure_safe,digest,art["shot_id"],ORIGIN,get_settings(db))
+                return draft
+            def full_detail():
+                art=handoff.detail(db,artifact_id,approved_output,ensure_safe,digest,ORIGIN)
+                try:
+                    draft=current_for(art)
+                    art["current_matches"]=draft["expected_handoff_id"]==artifact_id
+                    art["confirmation_token"]=draft["confirmation_token"] if art["current_matches"] else None
+                except (OSError,ValueError):
+                    art["current_matches"]=False
+                    art["confirmation_token"]=None
+                art["can_publish"]=art["can_publish"] and art["current_matches"]
+                return art
+            if operation=="handoff_detail":return full_detail()
+            if not RUN_LOCK.acquire(blocking=False):raise ValueError("A local Nano job or publication is active")
+            try:
+                if operation=="withdraw_handoff":
+                    if not confirmed:raise ValueError("Confirm project library withdrawal")
+                    return handoff.withdraw(db,artifact_id,note,now)
+                art=handoff.detail(db,artifact_id,approved_output,ensure_safe,digest,ORIGIN)
+                def guard():
+                    draft=current_for(art)
+                    handoff.assert_current(draft,handoff_token,expected_source_id,expected_source_sha256,expected_handoff_sha256)
+                    if draft["expected_handoff_id"]!=artifact_id or (sha256,white_model_sha256,rendered_f0_sha256)!=(
+                         draft["expected_handoff_sha256"],draft["files"]["white_model_video"]["sha256"],draft["files"]["rendered_first_frame"]["sha256"]):
+                        raise ValueError("Current same-shot manifest or files changed; inspect again")
+                guard()
+                if operation=="review_handoff":
+                    handoff.review(db,artifact_id,sha256,white_model_sha256,rendered_f0_sha256,review,note,
+                        review_frame,handoff_checks,reviewed_full_clip,approved_output,ensure_safe,digest,ORIGIN,now)
+                    guard()
+                    return full_detail()
+                if not confirmed:raise ValueError("Confirm explicit project library publication")
+                cfg=get_settings(db)
+                approved_output(cfg["output"],write=True)
+                return handoff.publish(db,artifact_id,sha256,handoff_review_id,approved_output,ensure_safe,digest,ORIGIN,now,cfg,guard)
+            finally:RUN_LOCK.release()
+    if operation=="use":
+        raise ValueError("Legacy selected versions are history, not a publish action. Use explicit export and project-library publication.")
     if operation=="browse":return nano_state(include_test_only)
     if artifact_id:
         with connect() as sdb:
@@ -474,12 +522,12 @@ def create_preview(key,frame,zoom,shift_x):
         return receipt
     finally:RUN_LOCK.release()
 @mcp.tool(annotations=RW,meta={"ui":{"visibility":["model","app"]}})
-def nano_artifact_edit(operation:Literal["plan","save_requirement","snapshot_requirement","verify_output","status","plan_preview","execute_preview","create_candidate","register_scene_video","h3_status","h3_prepare","h3_submit","h3_collect","register_h3","plan_reel","execute_reel","plan_reel_audition","register_reel_audition","plan_h3_derivative","register_h3_derivative"],
+def nano_artifact_edit(operation:Literal["plan","save_requirement","snapshot_requirement","verify_output","status","plan_preview","execute_preview","create_candidate","register_scene_video","h3_status","h3_prepare","h3_submit","h3_collect","register_h3","plan_reel","execute_reel","plan_reel_audition","register_reel_audition","inspect_clip_handoff","register_production_workpiece","export_clip_handoff","plan_h3_derivative","register_h3_derivative"],
                        category:str="previs",workflow:int=0,values:list[str]|None=None,artifact_id:str="",
                        confirmed:bool=False, job_id:str="",frame:int=276,zoom:float=1.12,shift_x:float=0,
                        title:str="",source_sha256:str="",shot_ids:list[str]|None=None,markdown:str="",
                        shot_text:dict[str,dict[str,str]]|None=None,png_base64:str="",predecessor_id:str="",
-                       predecessor_sha256:str="",upstream_id:str="",upstream_sha256:str="",prompt:str="",purpose:Literal["production","test-only"]="production",source_key:str="",media_sha256:str="",shot_id:str="S01-030",reel_shots:list[dict[str,str]]|None=None,dialogue_status:Literal["approved-original-dialogue","approved-temp-dub","dialogue-unverified-cut"]="dialogue-unverified-cut",caption_cue:dict|None=None,delivery_intent:Literal["review-draft","film-picture-review"]="review-draft") -> dict:
+                       predecessor_sha256:str="",upstream_id:str="",upstream_sha256:str="",prompt:str="",purpose:Literal["production","test-only"]="production",source_key:str="",media_sha256:str="",shot_id:str="S01-030",reel_shots:list[dict[str,str]]|None=None,dialogue_status:Literal["approved-original-dialogue","approved-temp-dub","dialogue-unverified-cut"]="dialogue-unverified-cut",caption_cue:dict|None=None,delivery_intent:Literal["review-draft","film-picture-review"]="review-draft",handoff_token:str="",expected_source_id:str="",expected_source_sha256:str="",expected_handoff_sha256:str="") -> dict:
     """Create immutable outline, text storyboard, or PNG board candidates with create_candidate. 产物编辑：工作流计划、要求记录、隔离真实写入诊断与回执。正式 H3 与剪辑仅支持已配置、受保护的流程，且不产生假媒体。"""
     if operation in {"plan_h3_derivative","register_h3_derivative"}:
         if category!="shot" or shot_id!=derivative.SHOT or source_key!=derivative.PROFILE or purpose!="production":
@@ -493,6 +541,30 @@ def nano_artifact_edit(operation:Literal["plan","save_requirement","snapshot_req
             try:
                 settings=get_settings(db);approved_output(settings["output"],write=True)
                 return derivative.register(g,db,story,settings,artifact_id,media_sha256,approved_output,ensure_safe,digest,ORIGIN,formal_written(),now,h3.decoded)
+            finally:RUN_LOCK.release()
+    if operation in {"inspect_clip_handoff","register_production_workpiece","export_clip_handoff"}:
+        if category!="shot" or purpose!="production":
+            raise ValueError("Clip handoff belongs to the production shot workbench")
+        with connect() as db:
+            def state():
+                return handoff.challenge(ROOT,ensure_safe,digest,shot_id,ORIGIN,get_settings(db))
+            if operation=="inspect_clip_handoff":return state()[0]
+            if not confirmed:raise ValueError("Confirm creating the exact independent work or delivery file")
+            if not RUN_LOCK.acquire(blocking=False):raise ValueError("A local Nano job or publication is active")
+            try:
+                def guard():
+                    result=state()
+                    handoff.assert_current(result[0],handoff_token,expected_source_id,expected_source_sha256,expected_handoff_sha256)
+                    return result
+                snapshot=guard(); art,raw,_=snapshot
+                cfg=get_settings(db);approved_output(cfg["output"],write=True)
+                if operation=="register_production_workpiece":
+                    return handoff.snapshot_work(db,art,raw,approved_output,ensure_safe,digest,shot_id,cfg,now,guard)
+                recipe=handoff.export_plan(ROOT,ensure_safe,digest,shot_id,ORIGIN,snapshot)
+                result=handoff.export(db,ROOT,approved_output,ensure_safe,digest,shot_id,ORIGIN,cfg,now,handoff.decode_video,recipe,guard)
+                result["confirmation_token"]=handoff_token
+                result["current_matches"]=True
+                return result
             finally:RUN_LOCK.release()
     if operation in {"plan_reel_audition","register_reel_audition"}:
         if delivery_intent!="review-draft" or source_key!=audition.PROFILE or category!="edit" or purpose!="production" or dialogue_status!="dialogue-unverified-cut":
@@ -627,6 +699,30 @@ def nano_artifact_edit(operation:Literal["plan","save_requirement","snapshot_req
 
 @mcp.custom_route("/health",methods=["GET"])
 async def health(request):return JSONResponse({"status":"ok","surface":"MCP resource only","version":"v2"})
+
+@mcp.custom_route("/handoff-source/{shot}/{role}/{sha}",methods=["GET","HEAD"])
+async def handoff_source_preview(request):
+    shot,role,sha=(request.path_params[x] for x in ("shot","role","sha"))
+    if role not in handoff.ROLE:return PlainTextResponse("Not found",status_code=404)
+    try:
+        p,paths,_=handoff.inspection(ROOT,ensure_safe,digest,shot,ORIGIN)
+        if p["files"].get(role,{}).get("sha256")!=sha:raise ValueError()
+        return FileResponse(paths[role],media_type=handoff.ROLE[role][0],
+                            headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Cross-Origin-Resource-Policy":"cross-origin"})
+    except (ValueError,OSError):return PlainTextResponse("Not found",status_code=404)
+
+@mcp.custom_route("/handoff-export/{key}/{role}/{sha}",methods=["GET","HEAD"])
+async def handoff_export_preview(request):
+    key,role,sha=(request.path_params[x] for x in ("key","role","sha"))
+    if role not in handoff.ROLE:return PlainTextResponse("Not found",status_code=404)
+    try:
+        with connect() as db:
+            item,out=handoff.load(db,"clip_handoff_export",key); f=item["files"][role]
+            path=ensure_safe(approved_output(out)/f["relative_path"],approved_output(out),True)
+            if f["sha256"]!=sha or digest(path)!=sha:raise ValueError()
+        return FileResponse(path,media_type=handoff.ROLE[role][0],
+                            headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Cross-Origin-Resource-Policy":"cross-origin"})
+    except (ValueError,OSError,KeyError):return PlainTextResponse("Not found",status_code=404)
 
 @mcp.custom_route("/film-reference/{shot}/{sha}",methods=["GET"])
 async def film_reference(request):

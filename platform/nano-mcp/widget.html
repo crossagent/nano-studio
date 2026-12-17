@@ -8,7 +8,7 @@ const e=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceA
 const btn=(id,label,on,cls='')=>'<button type=button data-a="'+id+'" '+(on==null?'':'aria-pressed="'+on+'"')+' class="'+cls+'">'+label+'</button>'
 const opt=(list,val)=>list.map(([k,n])=>'<option value="'+e(k)+'" '+(k===val?'selected':'')+'>'+e(n)+'</option>').join('')
 const send=(method,params,id)=>parent.postMessage({jsonrpc:'2.0',method,params,...(id==null?{}:{id})},'*')
-let seq=0,data,view='make',part='previs',browse='media',flow=0,active='',reference='',busy=false,last='',integ,smoke,hydrating=false
+let seq=0,data,view='make',part='previs',browse='published',flow=0,active='',reference='',busy=false,last='',integ,smoke,hydrating=false
 const draftCache={},pending=new Map()
 const call=(method,params)=>new Promise((yes,no)=>{const id=++seq,t=setTimeout(()=>{pending.delete(id);no(Error('MCP 宿主未响应。'))},method==='tools/call'?165000:13000);pending.set(id,[yes,no,t]);send(method,params,id)})
 function decode(r){
@@ -44,7 +44,7 @@ addEventListener('message',q=>{
 })
 const mediaOrigin='__NANO_ORIGIN__';
 function permittedMedia(url){
- try{const v=new URL(url);return v.origin===mediaOrigin&&(/^\/media\/[0-9a-f]{32}$/.test(v.pathname)||/^\/film-reference\/S\d{2}-\d{2,3}\/[0-9a-f]{64}$/.test(v.pathname))&&!v.search&&!v.hash}catch{return false}
+ try{const v=new URL(url);return v.origin===mediaOrigin&&(/^\/media\/[0-9a-f]{32}$/.test(v.pathname)||/^\/film-reference\/S\d{2}-\d{2,3}\/[0-9a-f]{64}$/.test(v.pathname)||/^\/handoff-(?:source|export)\/[A-Za-z0-9-]+\/(?:white_model_video|rendered_first_frame)\/[0-9a-f]{64}$/.test(v.pathname))&&!v.search&&!v.hash}catch{return false}
 }
 function mediaTag(m){
  if(!m?.url||!permittedMedia(m.url))return '<p class=warn>'+e(m?.error||'暂无实际媒体')+'</p>'
@@ -63,6 +63,7 @@ function material(m){
 let storyScope='production', storySelection='', storyCompare='', storyDetail=null, storyOther=null;
 let h3Shot='S01-030',h3Report=null,h3Profile='director-motion-v03';
 let storyShot='';
+let handoffShot='S02-03',handoffView=null,handoffSelected=null,handoffConfirm=null;
 const storyKinds=['outline','text_board','board','previs','shot','edit'];
 const storyLabels={outline:'故事大纲',text_board:'文字分镜',board:'分镜图',previs:'动态预演',shot:'H3 镜头视频',edit:'合片审查',pending:'待审核',approve:'审核通过',return:'退回'};
 function storyChange(){storySelection=storyCompare=storyShot='';storyDetail=storyOther=null}
@@ -173,7 +174,7 @@ function compareGroup(items){
  const visual='<section><h2>实际媒体审核 · '+e(a.shot)+'</h2><p class=dim>当前锁定：'+e(a.scope)+' · SHA '+e(a.sha.slice(0,12))+' · 不写正式资产库。</p>'+
    (lastRow?'<p><strong>'+labels[lastRow.action]+' @ '+reviewMarker(lastRow)+' ：</strong> '+e(lastRow.note)+'</p>':'<p class=dim>此版本尚未在本工作台记录视觉审核。</p>')+
    (a.url&&lastRow?.action!=='adopt'?'<label>视觉审核说明 <textarea id=p-visual-note rows=2 maxlength=500 placeholder="退回时需填写原因"></textarea></label><div class=row>'+
-   btn('visual:return','退回此处')+btn('visual:approve','通过预演')+(lastRow?.action==='approve'&&a.scope==='R6'?btn('visual:adopt','单独采用预演',null,'good'):'')+'</div>':'')+
+   btn('visual:return','退回此处')+btn('visual:approve','通过预演')+'</div>':'')+
    (rows.length>1?'<details><summary>历史记录</summary>'+rows.map(r=>'<p>'+labels[r.action]+' @ '+reviewMarker(r)+' · '+e(r.note)+'</p>').join('')+'</details>':'')+'</section>'
  const transport=a.mime==='video/mp4'&&a.url?'<div class=row>'+btn('sync','▶ 同时播放 / 暂停')+
    '<label>共同时间轴 <input id=p-time type=range aria-label="共同时间轴" min=0 max="'+a.duration+'" step=.04 value="'+Math.min(a.duration,reviewAt)+'"></label><output id=p-time-text>'+Math.min(a.duration,reviewAt).toFixed(2)+' 秒</output></div>':''
@@ -227,22 +228,55 @@ function produce(){
  const values=draftCache[part+':'+flow]??drafts?.values??names.map(()=> '')
  const versions=data.versions.filter(x=>x.category===part)
  const cand=versions.find(i=>i.id===focusCandidate)||versions[0]
- return upper()+(storyKinds.includes(part)?storyPanel(part):"")+(part==='outline'?'<section><h1>故事大纲</h1>'+purpose()+'<p>当前工程暂无接入的独立大纲定稿。所见本地记录只是草稿或候选，不能借用文字分镜 v001 的正式身份。</p></section>':part==='board'?'<section>'+purpose()+'</section>':'')+'<div class=columns><div><section><div class=row><h1>'+e(title)+'</h1><small>'+e(src)+'</small></div>'+compareGroup(items)+'</section>'+composePanel()+
+ return upper()+(part==='shot'?handoffPanel():'')+(storyKinds.includes(part)?storyPanel(part):"")+(part==='outline'?'<section><h1>故事大纲</h1>'+purpose()+'<p>当前工程暂无接入的独立大纲定稿。所见本地记录只是草稿或候选，不能借用文字分镜 v001 的正式身份。</p></section>':part==='board'?'<section>'+purpose()+'</section>':'')+'<div class=columns><div><section><div class=row><h1>'+e(title)+'</h1><small>'+e(src)+'</small></div>'+compareGroup(items)+'</section>'+composePanel()+
  '<section><h2>本地候选记录</h2>'+(cand?'<label>版本 <select id=p-version>'+opt(versions.map(x=>[x.id,x.status+' · '+x.created_at]),cand.id)+'</select></label>'+fields(cand.values,names)+'<p class=dim>'+e(cand.note||'尚无审核意见')+'</p>'+
- (data.adopted[part]===cand.id?'<p class=accent>当前采用记录（未写正式资产库）。</p>':'<label>审核意见 <textarea id=p-note rows=2 maxlength=500></textarea></label><div class=row>'+btn('review:return','退回')+btn('review:approve','通过审核')+(cand.status==='通过'?btn('review:adopt','单独采用',null,'good'):'<small>先通过，才能采用。</small>')+'</div>'):'<p class=dim>尚无候选。制作区可以从保存的内容建立独立审核记录。</p>')+'</section></div>'+
+ (data.adopted[part]===cand.id?'<p class=accent>旧版选定记录（不是交付物发布）。</p>':'<label>审核意见 <textarea id=p-note rows=2 maxlength=500></textarea></label><div class=row>'+btn('review:return','退回')+btn('review:approve','通过审核')+'</div>'):'<p class=dim>尚无候选。制作区可以从保存的内容建立独立审核记录。</p>')+'</section></div>'+
  '<section><h2>制作'+e(title)+'</h2><label>工作流 <select id=p-flow>'+opt(workflows.map((n,i)=>[i,n]),flow)+'</select></label><div class=fields>'+names.map((name,i)=>'<label>'+e(name)+'<textarea rows=2 maxlength=700 data-field="'+i+'">'+e(values[i])+'</textarea></label>').join('')+'</div><div class=row>'+btn('save','保存草稿')+btn('snapshot','建立候选记录',null,'good')+'</div><p class=dim>不同工作流保留独立草稿。记录可审可采用，不产生新的影片或覆盖已有媒体。</p></section></div>'
 }
+const handoffLock=a=>({handoff_token:a?.confirmation_token||"",expected_source_id:a?.source_work?.id||"",expected_source_sha256:a?.source_work?.sha256||"",expected_handoff_sha256:a?.expected_handoff_sha256||a?.sha256||""});
+const hx=a=>a?'SHA '+e(a.sha256):'';
+function handoffQueue(){
+ const status={missing:'缺件',prepared:'待导出',pending:'待审',returned:'退回',reviewed:'已审待发',published:'已发布',withdrawn:'已撤回'};
+ return '<section><h3>交接审核队列</h3><ul>'+((data.file_management?.queue||[]).map(row=>'<li><b>'+e(row.shot_id)+'</b> · '+e(status[row.status]||row.status)+(row.revision?' · '+e(row.revision):'')+' '+
+ btn('handoff-select-shot:'+row.shot_id,'检查本镜')+
+ (row.blockers.length?'<small class=warn>'+row.blockers.map(e).join('；')+'</small>':'')+
+ (row.versions.length?'<ul>'+row.versions.map(v=>'<li>'+btn('handoff-open:'+v.id,v.revision+' · '+(status[v.status]||v.status))+(v.current?' · 当前':' · 历史')+(v.note?' · '+e(v.note):'')+'</li>').join('')+'</ul>':'')+'</li>').join(''))+'</ul></section>';
+}
+function handoffPanel(){
+ const a=handoffSelected||handoffView, historical=handoffSelected?.review_history||[], files=a?.files||{}, work=a?.source_work;
+ const select=(data.file_management?.deliverables||[]).filter(x=>x.shot_id===handoffShot);
+ const audit=handoffSelected?'<details open><summary>审查与发布沿革</summary>'+
+  historical.map(y=>'<p>'+e(y.verdict)+' · f'+e(y.frame)+' · '+e(y.note)+' · 票 '+e(y.id)+' · '+e(y.created_at)+'</p>').join('')+
+  (a.releases||[]).map(y=>'<p>'+e(y.kind)+' · '+e(y.id)+' · '+e(y.release_id||y.approval_id||'')+' · '+e(y.note||'')+' · '+e(y.created_at)+'</p>').join('')+'</details>':'';
+ const card=(role,title)=>'<article><h3>'+title+'</h3>'+(files[role]?mediaTag({title,...files[role],id:'pair-'+role})+'<small>'+hx(files[role])+'</small>':'<p class=warn>缺件</p>')+'</article>';
+ return handoffQueue()+'<section><h2>Clip 交接 · 白模视频＋渲染首帧</h2><p>两件必须来自同一修订、机位和镜头。审查不会自动发布。</p>'+
+ '<label>镜头 <select id=handoff-shot>'+opt(['S01-010','S01-020','S01-030','S01-040','S02-03'].map(t=>[t,t]),handoffShot)+'</select></label> '+btn('handoff-check','检查当前双件')+
+ (select.length?'<label>交付版本 <select id=handoff-select>'+opt([['','看当前生产工件'],...select.map(s=>[s.id,s.sha256.slice(0,12)])],handoffSelected?.id||'')+'</select></label>':'')+
+ '<p><strong>'+e(handoffSelected?(a.current_matches===false?'已被新修订替代 · 只读沿革':historical[0]?.verdict==='approve'?'可发布':historical[0]?.verdict==='return'?'已退回':'待审'):a?(a.ready?'双件就绪 · 尚未导出':'缺件或来源不符'):'未检查')+'</strong></p>'+
+ (work?'<details open><summary>回溯生产工件</summary><p>'+e(work.format)+' · 修订 '+e(work.revision)+' · 机位 '+e(a.camera)+' · ID '+e(work.id)+'</p><p>'+hx(work)+'</p></details>':'')+
+ (!handoffSelected&&a?.blockers?.length?'<ul>'+a.blockers.map(q=>'<li>'+e(q)+'</li>').join('')+'</ul>':'')+
+ '<div class=pair>'+card('white_model_video','白模镜头视频 · 可播放定位')+card('rendered_first_frame','同机位渲染首帧 · f0')+'</div>'+
+ (handoffSelected&&a.current_matches===false?'<p class=warn>旧版仅供查看。刷新当前双件，再审核或发布新修订。</p>':handoffSelected?'<p>交付物 '+hx(a)+' · '+e(a.frames)+' 帧 / '+e(a.fps)+' fps。把播放头定位到问题处再留言。</p><div class=row><label><input type=checkbox id=qc-camera>机位一致</label><label><input type=checkbox id=qc-hands>手部动作对位</label><label><input type=checkbox id=qc-props>手与道具接触</label><label><input type=checkbox id=qc-full>已看完整白模</label></div><label>审核意见 <textarea id=handoff-note maxlength=2000></textarea></label><div class=row>'+
+ btn('handoff-review:return','退回交接')+btn('handoff-review:approve','通过双件审核')+(a.can_publish?btn('handoff-publish','发布到项目交付物库'):'')+'</div>':a?.ready?btn('handoff-export','从已渲文件导出独立交付包'):'')+audit+'</section>';
+}
+function fileLibrary(){
+ const f=data.file_management||{}, rs=browse==='published'?f.published||[]:f.production_work||[];
+ return '<section><h1>'+(browse==='published'?'已发布交付物':'生产工件')+'</h1><p>'+(browse==='published'?'发布仅进入本项目交付物库，不是公开分享。':'独立保存的可编辑修订，发布时不包含源工件。')+'</p>'+
+ (rs.length?rs.map(x=>'<article><h3>'+e(x.shot_id)+' · '+e(x.revision||'已发布交接')+'</h3><p>'+hx(x)+' · '+e(x.id)+'</p>'+
+ (x.export_id?btn('handoff-open:'+x.export_id,'查看发布物与来源')+'<label>撤回原因 <input maxlength=2000 id="release-note-'+e(x.id)+'"></label>'+btn('handoff-withdraw:'+x.id,'从项目库撤回'):(f.deliverables||[]).filter(d=>d.source_id===x.id).map(d=>btn('handoff-open:'+d.id,'查看由此工件导出的交付物')).join(''))+'</article>').join(''):'<p>暂无记录。</p>')+'</section>';
+}
 function browsing(){
+ if(['published','workpieces'].includes(browse))return '<nav>'+btn('published','已发布交付物',browse==='published')+btn('workpieces','生产工件',browse==='workpieces')+btn('media','资料库',false)+btn('plans','旧版历史',false)+btn('written','文字分镜',false)+'</nav>'+fileLibrary();
  const picks=browse==='plans'?data.versions.filter(x=>data.adopted[x.category]===x.id):data.media.filter(x=>x.scope!=='R3')
  if(browse==='written'||browse==='outline'){
-  return '<nav>'+btn('media','资料库',false)+btn('plans','已采用制作记录',false)+btn('written','大纲与文字分镜',true)+'</nav>'+
+  return '<nav>'+btn('media','资料库',false)+btn('plans','旧版选定记录',false)+btn('written','大纲与文字分镜',true)+'</nav>'+
    '<div class=row>'+btn('outline','故事大纲',browse==='outline')+btn('written','文字分镜',browse==='written')+'</div>'+
    (browse==='written'?written(data.written_storyboard):'<section><h1>故事大纲</h1>'+purpose()+'<p>本项目暂无接入的独立大纲定稿；不会用文字分镜冒充大纲。</p></section>')
  }
- return '<nav>'+btn('media','资料库',browse==='media')+btn('plans','已采用制作记录',browse==='plans')+btn('written','大纲与文字分镜',false)+'</nav>'+
+ return '<nav>'+btn('published','已发布交付物',false)+btn('workpieces','生产工件',false)+btn('media','资料库',browse==='media')+btn('plans','旧版历史',browse==='plans')+btn('written','大纲与文字分镜',false)+'</nav>'+
  (browse==='media'?'<section><h1>资料库 · 实际媒体</h1><div class=tiles>'+picks.map(m=>btn('asset:'+m.id,e(m.title),active===m.id)).join('')+'</div>'+
  (picks.length?material(picks.find(m=>m.id===active)||picks[0]):'<p class=dim>尚无资料。</p>')+'</section>':
- '<section><h1>已采用制作记录</h1><p>只属于当前本地工作台，不替换正式项目文件。</p>'+picks.map(x=>'<article><h3>'+e(data.categories[x.category][1])+' · '+e(x.created_at)+'</h3>'+fields(x.values,data.categories[x.category][3])+'</article>').join('')+
+ '<section><h1>旧版选定记录</h1><p>只属于当前本地工作台，不替换正式项目文件。</p>'+picks.map(x=>'<article><h3>'+e(data.categories[x.category][1])+' · '+e(x.created_at)+'</h3>'+fields(x.values,data.categories[x.category][3])+'</article>').join('')+
  (!picks.length?'<p class=dim>还没有手动采用的制作记录。</p>':'')+'</section>')
 }
 function settings(){
@@ -284,10 +318,37 @@ function armImagePreviews(){
   start();if(image.complete)settle(!image.naturalWidth);
  }
 }
+function handoffConfirmPanel(){
+ const q=handoffConfirm;if(!q)return '';
+ return '<section class=warn id=handoff-confirm role=alertdialog aria-modal=true aria-labelledby=handoff-confirm-title aria-describedby=handoff-confirm-scope>'+
+  '<h2 id=handoff-confirm-title>'+e(q.title)+'</h2><p id=handoff-confirm-scope>'+e(q.scope)+'</p>'+
+  '<p>'+e(q.message)+'</p><div class=row>'+btn('handoff-confirm-cancel','取消')+btn('handoff-confirm-apply',q.action)+'</div></section>';
+}
+function restoreHandoffFocus(q){
+ const target=[...main.querySelectorAll('[data-a]')].find(el=>el.dataset.a===q.trigger);
+ if(target){target.focus();return}
+ main.querySelector('#handoff-select,[data-a="published"],[data-a="handoff-check"]')?.focus();
+}
+function cancelHandoff(){
+ if(!handoffConfirm)return;
+ const pending=handoffConfirm;handoffConfirm=null;render();
+ if(pending.releaseId&&$('#release-note-'+pending.releaseId))$('#release-note-'+pending.releaseId).value=pending.payload.note;
+ restoreHandoffFocus(pending);
+}
+main.addEventListener('keydown',ev=>{
+ if(!handoffConfirm)return;
+ if(ev.key==='Escape'){ev.preventDefault();cancelHandoff()}
+ if(ev.key==='Tab'){
+  const list=[...main.querySelectorAll('#handoff-confirm button')];
+  if(list.length===2&&((ev.shiftKey&&document.activeElement===list[0])||(!ev.shiftKey&&document.activeElement===list[1]))){
+   ev.preventDefault();list[ev.shiftKey?1:0].focus();
+  }
+ }
+});
 function render(){
- main.innerHTML='<header><div class=title><b>NANO</b> STUDIO <small>Windows · MCP App</small></div><nav aria-label=主导航>'+btn('make','制作',view==='make')+btn('browse','浏览',view==='browse')+'</nav><div aria-label=工具动作>'+btn('settings','⚙ 设置',view==='settings')+'</div></header>'+
+ main.innerHTML=handoffConfirmPanel()+'<div'+(handoffConfirm?' inert aria-hidden=true':'')+'><header><div class=title><b>NANO</b> STUDIO <small>Windows · MCP App</small></div><nav aria-label=主导航>'+btn('make','制作',view==='make')+btn('browse','浏览',view==='browse')+'</nav><div aria-label=工具动作>'+btn('settings','⚙ 设置',view==='settings')+'</div></header>'+
  '<div id=notice role=status>'+e(last)+'</div>'+(view==='make'?produce():view==='browse'?browsing():settings())+
- '<footer>本机已连接 · R6 预演只读 · 文件和审核记录留在本机</footer>'
+ '<footer>本机已连接 · R6 预演只读 · 文件和审核记录留在本机</footer></div>'
  armImagePreviews()
  clipReadout()
  if(busy)main.querySelectorAll('button').forEach(b=>b.disabled=true)
@@ -304,7 +365,14 @@ main.oninput=ev=>{
  const i=ev.target.dataset.field
  if(i!=null)draftCache[part+':'+flow]=[...main.querySelectorAll('[data-field]')].map(f=>f.value)
 }
-main.onchange=ev=>{
+main.onchange=async ev=>{
+ if(ev.target.id==='handoff-shot'){handoffShot=ev.target.value;handoffView=handoffSelected=null;render();$('#handoff-shot')?.focus();return}
+ if(ev.target.id==='handoff-select'){
+  try{handoffSelected=ev.target.value?(await tool('nano_artifact_manage',{operation:'handoff_detail',artifact_id:ev.target.value})):null}
+  catch(err){last=err.message}
+  render();$('#handoff-select')?.focus();return
+ }
+
  const {id,value}=ev.target
  if(id==='story-shot'){
   storyShot=value;const memo=$('#story-note')?.value||'', previous=clipPlayer()?.currentTime;
@@ -325,6 +393,21 @@ main.onclick=async ev=>{
  const id=ev.target.closest('[data-a]')?.dataset.a
  if(!id||busy||!data)return
  const [action,arg]=id.split(':')
+ if(action==='handoff-confirm-cancel'){cancelHandoff();return}
+ if(action==='handoff-confirm-apply'){
+  const pending=handoffConfirm;if(!pending)return;
+  handoffConfirm=null;busy=true;render();
+  try{
+   const result=await tool(pending.tool,pending.payload);
+   if(pending.payload.operation==='export_clip_handoff')handoffSelected=result;
+   if(pending.payload.operation==='publish_handoff')
+    handoffSelected=await tool('nano_artifact_manage',{operation:'handoff_detail',artifact_id:pending.payload.artifact_id});
+   data=await tool('nano_state');
+   last='已完成：'+pending.action+'。';
+  }catch(err){last=err.message}
+  finally{busy=false;render(); restoreHandoffFocus(pending)}
+  return;
+ }
  if(action==='h3-status'){
   busy=true;main.querySelectorAll('button').forEach(b=>b.disabled=true);
   try{h3Report=await tool('nano_artifact_edit',{operation:'h3_status',source_key:h3Profile,shot_id:h3Shot});last='已刷新 H3 状态，未提交或生成。'}
@@ -365,6 +448,50 @@ main.onclick=async ev=>{
   if($('#story-note'))$('#story-note').value=memo;
   main.querySelector('[data-a="motion-jump:'+arg+'"]')?.focus();return;
  }
+ if(['handoff-check','handoff-export','handoff-review','handoff-publish','handoff-open','handoff-select-shot','handoff-withdraw'].includes(action)){
+  const args={category:'shot',shot_id:action==='handoff-select-shot'?arg:($('#handoff-shot')?.value||handoffShot)};
+  const x=handoffSelected, memo=$('#handoff-note')?.value||'', player=main.querySelector('video[data-review-id="pair-white_model_video"]'), time=player?.currentTime||0;
+  if(action==='handoff-export'||action==='handoff-publish'||action==='handoff-withdraw'){
+   let payload,title,scope,message,label,toolName,releaseId;
+   if(action==='handoff-export'){
+    const target=handoffView;if(!target?.ready||args.shot_id!==target.shot_id)return;
+    payload={...args,...handoffLock(target),operation:'export_clip_handoff',confirmed:true};
+    title='确认导出独立交付包';label='确认导出';toolName='nano_artifact_edit';
+    scope=target.shot_id+' · 工件 '+target.source_work.revision+' · 交付物 SHA '+target.expected_handoff_sha256;
+    message='只从已锁定的白模视频和渲染首帧创建交付包，不修改工件、不发布。';
+   } else if(action==='handoff-publish'){
+    if(!x?.can_publish)return;
+    payload={operation:'publish_handoff',artifact_id:x.id,sha256:x.sha256,...handoffLock(x),
+     white_model_sha256:x.files.white_model_video.sha256,rendered_f0_sha256:x.files.rendered_first_frame.sha256,
+     handoff_review_id:x.review_history[0].id,confirmed:true};
+    title='确认发布到项目交付物库';label='确认发布';toolName='nano_artifact_manage';
+    scope=x.shot_id+' · 工件 '+x.source_work.revision+' · 交付物 SHA '+x.sha256+' · 审核票 '+payload.handoff_review_id;
+    message='只发布到本项目，不是公开分享；源工件不会发布。';
+   } else {
+    const release=(data.file_management?.published||[]).find(item=>item.id===arg);
+    const withdrawal=$('#release-note-'+arg)?.value?.trim()||'';
+    if(!release||!withdrawal){last='撤回须填写原因。';render();$('#release-note-'+arg)?.focus();return}
+    payload={operation:'withdraw_handoff',artifact_id:release.id,note:withdrawal,confirmed:true};
+    title='确认从项目库撤回';label='确认撤回';toolName='nano_artifact_manage';releaseId=release.id;
+    scope=release.shot_id+' · 发布 '+release.id+' · 交付物 SHA '+release.sha256;
+    message='原因：'+withdrawal+'。只追加撤回记录，不删除文件。';
+   }
+   handoffConfirm=Object.freeze({title,scope,message,action:label,tool:toolName,trigger:id,releaseId,payload:Object.freeze(payload)});
+   render();main.querySelector('[data-a="handoff-confirm-cancel"]')?.focus();return;
+  }
+  busy=true;
+  try{
+   if(action==='handoff-open'){handoffSelected=await tool('nano_artifact_manage',{operation:'handoff_detail',artifact_id:arg});handoffShot=handoffSelected.shot_id;handoffView=null;view='make';part='shot'}
+   if(action==='handoff-check'||action==='handoff-select-shot'){handoffShot=args.shot_id;handoffSelected=null;handoffView=await tool('nano_artifact_edit',{...args,operation:'inspect_clip_handoff'})}
+   if(action==='handoff-review'&&x)handoffSelected=await tool('nano_artifact_manage',{operation:'review_handoff',artifact_id:x.id,sha256:x.sha256,...handoffLock(x),
+    white_model_sha256:x.files.white_model_video.sha256,rendered_f0_sha256:x.files.rendered_first_frame.sha256,review:arg,note:memo,
+    review_frame:Math.max(0,Math.min(x.frames-1,Math.floor(time*24))),reviewed_full_clip:!!$('#qc-full')?.checked,
+    handoff_checks:{camera:!!$('#qc-camera')?.checked,hands:!!$('#qc-hands')?.checked,prop_contact:!!$('#qc-props')?.checked}});
+   data=await tool('nano_state');last='镜头交接信息已刷新。';
+  }catch(err){last=err.message}
+  finally{busy=false;render();restoreClip(main.querySelector('video[data-review-id="pair-white_model_video"]'),time)}
+  return;
+ }
  if(action==='story-review'&&storyDetail){
   const heard=arg==='heard',note=$('#story-note')?.value||'',dialogue_review=heard?'audition-heard-temp-dub':($('#story-dialogue')?.value||''),review_dimension=$('#film-dimension')?.value||'',shot_id=heard?'':(dialogue_review?'S02-03':review_dimension?storyDetail.shots[0].id:($('#story-shot')?.value||'')),time_seconds=clipPlayer()?.currentTime||0;
   if(heard&&!confirm('确认你亲自完整听过这版临配，并已填写意见？此操作只记录试听，不能采用或发布。'))return;
@@ -381,7 +508,7 @@ main.onclick=async ev=>{
   part=action==='select'?arg:Object.keys(data.categories).find(k=>data.categories[k][0]===arg)
   flow=0;reviewAt=0;active=reference=focusCandidate='';render();return
  }
- if(['media','plans','written','outline'].includes(action)){browse=action;render();return}
+ if(['media','plans','written','outline','published','workpieces'].includes(action)){browse=action;render();return}
  if(action==='asset'){active=arg;render();return}
  if(action==='sync'){
   const videos=[...main.querySelectorAll('video[data-review-id]')]

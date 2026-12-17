@@ -88,5 +88,7 @@
   "film_cab4_identity_b": null,
   "film_cab4_guide": null,
   "film_cab4_prompt": null,
-  "film_cab4_approval": null
+  "film_cab4_approval": null,
+  "clip_handoff_location": null,
+  "clip_handoff_manifest": null
 }

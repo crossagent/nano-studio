@@ -56,5 +56,6 @@
   "film_cab4.identity_b": null,
   "film_cab4.guide": null,
   "film_cab4.prompt": null,
-  "film_cab4.approval": null
+  "film_cab4.approval": null,
+  "clip_handoff.manifest": null
 }
