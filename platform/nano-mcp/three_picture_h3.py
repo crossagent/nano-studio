@@ -142,10 +142,36 @@ def state(g,settings,doc,shot,safe,digest,read,decode,op,confirmed):
     job,item=history(g,base,graph,safe,read)
     if (base/'outputs.json').exists():
         rows=read(base/'outputs.json',safe,base)
-        if not isinstance(rows,list) or len(rows)!=1 or rows[0].get('node')!='14':raise ValueError('Ambiguous existing pilot collection')
+        if not isinstance(rows,list) or len(rows)!=1 or rows[0].get('node')!='14' or rows[0].get('remote')!=output_receipt(item.get('outputs'),graph):raise ValueError('Ambiguous existing pilot collection')
         safe(base/rows[0]['local'],base/'output',True)
         return {**stat,'collected':True,'reused':True,'prompt_id':job}
     return g.run('clip',TASK,'comfyui',['collect',TASK],False)
+
+def output_receipt(outputs,expected):
+    """The input-node thumbnail is not a generated result."""
+    if not isinstance(outputs,dict) or set(outputs) not in ({'14'},{'14','22'}):
+        raise ValueError('Unexpected ComfyUI pilot output nodes')
+    def image_at(node):
+        value=outputs.get(node)
+        if not isinstance(value,dict) or not isinstance(value.get('images'),list) or len(value['images'])!=1:
+            raise ValueError('Pilot history requires one correctly scoped media locator per displayed node')
+        entry=value['images'][0]
+        if not isinstance(entry,dict) or set(value)-{'images','animated'}:
+            raise ValueError('Unexpected pilot media preview shape')
+        if 'animated' in value and value['animated']!=[True]:raise ValueError('Unexpected pilot media preview flags')
+        return entry
+    if '22' in outputs:
+        guide=image_at('22')
+        if (guide.get('type'),guide.get('subfolder'),guide.get('filename'))!=(
+             'input','',expected['22']['inputs']['file']):
+            raise ValueError('LoadVideo history does not match the pinned read-only guide')
+    out=image_at('14')
+    folder,base=expected['14']['inputs']['filename_prefix'].split('/',1)
+    name=out.get('filename')
+    if (out.get('type')!='output' or out.get('subfolder')!=folder or not isinstance(name,str)
+        or not re.fullmatch(re.escape(base)+r'_[0-9]{5,}_[.]mp4',name)):
+        raise ValueError('Only the unique task-scoped generated SaveVideo MP4 is valid')
+    return out
 
 def history(g,base,expected,safe,read):
     job=str(uuid.UUID(read(base/'submission.json',safe,base)['prompt_id']))
@@ -157,7 +183,7 @@ def history(g,base,expected,safe,read):
     prompt=item.get('prompt')
     if status.get('status_str')!='success' or status.get('completed') is not True or not isinstance(prompt,list) or len(prompt)<3 or prompt[2]!=expected:
         raise ValueError('Three-picture run has no exact successful live graph history')
-    if set(item.get('outputs',{}))!={'14'}:raise ValueError('Pilot must return only the exact SaveVideo node output')
+    output_receipt(item.get('outputs'),expected)
     return job,item
 
 def registration(g,settings,doc,shot,safe,digest,read):

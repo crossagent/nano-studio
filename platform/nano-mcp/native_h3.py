@@ -90,13 +90,22 @@ def run(domain,task,tool,args,dry,inputs=None,outputs=None):
     state=item.get('status',{})
     if state.get('status_str')!='success' or state.get('completed') is not True:
         return {'task':task,'status':'not-completed-successfully','collected':False}
+    collect_nodes=item.get('outputs',{})
+    if task==slug('film_pilot_task','unconfigured-film-three-picture'):
+        from three_picture_h3 import PROFILE, output_receipt
+        graph=read_json(dest/'workflow.json',dest)
+        prompt=item.get('prompt')
+        if prior.get('profile')!=PROFILE or not isinstance(prompt,list) or len(prompt)<3 or prompt[2]!=graph:
+            raise ValueError('Pilot collection must use its recorded reviewed graph')
+        approved=output_receipt(collect_nodes,graph)
+        collect_nodes={'14':{'images':[approved]}}
     out=safe_dir(dest/'output',dest)
     if (dest/'outputs.json').exists() or (dest/'history.json').exists() or (out.exists() and any(out.iterdir())):
         raise ValueError('Existing or partial collection; no overwrite')
     out.mkdir(exist_ok=True)
     atomic_exclusive_json(dest/'history.json',item)
     outputs=[]
-    for node,val in item.get('outputs',{}).items():
+    for node,val in collect_nodes.items():
         for files in val.values():
             if not isinstance(files,list):continue
             for remote in files:

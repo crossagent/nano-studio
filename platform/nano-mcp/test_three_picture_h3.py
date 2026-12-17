@@ -58,3 +58,20 @@ class ThreePicturePublicRouting(unittest.IsolatedAsyncioTestCase):
    with self.assertRaises(Exception):
     await server.mcp.call_tool('nano_artifact_edit',{**common,'operation':'register_h3','category':'edit'})
   self.assertEqual(calls,['h3_status','h3_prepare','h3_collect','register_h3'])
+
+class ThreePictureHistory(unittest.TestCase):
+ def test_exact_preview_is_ignored_and_only_generated_output_selected(self):
+  graph={'22':{'inputs':{'file':'sealed-guide.mp4'}},'14':{'inputs':{'filename_prefix':'studio/pilot-proof'}}}
+  guide={'filename':'sealed-guide.mp4','subfolder':'','type':'input','metadata':{}}
+  video={'filename':'pilot-proof_00001_.mp4','subfolder':'studio','type':'output','metadata':{}}
+  ui=lambda a:{'images':[a],'animated':[True]}
+  self.assertIs(three.output_receipt({'22':ui(guide),'14':ui(video)},graph),video)
+  self.assertIs(three.output_receipt({'14':ui(video)},graph),video)
+  for invalid in ({'22':ui(guide)},
+      {'22':ui(dict(guide,type='output')),'14':ui(video)},
+      {'22':ui(dict(guide,filename='wrong.mp4')),'14':ui(video)},
+      {'22':ui(dict(guide,subfolder='other')),'14':ui(video)},
+      {'14':ui(guide)}, {'14':ui(dict(video,subfolder='studio/other'))},
+      {'14':ui(dict(video,filename='other_00001_.mp4'))},
+      {'14':{'images':[video,video]}}, {'14':ui(video),'27':ui(guide)}):
+   with self.assertRaises(ValueError):three.output_receipt(invalid,graph)
