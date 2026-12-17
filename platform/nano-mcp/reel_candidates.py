@@ -6,6 +6,7 @@ from pathlib import Path
 from motion_candidates import FFMPEG,FFMPEG_SHA
 from h3_derivative import SHOT as EDITORIAL_SHOT
 import film_review as film
+import exterior_h3 as exterior
 
 DECLARED=[
  ('S01-010','act01/scene01','r6-original',0,144),
@@ -105,9 +106,12 @@ def plan(db,story,refs,formal,out,safe,origin,dialogue,captions,mix_profile="",p
             if a.get('predecessor',{}).get('id')!=parent.get('id') or a['shots']!=parent['shots']:
                 raise ValueError('Derivative must preserve the exact original shot slots')
 
+        source_profile=h.get('source_profile')
+        allied=source_profile==profile or (delivery_intent=='film-picture-review' and shot in exterior.SLOTS
+            and source_profile==exterior.PROFILE and h.get('reshoot_input_approval_sha256') and h.get('source_workpiece_sha256'))
         if not (a['sha256']==binding['sha256'] and a.get('source_sha256')==FORMAL_SHA and a['category']=='shot'
             and a['purpose']=='production' and a['mime']=='video/mp4' and a.get('scene')==scene
-            and h.get('source_profile')==profile and h.get('engine')=='local ComfyUI MiniMax H3' and h.get('prompt_id')):
+            and allied and h.get('engine')=='local ComfyUI MiniMax H3' and h.get('prompt_id')):
             raise ValueError('Not the exact production-bound H3 source: '+shot)
         declared=a.get('shots',[])
         if len(declared)!=1 or any(declared[0].get(k)!=slot[k] for k in ('id','in_frame','out_frame_exclusive','frames')):
@@ -125,7 +129,7 @@ def plan(db,story,refs,formal,out,safe,origin,dialogue,captions,mix_profile="",p
         if ((not motion_id and (not verdict or verdict['sha']!=a['sha256'] or verdict['action']!='approve')) or
             (last_motion and last_motion['sha']==a['sha256'] and last_motion['action']=='return')):
             blockers.append(shot+' has no current exact motion/content approval for draft')
-        slot.update(candidate_id=a['id'],sha256=a['sha256'],raw_sha256=h['raw_sha256'],comfy_prompt_id=h['prompt_id'],
+        slot.update(source_profile=source_profile,candidate_id=a['id'],sha256=a['sha256'],raw_sha256=h['raw_sha256'],comfy_prompt_id=h['prompt_id'],
                     approval_id=verdict['id'] if verdict and verdict['action']=='approve' else None,
                     audio_stream=bool((deriv or {}).get('verified_timing',h.get('raw_decoded',{})).get('audio')))
         if deriv:slot.update(derived_from_id=deriv['parent_id'],derived_from_sha256=deriv['parent_sha256'],treatment=deriv['treatment'])

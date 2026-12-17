@@ -90,6 +90,7 @@ import reel_candidates as reel
 import reel_audition as audition
 import film_review as film
 import three_picture_h3 as three
+import exterior_h3 as exterior
 import clip_handoff as handoff
 import cockpit_profile as cockpit
 import cockpit_h3 as cabin
@@ -587,6 +588,15 @@ def nano_artifact_edit(operation:Literal["plan","save_requirement","snapshot_req
                 approved_output(get_settings(db)["output"],write=True)
                 return reel.execute(db,story,reel_shots or [],formal_written(),approved_output,ensure_safe,digest,now,ORIGIN,get_settings(db),dialogue_status,caption_cue,source_key,ROOT,delivery_intent)
             finally:RUN_LOCK.release()
+    if source_key==exterior.PROFILE and operation in {"h3_status","h3_prepare","h3_submit","h3_collect"}:
+        if category!="shot" or purpose!="production":raise ValueError("Exterior production shot scope required")
+        with connect() as db:
+            g=h3.adapter(ensure_safe,digest);cfg=get_settings(db)
+            if operation=="h3_status":
+                return exterior.operate(g,cfg,formal_written(),shot_id,ensure_safe,digest,h3.read_doc,h3.decoded,operation,False)
+            if not RUN_LOCK.acquire(blocking=False):raise ValueError("A local Nano job is already active")
+            try:return exterior.operate(g,cfg,formal_written(),shot_id,ensure_safe,digest,h3.read_doc,h3.decoded,operation,confirmed)
+            finally:RUN_LOCK.release()
     if source_key in three.PROFILES and operation in {"h3_status","h3_prepare","h3_submit","h3_collect"}:
         with connect() as db:
             g=h3.adapter(ensure_safe,digest);cfg=get_settings(db)
@@ -639,7 +649,7 @@ def nano_artifact_edit(operation:Literal["plan","save_requirement","snapshot_req
     if operation in {"h3_status","h3_submit","h3_collect","register_h3"}:
         with connect() as db:
             cfg=get_settings(db)
-            if source_key not in ("","r6-original",revised.KEY,cabin.PROFILE,*three.PROFILES):raise ValueError("Unknown H3 source profile")
+            if source_key not in ("","r6-original",revised.KEY,cabin.PROFILE,*three.PROFILES,exterior.PROFILE):raise ValueError("Unknown H3 source profile")
             destination=h3.adapter(ensure_safe,digest) if source_key==revised.KEY else None
             def revised_call():
                 return revised.operate(operation,db,story,destination,cfg,ROOT,approved_output,ensure_safe,digest,formal_written(),now,ORIGIN,shot_id,confirmed,h3.read_doc,h3.decoded)
@@ -648,8 +658,8 @@ def nano_artifact_edit(operation:Literal["plan","save_requirement","snapshot_req
             if not RUN_LOCK.acquire(blocking=False):raise ValueError("A local Nano job is already active.")
             try:
                 if operation=="register_h3":
-                    if source_key in three.PROFILES and (category!="shot" or purpose!="production" or delivery_intent!="review-draft"):
-                        raise ValueError("Three-picture registration is a shot-category, review-only pilot")
+                    if source_key in (*three.PROFILES,exterior.PROFILE) and (category!="shot" or purpose!="production" or delivery_intent!="review-draft"):
+                        raise ValueError("H3 registration is a shot-category candidate, not a release")
                     if not confirmed:raise ValueError("Explicit candidate registration confirmation is required")
                     approved_output(get_settings(db)["output"],write=True)
                     return h3.register(db,story,cfg,ROOT,approved_output,ensure_safe,digest,formal_written(),now,ORIGIN,shot_id,source_sha256,media_sha256,purpose,job_id,source_key)

@@ -47,7 +47,9 @@ def atomic_exclusive_json(path,data):
     with path.open('x',encoding='utf8') as f:json.dump(data,f,ensure_ascii=False,indent=2)
 
 def run(domain,task,tool,args,dry,inputs=None,outputs=None):
-    if domain!='clip' or tool!='comfyui' or task not in set(FINAL_TASKS.values())|set(REVISED_TASKS.values())|{slug("cockpit_sync_task","unconfigured-cockpit-sync"),slug("film_pilot_task","unconfigured-film-three-picture"),slug("film_cab4_task","unconfigured-film-cab4")} or task.startswith('unconfigured-'):
+    from exterior_h3 import PROFILE as EXT_PROFILE,tasks as exterior_tasks
+    ext=task in exterior_tasks()
+    if domain!='clip' or tool!='comfyui' or task not in set(FINAL_TASKS.values())|set(REVISED_TASKS.values())|exterior_tasks()|{slug("cockpit_sync_task","unconfigured-cockpit-sync"),slug("film_pilot_task","unconfigured-film-three-picture"),slug("film_cab4_task","unconfigured-film-cab4")} or task.startswith('unconfigured-'):
         raise ValueError('Only the exact approved pilot H3 tasks are permitted')
     dest=safe_dir(TASKROOT/'comfyui'/task,TASKROOT/'comfyui')
     manifest=dest/'work/batch.json'
@@ -56,6 +58,7 @@ def run(domain,task,tool,args,dry,inputs=None,outputs=None):
     else:raise ValueError('Unknown action or outside scoped manifest')
     if dry:return {'task':task,'action':action,'status':'plan-only','submitted':False}
     if action=='submit':
+        if ext:raise ValueError('Exterior reshoot must use its exact graph compiler')
         if task in (slug('film_pilot_task','unconfigured-film-three-picture'),slug('film_cab4_task','unconfigured-film-cab4')):raise ValueError('Three-picture pilot must use its exact graph compiler')
         # Both public adapters have already verified fixed inputs, content approval, and live resource gates.
         batch=read_json(manifest,dest)
@@ -91,9 +94,9 @@ def run(domain,task,tool,args,dry,inputs=None,outputs=None):
     if state.get('status_str')!='success' or state.get('completed') is not True:
         return {'task':task,'status':'not-completed-successfully','collected':False}
     collect_nodes=item.get('outputs',{})
-    if task in (slug('film_pilot_task','unconfigured-film-three-picture'),slug('film_cab4_task','unconfigured-film-cab4')):
+    if ext or task in (slug('film_pilot_task','unconfigured-film-three-picture'),slug('film_cab4_task','unconfigured-film-cab4')):
         from three_picture_h3 import PROFILE,CAB4,output_receipt
-        selected=PROFILE if task==slug('film_pilot_task','unconfigured-film-three-picture') else CAB4
+        selected=EXT_PROFILE if ext else PROFILE if task==slug('film_pilot_task','unconfigured-film-three-picture') else CAB4
         graph=read_json(dest/'workflow.json',dest)
         prompt=item.get('prompt')
         if prior.get('profile')!=selected or not isinstance(prompt,list) or len(prompt)<3 or prompt[2]!=graph:

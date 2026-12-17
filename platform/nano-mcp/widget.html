@@ -102,7 +102,7 @@ function storyPanel(category){
  const block=x=>!x?'':('<article><h3>'+e(x.title)+'</h3><small>版本 '+x.revision+' · '+pin(x)+'</small>'+(x.output_config_revision!=null&&x.relative_path?'<small class=dim>输出配置 rev '+e(x.output_config_revision)+' · '+e(x.relative_path)+'</small>':'')+
   (x.url?mediaTag(x):'<pre style="white-space:pre-wrap;max-height:26rem;overflow:auto">'+e(x.markdown)+'</pre>')+
   (x.category!=='outline'?'<details><summary>按正式镜表核对</summary>'+x.shots.map(s=>'<p><b>'+e(s.id)+'</b> ['+s.in_frame+', '+s.out_frame_exclusive+') 帧 · '+s.frames+' 帧'+(s.picture?'<br>画面：'+e(s.picture)+'<br>声音：'+e(s.sound)+'<br>转场：'+e(s.cut):'')+'</p>').join('')+'</details>':'')+'</article>');
- const h3Panel=category==='shot'?'<section><h3>本地 H3 准备状态（只读）</h3><div class=row><label>已锁定来源 <select id=h3-profile>'+opt([['director-motion-v03','导演新版：030 V02 / 040 V03'],['r6-original','旧 R6 历史流程'],['cockpit-sync-r03','驾驶舱 R03 对白时序']],h3Profile)+'</select></label><label>正式镜号 <select id=h3-shot>'+opt((h3Profile==='cockpit-sync-r03'?['S02-03']:(h3Profile==='director-motion-v03'?['S01-030','S01-040']:['S01-010','S01-020','S01-030','S01-040'])).map(x=>[x,x]),h3Shot)+'</select></label>'+btn('h3-status','查看 H3 准备状态')+'</div>'+
+ const h3Panel=category==='shot'?'<section><h3>本地 H3 准备状态（只读）</h3><div class=row><label>已锁定来源 <select id=h3-profile>'+opt([['director-motion-v03','导演新版：030 V02 / 040 V03'],['r6-original','旧 R6 历史流程'],['cockpit-sync-r03','驾驶舱 R03 对白时序']],h3Profile)+'</select></label><label>正式镜号 <select id=h3-shot>'+opt((['cockpit-sync-r03','film-three-picture-cockpit-4s'].includes(h3Profile)?['S02-03']:(h3Profile==='director-motion-v03'?['S01-030','S01-040']:['S01-010','S01-020','S01-030','S01-040'])).map(x=>[x,x]),h3Shot)+'</select></label>'+btn('h3-status','查看 H3 准备状态')+'</div>'+
   (h3Report?'<p><b>'+e(h3Report.plan.shot)+'</b> · '+(h3Report.execution_completed?'有成功的 ComfyUI 历史，仍须核对输出并登记':'未核实成功生成')+' · '+(h3Report.plan.submitted?'已有正式提交凭据':'没有正式提交凭据')+'</p>'+
    '<p>'+(h3Report.collected_files_present?'本地已发现待核输出':'没有正式收集的输出文件')+' · '+(h3Report.live.connected?(h3Report.live.h3_execute_ready?'本机资源门通过':'本机资源门未通过'):'当前读不到本机 ComfyUI 状态')+'</p>'+
    (h3Report.plan.profile&&!h3Report.plan.gray_source_pins?'<p>新版中性灰模尚未锁定。不会回退使用旧白模。</p>':'')+(h3Report.plan.blocked?'<p>'+e(h3Report.plan.blocked)+'</p>':'')+
@@ -410,7 +410,8 @@ main.onclick=async ev=>{
  }
  if(action==='h3-status'){
   busy=true;main.querySelectorAll('button').forEach(b=>b.disabled=true);
-  try{h3Report=await tool('nano_artifact_edit',{operation:'h3_status',source_key:h3Profile,shot_id:h3Shot});last='已刷新 H3 状态，未提交或生成。'}
+  try{h3Report=await tool('nano_artifact_edit',{operation:'h3_status',category:'shot',source_key:h3Profile,shot_id:h3Shot});
+   if(h3Report&&!h3Report.plan)h3Report={plan:{...h3Report,blocked:h3Report.configured?'':'待独立审核与本机封签',profile:'',missing:[]},live:{},collected_files_present:!!h3Report.collected,execution_completed:false};last='已刷新 H3 状态，未提交或生成。'}
   catch(err){h3Report=null;last=err.message}
   finally{busy=false;render();main.querySelector('[data-a="h3-status"]')?.focus()}
   return;

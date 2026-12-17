@@ -82,17 +82,21 @@ def read_doc(p,safe,root):
     return json.loads(p.read_text(encoding='utf-8-sig'))
 
 import three_picture_h3 as three
+import exterior_h3 as exterior
 
 def register(db,story,settings,root,out,safe,digest,formal,now,origin,shot,source_sha,media_sha,purpose,job_id,source_profile=""):
     g=adapter(safe,digest)
     cockpit=source_profile==cockpit_h3.PROFILE
+    ext=source_profile==exterior.PROFILE
     pilot=source_profile in three.PROFILES
     if pilot:_,pilot_shot,pilot_native,pilot_padded,_=three.spec(source_profile)
     if ((shot!=pilot_shot) if pilot else ((shot!=cockpit_h3.SHOT) if cockpit else (shot not in g.SLOTS))) or settings['comfy']!=g.COMFY or purpose!='production':
         raise ValueError('Only exact production H3 plans are accepted')
     if source_sha!=formal.get('sha256') or not re.fullmatch(r'[a-f0-9]{64}',media_sha):raise ValueError('Formal script SHA and exact H3 output SHA required')
     revised_plan=None;guide_cmp=None;cab=None
-    if pilot:
+    if ext:
+        base,pilot_pid,pilot_item,pilot_seal,pilot_slot,expected_graph=exterior.registration(g,settings,formal,shot,safe,digest,read_doc)
+    elif pilot:
         base,pilot_pid,pilot_item,pilot_seal,pilot_slot,expected_graph=three.registration(g,settings,formal,shot,safe,digest,read_doc,source_profile)
     elif cockpit:
         base,cab,guide_cmp=cockpit_h3.cooked(g,settings,formal,shot,read_doc,safe,digest,decoded)
@@ -114,7 +118,7 @@ def register(db,story,settings,root,out,safe,digest,formal,now,origin,shot,sourc
     live=item.get('prompt')
     if not isinstance(live,list) or len(live)<3 or live[2]!=local_graph:
         raise ValueError('ComfyUI history graph does not match locally recorded executed graph')
-    if pilot:
+    if pilot or ext:
         if pid!=pilot_pid or item!=pilot_item or local_graph!=expected_graph:
             raise ValueError('Three-picture receipt differs from live graph')
         inputs=None
@@ -162,11 +166,13 @@ def register(db,story,settings,root,out,safe,digest,formal,now,origin,shot,sourc
             if nbytes>MAX:raise ValueError('Output bytes exceed approved cap')
             h.update(chunk)
     if h.hexdigest()!=media_sha:raise ValueError('Collected output differs from live ComfyUI bytes')
-    if pilot:native,generated=pilot_native,pilot_padded
+    if ext:
+        first,last,generated=exterior.SLOTS[shot];native=last-first
+    elif pilot:native,generated=pilot_native,pilot_padded
     elif cab:native,generated=cockpit_h3.NATIVE,cockpit_h3.PADDED
     elif revised_plan:native,generated=revised_plan['native_frames'],revised_plan['h3_frames']
     else:native,generated,_=g.SLOTS[shot]
-    f=pilot_slot if pilot else ({'id':cockpit_h3.SHOT,'in_frame':0,'out_frame_exclusive':cockpit_h3.NATIVE,'frames':cockpit_h3.NATIVE} if cab else next(x for x in formal['shots'] if x['id']==shot))
+    f=pilot_slot if (pilot or ext) else ({'id':cockpit_h3.SHOT,'in_frame':0,'out_frame_exclusive':cockpit_h3.NATIVE,'frames':cockpit_h3.NATIVE} if cab else next(x for x in formal['shots'] if x['id']==shot))
     if f['frames']!=native:raise ValueError('H3 shot frame count not tied to formal scene')
     raw_info=decoded(p,generated,safe,digest)
     key=uuid.uuid5(uuid.NAMESPACE_URL,'nano-h3:'+shot+':'+pid+':'+media_sha).hex
@@ -187,13 +193,14 @@ def register(db,story,settings,root,out,safe,digest,formal,now,origin,shot,sourc
     if r.returncode:raise ValueError('Formal leading-frame conform failed. Original native MP4 was not changed.')
     decoded(target,native,safe,digest)
     sha=digest(target)
-    proof={'engine':'local ComfyUI MiniMax H3','prompt_id':pid,'source_profile':source_profile or 'r6-original','source_revision':'Cockpit R03 / v001' if cab else (revised_plan['shot_version']+' / v001' if revised_plan else (('Four-second three-picture cockpit' if source_profile==three.CAB4 else 'Three-picture pilot') if pilot else 'R6 / v001')),'white_model_sha256':(pilot_seal['guide'] if pilot else inputs['sha256'][f'inputs/{shot.lower()}-clay-{generated:03d}f.mp4']),
-           'first_frame_sha256':(pilot_seal['f0'] if pilot else inputs['approved_first_frame_sha256']),'workflow_sha256':digest(g.GRAPH),'executed_graph_sha256':digest(base/'workflow.json'),
+    proof={'engine':'local ComfyUI MiniMax H3','prompt_id':pid,'source_profile':source_profile or 'r6-original','source_revision':'Cockpit R03 / v001' if cab else (revised_plan['shot_version']+' / v001' if revised_plan else (('Four-second three-picture cockpit' if source_profile==three.CAB4 else 'Three-picture pilot') if pilot else ('Exterior independently locked reshoot' if ext else 'R6 / v001'))),'white_model_sha256':(pilot_seal['guide'] if (pilot or ext) else inputs['sha256'][f'inputs/{shot.lower()}-clay-{generated:03d}f.mp4']),
+           'first_frame_sha256':(pilot_seal['f0'] if (pilot or ext) else inputs['approved_first_frame_sha256']),'workflow_sha256':digest(g.GRAPH),'executed_graph_sha256':digest(base/'workflow.json'),
            'raw_sha256':media_sha,'raw_path':p.relative_to(root).as_posix(),'raw_decoded':raw_info,'tail_trim_frames':generated-native}
     if pilot:
         proof.update(preview_only=True,eligible_for_reel=False,
                      ordered_picture_sha256=[pilot_seal[k] for k in ('f0','identity_a','identity_b')],
                      pilot_input_approval_sha256=pilot_seal['approval'],pilot_prompt_sha256=pilot_seal['prompt'])
+    if ext:proof.update(reshoot_input_approval_sha256=pilot_seal['approval'],source_workpiece_sha256=pilot_seal['workpiece'],neutral_native_sha256=pilot_seal['native'],output_pending_content_review=True)
     if revised_plan:
         proof.update(motion_candidate_id=revised_h3.MOTION_ID,motion_candidate_sha256=revised_h3.MOTION_SHA,source_shot_sha256=revised_plan["source_sha256"],
                      source_blend_sha256=revised_plan["source_blend_sha256"],neutral_native_sha256=revised_plan["gray_source_pins"]["native"],guide_inspection=guide_cmp,
@@ -208,6 +215,7 @@ def register(db,story,settings,root,out,safe,digest,formal,now,origin,shot,sourc
               predecessor=None,upstream={'id':revised_h3.MOTION_ID,'sha256':revised_h3.MOTION_SHA,'category':'previs','revision':3} if revised_plan else None,prompt='',h3_provenance=proof,relative_path=rel,mime='video/mp4',size=target.stat().st_size,
               sha256=sha,created_at=now(),output_config_revision=settings['revision'],formal_asset_written=False)
     if pilot:item['title']=f'{shot} · {native/24:g}s three-picture H3 review draft (not a release shot)'
+    if ext:item['title']=f'{shot} · exterior H3 reshoot · pending independent review'
     (target.parent/'manifest.json').write_text(json.dumps(item,ensure_ascii=False,indent=2),encoding='utf8')
     db.execute('INSERT INTO story_candidate VALUES (?,?,?)',(key,json.dumps(item,ensure_ascii=False),str(target_root)))
     db.execute('INSERT INTO media VALUES (?,?,?,?,?,?,?,?,?)',(key,item['title'],'shot',rel,str(target_root),sha,item['size'],'video/mp4','Local MiniMax H3 output; pending content review; not adopted'))
