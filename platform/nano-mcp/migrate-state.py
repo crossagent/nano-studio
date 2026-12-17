@@ -6,7 +6,7 @@ def migrate(src,dest,apply):
     src=src.resolve(strict=True);dest=dest.resolve()
     if src==dest:raise ValueError('Migration source and destination must differ')
     old=src/'studio-v2.sqlite3';new=dest/old.name
-    if any(x.exists() for x in (new,dest/'machine-profile.json')):raise ValueError('Destination already populated; no overwrite')
+    if any(x.exists() for x in (new,dest/'machine-profile.json',dest/'production-pins.json',dest/'production-bindings.json')):raise ValueError('Destination already populated; no overwrite')
     def clean(p):
         if p.is_symlink() or (p.exists() and getattr(p.lstat(),'st_file_attributes',0)&1024):raise ValueError('No links in migration root')
     for q in [old,*old.parents,dest,*dest.parents]:
@@ -23,7 +23,7 @@ def migrate(src,dest,apply):
         if old_profile.is_file():
             clean(old_profile)
             raw=json.loads(old_profile.read_text(encoding='utf-8-sig'))
-            profile['legacy_read_roots'].extend(str(Path(x).resolve()) for x in raw.get('approved_output_roots',[]) if Path(x).is_dir())
+            profile['legacy_read_roots'].extend(str(Path(x).resolve()) for x in raw.get('approved_output_roots',[])+raw.get('legacy_read_roots',[]) if Path(x).is_dir())
             for key in ('blender_executable','comfyui_loopback','ffmpeg_executable'):
                 if raw.get(key):profile[key]=raw[key]
         output=Path(setting['output'])
