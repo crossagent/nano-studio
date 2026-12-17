@@ -181,7 +181,7 @@ def nano_h3_status() -> dict:
                 "h3_execute_ready":not(missing_nodes or missing_models or gates),"missing_nodes":missing_nodes,
                 "missing_models":missing_models,"queue_running":running,"queue_pending":pending,
                 "resources":gpu,"execution_gates":gates,"comfy_version":stats.get("system",{}).get("comfyui_version"),
-                "native_workflow":GRAPH.relative_to(ROOT).as_posix(),"task_manifest_present":False,
+                "native_workflow":GRAPH.relative_to(ROOT).as_posix(),
                 "submitted":False}
     except ValueError as e:
         return {"connected":False,"h3_execute_ready":False,"error":str(e),"submitted":False}
@@ -212,6 +212,12 @@ def final_frame_record(shot, *, verify_upload=True):
         raise ValueError("Independent R6 first-frame approval is missing or does not match this shot.")
     if any(receipt.get(k)!=v for k,v in {"schema":1,"task":task,"shot":shot,"revision":"R6","mode":"production"}.items()):
         raise ValueError("Missing immutable R6 production input receipt.")
+    if "source_sha256" in receipt:
+        from written_storyboard import SOURCE as BOARD_SOURCE, SOURCE_SHA as BOARD_SOURCE_SHA
+        formal=ROOT/BOARD_SOURCE
+        if not BOARD_SOURCE_SHA or receipt["source_sha256"]!=BOARD_SOURCE_SHA or relative_hash(formal,formal.parent)!=BOARD_SOURCE_SHA:
+            raise ValueError("The prepared input receipt no longer matches the exact official storyboard source.")
+
     canonical={"workflow":(GRAPH,"fdd832b2899b01eea1a6d143f81e3f113d0c9e7ba6541eef5fe5c5f63946f631"),
                "definition":(DEFINITION,"eeccc9aa957793c80a3043080c0155e233dc4c569e20325e0ecb16ec7a29ab39")}
     if not isinstance(batch,dict) or set(batch)!={"workflow","definition","jobs"} or not isinstance(batch.get("jobs"),list) or len(batch["jobs"])!=1:

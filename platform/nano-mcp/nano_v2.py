@@ -84,6 +84,7 @@ def connect():
 import story_candidates as story
 import motion_candidates as motion
 import h3_candidates as h3
+import h3_preparation as h3prep
 import revised_h3 as revised
 import reel_candidates as reel
 import cockpit_profile as cockpit
@@ -448,7 +449,7 @@ def create_preview(key,frame,zoom,shift_x):
         return receipt
     finally:RUN_LOCK.release()
 @mcp.tool(annotations=RW,meta={"ui":{"visibility":["model","app"]}})
-def nano_artifact_edit(operation:Literal["plan","save_requirement","snapshot_requirement","verify_output","status","plan_preview","execute_preview","create_candidate","register_scene_video","h3_status","h3_submit","h3_collect","register_h3","plan_reel","execute_reel"],
+def nano_artifact_edit(operation:Literal["plan","save_requirement","snapshot_requirement","verify_output","status","plan_preview","execute_preview","create_candidate","register_scene_video","h3_status","h3_prepare","h3_submit","h3_collect","register_h3","plan_reel","execute_reel"],
                        category:str="previs",workflow:int=0,values:list[str]|None=None,artifact_id:str="",
                        confirmed:bool=False, job_id:str="",frame:int=276,zoom:float=1.12,shift_x:float=0,
                        title:str="",source_sha256:str="",shot_ids:list[str]|None=None,markdown:str="",
@@ -464,6 +465,13 @@ def nano_artifact_edit(operation:Literal["plan","save_requirement","snapshot_req
                 approved_output(get_settings(db)["output"],write=True)
                 return reel.execute(db,story,reel_shots or [],formal_written(),approved_output,ensure_safe,digest,now,ORIGIN,get_settings(db),dialogue_status,caption_cue)
             finally:RUN_LOCK.release()
+    if operation=="h3_prepare":
+        if source_key!="r6-original":raise ValueError("Choose explicit r6-original; this preparation is only for 010/020")
+        if not RUN_LOCK.acquire(blocking=False):raise ValueError("A local Nano job is already active")
+        try:
+            with connect() as db:
+                return h3prep.prepare(h3.adapter(ensure_safe,digest),get_settings(db),formal_written(),shot_id,confirmed,h3.read_doc,ensure_safe,digest)
+        finally:RUN_LOCK.release()
     if operation=="h3_status" and source_key==cockpit.PROFILE:
         if shot_id!="S02-03":raise ValueError("Cockpit profile is only for the legacy Scene 02 Shot 03")
         return cockpit.readiness(ROOT)
