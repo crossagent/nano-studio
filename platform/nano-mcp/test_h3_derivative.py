@@ -54,28 +54,32 @@ class EditorialPlan(unittest.TestCase):
    self.assertTrue(reel.plan(*args)[0]['can_render'])
    original['history'].clear()
    with self.assertRaisesRegex(ValueError,'Original same-SHA return'):reel.plan(*args)
-if __name__=='__main__':unittest.main()
 class ExteriorFlashTransport(unittest.TestCase):
- def test_full_raster_and_window_guards(self):
-  from pathlib import Path
+ def test_full_raster_window_and_proxy_locality(self):
+  w,h,n=128,128,4
+  size=w*h*3//2
+  proof=bytearray(size*n)
+  proof[size:size+w*h]=bytes([4])*(w*h)
+  a=(n,1,3)
+  self.assertEqual(d.raster_metrics(proof,*a,True,w,h)['outside_local_peak'],0)
+  proof[0]=1
+  with self.assertRaisesRegex(ValueError,'beyond'):d.raster_metrics(proof,*a,True,w,h)
+  within_limit=bytearray(size*n)
+  within_limit[0]=24
+  self.assertEqual(d.raster_metrics(within_limit,*a,False,w,h)['proxy_max_pixel_delta'],24)
+  corrupt=bytearray(size*n)
+  for row in range(16):corrupt[row*w:row*w+16]=bytes([22])*16
+  with self.assertRaisesRegex(ValueError,'re-encoding'):d.raster_metrics(corrupt,*a,False,w,h)
+  corrupt=bytearray(size*n);corrupt[w*h]=65
+  with self.assertRaisesRegex(ValueError,'re-encoding'):d.raster_metrics(corrupt,*a,False,w,h)
+ def test_timing_and_actual_frame_sar(self):
   from subprocess import CompletedProcess
-  from unittest.mock import patch
-  import h3_derivative as d
-  def metrics(values):
-   return ''.join('frame:'+str(i)+' pts:'+str(i)+' pts_time:'+str(i/24)+'\n'+''.join(
-     'lavfi.signalstats.'+k+'='+str(v)+'\n' for k,v in zip(('YAVG','UAVG','VAVG','YMAX','UMAX','VMAX'),frame))
-     for i,frame in enumerate(values))
-  same=(0,0,0,0,0,0); changed=(.7,0,0,89,0,0)
-  good=[same,changed,changed,same]
-  with patch.object(d.subprocess,'run',return_value=CompletedProcess([],0,metrics(good),'')):
-   self.assertEqual(d.pixel_bounds('old.mp4','master.mkv',4,1,3,lambda p,*_:p,lambda _:'',True)['outside_local_peak'],0)
-  bad=good.copy();bad[0]=(0,0,0,1,0,0)
-  with patch.object(d.subprocess,'run',return_value=CompletedProcess([],0,metrics(bad),'')):
-   with self.assertRaisesRegex(ValueError,'beyond'):d.pixel_bounds('old.mp4','master.mkv',4,1,3,lambda p,*_:p,lambda _:'',True)
-  with patch.object(d.subprocess,'run',return_value=CompletedProcess([],0,metrics([(2.1,0,0,10,0,0)]*4),'')):
-   with self.assertRaisesRegex(ValueError,'re-encoding'):d.pixel_bounds('master.mkv','proxy.mp4',4,1,3,lambda p,*_:p,lambda _:'')
-  trace='Video: ffv1\n'+''.join(f'n:{i} pts:{i} pts_time:{round(i/24,3)} s:608x256\n' for i in range(132))
+  trace='Video: ffv1\n'+''.join(f'n:{i} pts:{i} pts_time:{round(i/24,3)} sar:1/1 s:608x256\n' for i in range(132))
+  verify=lambda: d.master_timing('master.mkv',132,lambda p,*_:p,lambda _:'')
   with patch.object(d.subprocess,'run',return_value=CompletedProcess([],0,'',trace)):
-   self.assertEqual(d.master_timing('master.mkv',132,lambda p,*_:p,lambda _:'')['frames'],132)
-  with patch.object(d.subprocess,'run',return_value=CompletedProcess([],0,'',trace.replace('pts_time:0.125 ','pts_time:0.2 '))):
-   with self.assertRaisesRegex(ValueError,'24 fps'):d.master_timing('master.mkv',132,lambda p,*_:p,lambda _:'')
+   self.assertEqual(verify()['frames'],132)
+  for tampered in (trace.replace('pts_time:0.125 ','pts_time:0.2 '),trace.replace('sar:1/1','sar:2/1',1)):
+   with patch.object(d.subprocess,'run',return_value=CompletedProcess([],0,'',tampered)):
+    with self.assertRaisesRegex(ValueError,'24 fps'):verify()
+
+if __name__=='__main__':unittest.main()

@@ -36,50 +36,64 @@ def pixel_bounds(source,media,n,first,last,safe,digest,exact_master=False):
     ff=safe(FFMPEG,FFMPEG.parent,True)
     if digest(ff)!=FFMPEG_SHA:raise ValueError('Trusted FFmpeg changed')
     argv=[str(ff),'-hide_banner','-nostdin','-v','error','-xerror','-protocol_whitelist','file','-threads','1',
-       '-i',str(source),'-i',str(media),'-filter_complex_threads','1',
-       '-filter_complex','[0:v]format=yuv420p,settb=1/24,setpts=N[a];[1:v]format=yuv420p,settb=1/24,setpts=N[b];[a][b]blend=all_mode=difference:shortest=1,signalstats,metadata=print:file=-',
-       '-an','-f','null','-']
-    run=subprocess.run(argv,capture_output=True,text=True,encoding='utf8',errors='replace',timeout=65,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-    groups=re.split(r'(?m)^frame:\s*\d+[^\n]*\n',run.stdout)[1:]
-    if run.returncode or len(groups)!=n:raise ValueError('Exact per-frame full-raster comparison unavailable')
-    data=[]
-    for g in groups:
-        measures=dict(re.findall(r'lavfi[.]signalstats[.]([YUV](?:MAX|AVG))=(\d+(?:[.]\d+)?)',g))
-        if len(measures)!=6:raise ValueError('Incomplete three-plane full-raster metrics')
-        data.append(tuple(float(measures[x]) for x in ('YAVG','UAVG','VAVG','YMAX','UMAX','VMAX')))
-    out=data[:first]+data[last:]
-    if exact_master:
-        peak=max(max(x[3:]) for x in out)
-        changed=max(max(x[:3]) for x in data[first:last])
-        if peak!=0:raise ValueError('Lossless master changes a pixel beyond the authorized window')
-        if changed<.15:raise ValueError('Lossless master contains no actual local correction')
-        return dict(outside_local_peak=peak,changed_inside=changed,frame_count_compared=n)
-    # The browser-compatible encoding is compared to the independently sealed full master.
-    # Evaluate all three decoded planes and each frame, not container metadata.
-    averages=[max(x[:3]) for x in data]
-    if max(averages)>2 or sum(averages)/n>1:raise ValueError('Playback proxy is not a bounded re-encoding of the corrected master')
-    return dict(proxy_max_average_per_frame=max(averages),proxy_average=sum(averages)/n,frame_count_compared=n)
+       '-i',str(source),'-protocol_whitelist','file','-threads','1','-i',str(media),'-filter_complex_threads','1',
+       '-filter_complex','[0:v]format=yuv420p,settb=1/24,setpts=N[a];[1:v]format=yuv420p,settb=1/24,setpts=N[b];[a][b]blend=all_mode=difference:shortest=1',
+       '-an','-fps_mode','passthrough','-frames:v',str(n+1),'-threads','1','-f','rawvideo','-pix_fmt','yuv420p','-']
+    run=subprocess.run(argv,capture_output=True,timeout=65,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+    if run.returncode:raise ValueError('Exact per-frame full-raster comparison unavailable')
+    return raster_metrics(run.stdout,n,first,last,exact_master)
 
-def master_timing(path,expected,safe,digest):
+def raster_metrics(raw,n,first,last,exact_master,width=608,height=256):
+    frame_size=width*height*3//2
+    if len(raw)!=n*frame_size:raise ValueError('Incomplete three-plane full-raster comparison')
+    averages=[];outside_peak=tile_peak=peak=changed=0
+    for i in range(n):
+        offset=i*frame_size
+        planes=[]
+        for w,h,tile in ((width,height,16),(width//2,height//2,8),(width//2,height//2,8)):
+            plane=raw[offset:offset+w*h];offset+=w*h
+            planes.append(sum(plane)/(w*h))
+            p=max(plane)
+            if exact_master:
+                if not first<=i<last:outside_peak=max(outside_peak,p)
+            else:
+                peak=max(peak,p)
+                for y in range(0,h,tile):
+                    for x in range(0,w,tile):
+                        span=min(tile,w-x);rows=min(tile,h-y)
+                        total=sum(sum(plane[r*w+x:r*w+x+span]) for r in range(y,y+rows))
+                        tile_peak=max(tile_peak,total/(span*rows))
+        value=max(planes);averages.append(value)
+        if first<=i<last:changed=max(changed,value)
+    if exact_master:
+        if outside_peak!=0:raise ValueError('Lossless master changes a pixel beyond the authorized window')
+        if changed<.15:raise ValueError('Lossless master contains no actual local correction')
+        return dict(outside_local_peak=outside_peak,changed_inside=changed,frame_count_compared=n)
+    if max(averages)>2 or sum(averages)/n>1 or tile_peak>4 or peak>24:
+        raise ValueError('Playback proxy is not a bounded re-encoding of the corrected master')
+    return dict(proxy_max_average_per_frame=max(averages),proxy_average=sum(averages)/n,
+                proxy_max_tile_mean=tile_peak,proxy_max_pixel_delta=peak,frame_count_compared=n)
+
+def master_timing(path,expected,safe,digest,codec='ffv1',silent=True):
     from motion_candidates import FFMPEG,FFMPEG_SHA
     ff=safe(FFMPEG,FFMPEG.parent,True)
     if digest(ff)!=FFMPEG_SHA:raise ValueError('Trusted FFmpeg changed')
     z=subprocess.run([str(ff),'-hide_banner','-nostdin','-xerror','-threads','1','-copyts','-i',str(path),'-map','0:v:0',
         '-vf','showinfo','-fps_mode','passthrough','-f','null','-'],capture_output=True,text=True,encoding='utf8',errors='replace',
         timeout=65,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-    marks=re.findall(r'n:\s*(\d+)\s+pts:\s*-?\d+\s+pts_time:\s*([-\d.]+)\s+.*?\bs:\s*(\d+)x(\d+)',z.stderr)
+    marks=re.findall(r'\bn:\s*(\d+)\s+pts:\s*-?\d+\s+pts_time:\s*([-\d.]+)\s+[^\n]*?\bsar:\s*(\d+/\d+)\s+s:\s*(\d+)x(\d+)',z.stderr)
     # Matroska is millisecond-based; exact 24fps sample points round by up to half a millisecond.
-    if z.returncode or 'Video: ffv1' not in z.stderr or 'Audio: ' in z.stderr or len(marks)!=expected or any(
-          int(f)!=i or abs(float(t)-i/24)>.001 or (w,h)!=('608','256') for i,(f,t,w,h) in enumerate(marks)):
-        raise ValueError('FFV1 master must be the exact silent 608×256 / 24 fps shot')
-    return dict(frames=expected,fps=24,dimensions=[608,256],audio=False)
+    if z.returncode or ('Video: '+codec) not in z.stderr or (silent and 'Audio: ' in z.stderr) or len(marks)!=expected or any(
+          int(f)!=i or abs(float(t)-i/24)>.001 or sar not in (('1/1',) if silent else ('1/1','0/1')) or (w,h)!=('608','256') for i,(f,t,sar,w,h) in enumerate(marks)):
+        raise ValueError('Editorial media must have the expected codec, audio policy, square pixels and exact 608×256 / 24 fps timing')
+    return dict(frames=expected,fps=24,dimensions=[608,256],sample_aspect_ratio=marks[0][2].replace('/',':'),audio='Audio: ' in z.stderr)
 
 def design(db,story,g,source_id,sha,out,safe,digest,origin,doc,profile=PROFILE):
     SHOT,FRAMES,IN_FRAME,OUT_FRAME,EDIT_START,EDIT_STOP,ACCENT_IN,ACCENT_OUT,SOURCE_PROFILE,ROOT,PATHS,prefix=edit_scope(profile)
     row=story.lookup(db,source_id)
     if not row:raise ValueError('Unknown original H3 source')
     a=story.get(db,row,out,safe,origin);h=a.get('h3_provenance') or {};s=a.get('shots') or []
-    if not (0<FRAMES<=158 and OUT_FRAME-IN_FRAME==FRAMES and 0<EDIT_START<EDIT_STOP<FRAMES and ((profile==EXT040 and 60<=EDIT_START<EDIT_STOP<=77) or (profile==PROFILE and EDIT_START<=ACCENT_IN<=ACCENT_OUT<EDIT_STOP))):
+    if not (0<FRAMES<=158 and OUT_FRAME-IN_FRAME==FRAMES and 0<EDIT_START<EDIT_STOP<FRAMES and ((profile==EXT040 and (EDIT_START,EDIT_STOP)==(61,77)) or (profile==PROFILE and EDIT_START<=ACCENT_IN<=ACCENT_OUT<EDIT_STOP))):
         raise ValueError('No exact approved machine-local editorial scope')
     if not doc.get('sha256') or (a['category'],a['purpose'],a['mime'],a['sha256'],a['source_sha256'],h.get('source_profile'),h.get('engine'))!=(
         'shot','production','video/mp4',sha,doc['sha256'],SOURCE_PROFILE,'local ComfyUI MiniMax H3'):
@@ -180,9 +194,11 @@ def register(g,db,story,settings,source_id,sha,out,safe,digest,origin,doc,now,de
         if measured.get('audio'):raise ValueError('Expected explicitly silent editorial proxy')
         master=local_master(g,safe,digest)
         exact=master_timing(master,FRAMES,safe,digest)
+        original_timing=master_timing(source,FRAMES,safe,digest,'h264',False)
+        proxy_timing=master_timing(media,FRAMES,safe,digest,'h264')
         pm=pixel_bounds(source,master,FRAMES,EDIT_START,EDIT_STOP,safe,digest,True)
         playback=pixel_bounds(master,media,FRAMES,EDIT_START,EDIT_STOP,safe,digest)
-        comparison=dict(lossless=pm,lossless_timing=exact,proxy=playback)
+        comparison=dict(lossless=pm,lossless_timing=exact,original_timing=original_timing,proxy=playback,proxy_timing=proxy_timing)
     else:
         if not (source_check.get('audio') and measured.get('audio')):raise ValueError('Original or corrected audio missing')
         a=clip_mono(source,safe,digest);b=clip_mono(media,safe,digest)
