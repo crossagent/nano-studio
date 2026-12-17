@@ -67,7 +67,7 @@ const storyKinds=['outline','text_board','board','previs','shot','edit'];
 const storyLabels={outline:'故事大纲',text_board:'文字分镜',board:'分镜图',previs:'动态预演',shot:'H3 镜头视频',edit:'合片审查',pending:'待审核',approve:'审核通过',return:'退回'};
 function storyChange(){storySelection=storyCompare=storyShot='';storyDetail=storyOther=null}
 function storyPanel(category){
- const list=(data.story_candidates||[]).filter(x=>x.category===category&&x.purpose===storyScope&&(category!=='shot'||(x.h3_provenance?.source_profile||'r6-original')===h3Profile));
+ const list=(data.story_candidates||[]).filter(x=>x.category===category&&x.purpose===storyScope&&(category!=='shot'||(x.h3_provenance?.source_profile||x.h3_derivative?.source_profile||'r6-original')===h3Profile));
  const summary=list.find(x=>x.id===storySelection);
  const a=storyDetail?.id===summary?.id?storyDetail:null;
  const b=storyOther;
@@ -86,12 +86,12 @@ function storyPanel(category){
  const counts=a?e(Number(Number(a.duration).toFixed(3)))+' 秒 · '+e(mediaFrames)+' 帧 @ '+e(hz)+' fps':'';
  const sourceRows=a?.category==='edit'?'<details><summary>逐镜来源与通过回执</summary>'+a.shots.map(t=>'<p>'+e(t.scene)+' · '+e(t.id)+' · 合片 ['+e(t.clip_in_frame)+', '+e(t.clip_out_frame_exclusive)+') · SHA '+e(t.sha256)+' · Comfy '+e(t.comfy_prompt_id)+' · 审核 '+e(t.approval_id)+(t.candidate_id?' '+btn('reel-source:'+t.candidate_id,'查看来源镜头'):'')+'</p>').join('')+'</details>':'';
  const captionInfo=hasCap?'<p>有已核对白的 SRT 侧车和可用字幕 · SHA '+e(cap.sha256)+'</p><p>'+btn('caption-download','打开 SRT 字幕文件')+'</p>':(a?.captions_error?'<p class=warn>字幕文件缺失或校验不符，不显示旧字幕。</p>':'<p>没有已核字幕文件。</p>');
- const mediaInfo=a?.h3_provenance?'<p>本机 MiniMax H3 候选 · '+counts+' · 待审不等于采用。</p><details><summary>生成来源／凭据</summary><p>ComfyUI '+e(a.h3_provenance.prompt_id)+' · 原始输出 SHA '+e(a.h3_provenance.raw_sha256)+' · 按正式镜表剪尾 '+e(a.h3_provenance.tail_trim_frames)+' 帧。</p></details>':
+ const mediaInfo=a?.h3_derivative?'<p>由实际 H3 画面和原声派生的局部修订 · '+counts+' · 不是一次新 H3 生成，原版本与退回均保留。</p><details><summary>派生依据</summary><p>父版本 '+e(a.h3_derivative.parent_id)+' · SHA '+e(a.h3_derivative.parent_sha256)+'；原 ComfyUI '+e(a.h3_derivative.original_prompt_id)+'</p></details>':a?.h3_provenance?'<p>本机 MiniMax H3 候选 · '+counts+' · 待审不等于采用。</p><details><summary>生成来源／凭据</summary><p>ComfyUI '+e(a.h3_provenance.prompt_id)+' · 原始输出 SHA '+e(a.h3_provenance.raw_sha256)+' · 按正式镜表剪尾 '+e(a.h3_provenance.tail_trim_frames)+' 帧。</p></details>':
    a?.category==='edit'?'<p><strong>跨场剪辑 · '+counts+'</strong> · '+(a.dialogue_status==='approved-original-dialogue'?'驾驶舱原对白已独立听审，整段剪辑仍待验。':'画面编辑候选，驾驶舱对白尚未核验；不是最终成片。')+'</p>'+captionInfo+sourceRows:
    '<p>动态预演 · '+counts+' · 非成片。</p>';
  const clipControls=a?.mime==='video/mp4'?mediaInfo+'<div class=row>'+a.shots.map(t=>btn('motion-jump:'+t.id,(t.scene?t.scene+' · ':'')+t.id+' · '+(t.clip_in_frame/hz).toFixed(2)+' 秒')).join('')+'</div><p data-clip-readout aria-live=off></p>':'';
 
- const block=x=>!x?'':('<article><h3>'+e(x.title)+'</h3><small>版本 '+x.revision+' · '+pin(x)+'</small>'+
+ const block=x=>!x?'':('<article><h3>'+e(x.title)+'</h3><small>版本 '+x.revision+' · '+pin(x)+'</small>'+(x.output_config_revision!=null&&x.relative_path?'<small class=dim>输出配置 rev '+e(x.output_config_revision)+' · '+e(x.relative_path)+'</small>':'')+
   (x.url?mediaTag(x):'<pre style="white-space:pre-wrap;max-height:26rem;overflow:auto">'+e(x.markdown)+'</pre>')+
   (x.category!=='outline'?'<details><summary>按正式镜表核对</summary>'+x.shots.map(s=>'<p><b>'+e(s.id)+'</b> ['+s.in_frame+', '+s.out_frame_exclusive+') 帧 · '+s.frames+' 帧'+(s.picture?'<br>画面：'+e(s.picture)+'<br>声音：'+e(s.sound)+'<br>转场：'+e(s.cut):'')+'</p>').join('')+'</details>':'')+'</article>');
  const h3Panel=category==='shot'?'<section><h3>本地 H3 准备状态（只读）</h3><div class=row><label>已锁定来源 <select id=h3-profile>'+opt([['director-motion-v03','导演新版：030 V02 / 040 V03'],['r6-original','旧 R6 历史流程'],['cockpit-sync-r03','驾驶舱 R03 对白时序']],h3Profile)+'</select></label><label>正式镜号 <select id=h3-shot>'+opt((h3Profile==='cockpit-sync-r03'?['S02-03']:(h3Profile==='director-motion-v03'?['S01-030','S01-040']:['S01-010','S01-020','S01-030','S01-040'])).map(x=>[x,x]),h3Shot)+'</select></label>'+btn('h3-status','查看 H3 准备状态')+'</div>'+
@@ -344,8 +344,8 @@ main.onclick=async ev=>{
  if(action==='reel-source'){
   try{
    const target=await storyLoad(arg);
-   if(target.category!=='shot'||!target.h3_provenance)throw Error('不是已锁定的镜头源。');
-   h3Profile=target.h3_provenance.source_profile;h3Shot=target.shots[0].id;h3Report=null;part='shot';
+   if(target.category!=='shot'||(!target.h3_provenance&&!target.h3_derivative))throw Error('不是已锁定的镜头源。');
+   h3Profile=(target.h3_provenance||target.h3_derivative).source_profile;h3Shot=target.shots[0].id;h3Report=null;part='shot';
    if(target.purpose!==storyScope){storyScope=target.purpose;data=await tool('nano_state')}
    storyChange();await storyChoose(arg,false);
   }catch(err){last=err.message;render()}

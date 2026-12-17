@@ -55,7 +55,7 @@ def run(operation,shot,confirmed,settings,safe,digest):
         return g.nano_h3_final_collect(shot,dry_run=False)
     raise ValueError('Unknown H3 operation')
 
-def decoded(path,expected,safe,digest):
+def decoded(path,expected,safe,digest,require_unique=False):
     exe=safe(FFMPEG,FFMPEG.parent,True)
     if digest(exe)!=FFMPEG_SHA:raise ValueError("Trusted FFmpeg SHA changed")
     cmd=[str(exe),'-hide_banner','-nostdin','-xerror','-err_detect','explode','-protocol_whitelist','file','-threads','2',
@@ -65,7 +65,11 @@ def decoded(path,expected,safe,digest):
     if r.returncode or not re.search('Video: h264',r.stderr) or len(rows)!=expected or any(
         int(n)!=i or abs(float(t)-i/24)>.0001 or (w,h)!=('608','256') for i,(n,t,w,h) in enumerate(rows)):
         raise ValueError('Not a complete H264 608x256 24 Hz H3 output at the exact planned frame count')
-    return {'frames':expected,'width':608,'height':256,'fps':24,'audio':bool(re.search(r'Audio: ',r.stderr))}
+    checksums=re.findall(r'(?<![A-Za-z_])checksum:\s*([0-9A-Fa-f]{8})\b',r.stderr)
+    if require_unique and (len(checksums)!=expected or len(set(checksums))!=expected):
+        raise ValueError('Decoded editorial frames are not all unique')
+    return {'frames':expected,'width':608,'height':256,'fps':24,'audio':bool(re.search(r'Audio: ',r.stderr)),
+            'unique_frame_checksums':len(set(checksums))}
 
 def read_doc(p,safe,root):
     p=safe(p,root,True)

@@ -30,5 +30,8 @@
   "cockpit_sync.receipt": null,
   "cockpit_sync.native": null,
   "cockpit_sync.video": null,
-  "cockpit_sync.clay_f0": null
+  "cockpit_sync.clay_f0": null,
+  "local_editorial.media": null,
+  "local_editorial.receipt": null,
+  "local_editorial.recipe": null
 }

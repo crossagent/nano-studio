@@ -40,5 +40,18 @@
   "cockpit_sync_native_gray": null,
   "cockpit_sync_padded_guide": null,
   "cockpit_sync_clay_f0": null,
-  "cockpit_sync_action_lock_field": null
+  "cockpit_sync_action_lock_field": null,
+  "local_editorial_root": null,
+  "local_editorial_media": null,
+  "local_editorial_receipt": null,
+  "local_editorial_recipe": null,
+  "local_editorial_shot": null,
+  "local_editorial_frames": null,
+  "local_editorial_scene_in": null,
+  "local_editorial_scene_out": null,
+  "local_editorial_edit_in": null,
+  "local_editorial_edit_out": null,
+  "local_editorial_accent_in": null,
+  "local_editorial_accent_out": null,
+  "local_editorial_source_profile": null
 }

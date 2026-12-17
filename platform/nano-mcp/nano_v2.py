@@ -89,6 +89,7 @@ import revised_h3 as revised
 import reel_candidates as reel
 import cockpit_profile as cockpit
 import cockpit_h3 as cabin
+import h3_derivative as derivative
 
 def initialize():
     RUNTIME.mkdir(parents=True,exist_ok=True)
@@ -450,13 +451,26 @@ def create_preview(key,frame,zoom,shift_x):
         return receipt
     finally:RUN_LOCK.release()
 @mcp.tool(annotations=RW,meta={"ui":{"visibility":["model","app"]}})
-def nano_artifact_edit(operation:Literal["plan","save_requirement","snapshot_requirement","verify_output","status","plan_preview","execute_preview","create_candidate","register_scene_video","h3_status","h3_prepare","h3_submit","h3_collect","register_h3","plan_reel","execute_reel"],
+def nano_artifact_edit(operation:Literal["plan","save_requirement","snapshot_requirement","verify_output","status","plan_preview","execute_preview","create_candidate","register_scene_video","h3_status","h3_prepare","h3_submit","h3_collect","register_h3","plan_reel","execute_reel","plan_h3_derivative","register_h3_derivative"],
                        category:str="previs",workflow:int=0,values:list[str]|None=None,artifact_id:str="",
                        confirmed:bool=False, job_id:str="",frame:int=276,zoom:float=1.12,shift_x:float=0,
                        title:str="",source_sha256:str="",shot_ids:list[str]|None=None,markdown:str="",
                        shot_text:dict[str,dict[str,str]]|None=None,png_base64:str="",predecessor_id:str="",
                        predecessor_sha256:str="",upstream_id:str="",upstream_sha256:str="",prompt:str="",purpose:Literal["production","test-only"]="production",source_key:str="",media_sha256:str="",shot_id:str="S01-030",reel_shots:list[dict[str,str]]|None=None,dialogue_status:Literal["approved-original-dialogue","dialogue-unverified-cut"]="dialogue-unverified-cut",caption_cue:dict|None=None) -> dict:
     """Create immutable outline, text storyboard, or PNG board candidates with create_candidate. 产物编辑：工作流计划、要求记录、隔离真实写入诊断与回执。不提供正式 H3/剪辑生成或重做，且不产生假媒体。"""
+    if operation in {"plan_h3_derivative","register_h3_derivative"}:
+        if category!="shot" or shot_id!=derivative.SHOT or source_key!=derivative.PROFILE or purpose!="production":
+            raise ValueError("Use the exact machine-bound editorial profile and shot")
+        with connect() as db:
+            g=h3.adapter(ensure_safe,digest)
+            if operation=="plan_h3_derivative":
+                return derivative.design(db,story,g,artifact_id,media_sha256,approved_output,ensure_safe,digest,ORIGIN,formal_written())[0]
+            if not confirmed:raise ValueError("Explicit confirmation is required to register this existing verified local edit")
+            if not RUN_LOCK.acquire(blocking=False):raise ValueError("A local Nano job is already active")
+            try:
+                settings=get_settings(db);approved_output(settings["output"],write=True)
+                return derivative.register(g,db,story,settings,artifact_id,media_sha256,approved_output,ensure_safe,digest,ORIGIN,formal_written(),now,h3.decoded)
+            finally:RUN_LOCK.release()
     if operation in {"plan_reel","execute_reel"}:
         with connect() as db:
             if operation=="plan_reel":return reel.plan(db,story,reel_shots or [],formal_written(),approved_output,ensure_safe,ORIGIN,dialogue_status,caption_cue)[0]

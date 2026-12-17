@@ -4,6 +4,7 @@ from runtime_config import pin, executable, RUNTIME
 import json,math,subprocess,uuid
 from pathlib import Path
 from motion_candidates import FFMPEG,FFMPEG_SHA
+from h3_derivative import SHOT as EDITORIAL_SHOT
 
 DECLARED=[
  ('S01-010','act01/scene01','r6-original',0,144),
@@ -26,7 +27,7 @@ def plan(db,story,refs,formal,out,safe,origin,dialogue,captions):
         if not refs:
             eligible=[]
             for z in db.execute("SELECT info FROM story_candidate WHERE json_extract(info,'$.category')='shot' AND json_extract(info,'$.purpose')='production' ORDER BY rowid DESC LIMIT 200"):
-                c=json.loads(z['info']);h=c.get('h3_provenance') or {};sc=c.get('shots') or []
+                c=json.loads(z['info']);h=c.get('h3_provenance') or c.get('h3_derivative') or {};sc=c.get('shots') or []
                 if c.get('scene')!=scene or h.get('source_profile')!=profile or len(sc)!=1 or sc[0].get('id')!=shot:continue
                 approved=db.execute("SELECT id,action,sha FROM story_review WHERE candidate=? AND shot IN ('',?) ORDER BY rowid DESC LIMIT 1",(c['id'],shot)).fetchone()
                 if approved and approved['action']=='approve' and approved['sha']==c['sha256']:
@@ -39,6 +40,23 @@ def plan(db,story,refs,formal,out,safe,origin,dialogue,captions):
         if not value:raise ValueError('Unknown H3 shot candidate: '+shot)
         a=story.get(db,value,out,safe,origin)
         h=a.get('h3_provenance') or {}
+        deriv=a.get('h3_derivative')
+        if deriv:
+            if shot!=EDITORIAL_SHOT or deriv.get('output_sha256')!=a['sha256'] or deriv.get('generation_submitted') is not False:
+                raise ValueError('Unsupported or altered local H3 derivative')
+            parent_row=story.lookup(db,deriv.get('parent_id'))
+            if not parent_row:raise ValueError('Derivative original not found')
+            parent=story.get(db,parent_row,out,safe,origin)
+            h=parent.get('h3_provenance') or {}
+            if (parent.get('sha256'),h.get('raw_sha256'),h.get('prompt_id'),parent.get('source_sha256'))!=(
+                 deriv.get('parent_sha256'),deriv.get('original_raw_sha256'),deriv.get('original_prompt_id'),FORMAL_SHA):
+                raise ValueError('Derivative cannot be traced to the same real initial H3 receipt')
+            if not any(r['id']==deriv.get('source_review') and r['sha']==parent['sha256'] and r['action']=='return'
+                       and r['shot'] in ('',shot) for r in parent['history']):
+                raise ValueError('Original same-SHA return recorded in derivative provenance is missing')
+            if a.get('predecessor',{}).get('id')!=parent.get('id') or a['shots']!=parent['shots']:
+                raise ValueError('Derivative must preserve the exact original shot slots')
+
         if not (a['sha256']==binding['sha256'] and a.get('source_sha256')==FORMAL_SHA and a['category']=='shot'
             and a['purpose']=='production' and a['mime']=='video/mp4' and a.get('scene')==scene
             and h.get('source_profile')==profile and h.get('engine')=='local ComfyUI MiniMax H3' and h.get('prompt_id')):
@@ -51,7 +69,8 @@ def plan(db,story,refs,formal,out,safe,origin,dialogue,captions):
             blockers.append(shot+' has no current exact-content approval')
         slot.update(candidate_id=a['id'],sha256=a['sha256'],raw_sha256=h['raw_sha256'],comfy_prompt_id=h['prompt_id'],
                     approval_id=verdict['id'] if verdict and verdict['action']=='approve' else None,
-                    audio_stream=bool(h.get('raw_decoded',{}).get('audio')))
+                    audio_stream=bool((deriv or {}).get('verified_timing',h.get('raw_decoded',{})).get('audio')))
+        if deriv:slot.update(derived_from_id=deriv['parent_id'],derived_from_sha256=deriv['parent_sha256'],treatment=deriv['treatment'])
         if shot=='S02-03':
             d=next((x for x in a['history'] if x.get('dialogue_status')),None)
             slot['dialogue_verified']=bool(d and d['action']=='approve' and d['sha']==a['sha256']
