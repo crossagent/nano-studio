@@ -85,5 +85,9 @@
   "film_exterior_040.gray_f0": null,
   "film_exterior_040.workpiece": null,
   "film_exterior_040.prompt": null,
-  "film_exterior_040.approval": null
+  "film_exterior_040.approval": null,
+  "local_editorial_exterior_040.media": null,
+  "local_editorial_exterior_040.lossless": null,
+  "local_editorial_exterior_040.receipt": null,
+  "local_editorial_exterior_040.recipe": null
 }

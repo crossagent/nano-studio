@@ -4,7 +4,7 @@ from runtime_config import pin, executable, RUNTIME
 import hashlib,json,math,re,subprocess,uuid,wave
 from pathlib import Path
 from motion_candidates import FFMPEG,FFMPEG_SHA
-from h3_derivative import SHOT as EDITORIAL_SHOT
+from h3_derivative import SHOT as EDITORIAL_SHOT,EXT040
 import film_review as film
 import exterior_h3 as exterior
 
@@ -94,7 +94,8 @@ def plan(db,story,refs,formal,out,safe,origin,dialogue,captions,mix_profile="",p
         h=a.get('h3_provenance') or {}
         deriv=a.get('h3_derivative')
         if deriv:
-            if shot!=EDITORIAL_SHOT or deriv.get('output_sha256')!=a['sha256'] or deriv.get('generation_submitted') is not False:
+            ext_corr=shot=='S01-040' and deriv.get('editorial_profile')==EXT040
+            if ((shot!=EDITORIAL_SHOT and not ext_corr) or deriv.get('output_sha256')!=a['sha256'] or deriv.get('generation_submitted') is not False):
                 raise ValueError('Unsupported or altered local H3 derivative')
             parent_row=story.lookup(db,deriv.get('parent_id'))
             if not parent_row:raise ValueError('Derivative original not found')
@@ -106,6 +107,22 @@ def plan(db,story,refs,formal,out,safe,origin,dialogue,captions,mix_profile="",p
             if not any(r['id']==deriv.get('source_review') and r['sha']==parent['sha256'] and r['action']=='return'
                        and r['shot'] in ('',shot) for r in parent['history']):
                 raise ValueError('Original same-SHA return recorded in derivative provenance is missing')
+            if ext_corr:
+                checked=deriv.get('decoded_picture_comparison') or {}
+                if (h.get('source_profile')!=exterior.PROFILE or delivery_intent!='film-picture-review' or not deriv.get('verified_master_sha256') or
+                    checked.get('lossless',{}).get('outside_local_peak')!=0 or checked.get('proxy',{}).get('frame_count_compared')!=132):
+                    raise ValueError('Exterior editorial can only enter independently reviewed picture assembly with technical master/proxy evidence')
+                root=out(value['output']); path=safe(root/a['relative_path'],root,True)
+                expected=path.parent/'verified-lossless-master.mkv'
+                actual=safe(root/deriv.get('master_relative_path',''),root,True)
+                if actual!=expected:
+                    raise ValueError('Exterior editorial master is not its independent preserved snapshot')
+                with actual.open('rb') as f:master_sha=hashlib.file_digest(f,'sha256').hexdigest()
+                if master_sha!=deriv['verified_master_sha256']:raise ValueError('Exterior verified master bytes changed')
+                srcroot=out(parent_row['output'])
+                original=safe(srcroot/parent['relative_path'],srcroot,True)
+                with safe(original.parent/'manifest.json',srcroot,True).open('rb') as f:original_receipt=hashlib.file_digest(f,'sha256').hexdigest()
+                if original_receipt!=deriv.get('source_registration_sha256'):raise ValueError('Original registration receipt changed')
             if a.get('predecessor',{}).get('id')!=parent.get('id') or a['shots']!=parent['shots']:
                 raise ValueError('Derivative must preserve the exact original shot slots')
 

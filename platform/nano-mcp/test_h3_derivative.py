@@ -55,3 +55,27 @@ class EditorialPlan(unittest.TestCase):
    original['history'].clear()
    with self.assertRaisesRegex(ValueError,'Original same-SHA return'):reel.plan(*args)
 if __name__=='__main__':unittest.main()
+class ExteriorFlashTransport(unittest.TestCase):
+ def test_full_raster_and_window_guards(self):
+  from pathlib import Path
+  from subprocess import CompletedProcess
+  from unittest.mock import patch
+  import h3_derivative as d
+  def metrics(values):
+   return ''.join('frame:'+str(i)+' pts:'+str(i)+' pts_time:'+str(i/24)+'\n'+''.join(
+     'lavfi.signalstats.'+k+'='+str(v)+'\n' for k,v in zip(('YAVG','UAVG','VAVG','YMAX','UMAX','VMAX'),frame))
+     for i,frame in enumerate(values))
+  same=(0,0,0,0,0,0); changed=(.7,0,0,89,0,0)
+  good=[same,changed,changed,same]
+  with patch.object(d.subprocess,'run',return_value=CompletedProcess([],0,metrics(good),'')):
+   self.assertEqual(d.pixel_bounds('old.mp4','master.mkv',4,1,3,lambda p,*_:p,lambda _:'',True)['outside_local_peak'],0)
+  bad=good.copy();bad[0]=(0,0,0,1,0,0)
+  with patch.object(d.subprocess,'run',return_value=CompletedProcess([],0,metrics(bad),'')):
+   with self.assertRaisesRegex(ValueError,'beyond'):d.pixel_bounds('old.mp4','master.mkv',4,1,3,lambda p,*_:p,lambda _:'',True)
+  with patch.object(d.subprocess,'run',return_value=CompletedProcess([],0,metrics([(2.1,0,0,10,0,0)]*4),'')):
+   with self.assertRaisesRegex(ValueError,'re-encoding'):d.pixel_bounds('master.mkv','proxy.mp4',4,1,3,lambda p,*_:p,lambda _:'')
+  trace='Video: ffv1\n'+''.join(f'n:{i} pts:{i} pts_time:{round(i/24,3)} s:608x256\n' for i in range(132))
+  with patch.object(d.subprocess,'run',return_value=CompletedProcess([],0,'',trace)):
+   self.assertEqual(d.master_timing('master.mkv',132,lambda p,*_:p,lambda _:'')['frames'],132)
+  with patch.object(d.subprocess,'run',return_value=CompletedProcess([],0,'',trace.replace('pts_time:0.125 ','pts_time:0.2 '))):
+   with self.assertRaisesRegex(ValueError,'24 fps'):d.master_timing('master.mkv',132,lambda p,*_:p,lambda _:'')

@@ -537,17 +537,17 @@ def nano_artifact_edit(operation:Literal["plan","save_requirement","snapshot_req
                        predecessor_sha256:str="",upstream_id:str="",upstream_sha256:str="",prompt:str="",purpose:Literal["production","test-only"]="production",source_key:str="",media_sha256:str="",shot_id:str="S01-030",reel_shots:list[dict[str,str]]|None=None,dialogue_status:Literal["approved-original-dialogue","approved-temp-dub","dialogue-unverified-cut"]="dialogue-unverified-cut",caption_cue:dict|None=None,delivery_intent:Literal["review-draft","film-picture-review"]="review-draft",handoff_token:str="",expected_source_id:str="",expected_source_sha256:str="",expected_handoff_sha256:str="") -> dict:
     """Create immutable outline, text storyboard, or PNG board candidates with create_candidate. 产物编辑：工作流计划、要求记录、隔离真实写入诊断与回执。正式 H3 与剪辑仅支持已配置、受保护的流程，且不产生假媒体。"""
     if operation in {"plan_h3_derivative","register_h3_derivative"}:
-        if category!="shot" or shot_id!=derivative.SHOT or source_key!=derivative.PROFILE or purpose!="production":
+        if category!="shot" or shot_id!=derivative.edit_scope(source_key)[0] or source_key not in (derivative.PROFILE,derivative.EXT040) or purpose!="production":
             raise ValueError("Use the exact machine-bound editorial profile and shot")
         with connect() as db:
             g=h3.adapter(ensure_safe,digest)
             if operation=="plan_h3_derivative":
-                return derivative.design(db,story,g,artifact_id,media_sha256,approved_output,ensure_safe,digest,ORIGIN,formal_written())[0]
+                return derivative.design(db,story,g,artifact_id,media_sha256,approved_output,ensure_safe,digest,ORIGIN,formal_written(),source_key)[0]
             if not confirmed:raise ValueError("Explicit confirmation is required to register this existing verified local edit")
             if not RUN_LOCK.acquire(blocking=False):raise ValueError("A local Nano job is already active")
             try:
                 settings=get_settings(db);approved_output(settings["output"],write=True)
-                return derivative.register(g,db,story,settings,artifact_id,media_sha256,approved_output,ensure_safe,digest,ORIGIN,formal_written(),now,h3.decoded)
+                return derivative.register(g,db,story,settings,artifact_id,media_sha256,approved_output,ensure_safe,digest,ORIGIN,formal_written(),now,h3.decoded,source_key)
             finally:RUN_LOCK.release()
     if operation in {"inspect_clip_handoff","register_production_workpiece","export_clip_handoff"}:
         if category!="shot" or purpose!="production":
