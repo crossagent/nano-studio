@@ -6,6 +6,12 @@ from pathlib import Path
 
 PROFILE='local-editorial'
 EXT040='local-editorial-exterior-040'
+EXT020='local-editorial-exterior-020'
+EXTERIOR_WINDOWS={
+    EXT040:('S01-040',132,300,432,61,77),
+    EXT020:('S01-020',84,144,228,9,18),
+}
+EDITORIAL_PROFILES=(PROFILE,*EXTERIOR_WINDOWS)
 SHOT=slug('local_editorial_shot','unconfigured-shot')
 FRAMES=binding('local_editorial_frames',0)
 IN_FRAME=binding('local_editorial_scene_in',0)
@@ -25,9 +31,10 @@ PATHS={
 def edit_scope(profile):
     if profile==PROFILE:
         return SHOT,FRAMES,IN_FRAME,OUT_FRAME,EDIT_START,EDIT_STOP,ACCENT_IN,ACCENT_OUT,SOURCE_PROFILE,ROOT,PATHS,'local_editorial'
-    if profile!=EXT040:raise ValueError('Unknown editorial scope')
-    prefix='local_editorial_exterior_040'
-    return ('S01-040',132,300,432,binding(prefix+'_edit_in',0),binding(prefix+'_edit_out',0),
+    if profile not in EXTERIOR_WINDOWS:raise ValueError('Unknown editorial scope')
+    shot,n,first,last,_,_=EXTERIOR_WINDOWS[profile]
+    prefix='local_editorial_exterior_'+shot[-3:]
+    return (shot,n,first,last,binding(prefix+'_edit_in',0),binding(prefix+'_edit_out',0),
             None,None,'film-exterior-locked-revision',relative(prefix+'_root','local/unconfigured/exterior-editorial'),
             {k:relative(prefix+'_'+k,opt) for k,opt in {'media':'review.mp4','receipt':'receipt.json','recipe':'method.txt','lossless':'verified-master.mkv'}.items()},prefix)
 
@@ -93,7 +100,7 @@ def design(db,story,g,source_id,sha,out,safe,digest,origin,doc,profile=PROFILE):
     row=story.lookup(db,source_id)
     if not row:raise ValueError('Unknown original H3 source')
     a=story.get(db,row,out,safe,origin);h=a.get('h3_provenance') or {};s=a.get('shots') or []
-    if not (0<FRAMES<=158 and OUT_FRAME-IN_FRAME==FRAMES and 0<EDIT_START<EDIT_STOP<FRAMES and ((profile==EXT040 and (EDIT_START,EDIT_STOP)==(61,77)) or (profile==PROFILE and EDIT_START<=ACCENT_IN<=ACCENT_OUT<EDIT_STOP))):
+    if not (0<FRAMES<=158 and OUT_FRAME-IN_FRAME==FRAMES and 0<EDIT_START<EDIT_STOP<FRAMES and ((profile in EXTERIOR_WINDOWS and (EDIT_START,EDIT_STOP)==EXTERIOR_WINDOWS[profile][4:]) or (profile==PROFILE and EDIT_START<=ACCENT_IN<=ACCENT_OUT<EDIT_STOP))):
         raise ValueError('No exact approved machine-local editorial scope')
     if not doc.get('sha256') or (a['category'],a['purpose'],a['mime'],a['sha256'],a['source_sha256'],h.get('source_profile'),h.get('engine'))!=(
         'shot','production','video/mp4',sha,doc['sha256'],SOURCE_PROFILE,'local ComfyUI MiniMax H3'):
@@ -124,11 +131,11 @@ def design(db,story,g,source_id,sha,out,safe,digest,origin,doc,profile=PROFILE):
         raise ValueError('Local editorial receipt does not attest the approved source relationship and exact new bytes')
     changed=reviewed.get('changed_luminosity',[])
     frames=[t.get('frame') for t in changed if isinstance(t,dict)]
-    if profile==EXT040:
+    if profile in EXTERIOR_WINDOWS:
         if ((reviewed.get('source_prompt_id'),reviewed.get('editorial_method'),reviewed.get('affected_local_frames'),
              reviewed.get('lossless_master_sha256'),reviewed.get('proxy_audio'))!=
             (actual_prompt,'localized-flash-correction',[EDIT_START,EDIT_STOP],seal['lossless'],'silent')):
-            raise ValueError('Exact A5 H3 run and declared local flash window are required')
+            raise ValueError('Exact exterior revision H3 run and declared local flash window are required')
         candidate_id=uuid.uuid5(uuid.NAMESPACE_URL,'nano-h3:'+SHOT+':'+actual_prompt+':'+h['raw_sha256']).hex
         root=out(row['output'])
         final=safe(root/a['relative_path'],root,True)
@@ -165,7 +172,7 @@ def design(db,story,g,source_id,sha,out,safe,digest,origin,doc,profile=PROFILE):
               affected_local_frames=[EDIT_START,EDIT_STOP],duration=FRAMES/24,frames=FRAMES,scene_in_frame=IN_FRAME,scene_out_frame_exclusive=OUT_FRAME,
               treatment='Localized recovery/correction from existing H3 images and original-audio retiming; no new inference',
               assessment='Technical lineage only; independent picture/sound review still required',generation_submitted=False)
-    if profile==EXT040:
+    if profile in EXTERIOR_WINDOWS:
         plan['treatment']='Localized correction of excessive lightning using verified real H3 images; no new H3 inference or automatic film approval'
         plan['source_registration_sha256']=digest(registration)
         plan['verified_master_sha256']=seal['lossless']
@@ -173,8 +180,8 @@ def design(db,story,g,source_id,sha,out,safe,digest,origin,doc,profile=PROFILE):
     src=safe(out(row['output'])/a['relative_path'],out(row['output']),True)
     return plan,a,src,actual['media']
 
-def local_master(g,safe,digest):
-    _,_,_,_,_,_,_,_,_,root,paths,prefix=edit_scope(EXT040)
+def local_master(g,safe,digest,profile):
+    _,_,_,_,_,_,_,_,_,root,paths,prefix=edit_scope(profile)
     d=safe(g.ROOT/root,g.ROOT);m=safe(d/paths['lossless'],d,True)
     if digest(m)!=pin(prefix+'.lossless'):raise ValueError('Lossless master changed after inspection')
     return m
@@ -190,9 +197,9 @@ def register(g,db,story,settings,source_id,sha,out,safe,digest,origin,doc,now,de
         raise ValueError('Local ComfyUI must be idle before bounded technical decode')
     source_check=decode(source,FRAMES,safe,digest)
     measured=decode(media,FRAMES,safe,digest,require_unique=True)
-    if profile==EXT040:
+    if profile in EXTERIOR_WINDOWS:
         if measured.get('audio'):raise ValueError('Expected explicitly silent editorial proxy')
-        master=local_master(g,safe,digest)
+        master=local_master(g,safe,digest,profile)
         exact=master_timing(master,FRAMES,safe,digest)
         original_timing=master_timing(source,FRAMES,safe,digest,'h264',False)
         proxy_timing=master_timing(media,FRAMES,safe,digest,'h264')
@@ -217,9 +224,9 @@ def register(g,db,story,settings,source_id,sha,out,safe,digest,origin,doc,now,de
     with media.open('rb') as r,path.open('xb') as w:shutil.copyfileobj(r,w)
     checksum=digest(path)
     if checksum!=plan['output_sha256']:raise ValueError('Copied editorial bytes changed')
-    provenance={**plan,'verified_timing':measured,('decoded_picture_comparison' if profile==EXT040 else 'gray_comparison'):comparison}
-    if profile==EXT040:
-        source_master=local_master(g,safe,digest)
+    provenance={**plan,'verified_timing':measured,('decoded_picture_comparison' if profile in EXTERIOR_WINDOWS else 'gray_comparison'):comparison}
+    if profile in EXTERIOR_WINDOWS:
+        source_master=local_master(g,safe,digest,profile)
         master=path.parent/'verified-lossless-master.mkv'
         with source_master.open('rb') as a,master.open('xb') as b:shutil.copyfileobj(a,b)
         if digest(master)!=plan['verified_master_sha256']:raise ValueError('Verified lossless master changed during snapshot')

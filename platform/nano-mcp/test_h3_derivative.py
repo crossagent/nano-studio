@@ -72,6 +72,20 @@ class ExteriorFlashTransport(unittest.TestCase):
   with self.assertRaisesRegex(ValueError,'re-encoding'):d.raster_metrics(corrupt,*a,False,w,h)
   corrupt=bytearray(size*n);corrupt[w*h]=65
   with self.assertRaisesRegex(ValueError,'re-encoding'):d.raster_metrics(corrupt,*a,False,w,h)
+ def test_bound_exterior_profiles_and_old_lane_are_not_interchangeable(self):
+  correct={'local_editorial_exterior_020_edit_in':9,'local_editorial_exterior_020_edit_out':18}
+  with patch.object(d,'binding',side_effect=lambda k,z: correct.get(k,z)):
+   self.assertEqual(d.edit_scope(d.EXT020)[:6],('S01-020',84,144,228,9,18))
+   self.assertEqual(d.edit_scope(d.EXT040)[:6],('S01-040',132,300,432,0,0))
+  original=Fixture()
+  source=original.map['candidate-1']
+  arg=(None,original,object(),source['id'],source['sha256'],None,None,None,None,{'sha256':'a'*64},d.EXT020)
+  for edit in ((8,18),(9,19),(61,77)):
+   with patch.object(d,'binding',side_effect=lambda k,z:edit[0] if k.endswith('_edit_in') else edit[1] if k.endswith('_edit_out') else z):
+    with self.assertRaisesRegex(ValueError,'machine-local editorial scope'):d.design(*arg)
+  with patch.object(d,'binding',side_effect=lambda k,z:correct.get(k,z)):
+   with self.assertRaisesRegex(ValueError,'exact original generated H3'):d.design(*arg)
+  self.assertNotEqual(d.edit_scope(d.PROFILE)[-1],d.edit_scope(d.EXT020)[-1])
  def test_timing_and_actual_frame_sar(self):
   from subprocess import CompletedProcess
   trace='Video: ffv1\n'+''.join(f'n:{i} pts:{i} pts_time:{round(i/24,3)} sar:1/1 s:608x256\n' for i in range(132))

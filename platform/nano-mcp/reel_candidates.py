@@ -4,7 +4,7 @@ from runtime_config import pin, executable, RUNTIME
 import hashlib,json,math,re,subprocess,uuid,wave
 from pathlib import Path
 from motion_candidates import FFMPEG,FFMPEG_SHA
-from h3_derivative import SHOT as EDITORIAL_SHOT,EXT040
+from h3_derivative import SHOT as EDITORIAL_SHOT,EXTERIOR_WINDOWS,PROFILE as LEGACY_EDITORIAL
 import film_review as film
 import exterior_h3 as exterior
 
@@ -94,8 +94,11 @@ def plan(db,story,refs,formal,out,safe,origin,dialogue,captions,mix_profile="",p
         h=a.get('h3_provenance') or {}
         deriv=a.get('h3_derivative')
         if deriv:
-            ext_corr=shot=='S01-040' and deriv.get('editorial_profile')==EXT040
-            if ((shot!=EDITORIAL_SHOT and not ext_corr) or deriv.get('output_sha256')!=a['sha256'] or deriv.get('generation_submitted') is not False):
+            editorial_profile=deriv.get('editorial_profile')
+            scope=EXTERIOR_WINDOWS.get(editorial_profile,())
+            ext_corr=bool(scope and shot==scope[0])
+            legacy_corr=shot==EDITORIAL_SHOT and editorial_profile in (None,LEGACY_EDITORIAL)
+            if ((not legacy_corr and not ext_corr) or deriv.get('output_sha256')!=a['sha256'] or deriv.get('generation_submitted') is not False):
                 raise ValueError('Unsupported or altered local H3 derivative')
             parent_row=story.lookup(db,deriv.get('parent_id'))
             if not parent_row:raise ValueError('Derivative original not found')
@@ -110,7 +113,8 @@ def plan(db,story,refs,formal,out,safe,origin,dialogue,captions,mix_profile="",p
             if ext_corr:
                 checked=deriv.get('decoded_picture_comparison') or {}
                 if (h.get('source_profile')!=exterior.PROFILE or delivery_intent!='film-picture-review' or not deriv.get('verified_master_sha256') or
-                    checked.get('lossless',{}).get('outside_local_peak')!=0 or checked.get('proxy',{}).get('frame_count_compared')!=132):
+                    checked.get('lossless',{}).get('outside_local_peak')!=0 or checked.get('proxy',{}).get('frame_count_compared')!=n or
+                    deriv.get('affected_local_frames')!=list(scope[4:])):
                     raise ValueError('Exterior editorial can only enter independently reviewed picture assembly with technical master/proxy evidence')
                 root=out(value['output']); path=safe(root/a['relative_path'],root,True)
                 expected=path.parent/'verified-lossless-master.mkv'
