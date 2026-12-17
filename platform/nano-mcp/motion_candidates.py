@@ -91,4 +91,4 @@ def position(subject,shot,time):
     f=math.floor(time*24+1e-8)
     current=next((s for s in subject['shots'] if s['clip_in_frame']<=f<s['clip_out_frame_exclusive']),None)
     if not current or (shot and current['id']!=shot):raise ValueError("Review time belongs to a different shot")
-    return {"clip_seconds":time,"clip_frame":f,"scene_frame":current['in_frame']+f-current['clip_in_frame'],"at_shot":current['id']}
+    return {"clip_seconds":time,"clip_frame":f,"scene_frame":current['in_frame']+f-current['clip_in_frame'],"at_shot":current['id'],"scene":current.get('scene') or subject.get('scene')}

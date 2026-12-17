@@ -200,7 +200,7 @@ def nano_state(include_test_only=False) -> dict:
         return {"settings":get_settings(db),"written_storyboard":formal_written(),"story_candidates":[json.loads(r["info"]) for r in db.execute("SELECT info FROM story_candidate WHERE (? OR json_extract(info, '$.purpose') != 'test-only') ORDER BY rowid DESC LIMIT 200",(include_test_only,))],"machine_profile":{"name":"Nano local","file":"machine-profile.json","credentials":"none"},"groups":GROUPS,"categories":CATEGORIES,
                 "choices":{"projects":[str(ROOT)],"outputs":list(map(str,APPROVED_OUTPUTS.values())),
                     "blenders":[str(BLENDER),str(APPROVED_BLENDER)] if BLENDER!=APPROVED_BLENDER else [str(BLENDER)],"comfy":list(APPROVED_COMFY)},
-                "media":[media_obj(x) for x in db.execute("SELECT * FROM media WHERE id NOT IN (SELECT id FROM story_candidate) ORDER BY rowid")],
+                "media":[media_obj(x) for x in db.execute("SELECT * FROM media WHERE id NOT IN (SELECT id FROM story_candidate) AND mime<>'application/x-subrip' ORDER BY rowid")],
                 "drafts":[{"category":x["category"],"flow":x["flow"],"values":json.loads(x["values_json"])}
                           for x in db.execute("SELECT * FROM draft")],
                 "versions":[{**dict(x),"values":json.loads(x["values_json"])} for x in db.execute("SELECT * FROM version ORDER BY rowid DESC LIMIT 400")],
@@ -353,7 +353,7 @@ def nano_artifact_manage(operation:Literal["browse","detail","review","use","reg
                     if a["mime"]=="video/mp4":pos=motion.position(a,shot_id,time_seconds)
                     elif time_seconds!=0:raise ValueError("Story reviews are scoped to the whole artifact or shot; time_seconds must be 0")
                     if dialogue_review:
-                        if a["category"]!="shot" or a["scene"]!="act01/scene02" or shot_id!="S02-03" or pos is None:
+                        if a["category"]!="shot" or a["scene"]!="act01/scene02" or a.get("h3_provenance",{}).get("source_profile")!="cockpit-sync-r03" or shot_id!="S02-03" or pos is None:
                             raise ValueError("Dialogue review is only for the exact generated S02-03 cockpit shot")
                         if dialogue_review=="approved-original-dialogue" and (review!="approve" or not a.get("h3_provenance",{}).get("raw_decoded",{}).get("audio")):
                             raise ValueError("Do not approve dialogue if audio stream or content approval is missing")

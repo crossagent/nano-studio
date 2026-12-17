@@ -63,8 +63,8 @@ function material(m){
 let storyScope='production', storySelection='', storyCompare='', storyDetail=null, storyOther=null;
 let h3Shot='S01-030',h3Report=null,h3Profile='director-motion-v03';
 let storyShot='';
-const storyKinds=['outline','text_board','board','previs','shot'];
-const storyLabels={outline:'故事大纲',text_board:'文字分镜',board:'分镜图',previs:'动态预演',shot:'H3 镜头视频',pending:'待审核',approve:'审核通过',return:'退回'};
+const storyKinds=['outline','text_board','board','previs','shot','edit'];
+const storyLabels={outline:'故事大纲',text_board:'文字分镜',board:'分镜图',previs:'动态预演',shot:'H3 镜头视频',edit:'合片审查',pending:'待审核',approve:'审核通过',return:'退回'};
 function storyChange(){storySelection=storyCompare=storyShot='';storyDetail=storyOther=null}
 function storyPanel(category){
  const list=(data.story_candidates||[]).filter(x=>x.category===category&&x.purpose===storyScope&&(category!=='shot'||(x.h3_provenance?.source_profile||'r6-original')===h3Profile));
@@ -79,7 +79,18 @@ function storyPanel(category){
  const comparison=chosen&&b&&a.mime!=='video/mp4'?'<div class=pair><article><h3>'+e(chosen.id)+' · 当前</h3><p>'+e(chosen.picture||'本候选为图像，请看上方实图')+'</p><p>'+e(chosen.sound||'')+'</p><p>'+e(chosen.cut||'')+'</p></article><article><h3>'+e(chosen.id)+' · 对照</h3><pre style="white-space:pre-wrap">'+e(sourceRow?.raw_markdown||[sourceRow?.picture,sourceRow?.sound,sourceRow?.cut].filter(Boolean).join('\n')||'此形式无逐镜文本；以实图为准')+'</pre></article></div>':'';
 
  const pin=x=>x?'<code>'+e(x.id.slice(0,12))+' · SHA '+e(x.sha256.slice(0,12))+'</code>':'无可用基线';
- const clipControls=a?.mime==='video/mp4'?(a.h3_provenance?'<p>本机 MiniMax H3 候选 · '+e(a.duration)+' 秒 · '+e(a.shots[0].frames)+' 帧 @ 24 fps · 待审不等于采用。</p><details><summary>生成来源／凭据</summary><p>ComfyUI '+e(a.h3_provenance.prompt_id)+' · 原始输出 SHA '+e(a.h3_provenance.raw_sha256)+' · 按正式镜表剪尾 '+e(a.h3_provenance.tail_trim_frames)+' 帧。</p><p>白模 SHA '+e(a.h3_provenance.white_model_sha256)+' · 首帧 SHA '+e(a.h3_provenance.first_frame_sha256)+'</p></details>':'<p>本合片 8.5 秒 / 204 帧 @ 24 fps、含临时声音，非成片。暂无同区间的旧合片；选单镜可展开对应 R6 白模参考。</p>')+'<div class=row>'+a.shots.map(t=>btn('motion-jump:'+t.id,t.id+' · 合片 '+(t.clip_in_frame/24).toFixed(2)+' 秒')).join('')+'</div><p data-clip-readout aria-live=off></p>':'';
+ const hz=clipFPS(a);
+ const mediaFrames=a?.frame_count??a?.shots?.reduce((sum,t)=>sum+Number(t.frames??0),0);
+ const cap=a?.captions;
+ const hasCap=!!(cap?.url&&permittedMedia(cap.url));
+ const counts=a?e(Number(Number(a.duration).toFixed(3)))+' 秒 · '+e(mediaFrames)+' 帧 @ '+e(hz)+' fps':'';
+ const sourceRows=a?.category==='edit'?'<details><summary>逐镜来源与通过回执</summary>'+a.shots.map(t=>'<p>'+e(t.scene)+' · '+e(t.id)+' · 合片 ['+e(t.clip_in_frame)+', '+e(t.clip_out_frame_exclusive)+') · SHA '+e(t.sha256)+' · Comfy '+e(t.comfy_prompt_id)+' · 审核 '+e(t.approval_id)+(t.candidate_id?' '+btn('reel-source:'+t.candidate_id,'查看来源镜头'):'')+'</p>').join('')+'</details>':'';
+ const captionInfo=hasCap?'<p>有已核对白的 SRT 侧车和可用字幕 · SHA '+e(cap.sha256)+'</p><p>'+btn('caption-download','打开 SRT 字幕文件')+'</p>':(a?.captions_error?'<p class=warn>字幕文件缺失或校验不符，不显示旧字幕。</p>':'<p>没有已核字幕文件。</p>');
+ const mediaInfo=a?.h3_provenance?'<p>本机 MiniMax H3 候选 · '+counts+' · 待审不等于采用。</p><details><summary>生成来源／凭据</summary><p>ComfyUI '+e(a.h3_provenance.prompt_id)+' · 原始输出 SHA '+e(a.h3_provenance.raw_sha256)+' · 按正式镜表剪尾 '+e(a.h3_provenance.tail_trim_frames)+' 帧。</p></details>':
+   a?.category==='edit'?'<p><strong>跨场剪辑 · '+counts+'</strong> · '+(a.dialogue_status==='approved-original-dialogue'?'驾驶舱原对白已独立听审，整段剪辑仍待验。':'画面编辑候选，驾驶舱对白尚未核验；不是最终成片。')+'</p>'+captionInfo+sourceRows:
+   '<p>动态预演 · '+counts+' · 非成片。</p>';
+ const clipControls=a?.mime==='video/mp4'?mediaInfo+'<div class=row>'+a.shots.map(t=>btn('motion-jump:'+t.id,(t.scene?t.scene+' · ':'')+t.id+' · '+(t.clip_in_frame/hz).toFixed(2)+' 秒')).join('')+'</div><p data-clip-readout aria-live=off></p>':'';
+
  const block=x=>!x?'':('<article><h3>'+e(x.title)+'</h3><small>版本 '+x.revision+' · '+pin(x)+'</small>'+
   (x.url?mediaTag(x):'<pre style="white-space:pre-wrap;max-height:26rem;overflow:auto">'+e(x.markdown)+'</pre>')+
   (x.category!=='outline'?'<details><summary>按正式镜表核对</summary>'+x.shots.map(s=>'<p><b>'+e(s.id)+'</b> ['+s.in_frame+', '+s.out_frame_exclusive+') 帧 · '+s.frames+' 帧'+(s.picture?'<br>画面：'+e(s.picture)+'<br>声音：'+e(s.sound)+'<br>转场：'+e(s.cut):'')+'</p>').join('')+'</details>':'')+'</article>');
@@ -89,7 +100,7 @@ function storyPanel(category){
    (h3Report.plan.profile&&!h3Report.plan.gray_source_pins?'<p>新版中性灰模尚未锁定。不会回退使用旧白模。</p>':'')+(h3Report.plan.blocked?'<p>'+e(h3Report.plan.blocked)+'</p>':'')+
    (h3Report.plan.missing?.length?'<p>待补：'+h3Report.plan.missing.map(e).join('、')+'</p>':'')+
    ((h3Report.live.execution_gates||[]).length?'<p>'+h3Report.live.execution_gates.map(e).join('；')+'</p>':'')+'<small>这次检查不提交、不生成，不代表采用。</small>':'<p>可查看正式白模与首帧、提交和收集状态。这里不会生成视频。</p>')+'</section>':'';
- return h3Panel+'<section><h2>第一幕第一场 · '+storyLabels[category]+'产物候选</h2><p>故事大纲讲什么。文字分镜写怎么拍、听、接。分镜图看画面怎么摆。候选由两域 MCP 工具提交；网页内不改稿。</p>'+
+ return h3Panel+'<section><h2>'+(category==='edit'?'跨场 · ':'')+storyLabels[category]+'产物候选</h2><p>故事大纲讲什么。文字分镜写怎么拍、听、接。分镜图看画面怎么摆。候选由两域 MCP 工具提交；网页内不改稿。</p>'+
  '<div class=row>'+btn('story-scope:production','制作候选',storyScope==='production')+btn('story-scope:test-only','独立验收夹具',storyScope==='test-only')+'</div>'+
  (list.length?'<label>产物版本 <select id=story-select>'+opt([['','选择一个产物'],...list.map(x=>[x.id,x.title+' · r'+x.revision])],a?.id||'')+'</select></label>':'<p>此范围尚无候选产物。</p>')+
  (a?'<p><strong>'+e(storyLabels[a.status])+'</strong> · 未采用，未写正式资产</p><p>正式镜表 v001 · SHA '+e(a.source_sha256.slice(0,12))+' · 24fps</p><p>修订基线：'+pin(a.predecessor)+'；上游产物：'+pin(a.upstream)+(a.upstream?' '+btn('story-upstream:'+a.upstream.id,'查看上游'):'')+'</p>'+
@@ -98,8 +109,9 @@ function storyPanel(category){
   (a.prompt?'<details><summary>保留的制作提示（不是产物）</summary><pre style="white-space:pre-wrap">'+e(a.prompt)+'</pre></details>':'')+
   ((a.h3_provenance?.source_profile==='cockpit-sync-r03')?'<label>驾驶舱对白听审 <select id=story-dialogue>'+opt([['','只审画面，不判对白'],['unverified','对白尚未核对'],['absent','缺原对白或无法听清'],['approved-original-dialogue','已实际听审原对白和口型']],'')+'</select></label><p>对白判断须锁定 S02-03 当前真实声轨；临时参考或只有音轨并不等于通过。</p>':'')+
   '<p>审核精确绑定本版本 SHA；可审整件或单镜。单镜审核不改变整件状态。</p><label>审核范围 <select id=story-shot>'+opt([['','整件'],...a.shots.map(s=>[s.id,s.id])],storyShot)+'</select></label><label>审核意见 <textarea id=story-note maxlength=2000 rows=2></textarea></label><div class=row>'+btn('story-review:return','退回')+btn('story-review:approve','审核通过')+'</div>'+
-  '<div>'+a.history.map(h=>'<p>'+e(storyLabels[h.action])+' · '+e(h.shot||'整件')+' · SHA '+e(h.sha.slice(0,12))+' · '+e(h.stamp)+(h.clip_frame!=null?' · 合片 '+Number(h.clip_seconds).toFixed(3)+' 秒 / f'+e(h.clip_frame)+' → 场次 f'+e(h.scene_frame)+' · '+e(h.at_shot):'')+'：'+e(h.note)+'</p>').join('')+'</div>':'')+'</section>';
+  '<div>'+a.history.map(h=>'<p>'+e(storyLabels[h.action])+' · '+e(h.shot||'整件')+' · SHA '+e(h.sha.slice(0,12))+' · '+e(h.stamp)+(h.scene?' · '+e(h.scene):'')+(h.clip_frame!=null?' · 合片 '+Number(h.clip_seconds).toFixed(3)+' 秒 / f'+e(h.clip_frame)+' → 场次 f'+e(h.scene_frame)+' · '+e(h.at_shot):'')+'：'+e(h.note)+'</p>').join('')+'</div>':'')+'</section>';
 }
+const clipFPS=a=>Number(a?.fps?.numerator??24)/Number(a?.fps?.denominator??1);
 const clipPlayer=()=>storyDetail?.mime==='video/mp4'?main.querySelector('video[data-review-id="'+storyDetail.id+'"]'):null;
 function restoreClip(player,seconds){
  if(!player||!Number.isFinite(seconds))return;
@@ -110,11 +122,20 @@ function clipReadout(){
  const player=clipPlayer(), out=main.querySelector('[data-clip-readout]');
  if(!player||!out)return;
  const update=()=>{
-  const f=Math.floor(player.currentTime*24+1e-8);
+  const f=Math.floor(player.currentTime*clipFPS(storyDetail)+1e-8);
   const shot=storyDetail?.shots.find(x=>x.clip_in_frame<=f&&f<x.clip_out_frame_exclusive);
-  out.textContent=player.currentTime.toFixed(3)+' 秒 · 合片 f'+f+(shot?' · '+shot.id+' · 场次 f'+(shot.in_frame+f-shot.clip_in_frame):' · 合片到尾');
+  out.textContent=player.currentTime.toFixed(3)+' 秒 · 合片 f'+f+(shot?' · '+(shot.scene?shot.scene+' · ':'')+shot.id+' · 场次 f'+(shot.in_frame+f-shot.clip_in_frame):' · 合片到尾');
  };
  player.addEventListener('timeupdate',update);player.addEventListener('seeking',update);update();
+ const c=storyDetail.captions;
+ if(c?.url&&permittedMedia(c.url)&&c.cue&&typeof VTTCue==='function'&&player.addTextTrack){
+  const hz=clipFPS(storyDetail),cue=c.cue;
+  if(Number.isInteger(cue.start_frame)&&Number.isInteger(cue.end_frame)&&cue.start_frame>=0&&cue.end_frame>cue.start_frame&&cue.end_frame<=storyDetail.frame_count){
+   const captions=player.addTextTrack('subtitles','已审核对白','zh');
+   captions.addCue(new VTTCue(cue.start_frame/hz,cue.end_frame/hz,cue.text));captions.mode='showing';
+  }
+ }
+
 }
 async function storyLoad(key){return (await tool('nano_artifact_manage',{operation:'detail',artifact_id:key})).artifact}
 async function storyChoose(key,compare){
@@ -281,7 +302,7 @@ main.onchange=ev=>{
  if(id==='story-shot'){
   storyShot=value;const memo=$('#story-note')?.value||'', previous=clipPlayer()?.currentTime;
   const shot=storyDetail?.shots.find(x=>x.id===value);
-  render();restoreClip(clipPlayer(),shot?.clip_in_frame!=null?shot.clip_in_frame/24:previous);
+  render();restoreClip(clipPlayer(),shot?.clip_in_frame!=null?shot.clip_in_frame/clipFPS(storyDetail):previous);
   if($('#story-note'))$('#story-note').value=memo;$('#story-shot')?.focus();return
  }
  if(id==='h3-profile'){h3Profile=value;h3Shot=value==='cockpit-sync-r03'?'S02-03':'S01-030';h3Report=null;storyChange();render();$('#h3-profile')?.focus();return}
@@ -315,10 +336,25 @@ main.onclick=async ev=>{
   }catch(err){last=err.message;render()}
   return
  }
+ if(action==='caption-download'){
+  const target=storyDetail?.captions?.url;
+  if(target&&permittedMedia(target)){try{await call('ui/open-link',{url:target})}catch(err){last=err.message;render()}}
+  return;
+ }
+ if(action==='reel-source'){
+  try{
+   const target=await storyLoad(arg);
+   if(target.category!=='shot'||!target.h3_provenance)throw Error('不是已锁定的镜头源。');
+   h3Profile=target.h3_provenance.source_profile;h3Shot=target.shots[0].id;h3Report=null;part='shot';
+   if(target.purpose!==storyScope){storyScope=target.purpose;data=await tool('nano_state')}
+   storyChange();await storyChoose(arg,false);
+  }catch(err){last=err.message;render()}
+  return;
+ }
  if(action==='motion-jump'){
   const shot=storyDetail?.shots.find(x=>x.id===arg), memo=$('#story-note')?.value||'';
   if(shot?.clip_in_frame==null)return;
-  storyShot=arg;render();restoreClip(clipPlayer(),shot.clip_in_frame/24);
+  storyShot=arg;render();restoreClip(clipPlayer(),shot.clip_in_frame/clipFPS(storyDetail));
   if($('#story-note'))$('#story-note').value=memo;
   main.querySelector('[data-a="motion-jump:'+arg+'"]')?.focus();return;
  }

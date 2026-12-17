@@ -60,6 +60,16 @@ def get(db,row,approved,safe,urls,check=True):
         if pos:entry.update(json.loads(pos))
     whole=next((x for x in h if not x['shot']),None)
     a.update(history=h,status=whole['action'] if whole else 'pending',url=urls+'/media/'+a['id'] if a['mime'] in ('image/png','video/mp4') else None)
+    cap=a.get('captions')
+    if cap and check:
+        root=approved(row['output'])
+        try:
+            f=safe(root/cap['relative_path'],root,True)
+            if f.stat().st_size>65536 or hashlib.sha256(f.read_bytes()).hexdigest()!=cap['sha256']:raise ValueError('Caption sidecar hash changed')
+            cap['url']=urls+'/media/'+cap['id']
+        except (OSError,ValueError):
+            a['captions']=None
+            a['captions_error']='Caption sidecar missing or out of date'
     return a
 
 def candidate(db,settings,out,safe,doc,now,category,workflow,title,source_sha256,shot_ids,markdown,shot_text,png_base64,predecessor_id,predecessor_sha256,upstream_id,upstream_sha256,prompt,urls,purpose):
@@ -107,7 +117,7 @@ def candidate(db,settings,out,safe,doc,now,category,workflow,title,source_sha256
     return get(db,lookup(db,key),out,safe,urls)
 
 def review(db,subject,sha,shot,action,note,now,position=None):
-    if sha!=subject['sha256'] or (shot and shot not in SHOTS):raise ValueError("Review SHA or shot scope mismatch")
+    if sha!=subject['sha256'] or (shot and shot not in {entry['id'] for entry in subject['shots']}):raise ValueError("Review SHA or shot scope mismatch")
     if len(note)>2000 or not note.strip():raise ValueError("Review note required (max 2000)")
     key=uuid.uuid4().hex
     db.execute("INSERT INTO story_review VALUES (?,?,?,?,?,?,?)",(key,subject['id'],sha,shot,action,note.strip(),now()))

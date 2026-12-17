@@ -110,13 +110,23 @@ def execute(db,story,refs,formal,out,safe,digest,now,origin,settings,dialogue,ca
     frames=re.findall(r'n:\s*(\d+)\s+pts:\s*-?\d+\s+pts_time:\s*([-\d.]+)',result.stderr)
     if result.returncode or len(frames)!=TOTAL or any(int(i)!=j or abs(float(t)-j/24)>.00012 for j,(i,t) in enumerate(frames)):
         raise ValueError('Composite has incorrect frame count or PTS; candidate not registered')
-    if srt is not None:(target.parent/'cockpit-dialogue.srt').write_text(srt,encoding='utf8')
+    caption=None
+    if srt is not None:
+        sidecar=target.parent/'cockpit-dialogue.srt'
+        with sidecar.open('x',encoding='utf8',newline='\n') as f:f.write(srt)
+        caption=dict(id=uuid.uuid5(uuid.NAMESPACE_URL,'nano-reel-caption:'+key).hex,sha256=digest(sidecar),
+                     relative_path=sidecar.relative_to(output).as_posix(),file_name=sidecar.name,
+                     cue={'start_frame':captions['start_frame'],'end_frame':captions['end_frame'],'text':captions['text'].strip()},
+                     mime='application/x-subrip')
     sha=digest(target)
     item={**p,'id':key,'category':'edit','purpose':'production','title':('22 秒正式镜头合片候选' if dialogue=='approved-original-dialogue' else '22 秒画面剪辑候选 · 对白尚未验收'),
           'scene':'act01/reel01','workflow':0,'revision':1,'official_source':formal['id'],'source_sha256':FORMAL_SHA,
           'predecessor':None,'upstream':None,'prompt':'','mime':'video/mp4','size':target.stat().st_size,'sha256':sha,'relative_path':rel,'dimensions':[608,256],
-          'created_at':now(),'output_config_revision':settings['revision'],'formal_asset_written':False}
+          'created_at':now(),'output_config_revision':settings['revision'],'formal_asset_written':False,'captions':caption}
     (target.parent/'manifest.json').write_text(json.dumps(item,ensure_ascii=False,indent=2),encoding='utf8')
     db.execute('INSERT INTO story_candidate VALUES (?,?,?)',(key,json.dumps(item,ensure_ascii=False),str(output)))
     db.execute('INSERT INTO media VALUES (?,?,?,?,?,?,?,?,?)',(key,item['title'],'edit',rel,str(output),sha,item['size'],'video/mp4','Reel edit from approved H3 shot candidates; not adopted'))
+    if caption is not None:
+        db.execute('INSERT INTO media VALUES (?,?,?,?,?,?,?,?,?)',(caption['id'],'Approved dialogue SRT','edit',caption['relative_path'],str(output),caption['sha256'],
+                    sidecar.stat().st_size,caption['mime'],'Exact original-dialogue-reviewed caption sidecar'))
     return story.get(db,story.lookup(db,key),out,safe,origin)
