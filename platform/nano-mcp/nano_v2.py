@@ -456,8 +456,8 @@ def nano_artifact_edit(operation:Literal["plan","save_requirement","snapshot_req
                        confirmed:bool=False, job_id:str="",frame:int=276,zoom:float=1.12,shift_x:float=0,
                        title:str="",source_sha256:str="",shot_ids:list[str]|None=None,markdown:str="",
                        shot_text:dict[str,dict[str,str]]|None=None,png_base64:str="",predecessor_id:str="",
-                       predecessor_sha256:str="",upstream_id:str="",upstream_sha256:str="",prompt:str="",purpose:Literal["production","test-only"]="production",source_key:str="",media_sha256:str="",shot_id:str="S01-030",reel_shots:list[dict[str,str]]|None=None,dialogue_status:Literal["approved-original-dialogue","dialogue-unverified-cut"]="dialogue-unverified-cut",caption_cue:dict|None=None) -> dict:
-    """Create immutable outline, text storyboard, or PNG board candidates with create_candidate. 产物编辑：工作流计划、要求记录、隔离真实写入诊断与回执。不提供正式 H3/剪辑生成或重做，且不产生假媒体。"""
+                       predecessor_sha256:str="",upstream_id:str="",upstream_sha256:str="",prompt:str="",purpose:Literal["production","test-only"]="production",source_key:str="",media_sha256:str="",shot_id:str="S01-030",reel_shots:list[dict[str,str]]|None=None,dialogue_status:Literal["approved-original-dialogue","approved-temp-dub","dialogue-unverified-cut"]="dialogue-unverified-cut",caption_cue:dict|None=None) -> dict:
+    """Create immutable outline, text storyboard, or PNG board candidates with create_candidate. 产物编辑：工作流计划、要求记录、隔离真实写入诊断与回执。正式 H3 与剪辑仅支持已配置、受保护的流程，且不产生假媒体。"""
     if operation in {"plan_h3_derivative","register_h3_derivative"}:
         if category!="shot" or shot_id!=derivative.SHOT or source_key!=derivative.PROFILE or purpose!="production":
             raise ValueError("Use the exact machine-bound editorial profile and shot")
@@ -473,12 +473,12 @@ def nano_artifact_edit(operation:Literal["plan","save_requirement","snapshot_req
             finally:RUN_LOCK.release()
     if operation in {"plan_reel","execute_reel"}:
         with connect() as db:
-            if operation=="plan_reel":return reel.plan(db,story,reel_shots or [],formal_written(),approved_output,ensure_safe,ORIGIN,dialogue_status,caption_cue)[0]
+            if operation=="plan_reel":return reel.plan(db,story,reel_shots or [],formal_written(),approved_output,ensure_safe,ORIGIN,dialogue_status,caption_cue,source_key,ROOT)[0]
             if not confirmed:raise ValueError("Explicit confirmation required to encode an approved-shot edit")
             if not RUN_LOCK.acquire(blocking=False):raise ValueError("A local Nano job is already active")
             try:
                 approved_output(get_settings(db)["output"],write=True)
-                return reel.execute(db,story,reel_shots or [],formal_written(),approved_output,ensure_safe,digest,now,ORIGIN,get_settings(db),dialogue_status,caption_cue)
+                return reel.execute(db,story,reel_shots or [],formal_written(),approved_output,ensure_safe,digest,now,ORIGIN,get_settings(db),dialogue_status,caption_cue,source_key,ROOT)
             finally:RUN_LOCK.release()
     if source_key==cabin.PROFILE and operation in {"h3_status","h3_prepare","h3_submit","h3_collect"}:
         if shot_id!=cabin.SHOT:raise ValueError("Choose the precise Scene 02 Shot 03")

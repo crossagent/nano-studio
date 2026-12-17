@@ -53,5 +53,9 @@
   "local_editorial_edit_out": null,
   "local_editorial_accent_in": null,
   "local_editorial_accent_out": null,
-  "local_editorial_source_profile": null
+  "local_editorial_source_profile": null,
+  "reel_mix_root": null,
+  "reel_mix_audio": null,
+  "reel_mix_approval": null,
+  "reel_mix_location": null
 }

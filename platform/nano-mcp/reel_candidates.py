@@ -1,7 +1,7 @@
 from runtime_config import binding, relative, slug
 from runtime_config import pin, executable, RUNTIME
 """Strict pilot Reel 01 conformance: 18 s exterior plus 4 s cockpit."""
-import json,math,subprocess,uuid
+import hashlib,json,math,re,subprocess,uuid,wave
 from pathlib import Path
 from motion_candidates import FFMPEG,FFMPEG_SHA
 from h3_derivative import SHOT as EDITORIAL_SHOT
@@ -16,7 +16,50 @@ DECLARED=[
 FORMAL_SHA=pin('cockpit_profile.formal_sha')
 TOTAL=528
 
-def plan(db,story,refs,formal,out,safe,origin,dialogue,captions):
+MIX_PROFILE='local-reviewed-mix'
+MIX_SAMPLES=22*48000
+
+def reviewed_mix(root,safe,refs,formal,dialogue,captions):
+    if not root or not refs or dialogue not in ('approved-original-dialogue','approved-temp-dub') or captions is None:
+        raise ValueError('Reviewed local mix requires bindings, five exact shots and a locked approved dialogue cue')
+    location=binding('reel_mix_location','runtime')
+    if location not in ('runtime','project'):
+        raise ValueError('Mix must be under the private runtime or authorized project root')
+    anchor=RUNTIME if location=='runtime' else root
+    base=safe(anchor/relative('reel_mix_root','reviewed-audio'),anchor)
+    wav=safe(base/relative('reel_mix_audio','mix.wav'),base,True)
+    rec=safe(base/relative('reel_mix_approval','approval.json'),base,True)
+    pins={k:pin('reel_mix.'+k) for k in ('audio','approval')}
+    if not all(pins.values()) or not 44<=wav.stat().st_size<=8*1024*1024 or not 1<=rec.stat().st_size<=20000:
+        raise ValueError('Reviewed mix WAV/approval seals are missing or out of bounds')
+    wb=wav.read_bytes(); rb=rec.read_bytes()
+    if hashlib.sha256(wb).hexdigest()!=pins['audio'] or hashlib.sha256(rb).hexdigest()!=pins['approval']:
+        raise ValueError('Reviewed mix bytes or approval do not match private seals')
+    import io
+    try:
+        with wave.open(io.BytesIO(wb),'rb') as f:
+            if (f.getnchannels(),f.getsampwidth(),f.getframerate(),f.getnframes(),f.getcomptype())!=(2,2,48000,MIX_SAMPLES,'NONE'):
+                raise ValueError('Mix must be exactly 22 seconds of 48 kHz stereo PCM16')
+            pcm=f.readframes(MIX_SAMPLES)
+            if len(pcm)!=MIX_SAMPLES*4 or not any(pcm):
+                raise ValueError('Mix PCM is truncated or entirely silent')
+    except (EOFError,wave.Error) as exc:
+        raise ValueError('Invalid PCM WAV') from exc
+    review=json.loads(rb.decode('utf-8-sig'))
+    if not isinstance(review,dict) or (review.get('schema'),review.get('verdict'),review.get('formal_source_sha256'),
+         review.get('mix_sha256'),review.get('reel_shots'),review.get('dialogue_status'),review.get('caption_cue'),
+         review.get('audio_policy'))!=(1,'approved',formal['sha256'],pins['audio'],refs,dialogue,captions,
+                                         'replace-all-source-audio-one-dialogue'):
+        raise ValueError('Mix approval does not bind exact WAV, ordered shots, dialogue and caption timing')
+    token=review.get('approval_id')
+    if not isinstance(token,str) or not 1<=len(token)<=120:
+        raise ValueError('Mix approval identifier is required')
+    return dict(profile=MIX_PROFILE,sha256=pins['audio'],approval_sha256=pins['approval'],approval_id=token,
+                sample_rate=48000,samples=MIX_SAMPLES,channels=2,
+                audio_policy='approved local mix replaces all five native audio streams',dialogue_status=dialogue),wb
+
+def plan(db,story,refs,formal,out,safe,origin,dialogue,captions,mix_profile="",project_root=None):
+    if mix_profile not in ("",MIX_PROFILE) or (dialogue=="approved-temp-dub" and mix_profile!=MIX_PROFILE):raise ValueError("Unsupported audio source or temporary-dub scope")
     if formal.get('sha256')!=FORMAL_SHA:raise ValueError('Formal v001 scene source no longer matches')
     if not isinstance(refs,list) or (refs and len(refs)!=5):raise ValueError('Supply exactly five ordered shot references, or none to inspect readiness')
     rows=[];at=0;inputs=[];blockers=[]
@@ -81,8 +124,8 @@ def plan(db,story,refs,formal,out,safe,origin,dialogue,captions):
     if dialogue=='approved-original-dialogue' and not rows[-1].get('dialogue_verified'):blockers.append('Cockpit dialogue lacks a separate approved same-SHA acknowledgement')
     srt=None
     if captions is not None:
-        if dialogue!='approved-original-dialogue':raise ValueError('Captions timing is only attached after actual dialogue approval')
-        if set(captions)!= {'start_frame','end_frame','text'} or type(captions['start_frame']) is not int or type(captions['end_frame']) is not int:
+        if dialogue not in ('approved-original-dialogue','approved-temp-dub'):raise ValueError('Captions require approved dialogue')
+        if not isinstance(captions,dict) or set(captions)!= {'start_frame','end_frame','text'} or not isinstance(captions.get('text'),str) or type(captions['start_frame']) is not int or type(captions['end_frame']) is not int:
             raise ValueError('Caption cue requires approved text and exact reel frame boundaries')
         first,last=captions['start_frame'],captions['end_frame']
         reference=(formal.get('cockpit_dialogue') or '').strip()
@@ -92,43 +135,104 @@ def plan(db,story,refs,formal,out,safe,origin,dialogue,captions):
             ms=round(frame*1000/24);h,ms=divmod(ms,3600000);m,ms=divmod(ms,60000);sec,ms=divmod(ms,1000)
             return f'{h:02d}:{m:02d}:{sec:02d},{ms:03d}'
         srt=f'1\n{mark(first)} --> {mark(last)}\n{reference}\n'
-    return dict(shots=rows,duration=22,fps={'numerator':24,'denominator':1},frame_count=TOTAL,
+    mix=None
+    if mix_profile:
+        mix,_=reviewed_mix(project_root,safe,refs,formal,dialogue,captions)
+    return dict(mix=mix,shots=rows,duration=22,fps={'numerator':24,'denominator':1},frame_count=TOTAL,
                 formal_source_sha256=FORMAL_SHA,can_render=not blockers,blockers=blockers,
                 dialogue_status=dialogue,captions_supplied=srt is not None,
-                delivery_status='picture and dialogue candidate' if dialogue=='approved-original-dialogue' else 'picture cut / dialogue not verified; not final'),inputs,srt
+                delivery_status='picture and dialogue candidate' if dialogue=='approved-original-dialogue' else ('cut with approved temporary dub; not final original dialogue' if dialogue=='approved-temp-dub' else 'picture cut / dialogue not verified; not final')),inputs,srt
 
-def execute(db,story,refs,formal,out,safe,digest,now,origin,settings,dialogue,captions):
-    p,inputs,srt=plan(db,story,refs,formal,out,safe,origin,dialogue,captions)
+def execute(db,story,refs,formal,out,safe,digest,now,origin,settings,dialogue,captions,mix_profile="",project_root=None):
+    p,inputs,srt=plan(db,story,refs,formal,out,safe,origin,dialogue,captions,mix_profile,project_root)
     if not p['can_render']:raise ValueError('; '.join(p['blockers']))
+    identity=dict(recipe='nano-reel-av-v2',formal_sha256=FORMAL_SHA,ordered_refs=refs,
+                  timing=[(x['id'],x['clip_in_frame'],x['clip_out_frame_exclusive']) for x in p['shots']],
+                  native_audio=[x['audio_stream'] for x in p['shots']] if not mix_profile else [],
+                  mix_sha256=p['mix']['sha256'] if p['mix'] else None,dialogue_status=dialogue,
+                  srt_sha256=hashlib.sha256(srt.encode()).hexdigest() if srt is not None else None)
+    recipe_sha=hashlib.sha256(json.dumps(identity,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+    key=uuid.uuid5(uuid.NAMESPACE_URL,'nano-reel:'+recipe_sha).hex
+    prior=story.lookup(db,key)
+    if prior:
+        previous=story.get(db,prior,out,safe,origin)
+        if previous.get('reel_recipe_sha256')!=recipe_sha or (srt is not None and
+            (previous.get('captions') or {}).get('sha256')!=identity['srt_sha256']):
+            raise ValueError('Existing reel or its exact subtitle no longer matches; will not overwrite')
+        return {**previous,'reused':True}
     ff=safe(FFMPEG,FFMPEG.parent,True)
     if digest(ff)!=FFMPEG_SHA:raise ValueError('Pinned FFmpeg changed')
     output=out(settings['output'])
-    key=uuid.uuid4().hex
     rel=f'nano-reel-{key}/scene-assembly-preview.mp4'
     target=safe(output/rel,output if output.exists() else output.parent)
-    output.mkdir(exist_ok=True);target.parent.mkdir(exist_ok=False)
+    output.mkdir(exist_ok=True)
+    # This exact directory is a reservation. Never clean or overwrite another request's files.
+    target.parent.mkdir(exist_ok=False)
+    names=(target.name,'cockpit-dialogue.srt','manifest.json','.reviewed-input.wav')
+    try:
+        with db:
+            return encode(db,story,refs,formal,out,safe,digest,now,origin,settings,dialogue,
+                          captions,mix_profile,project_root,p,inputs,srt,ff,output,key,rel,target,recipe_sha)
+    except BaseException:
+        try:
+            if safe(target.parent,output).resolve()!=target.parent:raise ValueError('Reservation moved')
+            for name in names:
+                child=target.parent/name
+                if child.is_file() and not child.is_symlink() and safe(child,output,True)==child:
+                    child.unlink()
+            target.parent.rmdir()
+        except (OSError,ValueError):
+            pass
+        raise
+
+def encode(db,story,refs,formal,out,safe,digest,now,origin,settings,dialogue,captions,
+           mix_profile,project_root,p,inputs,srt,ff,output,key,rel,target,recipe_sha):
     args=[str(ff),'-v','error','-nostdin','-n','-xerror','-protocol_whitelist','file','-threads','2']
     filters=[]
+    mix_bytes=None
+    if mix_profile:
+        sealed,mix_bytes=reviewed_mix(project_root,safe,refs,formal,dialogue,captions)
+        if sealed!=p["mix"]:raise ValueError("Mix approval changed during execution")
     for index,(inp,s) in enumerate(zip(inputs,p['shots'])):
         args+=['-i',str(inp)]
         seconds=s['frames']/24
         filters.append(f'[{index}:v:0]trim=end_frame={s["frames"]},setpts=PTS-STARTPTS,setsar=1,format=yuv420p[v{index}]')
+        if mix_profile:continue
         if s['audio_stream']:
             filters.append(f'[{index}:a:0]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,apad,atrim=duration={seconds:.6f},asetpts=PTS-STARTPTS[a{index}]')
         else:
             filters.append(f'anullsrc=r=48000:cl=stereo,atrim=duration={seconds:.6f},asetpts=PTS-STARTPTS[a{index}]')
-    filters.append(''.join(f'[v{i}][a{i}]' for i in range(5))+'concat=n=5:v=1:a=1[v][a]')
+    if mix_profile:
+        # Use a private exclusive snapshot of the validated bytes, not an untrusted live path.
+        tmp_wav=target.parent/'.reviewed-input.wav'
+        with tmp_wav.open('xb') as f:f.write(mix_bytes)
+        args+=['-i',str(tmp_wav)]
+        filters+=[''.join(f'[v{i}]' for i in range(5))+'concat=n=5:v=1:a=0[v]','[5:a:0]asetpts=PTS-STARTPTS[a]']
+    else:
+        filters.append(''.join(f'[v{i}][a{i}]' for i in range(5))+'concat=n=5:v=1:a=1[v][a]')
     args+=['-filter_complex_threads','2','-filter_complex',';'.join(filters),'-map','[v]','-map','[a]','-c:v','libx264','-crf','15','-preset','veryfast','-threads','2',
            '-c:a','aac','-b:a','192k','-movflags','+faststart',str(target)]
-    run=subprocess.run(args,capture_output=True,timeout=160,creationflags=subprocess.CREATE_NO_WINDOW)
+    try:run=subprocess.run(args,capture_output=True,timeout=160,creationflags=subprocess.CREATE_NO_WINDOW)
+    finally:
+        if mix_profile:tmp_wav.unlink(missing_ok=True)
     if run.returncode:raise ValueError('FFmpeg did not encode composite; all original input clips are unchanged')
     check=[str(ff),'-hide_banner','-nostdin','-xerror','-err_detect','explode','-protocol_whitelist','file','-threads','2','-i',str(target),
            '-map','0:v:0','-map','0:a:0','-vf','showinfo','-fps_mode','passthrough','-f','null','-']
     result=subprocess.run(check,capture_output=True,timeout=90,text=True,errors='replace',creationflags=subprocess.CREATE_NO_WINDOW)
-    import re
     frames=re.findall(r'n:\s*(\d+)\s+pts:\s*-?\d+\s+pts_time:\s*([-\d.]+)',result.stderr)
     if result.returncode or len(frames)!=TOTAL or any(int(i)!=j or abs(float(t)-j/24)>.00012 for j,(i,t) in enumerate(frames)):
         raise ValueError('Composite has incorrect frame count or PTS; candidate not registered')
+    audio_header=result.stderr.split('Stream mapping:',1)[0]
+    audio_streams=re.findall(r'^\s*Stream #0:\d+[^\n]*: Audio: ([^\n]*)',audio_header,re.MULTILINE)
+    if len(audio_streams)!=1 or not re.match(r'aac\b.*48000 Hz, stereo\b',audio_streams[0]):
+        raise ValueError('Reel must have exactly one stereo 48 kHz AAC track')
+    audio=subprocess.run([str(ff),'-v','error','-nostdin','-xerror','-protocol_whitelist','file','-i',str(target),
+                          '-map','0:a:0','-c:a','pcm_s16le','-f','s16le','-'],capture_output=True,timeout=50,
+                         creationflags=subprocess.CREATE_NO_WINDOW)
+    # Allow at most one AAC packet of encoder padding.
+    samples,remainder=divmod(len(audio.stdout),4)
+    if audio.returncode or remainder or not MIX_SAMPLES<=samples<=MIX_SAMPLES+1024:
+        raise ValueError('Reel audio does not decode to the expected 22-second span')
     caption=None
     if srt is not None:
         sidecar=target.parent/'cockpit-dialogue.srt'
@@ -138,14 +242,16 @@ def execute(db,story,refs,formal,out,safe,digest,now,origin,settings,dialogue,ca
                      cue={'start_frame':captions['start_frame'],'end_frame':captions['end_frame'],'text':captions['text'].strip()},
                      mime='application/x-subrip')
     sha=digest(target)
-    item={**p,'id':key,'category':'edit','purpose':'production','title':('22 秒正式镜头合片候选' if dialogue=='approved-original-dialogue' else '22 秒画面剪辑候选 · 对白尚未验收'),
+    item={**p,'reel_recipe_sha256':recipe_sha,'audio_decoded':{'codec':'aac','streams':1,'sample_rate':48000,'samples':samples},'id':key,'category':'edit','purpose':'production','title':('22 秒正式镜头合片候选' if dialogue=='approved-original-dialogue' else '22 秒画面剪辑候选 · 对白尚未验收'),
           'scene':'act01/reel01','workflow':0,'revision':1,'official_source':formal['id'],'source_sha256':FORMAL_SHA,
           'predecessor':None,'upstream':None,'prompt':'','mime':'video/mp4','size':target.stat().st_size,'sha256':sha,'relative_path':rel,'dimensions':[608,256],
           'created_at':now(),'output_config_revision':settings['revision'],'formal_asset_written':False,'captions':caption}
-    (target.parent/'manifest.json').write_text(json.dumps(item,ensure_ascii=False,indent=2),encoding='utf8')
+    if dialogue=='approved-temp-dub':
+        item['title']='22 s cut with approved temporary dub (not final dialogue)'
+    with (target.parent/'manifest.json').open('x',encoding='utf8') as f:json.dump(item,f,ensure_ascii=False,indent=2)
     db.execute('INSERT INTO story_candidate VALUES (?,?,?)',(key,json.dumps(item,ensure_ascii=False),str(output)))
     db.execute('INSERT INTO media VALUES (?,?,?,?,?,?,?,?,?)',(key,item['title'],'edit',rel,str(output),sha,item['size'],'video/mp4','Reel edit from approved H3 shot candidates; not adopted'))
     if caption is not None:
         db.execute('INSERT INTO media VALUES (?,?,?,?,?,?,?,?,?)',(caption['id'],'Approved dialogue SRT','edit',caption['relative_path'],str(output),caption['sha256'],
-                    sidecar.stat().st_size,caption['mime'],'Exact original-dialogue-reviewed caption sidecar'))
+                    sidecar.stat().st_size,caption['mime'],'Exact independently reviewed dialogue caption sidecar'))
     return story.get(db,story.lookup(db,key),out,safe,origin)
