@@ -16,6 +16,8 @@ def details(db,story,refs,formal,out,safe,digest,origin,root,artifact_id,media_s
     if (parent.get('category'),parent.get('purpose'),parent.get('dialogue_status'),parent.get('sha256'),parent.get('frame_count'))!=(
          'edit','production','dialogue-unverified-cut',media_sha,reel.TOTAL) or parent.get('audition'):
         raise ValueError('Audition source must be exact existing 22-second picture cut')
+    if (parent.get('dimensions'),parent.get('duration'),parent.get('fps'),parent.get('scene'))!=([608,256],22,{'numerator':24,'denominator':1},'act01/reel01'):
+        raise ValueError('Audition parent must be exact 608x256, 22 seconds at 24 fps')
     intent=parent.get('delivery_intent','review-draft')
     if intent not in ('review-draft','film-picture-review'):
         raise ValueError('Audition requires a recognized existing picture-cut intent')
@@ -30,7 +32,8 @@ def details(db,story,refs,formal,out,safe,digest,origin,root,artifact_id,media_s
         if (not re.fullmatch('[0-9a-f]{64}',marker) or
             uuid.uuid5(uuid.NAMESPACE_URL,'nano-reel:'+marker).hex!=artifact_id or
             any(archive.get(k)!=parent.get(k) for k in
-                ('id','sha256','reel_recipe_sha256','delivery_intent','shots','source_sha256','frame_count'))):
+                ('id','sha256','reel_recipe_sha256','delivery_intent','shots','source_sha256','frame_count',
+                 'dimensions','duration','fps','scene','relative_path'))):
             raise ValueError('Audition requires the original immutable film-picture reel manifest')
     p,_,_=reel.plan(db,story,refs,formal,out,safe,origin,'dialogue-unverified-cut',None,
                     project_root=root,delivery_intent=intent)
@@ -85,10 +88,20 @@ def details(db,story,refs,formal,out,safe,digest,origin,root,artifact_id,media_s
              preview_sha256=seals['video'],delivery_status='Temporary dialogue audition only; not listening-approved or final')
     return p,paths,pcm,srt,safe(out(old['output'])/parent['relative_path'],out(old['output']),True)
 
+def verify_video_clock(log):
+    headers=log.split('Stream mapping:',1)[0]
+    streams=re.findall(r'^\s*Stream #0:\d+[^\n]*: Video: ([^\n]*)',headers,re.MULTILINE)
+    if len(streams)!=1 or not re.match(r'h264\b',streams[0]):
+        raise ValueError('Audition and original require exactly one H264 picture track')
+    frames=re.findall(r'(?m)\bn:\s*(\d+)\s+pts:\s*-?\d+\s+pts_time:\s*([+-]?[\d.]+)[^\n]*?\bsar:\s*(\d+/\d+)\s+s:\s*(\d+)x(\d+)',log)
+    if len(frames)!=reel.TOTAL or any(int(i)!=j or abs(float(t)-j/24)>.00012
+        or (sar,w,h)!=('1/1','608','256') for j,(i,t,sar,w,h) in enumerate(frames)):
+        raise ValueError('Audition and original must decode all 528 square-pixel 608x256 frames at exact zero-based 24 fps PTS')
+
 def verify_packet_audio(ff,source,target,pcm,srt):
     def run(cmd,binary=False):
         z=subprocess.run([str(ff),'-hide_banner','-nostdin','-xerror','-protocol_whitelist','file','-threads','1',*cmd],
-                         capture_output=True,timeout=55,creationflags=subprocess.CREATE_NO_WINDOW)
+                         capture_output=True,timeout=55,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
         if z.returncode:raise ValueError('Cannot verify audition streams')
         return z.stdout if binary else (z.stdout.decode('utf8','replace'),z.stderr.decode('utf8','replace'))
     def stream(path):
@@ -99,9 +112,7 @@ def verify_packet_audio(ff,source,target,pcm,srt):
         raise ValueError('Audition picture differs from the exact original reel packet stream')
     def video_clock(path):
         _,log=run(['-copyts','-i',str(path),'-map','0:v:0','-vf','showinfo','-fps_mode','passthrough','-f','null','-'])
-        frames=re.findall(r'n:\s*(\d+)\s+pts:\s*-?\d+\s+pts_time:\s*([+-]?[\d.]+)',log)
-        if len(frames)!=reel.TOTAL or any(int(i)!=j or abs(float(t)-j/24)>.00012 for j,(i,t) in enumerate(frames)):
-            raise ValueError('Audition and original must have all 528 exact video PTS at zero-based 24 fps')
+        verify_video_clock(log)
     video_clock(source)
     video_clock(target)
     _,log=run(['-copyts','-i',str(target),'-map','0:a:0','-af','asettb=1/48000,ashowinfo','-f','null','-'])
