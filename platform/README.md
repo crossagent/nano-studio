@@ -4,6 +4,10 @@
 
 ---
 
+## Nano Studio
+
+[第一方 Nano MCP App](nano-mcp/README.md)是唯一维护的制作和浏览入口。工作台嵌入 MCP 宿主；无独立 Web 工作台。工具配置和数据库不进 Git。
+
 ## 包含平台引擎
 
 1. **`blender/` (Blender 3D 制作引擎)**：

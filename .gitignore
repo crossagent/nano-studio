@@ -82,3 +82,16 @@ __pycache__/
 /project/*/tasks/act01-visual-storyboards/
 
 /platform/comfyui/**/*.local.json
+
+# Nano machine state and pre-cutover private services are not source.
+/local/
+/frontend/
+/server/
+/platform/nano-mcp/__pycache__/
+/platform/nano-mcp/.venv/
+/platform/nano-mcp/*.sqlite3*
+/platform/nano-mcp/*.log
+/platform/nano-mcp/machine-profile.json
+/platform/nano-mcp/production-pins.json
+/platform/nano-mcp/*.zip
+/platform/nano-mcp/production-bindings.json

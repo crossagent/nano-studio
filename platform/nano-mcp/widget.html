@@ -1,0 +1,405 @@
+<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Nano Studio</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10151e;color:#eef1f7;font:14px/1.55 system-ui;color-scheme:dark}main{max-width:1140px;margin:auto;padding:14px}.row,header,nav,footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}header{justify-content:space-between;border-bottom:1px solid #2f394a;padding-bottom:12px}nav{margin:12px 0 5px}section{margin-top:10px;background:#192333;border:1px solid #314053;border-radius:12px;padding:14px;overflow-wrap:anywhere}.columns{display:grid;grid-template-columns:minmax(0,2.05fr) minmax(0,1fr);gap:11px}.pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,160px),1fr));gap:8px}.tiles button{text-align:left}.title{font:700 19px system-ui;letter-spacing:.7px}.title b,h1,.accent{color:#9ff0cc}h1{font-size:19px;margin:0}h2{font-size:16px;margin:0}h3{font-size:14px;margin:0}p,dl{margin:7px 0}dt{color:#aabacc}dd{margin:0 0 5px;white-space:pre-wrap}.dim,small{color:#b6c4d6}.warn{color:#ffd096}.row .push{margin-left:auto}button,select,textarea,input{font:inherit;color:#eef1f7;background:#24334a;border:1px solid #425879;padding:7px 10px;border-radius:7px;max-width:100%}button,select{cursor:pointer}button:disabled{cursor:default;opacity:.55}button[aria-pressed=true],button.good{background:#23483e;border-color:#72ae96;color:#bcffe4}button:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #a3ffdb;outline-offset:2px}textarea{display:block;width:100%;resize:vertical}label{display:block}video,img{display:block;width:100%;min-height:26px;background:#0b111b;border-radius:7px}details{margin-top:8px}summary{cursor:pointer}.cap{font-size:12px;margin-top:5px}#notice{min-height:24px;color:#9ff0cc}footer{margin-top:13px;font-size:12px}pre{white-space:pre-wrap}.fields label{margin:6px 0}.pill{padding:3px 7px;border:1px solid #4b5b72;border-radius:6px}.tabs{border-bottom:1px solid #394454;padding-bottom:7px}
+@media(max-width:720px){.columns,.pair{grid-template-columns:minmax(0,1fr)}main{padding:9px}}@media(max-width:420px){main{padding:6px}section{padding:9px}.title{font-size:16px}button,select{padding:5px}}
+.storyshots article{border-top:1px solid #43546a;margin:14px 0;padding-top:11px}.storyraw{border:1px solid #43546a;border-radius:8px;background:#121a28;padding:9px;max-height:360px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}.storyshots dd p{margin:0 0 6px}</style><body><main id=main><p>正在等待 MCP Apps 宿主连接…</p></main><script>
+const $=x=>document.querySelector(x),main=$('#main')
+const e=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;")
+const btn=(id,label,on,cls='')=>'<button type=button data-a="'+id+'" '+(on==null?'':'aria-pressed="'+on+'"')+' class="'+cls+'">'+label+'</button>'
+const opt=(list,val)=>list.map(([k,n])=>'<option value="'+e(k)+'" '+(k===val?'selected':'')+'>'+e(n)+'</option>').join('')
+const send=(method,params,id)=>parent.postMessage({jsonrpc:'2.0',method,params,...(id==null?{}:{id})},'*')
+let seq=0,data,view='make',part='previs',browse='media',flow=0,active='',reference='',busy=false,last='',integ,smoke,hydrating=false
+const draftCache={},pending=new Map()
+const call=(method,params)=>new Promise((yes,no)=>{const id=++seq,t=setTimeout(()=>{pending.delete(id);no(Error('MCP 宿主未响应。'))},method==='tools/call'?165000:13000);pending.set(id,[yes,no,t]);send(method,params,id)})
+function decode(r){
+ let v=r?.structuredContent?.result??r?.structuredContent
+ if(v==null&&r?.content?.length){let t=r.content[0].text;try{v=JSON.parse(t)}catch{v=t}}
+ if(r?.isError)throw Error(typeof v==='string'?v:'操作未确认')
+ return v
+}
+const tool=(name,args={})=>{
+ let route=name,p=args
+ if(name==='nano_state'){route='nano_artifact_manage';p={operation:'browse',include_test_only:storyScope==='test-only'}}
+ else if(name==='nano_blender_smoke'){route='nano_artifact_edit';p={operation:'verify_output',confirmed:true}}
+ else if(name==='nano_save_draft'){
+  route='nano_artifact_edit';p={operation:args.snapshot?'snapshot_requirement':'save_requirement',category:args.category,workflow:args.flow,values:args.values}
+ }else if(name==='nano_visual_review'||name==='nano_review_sheet'){
+  route='nano_artifact_manage';const action=args.action??args.operation
+  p={operation:action==='adopt'?'use':'review',artifact_id:args.media_id??args.candidate_id,sha256:args.sha256??'',time_seconds:args.seconds??0,review:action==='return'?'return':'approve',note:args.note}
+ }
+ return call('tools/call',{name:route,arguments:p}).then(decode)
+}
+async function load(){
+ if(hydrating)return
+ hydrating=true
+ try{data=await tool('nano_state');if(!data?.settings)throw Error('宿主未提供应用状态。');render()}
+ catch(err){main.innerHTML='<p class=warn>'+e(err.message)+'</p>'}
+ finally{hydrating=false}
+}
+addEventListener('message',q=>{
+ if(q.source!==parent||q.data?.jsonrpc!=='2.0')return
+ const d=q.data
+ if(pending.has(d.id)){const [y,n,t]=pending.get(d.id);clearTimeout(t);pending.delete(d.id);d.error?n(Error(d.error.message)):y(d.result);return}
+ if(d.method==='ui/notifications/tool-result'&&!data)load()
+})
+const mediaOrigin='__NANO_ORIGIN__';
+function permittedMedia(url){
+ try{const v=new URL(url);return v.origin===mediaOrigin&&/^\/media\/[0-9a-f]{32}$/.test(v.pathname)&&!v.search&&!v.hash}catch{return false}
+}
+function mediaTag(m){
+ if(!m?.url||!permittedMedia(m.url))return '<p class=warn>'+e(m?.error||'暂无实际媒体')+'</p>'
+ if(m.mime==='video/mp4')return '<video controls preload=metadata playsinline data-review-id="'+e(m.id)+'" src="'+e(m.url)+'" aria-label="'+e(m.title)+'"></video>'
+ const pair=m.dimensions;
+ const valid=Array.isArray(pair)&&pair.length===2&&pair.every(x=>Number.isInteger(x)&&x>0&&x<=4096);
+ const sizing=valid?' width="'+pair[0]+'" height="'+pair[1]+'" style="width:100%;height:auto;aspect-ratio:'+pair[0]+'/'+pair[1]+';object-fit:contain;min-height:100px"':' style="width:100%;min-height:100px;object-fit:contain"';
+ return '<div data-media-preview style="min-height:100px"><img loading="eager" decoding="async"'+sizing+' src="'+e(m.url)+'" alt="'+e(m.title)+'"><p role=status data-image-status>正在加载预览…</p><button type=button data-image-retry hidden>重试加载</button></div>'
+}
+function material(m){
+ const effect=m.effective_camera
+ const camera=effect?' · 同帧实际焦距 '+Number(effect.baseline.lens_mm).toFixed(2)+' → '+Number(effect.effective.lens_mm).toFixed(2)+' mm；横移 '+Number(effect.baseline.shift_x).toFixed(3)+' → '+Number(effect.effective.shift_x).toFixed(3):''
+ const stamp=m.source_frame?'<p class=cap>源帧 '+e(m.source_frame)+' / 镜内 '+e(m.source_seconds)+' 秒'+camera+'</p>':''
+ return '<div><h3>'+e(m.title)+'</h3>'+mediaTag(m)+'<p class="cap dim">'+e(m.origin)+'</p>'+stamp+'<details><summary>固定来源与校验</summary><p>'+e(m.rel)+'</p><p>SHA-256 '+e(m.sha)+'</p></details></div>'
+}
+let storyScope='production', storySelection='', storyCompare='', storyDetail=null, storyOther=null;
+let h3Shot='S01-030',h3Report=null,h3Profile='director-motion-v03';
+let storyShot='';
+const storyKinds=['outline','text_board','board','previs','shot'];
+const storyLabels={outline:'故事大纲',text_board:'文字分镜',board:'分镜图',previs:'动态预演',shot:'H3 镜头视频',pending:'待审核',approve:'审核通过',return:'退回'};
+function storyChange(){storySelection=storyCompare=storyShot='';storyDetail=storyOther=null}
+function storyPanel(category){
+ const list=(data.story_candidates||[]).filter(x=>x.category===category&&x.purpose===storyScope&&(category!=='shot'||(x.h3_provenance?.source_profile||'r6-original')===h3Profile));
+ const summary=list.find(x=>x.id===storySelection);
+ const a=storyDetail?.id===summary?.id?storyDetail:null;
+ const b=storyOther;
+ const chosen=storyShot?a?.shots.find(s=>s.id===storyShot):null;
+ const sourceRow=chosen?b?.shots?.find(s=>s.id===storyShot):null;
+ const motion=chosen?data.media.find(m=>m.scope==='R6'&&m.shot===storyShot&&m.mime==='video/mp4'):null;
+ const motionRef=chosen?'<details><summary>'+e(storyShot)+' · 同镜 R6 白模参考</summary><p>同一正式镜表 v001、同一镜号；仅作机位／节拍参照，不是这份候选的成片，也不是文字版本对照。</p>'+(motion?material(motion):'<p>当前没有可用的同镜白模文件。</p>')+'</details>':'';
+
+ const comparison=chosen&&b&&a.mime!=='video/mp4'?'<div class=pair><article><h3>'+e(chosen.id)+' · 当前</h3><p>'+e(chosen.picture||'本候选为图像，请看上方实图')+'</p><p>'+e(chosen.sound||'')+'</p><p>'+e(chosen.cut||'')+'</p></article><article><h3>'+e(chosen.id)+' · 对照</h3><pre style="white-space:pre-wrap">'+e(sourceRow?.raw_markdown||[sourceRow?.picture,sourceRow?.sound,sourceRow?.cut].filter(Boolean).join('\n')||'此形式无逐镜文本；以实图为准')+'</pre></article></div>':'';
+
+ const pin=x=>x?'<code>'+e(x.id.slice(0,12))+' · SHA '+e(x.sha256.slice(0,12))+'</code>':'无可用基线';
+ const clipControls=a?.mime==='video/mp4'?(a.h3_provenance?'<p>本机 MiniMax H3 候选 · '+e(a.duration)+' 秒 · '+e(a.shots[0].frames)+' 帧 @ 24 fps · 待审不等于采用。</p><details><summary>生成来源／凭据</summary><p>ComfyUI '+e(a.h3_provenance.prompt_id)+' · 原始输出 SHA '+e(a.h3_provenance.raw_sha256)+' · 按正式镜表剪尾 '+e(a.h3_provenance.tail_trim_frames)+' 帧。</p><p>白模 SHA '+e(a.h3_provenance.white_model_sha256)+' · 首帧 SHA '+e(a.h3_provenance.first_frame_sha256)+'</p></details>':'<p>本合片 8.5 秒 / 204 帧 @ 24 fps、含临时声音，非成片。暂无同区间的旧合片；选单镜可展开对应 R6 白模参考。</p>')+'<div class=row>'+a.shots.map(t=>btn('motion-jump:'+t.id,t.id+' · 合片 '+(t.clip_in_frame/24).toFixed(2)+' 秒')).join('')+'</div><p data-clip-readout aria-live=off></p>':'';
+ const block=x=>!x?'':('<article><h3>'+e(x.title)+'</h3><small>版本 '+x.revision+' · '+pin(x)+'</small>'+
+  (x.url?mediaTag(x):'<pre style="white-space:pre-wrap;max-height:26rem;overflow:auto">'+e(x.markdown)+'</pre>')+
+  (x.category!=='outline'?'<details><summary>按正式镜表核对</summary>'+x.shots.map(s=>'<p><b>'+e(s.id)+'</b> ['+s.in_frame+', '+s.out_frame_exclusive+') 帧 · '+s.frames+' 帧'+(s.picture?'<br>画面：'+e(s.picture)+'<br>声音：'+e(s.sound)+'<br>转场：'+e(s.cut):'')+'</p>').join('')+'</details>':'')+'</article>');
+ const h3Panel=category==='shot'?'<section><h3>本地 H3 准备状态（只读）</h3><div class=row><label>已锁定来源 <select id=h3-profile>'+opt([['director-motion-v03','导演新版：030 V02 / 040 V03'],['r6-original','旧 R6 历史流程']],h3Profile)+'</select></label><label>正式镜号 <select id=h3-shot>'+opt((h3Profile==='director-motion-v03'?['S01-030','S01-040']:['S01-010','S01-020','S01-030','S01-040']).map(x=>[x,x]),h3Shot)+'</select></label>'+btn('h3-status','查看 H3 准备状态')+'</div>'+
+  (h3Report?'<p><b>'+e(h3Report.plan.shot)+'</b> · '+(h3Report.execution_completed?'有成功的 ComfyUI 历史，仍须核对输出并登记':'未核实成功生成')+' · '+(h3Report.plan.submitted?'已有正式提交凭据':'没有正式提交凭据')+'</p>'+
+   '<p>'+(h3Report.collected_files_present?'本地已发现待核输出':'没有正式收集的输出文件')+' · '+(h3Report.live.connected?(h3Report.live.h3_execute_ready?'本机资源门通过':'本机资源门未通过'):'当前读不到本机 ComfyUI 状态')+'</p>'+
+   (h3Report.plan.profile&&!h3Report.plan.gray_source_pins?'<p>新版中性灰模尚未锁定。不会回退使用旧白模。</p>':'')+(h3Report.plan.blocked?'<p>'+e(h3Report.plan.blocked)+'</p>':'')+
+   (h3Report.plan.missing?.length?'<p>待补：'+h3Report.plan.missing.map(e).join('、')+'</p>':'')+
+   ((h3Report.live.execution_gates||[]).length?'<p>'+h3Report.live.execution_gates.map(e).join('；')+'</p>':'')+'<small>这次检查不提交、不生成，不代表采用。</small>':'<p>可查看正式白模与首帧、提交和收集状态。这里不会生成视频。</p>')+'</section>':'';
+ return h3Panel+'<section><h2>第一幕第一场 · '+storyLabels[category]+'产物候选</h2><p>故事大纲讲什么。文字分镜写怎么拍、听、接。分镜图看画面怎么摆。候选由两域 MCP 工具提交；网页内不改稿。</p>'+
+ '<div class=row>'+btn('story-scope:production','制作候选',storyScope==='production')+btn('story-scope:test-only','独立验收夹具',storyScope==='test-only')+'</div>'+
+ (list.length?'<label>产物版本 <select id=story-select>'+opt([['','选择一个产物'],...list.map(x=>[x.id,x.title+' · r'+x.revision])],a?.id||'')+'</select></label>':'<p>此范围尚无候选产物。</p>')+
+ (a?'<p><strong>'+e(storyLabels[a.status])+'</strong> · 未采用，未写正式资产</p><p>正式镜表 v001 · SHA '+e(a.source_sha256.slice(0,12))+' · 24fps</p><p>修订基线：'+pin(a.predecessor)+'；上游产物：'+pin(a.upstream)+(a.upstream?' '+btn('story-upstream:'+a.upstream.id,'查看上游'):'')+'</p>'+
+  '<label>同类版本对照 <select id=story-compare>'+opt([['','不比较'],...(a.predecessor?.revision===0?[[a.predecessor.id,'正式文字分镜 v001']]:[]),...list.filter(x=>x.id!==a.id).map(x=>[x.id,x.title+' · r'+x.revision])],storyCompare)+'</select></label>'+
+  '<div class="'+(b?'pair':'')+'">'+block(a)+block(b)+'</div>'+clipControls+comparison+motionRef+
+  (a.prompt?'<details><summary>保留的制作提示（不是产物）</summary><pre style="white-space:pre-wrap">'+e(a.prompt)+'</pre></details>':'')+
+  '<p>审核精确绑定本版本 SHA；可审整件或单镜。单镜审核不改变整件状态。</p><label>审核范围 <select id=story-shot>'+opt([['','整件'],...a.shots.map(s=>[s.id,s.id])],storyShot)+'</select></label><label>审核意见 <textarea id=story-note maxlength=2000 rows=2></textarea></label><div class=row>'+btn('story-review:return','退回')+btn('story-review:approve','审核通过')+'</div>'+
+  '<div>'+a.history.map(h=>'<p>'+e(storyLabels[h.action])+' · '+e(h.shot||'整件')+' · SHA '+e(h.sha.slice(0,12))+' · '+e(h.stamp)+(h.clip_frame!=null?' · 合片 '+Number(h.clip_seconds).toFixed(3)+' 秒 / f'+e(h.clip_frame)+' → 场次 f'+e(h.scene_frame)+' · '+e(h.at_shot):'')+'：'+e(h.note)+'</p>').join('')+'</div>':'')+'</section>';
+}
+const clipPlayer=()=>storyDetail?.mime==='video/mp4'?main.querySelector('video[data-review-id="'+storyDetail.id+'"]'):null;
+function restoreClip(player,seconds){
+ if(!player||!Number.isFinite(seconds))return;
+ const seekHere=()=>{player.currentTime=Math.max(0,Math.min(seconds,player.duration-.001))};
+ if(player.readyState>=1)seekHere();else player.addEventListener('loadedmetadata',seekHere,{once:true});
+}
+function clipReadout(){
+ const player=clipPlayer(), out=main.querySelector('[data-clip-readout]');
+ if(!player||!out)return;
+ const update=()=>{
+  const f=Math.floor(player.currentTime*24+1e-8);
+  const shot=storyDetail?.shots.find(x=>x.clip_in_frame<=f&&f<x.clip_out_frame_exclusive);
+  out.textContent=player.currentTime.toFixed(3)+' 秒 · 合片 f'+f+(shot?' · '+shot.id+' · 场次 f'+(shot.in_frame+f-shot.clip_in_frame):' · 合片到尾');
+ };
+ player.addEventListener('timeupdate',update);player.addEventListener('seeking',update);update();
+}
+async function storyLoad(key){return (await tool('nano_artifact_manage',{operation:'detail',artifact_id:key})).artifact}
+async function storyChoose(key,compare){
+ try{
+  if(compare){
+   storyCompare=key;
+   storyOther=key?await storyLoad(key):null;
+   if(storyOther?.version==='v001')storyOther={...storyOther,title:'正式文字分镜 v001',revision:'v001',category:'text_board',markdown:storyOther.raw_markdown||storyOther.markdown||storyOther.shots.map(x=>x.raw_markdown).join('\n\n')};
+  } else {
+   storySelection=key;storyDetail=key?await storyLoad(key):null;
+   storyCompare='';storyOther=null;
+   if(storyDetail?.predecessor?.id)await storyChoose(storyDetail.predecessor.id,true);
+  }
+ }catch(err){last=err.message}
+ render();
+}
+
+function compareGroup(items){
+ if(!items.length)return '<p class=dim>没有该类别的实际媒体。下方可以记录制作要求；不会生成示意文件。</p>'
+ const newest=items.filter(i=>i.origin.startsWith('正式镜号制作候选')&&!(data.media_reviews||[]).some(r=>r.media_id===i.id)).at(-1)
+ const a=items.find(i=>i.id===active)||newest||items.filter(i=>i.source_frame!=null&&i.effective_camera&&i.origin.includes('候选')).at(-1)||items[0]
+ const reviewMarker=row=>a.source_frame!=null?'源 f'+e(a.source_frame)+' / 镜内 '+e(a.source_seconds)+' 秒':e(row.seconds)+' 秒'
+ const compatible=items.filter(i=>i.id!==a.id&&i.shot===a.shot&&i.mime===a.mime&&(a.mime!=="image/png"||!a.source_frame||i.source_frame===a.source_frame))
+ const b=compatible.find(i=>i.id===reference)||(!reference&&a.pair_id?compatible.find(i=>i.id===a.pair_id):undefined)
+ const rows=(data.media_reviews||[]).filter(x=>x.media_id===a.id)
+ const lastRow=rows[0]
+ const labels={approve:'审核通过',return:'退回',adopt:'本地采用'}
+ const visual='<section><h2>实际媒体审核 · '+e(a.shot)+'</h2><p class=dim>当前锁定：'+e(a.scope)+' · SHA '+e(a.sha.slice(0,12))+' · 不写正式资产库。</p>'+
+   (lastRow?'<p><strong>'+labels[lastRow.action]+' @ '+reviewMarker(lastRow)+' ：</strong> '+e(lastRow.note)+'</p>':'<p class=dim>此版本尚未在本工作台记录视觉审核。</p>')+
+   (a.url&&lastRow?.action!=='adopt'?'<label>视觉审核说明 <textarea id=p-visual-note rows=2 maxlength=500 placeholder="退回时需填写原因"></textarea></label><div class=row>'+
+   btn('visual:return','退回此处')+btn('visual:approve','通过预演')+(lastRow?.action==='approve'&&a.scope==='R6'?btn('visual:adopt','单独采用预演',null,'good'):'')+'</div>':'')+
+   (rows.length>1?'<details><summary>历史记录</summary>'+rows.map(r=>'<p>'+labels[r.action]+' @ '+reviewMarker(r)+' · '+e(r.note)+'</p>').join('')+'</details>':'')+'</section>'
+ const transport=a.mime==='video/mp4'&&a.url?'<div class=row>'+btn('sync','▶ 同时播放 / 暂停')+
+   '<label>共同时间轴 <input id=p-time type=range aria-label="共同时间轴" min=0 max="'+a.duration+'" step=.04 value="'+Math.min(a.duration,reviewAt)+'"></label><output id=p-time-text>'+Math.min(a.duration,reviewAt).toFixed(2)+' 秒</output></div>':''
+ return '<div class="'+(b?'pair':'')+'">'+material(a)+(b?material(b):'')+'</div><div class=row><label>主预览 <select id=p-media>'+opt(items.map(i=>[i.id,i.title]),a.id)+'</select></label>'+
+        '<label>同镜参照 <select id=p-reference>'+opt([['','不对照'],...compatible.map(i=>[i.id,i.title])],b?.id??'')+'</select></label></div>'+
+        (!compatible.length?'<small>本镜没有同时间点的另一真实版本；不混用别的镜、别帧或测试图。</small>':'')+transport+visual
+}
+function purpose(){
+ return '<p class="dim">故事大纲：讲什么、关键故事节点；文字分镜：每一镜怎么拍、怎么听和怎么接；分镜图：画面怎么摆。三种产物独立版本和采用。</p>'
+}
+function written(d,workbench=false){
+ if(!d||d.error)return '<section><h1>文字分镜</h1><p class=warn>'+e(d?.error||'尚未接上真实原稿。')+'</p>'+purpose()+'</section>'
+ const fm=d.fps.numerator+'/'+d.fps.denominator
+ return '<section><div class=row><h1>文字分镜 · '+e(d.scene_title)+'</h1><span class=pill>'+e(d.version)+' · '+e(d.status)+'</span></div>'+
+ purpose()+'<p>'+e(d.scene_spec_original.replaceAll('**',''))+'</p><p>'+e(d.scene_description_original)+'</p>'+
+ '<p class=dim>场次相对 24 fps · 时间码为 分:秒:帧；区间按累计镜长 [入帧,出帧)，不是补写镜内节拍。</p>'+
+ (workbench?'<div class=row><label>只读工作流 <select id=p-written-flow>'+opt(data.categories.text_board[2].map((x,i)=>[i,x]),flow)+'</select></label>'+btn('written-plan','查看核对计划')+'</div><p class=dim>此处不直接改稿、不生成新稿；正式源与大纲草稿分别归档。</p>':'')+
+ '<div class=storyshots>'+d.shots.map(s=>'<article><div class=row><h2>'+e(s.id)+' · '+e(s.title)+'</h2><span class=pill>'+e(s.in_timecode)+' → '+e(s.out_timecode_exclusive)+' ｜ '+e(s.seconds)+' 秒</span></div>'+
+ '<p class=dim>第 '+e(s.in_frame)+'–'+e(s.out_frame_exclusive)+' 帧（末帧不含） · 第 '+e(s.table_line)+' 行镜号表</p>'+
+ '<dl><dt>景别／机位／运镜</dt><dd>'+e(s.framing)+' · '+e(s.camera)+'</dd><dt>镜号表动作</dt><dd>'+e(s.action_summary)+'</dd>'+
+ '<dt>画面节拍（原文）</dt><dd>'+s.beats_original.map(x=>'<p>'+e(x.replaceAll('**',''))+'</p>').join('')+'</dd>'+
+ '<dt>声音／对白（原段摘录）</dt><dd>'+e(s.sound_original)+'</dd><dt>剪接线索（原句）</dt><dd>'+e(s.cut_original)+'</dd><dt>关联参考标识</dt><dd>'+e(s.reference)+'</dd></dl>'+
+ '<details><summary>该镜文字原文 · 第 '+e(s.section_lines[0])+'–'+e(s.section_lines[1])+' 行</summary><pre class=storyraw>'+e(s.raw_markdown)+'</pre></details></article>').join('')+'</div>'+
+ '<details><summary>全场 Markdown 原文</summary><pre class=storyraw>'+e(d.raw_markdown)+'</pre></details>'+
+ '<details open><summary>锁定来源与可比稿</summary><p>'+e(d.source)+' · 第 '+e(d.scope_lines[0])+'–'+e(d.scope_lines[1])+' 行</p><p>仓库提交 '+e(d.source_commit)+' · 文件 SHA-256 '+e(d.sha256)+'</p>'+
+ '<p>'+e(d.comparison_note)+'</p></details></section>'
+}
+function upper(){
+ const group=data.categories[part][0]
+ const nav='<nav aria-label="交付分类">'+data.groups.map(([k,n])=>btn('group:'+k,e(n),group===k)).join('')+'</nav>'
+ if(group==='writing'){
+  const shared=part==='outline'||part==='text_board'
+  return nav+'<div class="row tabs" aria-label="剧作工作台">'+btn('select:outline','大纲与文字分镜',shared)+btn('select:script','剧本',part==='script')+'</div>'+
+    (shared?'<div class="row" aria-label="同台独立产物">'+btn('select:outline','故事大纲',part==='outline')+btn('select:text_board','文字分镜',part==='text_board')+'</div>':'')
+ }
+ return nav+'<div class="row tabs" aria-label="交付物类型">'+Object.entries(data.categories).filter(([k,v])=>v[0]===group).map(([k,v])=>btn('select:'+k,e(v[1]),k===part)).join('')+'</div>'
+}
+function fields(v,names){
+ return '<dl>'+names.map((n,i)=>'<dt>'+e(n)+'</dt><dd>'+e(v[i])+'</dd>').join('')+'</dl>'
+}
+let reviewAt=0,focusCandidate=''
+function composePanel(){
+ const base=data.media.find(x=>x.scope==='R6'&&x.mime==='video/mp4'&&x.shot==='S01-030')
+ if(!base||!['previs','key'].includes(part))return ''
+ return '<section><h2>可执行配方 · S01-030 末段构图</h2><p>锁定 R6 白模与 Look 场景，Blender 本机 CPU 生成单帧候选 PNG。只改此候选的相机参数，不修改原工程，不使用 H3。</p><div class=row><label>场景帧 <input id=c-frame type=number min=270 max=285 value=276></label><label>焦距倍率 <input id=c-zoom type=number min=1 max=1.2 step=.01 value=1.12></label><label>横向微移 <input id=c-shift type=number min=-.04 max=.04 step=.01 value=0></label></div><label><input id=c-confirm type=checkbox> 确认写入新的 PNG 版本，不覆盖旧版</label><div class=row>'+btn('compose-plan','核对配方')+btn('compose-execute','生成新候选 PNG',null,'good')+'</div></section>'
+}
+function produce(){
+ if(part==="text_board")return upper()+storyPanel(part)+written(data.written_storyboard,true)
+ const [group,title,workflows,names,src]=data.categories[part],items=data.media.filter(x=>x.category===part)
+ const drafts=data.drafts.find(d=>d.category===part&&d.flow===flow)
+ const values=draftCache[part+':'+flow]??drafts?.values??names.map(()=> '')
+ const versions=data.versions.filter(x=>x.category===part)
+ const cand=versions.find(i=>i.id===focusCandidate)||versions[0]
+ return upper()+(storyKinds.includes(part)?storyPanel(part):"")+(part==='outline'?'<section><h1>故事大纲</h1>'+purpose()+'<p>当前工程暂无接入的独立大纲定稿。所见本地记录只是草稿或候选，不能借用文字分镜 v001 的正式身份。</p></section>':part==='board'?'<section>'+purpose()+'</section>':'')+'<div class=columns><div><section><div class=row><h1>'+e(title)+'</h1><small>'+e(src)+'</small></div>'+compareGroup(items)+'</section>'+composePanel()+
+ '<section><h2>本地候选记录</h2>'+(cand?'<label>版本 <select id=p-version>'+opt(versions.map(x=>[x.id,x.status+' · '+x.created_at]),cand.id)+'</select></label>'+fields(cand.values,names)+'<p class=dim>'+e(cand.note||'尚无审核意见')+'</p>'+
+ (data.adopted[part]===cand.id?'<p class=accent>当前采用记录（未写正式资产库）。</p>':'<label>审核意见 <textarea id=p-note rows=2 maxlength=500></textarea></label><div class=row>'+btn('review:return','退回')+btn('review:approve','通过审核')+(cand.status==='通过'?btn('review:adopt','单独采用',null,'good'):'<small>先通过，才能采用。</small>')+'</div>'):'<p class=dim>尚无候选。制作区可以从保存的内容建立独立审核记录。</p>')+'</section></div>'+
+ '<section><h2>制作'+e(title)+'</h2><label>工作流 <select id=p-flow>'+opt(workflows.map((n,i)=>[i,n]),flow)+'</select></label><div class=fields>'+names.map((name,i)=>'<label>'+e(name)+'<textarea rows=2 maxlength=700 data-field="'+i+'">'+e(values[i])+'</textarea></label>').join('')+'</div><div class=row>'+btn('save','保存草稿')+btn('snapshot','建立候选记录',null,'good')+'</div><p class=dim>不同工作流保留独立草稿。记录可审可采用，不产生新的影片或覆盖已有媒体。</p></section></div>'
+}
+function browsing(){
+ const picks=browse==='plans'?data.versions.filter(x=>data.adopted[x.category]===x.id):data.media.filter(x=>x.scope!=='R3')
+ if(browse==='written'||browse==='outline'){
+  return '<nav>'+btn('media','资料库',false)+btn('plans','已采用制作记录',false)+btn('written','大纲与文字分镜',true)+'</nav>'+
+   '<div class=row>'+btn('outline','故事大纲',browse==='outline')+btn('written','文字分镜',browse==='written')+'</div>'+
+   (browse==='written'?written(data.written_storyboard):'<section><h1>故事大纲</h1>'+purpose()+'<p>本项目暂无接入的独立大纲定稿；不会用文字分镜冒充大纲。</p></section>')
+ }
+ return '<nav>'+btn('media','资料库',browse==='media')+btn('plans','已采用制作记录',browse==='plans')+btn('written','大纲与文字分镜',false)+'</nav>'+
+ (browse==='media'?'<section><h1>资料库 · 实际媒体</h1><div class=tiles>'+picks.map(m=>btn('asset:'+m.id,e(m.title),active===m.id)).join('')+'</div>'+
+ (picks.length?material(picks.find(m=>m.id===active)||picks[0]):'<p class=dim>尚无资料。</p>')+'</section>':
+ '<section><h1>已采用制作记录</h1><p>只属于当前本地工作台，不替换正式项目文件。</p>'+picks.map(x=>'<article><h3>'+e(data.categories[x.category][1])+' · '+e(x.created_at)+'</h3>'+fields(x.values,data.categories[x.category][3])+'</article>').join('')+
+ (!picks.length?'<p class=dim>还没有手动采用的制作记录。</p>':'')+'</section>')
+}
+function settings(){
+ const s=data.settings,k=data.choices
+ return '<section><h1>设置</h1><small>设备 本地设备 · 本机配置 local · 端口 4292 / 流式 MCP</small><p>项目根目录、输出存储是两件事。选择新输出目录只影响之后的验证任务，不移动旧文件。</p><div class=columns><div>'+
+ '<label>项目来源（只读） <select id=s-project>'+opt(k.projects.map(v=>[v,v]),s.project)+'</select></label>'+
+ '<label>新任务输出目录 <select id=s-output>'+opt(k.outputs.map(v=>[v,v]),s.output)+'</select></label>'+
+ '<label>Blender 可执行文件 <select id=s-blender>'+opt(k.blenders.map(v=>[v,v]),s.blender)+'</select></label>'+
+ '<label>本机 ComfyUI 地址 <select id=s-comfy>'+opt(k.comfy.map(v=>[v,v]),s.comfy)+'</select></label></div><div>'+
+ '<h3>连接碶验</h3><p>'+btn('integration','检查 Blender 和 H3')+'</p>'+
+ (integ?'<p>Blender：'+e(integ.blender_version||'未就绪')+'<br>ComfyUI：'+(integ.comfy_online?e(integ.comfy_version||'已连接'):'未连接')+'；H3 节点：'+(integ.h3_nodes?'已识别':'未确认')+'</p><small>'+e(integ.note)+'</small>':'<p class=dim>检查不提交任务，也不生成。</p>')+
+ '</div></div><p class=dim>当前正式保存：'+e(s.output)+'</p><div class=row>'+btn('save-settings','保存设置',null,'good')+btn('smoke','用已保存设置运行 Blender 验证')+'</div>'+
+ '<p class=warn>验证会实际生成一个新的 96×64 PNG；不会运行 H3 或写入项目源。</p>'+
+ (smoke?'<p><strong>'+e(smoke.status)+'</strong> · '+e(smoke.artifact)+'</p>':'')+'</section><section><h2>历史验证任务（固定原路径）</h2>'+
+ data.renders.map(r=>'<p><b>'+e(r.status)+'</b> · '+e(r.artifact)+'</p>').join('')+'</section>'
+}
+function armImagePreviews(){
+ for(const box of main.querySelectorAll('[data-media-preview]')){
+  const image=box.querySelector('img'),label=box.querySelector('[data-image-status]'),retry=box.querySelector('[data-image-retry]');
+  const src=image.getAttribute('src');
+  let timer=0;
+  const settle=(failed=false)=>{
+   clearTimeout(timer);
+   const decoded=image.complete&&image.naturalWidth>0&&image.naturalHeight>0;
+   if(decoded){label.hidden=true;retry.hidden=true;return}
+   label.hidden=false;label.textContent=failed?'未能解码此版本的预览。请重试，审核记录与产物均未更改。':'预览加载超时，可重试同一个版本。';
+   retry.hidden=false;
+  };
+  const start=()=>{
+   clearTimeout(timer);label.hidden=false;label.textContent='正在加载预览…';retry.hidden=true;
+   timer=setTimeout(()=>{if(box.isConnected)settle()},12000);
+  };
+  image.addEventListener('load',()=>settle());
+  image.addEventListener('error',()=>settle(true));
+  retry.addEventListener('click',()=>{
+   if(!permittedMedia(src))return;
+   image.removeAttribute('src');start();image.setAttribute('src',src);
+  });
+  start();if(image.complete)settle(!image.naturalWidth);
+ }
+}
+function render(){
+ main.innerHTML='<header><div class=title><b>NANO</b> STUDIO <small>Windows · MCP App</small></div><nav aria-label=主导航>'+btn('make','制作',view==='make')+btn('browse','浏览',view==='browse')+'</nav><div aria-label=工具动作>'+btn('settings','⚙ 设置',view==='settings')+'</div></header>'+
+ '<div id=notice role=status>'+e(last)+'</div>'+(view==='make'?produce():view==='browse'?browsing():settings())+
+ '<footer>本机已连接 · R6 预演只读 · 文件和审核记录留在本机</footer>'
+ armImagePreviews()
+ clipReadout()
+ if(busy)main.querySelectorAll('button').forEach(b=>b.disabled=true)
+}
+function seek(t){
+ reviewAt=t
+ for(const v of main.querySelectorAll('video[data-review-id]')){
+  if(Number.isFinite(v.duration))v.currentTime=Math.max(0,Math.min(t,v.duration-.01))
+ }
+ const lab=$('#p-time-text');if(lab)lab.textContent=t.toFixed(2)+' 秒'
+}
+main.oninput=ev=>{
+ if(ev.target.id==='p-time')seek(+ev.target.value)
+ const i=ev.target.dataset.field
+ if(i!=null)draftCache[part+':'+flow]=[...main.querySelectorAll('[data-field]')].map(f=>f.value)
+}
+main.onchange=ev=>{
+ const {id,value}=ev.target
+ if(id==='story-shot'){
+  storyShot=value;const memo=$('#story-note')?.value||'', previous=clipPlayer()?.currentTime;
+  const shot=storyDetail?.shots.find(x=>x.id===value);
+  render();restoreClip(clipPlayer(),shot?.clip_in_frame!=null?shot.clip_in_frame/24:previous);
+  if($('#story-note'))$('#story-note').value=memo;$('#story-shot')?.focus();return
+ }
+ if(id==='h3-profile'){h3Profile=value;h3Shot='S01-030';h3Report=null;storyChange();render();$('#h3-profile')?.focus();return}
+ if(id==='h3-shot'){h3Shot=value;h3Report=null;render();$('#h3-shot')?.focus();return}
+ if(id==='story-select'||id==='story-compare'){storyChoose(value,id==='story-compare');return}
+ if(id==='p-written-flow'){flow=+value;render();document.getElementById('p-written-flow')?.focus();return}
+ if(id==='p-flow'){flow=+value;render();$('#p-flow')?.focus()}
+ if(id==='p-media'){active=value;reviewAt=0;render();$('#p-media')?.focus()}
+ if(id==='p-reference'){reference=value||'none';render();$('#p-reference')?.focus()}
+ if(id==='p-version'){focusCandidate=value;render();$('#p-version')?.focus()}
+}
+main.onclick=async ev=>{
+ const id=ev.target.closest('[data-a]')?.dataset.a
+ if(!id||busy||!data)return
+ const [action,arg]=id.split(':')
+ if(action==='h3-status'){
+  busy=true;main.querySelectorAll('button').forEach(b=>b.disabled=true);
+  try{h3Report=await tool('nano_artifact_edit',{operation:'h3_status',source_key:h3Profile,shot_id:h3Shot});last='已刷新 H3 状态，未提交或生成。'}
+  catch(err){h3Report=null;last=err.message}
+  finally{busy=false;render();main.querySelector('[data-a="h3-status"]')?.focus()}
+  return;
+ }
+ if(action==='story-scope'){storyScope=arg;storyChange();try{data=await tool('nano_state')}catch(err){last=err.message}render();return}
+ if(action==='story-upstream'){
+  const dst=storyDetail?.upstream;if(!dst)return;
+  if(dst.revision===0){part='text_board';storyChange();render();return}
+  try{
+   const target=await storyLoad(dst.id);
+   if(target.purpose&&target.purpose!==storyScope){storyScope=target.purpose;data=await tool('nano_state')}
+   part=dst.category;storyChange();await storyChoose(dst.id,false);
+  }catch(err){last=err.message;render()}
+  return
+ }
+ if(action==='motion-jump'){
+  const shot=storyDetail?.shots.find(x=>x.id===arg), memo=$('#story-note')?.value||'';
+  if(shot?.clip_in_frame==null)return;
+  storyShot=arg;render();restoreClip(clipPlayer(),shot.clip_in_frame/24);
+  if($('#story-note'))$('#story-note').value=memo;
+  main.querySelector('[data-a="motion-jump:'+arg+'"]')?.focus();return;
+ }
+ if(action==='story-review'&&storyDetail){
+  const note=$('#story-note')?.value||'',shot_id=$('#story-shot')?.value||'',time_seconds=clipPlayer()?.currentTime||0;
+  busy=true;main.querySelectorAll('button').forEach(b=>b.disabled=true);
+  try{
+   const reply=await tool('nano_artifact_manage',{operation:'review',artifact_id:storyDetail.id,sha256:storyDetail.sha256,review:arg,note,shot_id,time_seconds});
+   storyDetail=reply.artifact;last='已保存此产物版本的审核意见。未采用。';
+  }catch(err){last=err.message}
+  finally{busy=false;render();restoreClip(clipPlayer(),time_seconds);$('#story-select')?.focus()}
+  return;
+ }
+ if(['make','browse','settings'].includes(action)){view=action;render();return}
+ if(action==='group'||action==='select'){
+  part=action==='select'?arg:Object.keys(data.categories).find(k=>data.categories[k][0]===arg)
+  flow=0;reviewAt=0;active=reference=focusCandidate='';render();return
+ }
+ if(['media','plans','written','outline'].includes(action)){browse=action;render();return}
+ if(action==='asset'){active=arg;render();return}
+ if(action==='sync'){
+  const videos=[...main.querySelectorAll('video[data-review-id]')]
+  if(videos.some(v=>!v.paused)){videos.forEach(v=>v.pause());return}
+  const t=videos[0]?.currentTime??0
+  seek(t)
+  videos.forEach(v=>v.play().catch(()=>{}))
+  return
+ }
+ const vm=data.media.find(m=>m.id===($('#p-media')?.value||''))
+ const vp=main.querySelector('video[data-review-id]')
+ const seconds=vp?.currentTime||0
+ const visualNote=$('#p-visual-note')?.value||''
+ const values=[...main.querySelectorAll('[data-field]')].map(x=>x.value)
+ const cand=$('#p-version')?.value,note=$('#p-note')?.value||''
+ const base=data.media.find(x=>x.scope==='R6'&&x.mime==='video/mp4'&&x.shot==='S01-030')
+ const recipe={artifact_id:base?.id,frame:+($('#c-frame')?.value??276),zoom:+($('#c-zoom')?.value??1.12),shift_x:+($('#c-shift')?.value??0),confirmed:!!$('#c-confirm')?.checked}
+ const config={revision:data.settings.revision,project:$('#s-project')?.value,output:$('#s-output')?.value,blender:$('#s-blender')?.value,comfy:$('#s-comfy')?.value}
+ const keep=action==='visual'&&vm?{
+  master:vm.id,reference:$('#p-reference')?.value||'none',scroll:window.scrollY,
+  videos:[...main.querySelectorAll('video[data-review-id]')].map(v=>({id:v.dataset.reviewId,time:v.currentTime,playing:!v.paused}))
+ }:null
+ if(keep){active=keep.master;reference=keep.reference;reviewAt=seconds}
+ busy=true;last=action==='smoke'?'正在用真实 Blender 写入新验证图…':'正在处理…';render()
+ try{
+  if(action==='written-plan'){
+   const r=await tool('nano_artifact_edit',{operation:'plan',category:'text_board',workflow:flow,artifact_id:data.written_storyboard?.id??''})
+   last=r.workflow?'已核对 '+r.version+'：'+r.shots.map(s=>s.id+' '+s.in_frame+'→'+s.out_frame_exclusive).join('，')+'；没有改动任何文本。':r.source_status
+  }
+  else if(action==='integration'){integ=await tool('nano_integrations');last='检查完成，没有提交生成。'}
+  else if(action==='save-settings'){await tool('nano_save_settings',config);last='已保存设置，旧文件未移动。'}
+  else if(action==='smoke'){smoke=await tool('nano_blender_smoke');last=smoke.status==='succeeded'?'新验证图已写入当前保存的输出目录。':'验证失败，请检查同目录日志。'}
+  else if(action==='compose-plan'){const plan=await tool('nano_artifact_edit',{operation:'plan_preview',...recipe});last=plan.workflow+'；帧 '+plan.frame+'，镜头内 '+plan.source_seconds+' 秒。将生成一个新 PNG。'}
+  else if(action==='compose-execute'){
+   const out=await tool('nano_artifact_edit',{operation:'execute_preview',...recipe})
+   last=out.status==='succeeded'?'新构图候选已经落盘；在关键帧中审阅。':'构图任务失败，可检查同目录日志。'
+   if(out.status==='succeeded'){part='key';active=out.id;reference='';flow=0}
+  }
+  else if(action==='visual'){const r=await tool('nano_visual_review',{media_id:vm.id,sha256:vm.sha,seconds,action:arg,note:visualNote});last=r.state+'，旧记录保留，未写正式资产。'}
+  else if(action==='review'){const r=await tool('nano_review_sheet',{candidate_id:cand,operation:arg,note});last=r.state+'，未写正式资产。'}
+  else if(action==='save'||action==='snapshot'){const r=await tool('nano_save_draft',{category:part,flow,values,snapshot:action==='snapshot'});focusCandidate=r.candidate_id||focusCandidate;last='已保存。'}
+  data=await tool('nano_state')
+ }catch(err){last=err.message}
+ finally{
+  busy=false;render()
+  if(keep){
+   for(const v of main.querySelectorAll('video[data-review-id]')){
+    const prior=keep.videos.find(x=>x.id===v.dataset.reviewId)
+    if(!prior)continue
+    const restore=()=>{
+     v.currentTime=Math.max(0,Math.min(prior.time,v.duration))
+     if(prior.playing)v.play().catch(()=>{})
+    }
+    if(v.readyState>=1)restore();else v.addEventListener('loadedmetadata',restore,{once:true})
+   }
+   const focus=arg==='adopt'?'#p-media':'[data-a="visual:'+arg+'"]'
+   $(focus)?.focus({preventScroll:true})
+   requestAnimationFrame(()=>window.scrollTo(0,keep.scroll))
+  }
+ }
+}
+new ResizeObserver(()=>send('ui/notifications/size-changed',{width:document.documentElement.scrollWidth,height:document.documentElement.scrollHeight})).observe(main)
+call('ui/initialize',{appInfo:{name:'Nano Studio Windows',version:'2.0.0'},appCapabilities:{},protocolVersion:'2026-01-26'}).then(()=>{
+ send('ui/notifications/initialized',{});load()
+}).catch(err=>main.textContent=err.message)
+</script></body></html>

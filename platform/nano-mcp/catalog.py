@@ -1,0 +1,19 @@
+# Deliverable types retain Nano's workflow split. No synthetic productions are seeded.
+GROUPS=[("writing","剧作"),("art","美术设定"),("planning","分镜与预演"),("clips","镜头视频"),("sound","声音"),("post","剪辑与交付")]
+CATEGORIES={
+ "outline":("writing","故事大纲",["剧情节拍","人物目标"],["人物目标","节拍","本场收束／转折"],"assets/story/"),
+ "text_board":("writing","文字分镜",["镜号与时长核对","画面／声音与剪接核对"],["镜号","时码","画面","声音与剪接"],"assets/storyboards/"),
+ "script":("writing","剧本",["文学剧本","对白修订"],["场景标头","动作","对白"],"assets/scripts/"),
+ "character":("art","角色设定",["造型轮廓","服装与色板"],["视觉锚点","服装道具","色板"],"assets/settings/characters/"),
+ "environment":("art","场景设定",["空间布局","光照气氛"],["空间","构图","光线"],"assets/settings/scenes/"),
+ "style":("art","风格与美术",["色彩脚本","质感与用光"],["形状","色板","限制"],"assets/settings/style/"),
+ "board":("planning","分镜图",["构图草图","节奏分镜"],["镜号","景别与机位","动作及运镜"],"assets/storyboards/"),
+ "previs":("planning","白模预演",["白模机位","动作节奏"],["镜号","调度","工程依赖"],"assets/storyboards/"),
+ "key":("planning","关键帧",["镜头锚点","光影细化"],["帧位","主体","连续性"],"assets/storyboards/"),
+ "shot":("clips","镜头视频",["原片候选","连续性检查"],["镜号","格式","镜头意图"],"assets/clips/"),
+ "voice":("sound","配音与对白",["对白试配","表演复核"],["对白","情绪","入点与出点"],"assets/audio/"),
+ "music":("sound","配乐",["动机草稿","配乐进出点"],["音乐时点","氛围","同步信息"],"assets/audio/"),
+ "sfx":("sound","音效",["单点音效","环境音"],["发声事件","同步点","层次"],"assets/audio/"),
+ "edit":("post","剪辑时间线",["粗剪","连续性复核"],["剪点","拼接","混音"],"assets/edits/"),
+ "final":("post","成片与交付",["质检","交付清单"],["目标规格","验收备注","交付内容"],"assets/edits/"),
+}

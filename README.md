@@ -1,5 +1,7 @@
 # nano-video-studio
 
+Nano Studio 通过[仓库内的 MCP App](platform/nano-mcp/README.md)提供制作和浏览入口；本机运行数据不进入 Git。
+
 工程按资产与任务管理。`project/<项目名>/` 分别保存各创作项目的小说、资产和任务；当前项目为 `project/starcraft/`。`platform/` 和技能由各项目共享。影视创作由不同工种协作完成，不设置编号阶段或固定顺序。
 
 ## 目录结构

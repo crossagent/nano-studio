@@ -17,6 +17,8 @@
 | `project/starcraft/assets/edits/` | 采用的剪辑时间线、可迁移工程和交付导出 | 记录时间线对应的正式镜头、音频版本和剪点。 |
 | `project/starcraft/tasks/` | 要求、工作流、日志、单次脚本、过程文件、候选与历史结果 | 统一用 `project/starcraft/tasks/<主工具>/<task-id>/`。从[工具索引](project/starcraft/tasks/README.md)查找。 |
 | `platform/` | Blender、ComfyUI、CapCut 等平台的共享接口、可复用模板和测试 | 共享模板可包含默认参数。单次运行的实际图、覆盖参数、执行记录随来源任务保存。 |
+| `platform/nano-mcp/` | Nano Studio 的唯一受控 MCP App 源码和安装模板 | 嵌入宿主使用；不在仓库维护独立网站。 |
+| `local/`（不进入 Git） | 本机配置、依赖环境、数据库、临时生成物及运行凭据 | 不存维护源码；旧安装保留作本机备份，生产资产仍按项目归档。 |
 | `.agents/skills/` | 可复用的制作方法、格式和验收规则 | 某一次任务的要求、提示词、决策和结果写入其任务档案。 |
 
 ## 二、任务档案
