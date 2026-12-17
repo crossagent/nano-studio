@@ -29,7 +29,24 @@ class ThreePictureTest(unittest.TestCase):
    COMFY='loopback'
    def call(s,base,path):return fixture
   three.ensure_schema(Adapter())
-  fixture['MiniMaxH3ReferenceToVideo']['input']['optional']['ref_images'][1]['max']=2
+  options=fixture['MiniMaxH3ReferenceToVideo']['input']['optional']
+  im=options['ref_images'][1]; vd=options['ref_videos'][1]
+  im['max']=2
+  with self.assertRaises(ValueError):three.ensure_schema(Adapter())
+  im['max']=9
+  for v in (im,vd):
+   v['template'].update(prefix=v.pop('prefix'),max=v.pop('max'),min=0)
+  three.ensure_schema(Adapter())
+  im['template']['prefix']='wrong_'
+  with self.assertRaises(ValueError):three.ensure_schema(Adapter())
+  im['template']['prefix']='ref_image_'
+  im['template']['max']=2
+  with self.assertRaises(ValueError):three.ensure_schema(Adapter())
+  im['template']['max']=9
+  vd['template']['max']=0
+  with self.assertRaises(ValueError):three.ensure_schema(Adapter())
+  vd['template']['max']=3
+  im['max']=10
   with self.assertRaises(ValueError):three.ensure_schema(Adapter())
  def test_cabin_is_only_short_pilot(self):
   with self.assertRaises(ValueError):three.official({'shots':[]},'S02-03')

@@ -82,10 +82,23 @@ def ensure_schema(g):
     def capacity(group,prefix,field,count):
         val=mod.get('optional',{}).get(group)
         if not isinstance(val,list) or len(val)!=2 or val[0]!='COMFY_AUTOGROW_V3' or not isinstance(val[1],dict):return False
-        v=val[1]
-        shape=v.get('template',{}).get('input',{}).get('required',{}).get(field)
-        return (v.get('prefix')==prefix and isinstance(shape,list) and shape and shape[0]=='IMAGE'
-                and type(v.get('max')) is int and v['max']>=count)
+        outer=val[1]
+        template=outer.get('template')
+        if not isinstance(template,dict):return False
+        # Comfy's live wire places the capacity in the template. Some
+        # SDKs expose the corresponding outer shape. Never merge both.
+        keys={'prefix','min','max'}
+        outer_has=bool(keys & outer.keys())
+        inner_has=bool(keys & template.keys())
+        if outer_has==inner_has:return False
+        limits=template if inner_has else outer
+        schema=template.get('input')
+        required=schema.get('required') if isinstance(schema,dict) else None
+        shape=required.get(field) if isinstance(required,dict) else None
+        minimum=limits.get('min',0)
+        return (limits.get('prefix')==prefix and isinstance(shape,list) and shape and shape[0]=='IMAGE'
+                and type(limits.get('max')) is int and limits['max']>=count
+                and type(minimum) is int and 0<=minimum<=count)
     if not (capacity('ref_images','ref_image_','ref_image',3) and capacity('ref_videos','ref_video_','ref_video',1)):
         raise ValueError('Live H3 node does not expose three real reference images and guide video')
     for node,key in (('LoadImage','image'),('LoadVideo','file')):
