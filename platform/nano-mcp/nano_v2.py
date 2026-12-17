@@ -88,6 +88,7 @@ import h3_preparation as h3prep
 import revised_h3 as revised
 import reel_candidates as reel
 import reel_audition as audition
+import film_review as film
 import cockpit_profile as cockpit
 import cockpit_h3 as cabin
 import h3_derivative as derivative
@@ -341,7 +342,7 @@ def nano_blender_smoke() -> dict:
 
 @mcp.tool(annotations=RW,meta={"ui":{"visibility":["model","app"]}})
 def nano_artifact_manage(operation:Literal["browse","detail","review","use","register_receipt"],artifact_id:str="",sha256:str="",time_seconds:float=0,
-                         review:Literal["approve","return"]="approve",note:str="",shot_id:str="",include_test_only:bool=False,dialogue_review:Literal["","approved-original-dialogue","absent","unverified","audition-heard-temp-dub"]="") -> dict:
+                         review:Literal["approve","return"]="approve",note:str="",shot_id:str="",include_test_only:bool=False,dialogue_review:Literal["","approved-original-dialogue","absent","unverified","audition-heard-temp-dub"]="",review_dimension:Literal["","motion-continuity","film-art"]="",look_reference_sha256:str="",reviewed_full_clip:bool=False) -> dict:
     """产物管理：真实素材浏览、详情、审核或明确采用本地预演；不自动发布。register_receipt 仅查验本机诊断工单的既有自动登记。"""
     if operation=="browse":return nano_state(include_test_only)
     if artifact_id:
@@ -349,11 +350,23 @@ def nano_artifact_manage(operation:Literal["browse","detail","review","use","reg
             row=story.lookup(sdb,artifact_id)
             if row:
                 a=story.get(sdb,row,approved_output,ensure_safe,ORIGIN)
-                if operation=="detail":return {"artifact":a,"history":a["history"]}
+                if operation=="detail":
+                    if a['category']=='shot' and len(a.get('shots',[]))==1:
+                        shot=a['shots'][0]
+                        ref=film.metadata(ROOT,ensure_safe,shot['id'],ORIGIN)
+                        a['film_review_reference']=ref
+                        a['film_motion_review']=film.current(a['history'],'motion-continuity',shot['id'],a['sha256'],shot['frames'])
+                        a['film_art_review']=film.current(a['history'],'film-art',shot['id'],a['sha256'],shot['frames'],ref['sha256'] if ref else None)
+                    return {"artifact":a,"history":a["history"]}
                 if operation=="review":
                     pos=None
                     if a["mime"]=="video/mp4":pos=motion.position(a,shot_id,time_seconds)
                     elif time_seconds!=0:raise ValueError("Story reviews are scoped to the whole artifact or shot; time_seconds must be 0")
+                    if review_dimension:
+                        if dialogue_review:raise ValueError("Dialogue and picture review must be two separate judgements")
+                        film.stamp(ROOT,ensure_safe,a,review,shot_id,pos,review_dimension,look_reference_sha256,reviewed_full_clip)
+                    elif look_reference_sha256 or reviewed_full_clip:
+                        raise ValueError("Structured review scope is required")
                     if a.get("audition"):
                         if (dialogue_review not in ("","audition-heard-temp-dub") or not note.strip() or
                             (review=="approve" and (dialogue_review!="audition-heard-temp-dub" or shot_id)) or
@@ -369,6 +382,8 @@ def nano_artifact_manage(operation:Literal["browse","detail","review","use","reg
                     story.review(sdb,a,sha256,shot_id,review,note,now,pos)
                     return {"artifact":story.get(sdb,row,approved_output,ensure_safe,ORIGIN),"formal_asset_written":False}
                 raise ValueError("Scene candidate supports detail/review; approval does not adopt or replace formal assets")
+    if review_dimension or look_reference_sha256 or reviewed_full_clip:
+        raise ValueError("Scoped picture review requires a production shot candidate")
     if artifact_id==TEXT_ID:
         if operation!="detail":raise ValueError("正式文字分镜源是只读的；未初始化审改或重发布流程。")
         return {"artifact":formal_written(),"kind":"text_board","official_asset_written":False}
@@ -463,7 +478,7 @@ def nano_artifact_edit(operation:Literal["plan","save_requirement","snapshot_req
                        confirmed:bool=False, job_id:str="",frame:int=276,zoom:float=1.12,shift_x:float=0,
                        title:str="",source_sha256:str="",shot_ids:list[str]|None=None,markdown:str="",
                        shot_text:dict[str,dict[str,str]]|None=None,png_base64:str="",predecessor_id:str="",
-                       predecessor_sha256:str="",upstream_id:str="",upstream_sha256:str="",prompt:str="",purpose:Literal["production","test-only"]="production",source_key:str="",media_sha256:str="",shot_id:str="S01-030",reel_shots:list[dict[str,str]]|None=None,dialogue_status:Literal["approved-original-dialogue","approved-temp-dub","dialogue-unverified-cut"]="dialogue-unverified-cut",caption_cue:dict|None=None) -> dict:
+                       predecessor_sha256:str="",upstream_id:str="",upstream_sha256:str="",prompt:str="",purpose:Literal["production","test-only"]="production",source_key:str="",media_sha256:str="",shot_id:str="S01-030",reel_shots:list[dict[str,str]]|None=None,dialogue_status:Literal["approved-original-dialogue","approved-temp-dub","dialogue-unverified-cut"]="dialogue-unverified-cut",caption_cue:dict|None=None,delivery_intent:Literal["review-draft","film-picture-review"]="review-draft") -> dict:
     """Create immutable outline, text storyboard, or PNG board candidates with create_candidate. 产物编辑：工作流计划、要求记录、隔离真实写入诊断与回执。正式 H3 与剪辑仅支持已配置、受保护的流程，且不产生假媒体。"""
     if operation in {"plan_h3_derivative","register_h3_derivative"}:
         if category!="shot" or shot_id!=derivative.SHOT or source_key!=derivative.PROFILE or purpose!="production":
@@ -479,7 +494,7 @@ def nano_artifact_edit(operation:Literal["plan","save_requirement","snapshot_req
                 return derivative.register(g,db,story,settings,artifact_id,media_sha256,approved_output,ensure_safe,digest,ORIGIN,formal_written(),now,h3.decoded)
             finally:RUN_LOCK.release()
     if operation in {"plan_reel_audition","register_reel_audition"}:
-        if source_key!=audition.PROFILE or category!="edit" or purpose!="production" or dialogue_status!="dialogue-unverified-cut":
+        if delivery_intent!="review-draft" or source_key!=audition.PROFILE or category!="edit" or purpose!="production" or dialogue_status!="dialogue-unverified-cut":
             raise ValueError("No other source, scope, or dialogue approval is allowed for this audition")
         with connect() as db:
             args=(db,story,reel_shots or [],formal_written(),approved_output,ensure_safe,digest,ORIGIN,ROOT,artifact_id,media_sha256,caption_cue)
@@ -492,12 +507,12 @@ def nano_artifact_edit(operation:Literal["plan","save_requirement","snapshot_req
             finally:RUN_LOCK.release()
     if operation in {"plan_reel","execute_reel"}:
         with connect() as db:
-            if operation=="plan_reel":return reel.plan(db,story,reel_shots or [],formal_written(),approved_output,ensure_safe,ORIGIN,dialogue_status,caption_cue,source_key,ROOT)[0]
+            if operation=="plan_reel":return reel.plan(db,story,reel_shots or [],formal_written(),approved_output,ensure_safe,ORIGIN,dialogue_status,caption_cue,source_key,ROOT,delivery_intent)[0]
             if not confirmed:raise ValueError("Explicit confirmation required to encode an approved-shot edit")
             if not RUN_LOCK.acquire(blocking=False):raise ValueError("A local Nano job is already active")
             try:
                 approved_output(get_settings(db)["output"],write=True)
-                return reel.execute(db,story,reel_shots or [],formal_written(),approved_output,ensure_safe,digest,now,ORIGIN,get_settings(db),dialogue_status,caption_cue,source_key,ROOT)
+                return reel.execute(db,story,reel_shots or [],formal_written(),approved_output,ensure_safe,digest,now,ORIGIN,get_settings(db),dialogue_status,caption_cue,source_key,ROOT,delivery_intent)
             finally:RUN_LOCK.release()
     if source_key==cabin.PROFILE and operation in {"h3_status","h3_prepare","h3_submit","h3_collect"}:
         if shot_id!=cabin.SHOT:raise ValueError("Choose the precise Scene 02 Shot 03")
@@ -601,6 +616,16 @@ def nano_artifact_edit(operation:Literal["plan","save_requirement","snapshot_req
 
 @mcp.custom_route("/health",methods=["GET"])
 async def health(request):return JSONResponse({"status":"ok","surface":"MCP resource only","version":"v2"})
+
+@mcp.custom_route("/film-reference/{shot}/{sha}",methods=["GET"])
+async def film_reference(request):
+    from starlette.responses import Response
+    try:
+        r=film.reference(ROOT,ensure_safe,request.path_params["shot"])
+        if r and r[0]==request.path_params["sha"]:
+            return Response(r[1],media_type="image/png",headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Cross-Origin-Resource-Policy":"cross-origin"})
+    except (ValueError,OSError):pass
+    return PlainTextResponse("Not found",status_code=404)
 
 @mcp.custom_route("/media/{key}",methods=["GET","HEAD"])
 async def media_file(request):

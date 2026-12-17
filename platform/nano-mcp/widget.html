@@ -44,7 +44,7 @@ addEventListener('message',q=>{
 })
 const mediaOrigin='__NANO_ORIGIN__';
 function permittedMedia(url){
- try{const v=new URL(url);return v.origin===mediaOrigin&&/^\/media\/[0-9a-f]{32}$/.test(v.pathname)&&!v.search&&!v.hash}catch{return false}
+ try{const v=new URL(url);return v.origin===mediaOrigin&&(/^\/media\/[0-9a-f]{32}$/.test(v.pathname)||/^\/film-reference\/S\d{2}-\d{2,3}\/[0-9a-f]{64}$/.test(v.pathname))&&!v.search&&!v.hash}catch{return false}
 }
 function mediaTag(m){
  if(!m?.url||!permittedMedia(m.url))return '<p class=warn>'+e(m?.error||'暂无实际媒体')+'</p>'
@@ -92,6 +92,12 @@ function storyPanel(category){
    '<p>动态预演 · '+counts+' · 非成片。</p>';
  const clipControls=a?.mime==='video/mp4'?mediaInfo+'<div class=row>'+a.shots.map(t=>btn('motion-jump:'+t.id,(t.scene?t.scene+' · ':'')+t.id+' · '+(t.clip_in_frame/hz).toFixed(2)+' 秒')).join('')+'</div><p data-clip-readout aria-live=off></p>':'';
 
+ const look=a?.film_review_reference;
+ const filmPanel=a?.category==='shot'&&(a.h3_provenance||a.h3_derivative)?
+  '<section><h3>分开审片</h3><p>技术：已有 H3/派生文件校验记录。</p><p>动作／剪接：'+(a.film_motion_review?'已单独通过':'未单独通过；旧票仅可支撑草稿')+'。电影级画面：'+(a.film_art_review?'已按锁定参考独立核过整镜':'未放行')+'。</p>'+
+  (look?'<p>参考图仅作外观锚，不是视频通过凭据 · SHA '+e(look.sha256)+'</p>'+mediaTag({url:look.url,mime:'image/png',title:'已锁画面参考图'}):'<p class=warn>暂无本镜已锁定的美术参考图，不能放行电影画面。</p>')+
+  '<label>审查维度 <select id=film-dimension><option value="">常规意见（不构成电影放行）</option><option value="motion-continuity">动作／剪接</option><option value="film-art">电影级画面</option></select></label><label><input id=film-whole type=checkbox> 我已观看整个运动镜头（不只是首帧或停帧）</label></section>':'';
+ const reelGate=a?.category==='edit'&&!a.audition?'<p class=warn>审片版本，不是成片，也不可采用。'+(a.delivery_intent==='film-picture-review'?'本件用于电影画面合片审查，整段仍未通过。':'旧 / 草稿合片不作电影级批准证据。')+'</p>':'';
  const block=x=>!x?'':('<article><h3>'+e(x.title)+'</h3><small>版本 '+x.revision+' · '+pin(x)+'</small>'+(x.output_config_revision!=null&&x.relative_path?'<small class=dim>输出配置 rev '+e(x.output_config_revision)+' · '+e(x.relative_path)+'</small>':'')+
   (x.url?mediaTag(x):'<pre style="white-space:pre-wrap;max-height:26rem;overflow:auto">'+e(x.markdown)+'</pre>')+
   (x.category!=='outline'?'<details><summary>按正式镜表核对</summary>'+x.shots.map(s=>'<p><b>'+e(s.id)+'</b> ['+s.in_frame+', '+s.out_frame_exclusive+') 帧 · '+s.frames+' 帧'+(s.picture?'<br>画面：'+e(s.picture)+'<br>声音：'+e(s.sound)+'<br>转场：'+e(s.cut):'')+'</p>').join('')+'</details>':'')+'</article>');
@@ -106,11 +112,11 @@ function storyPanel(category){
  (list.length?'<label>产物版本 <select id=story-select>'+opt([['','选择一个产物'],...list.map(x=>[x.id,x.title+' · r'+x.revision])],a?.id||'')+'</select></label>':'<p>此范围尚无候选产物。</p>')+
  (a?'<p><strong>'+e(a.audition?'临配试听（不可采用）':storyLabels[a.status])+'</strong> · 未采用，未写正式资产</p><p>正式镜表 v001 · SHA '+e(a.source_sha256.slice(0,12))+' · 24fps</p><p>修订基线：'+pin(a.predecessor)+'；上游产物：'+pin(a.upstream)+(a.upstream?' '+btn('story-upstream:'+a.upstream.id,'查看上游'):'')+'</p>'+
   '<label>同类版本对照 <select id=story-compare>'+opt([['','不比较'],...(a.predecessor?.revision===0?[[a.predecessor.id,'正式文字分镜 v001']]:[]),...list.filter(x=>x.id!==a.id).map(x=>[x.id,x.title+' · r'+x.revision])],storyCompare)+'</select></label>'+
-  '<div class="'+(b?'pair':'')+'">'+block(a)+block(b)+'</div>'+clipControls+comparison+motionRef+
+  '<div class="'+(b?'pair':'')+'">'+block(a)+block(b)+'</div>'+clipControls+filmPanel+reelGate+comparison+motionRef+
   (a.prompt?'<details><summary>保留的制作提示（不是产物）</summary><pre style="white-space:pre-wrap">'+e(a.prompt)+'</pre></details>':'')+
   ((a.h3_provenance?.source_profile==='cockpit-sync-r03')?'<label>驾驶舱对白听审 <select id=story-dialogue>'+opt([['','只审画面，不判对白'],['unverified','对白尚未核对'],['absent','缺原对白或无法听清'],['approved-original-dialogue','已实际听审原对白和口型']],'')+'</select></label><p>对白判断须锁定 S02-03 当前真实声轨；临时参考或只有音轨并不等于通过。</p>':'')+
   '<p>审核精确绑定本版本 SHA；可审整件或单镜。单镜审核不改变整件状态。</p><label>审核范围 <select id=story-shot>'+opt([['','整件'],...a.shots.map(s=>[s.id,s.id])],storyShot)+'</select></label><label>审核意见 <textarea id=story-note maxlength=2000 rows=2></textarea></label><div class=row>'+(a.audition?btn('story-review:return','记试听意见')+btn('story-review:heard','本人已完整试听并记录') : btn('story-review:return','退回')+btn('story-review:approve','审核通过'))+'</div>'+
-  '<div>'+a.history.map(h=>'<p>'+e(a.audition?(h.dialogue_status==='audition-heard-temp-dub'?'人工试听记录':'试听意见'):storyLabels[h.action])+' · '+e(h.shot||'整件')+' · SHA '+e(h.sha.slice(0,12))+' · '+e(h.stamp)+(h.scene?' · '+e(h.scene):'')+(h.clip_frame!=null?' · 合片 '+Number(h.clip_seconds).toFixed(3)+' 秒 / f'+e(h.clip_frame)+' → 场次 f'+e(h.scene_frame)+' · '+e(h.at_shot):'')+'：'+e(h.note)+'</p>').join('')+'</div>':'')+'</section>';
+  '<div>'+a.history.map(h=>'<p>'+e(a.audition?(h.dialogue_status==='audition-heard-temp-dub'?'人工试听记录':'试听意见'):(h.review_dimension==='film-art'?'电影级画面 · ':h.review_dimension==='motion-continuity'?'动作／剪接 · ':'常规意见 · ')+storyLabels[h.action])+' · '+e(h.shot||'整件')+' · SHA '+e(h.sha.slice(0,12))+' · '+e(h.stamp)+(h.scene?' · '+e(h.scene):'')+(h.clip_frame!=null?' · 合片 '+Number(h.clip_seconds).toFixed(3)+' 秒 / f'+e(h.clip_frame)+' → 场次 f'+e(h.scene_frame)+' · '+e(h.at_shot):'')+'：'+e(h.note)+'</p>').join('')+'</div>':'')+'</section>';
 }
 const clipFPS=a=>Number(a?.fps?.numerator??24)/Number(a?.fps?.denominator??1);
 const clipPlayer=()=>storyDetail?.mime==='video/mp4'?main.querySelector('video[data-review-id="'+storyDetail.id+'"]'):null;
@@ -360,12 +366,12 @@ main.onclick=async ev=>{
   main.querySelector('[data-a="motion-jump:'+arg+'"]')?.focus();return;
  }
  if(action==='story-review'&&storyDetail){
-  const heard=arg==='heard',note=$('#story-note')?.value||'',dialogue_review=heard?'audition-heard-temp-dub':($('#story-dialogue')?.value||''),shot_id=heard?'':(dialogue_review?'S02-03':($('#story-shot')?.value||'')),time_seconds=clipPlayer()?.currentTime||0;
+  const heard=arg==='heard',note=$('#story-note')?.value||'',dialogue_review=heard?'audition-heard-temp-dub':($('#story-dialogue')?.value||''),review_dimension=$('#film-dimension')?.value||'',shot_id=heard?'':(dialogue_review?'S02-03':review_dimension?storyDetail.shots[0].id:($('#story-shot')?.value||'')),time_seconds=clipPlayer()?.currentTime||0;
   if(heard&&!confirm('确认你亲自完整听过这版临配，并已填写意见？此操作只记录试听，不能采用或发布。'))return;
   busy=true;main.querySelectorAll('button').forEach(b=>b.disabled=true);
   try{
-   const reply=await tool('nano_artifact_manage',{operation:'review',artifact_id:storyDetail.id,sha256:storyDetail.sha256,review:heard?'approve':arg,note,shot_id,time_seconds,dialogue_review});
-   storyDetail=reply.artifact;last='已保存此产物版本的审核意见。未采用。';
+   const reply=await tool('nano_artifact_manage',{operation:'review',artifact_id:storyDetail.id,sha256:storyDetail.sha256,review:heard?'approve':arg,note,shot_id,time_seconds,dialogue_review,review_dimension,look_reference_sha256:review_dimension==='film-art'?(storyDetail.film_review_reference?.sha256||''):'',reviewed_full_clip:!!review_dimension&&!!$('#film-whole')?.checked});
+   storyDetail=review_dimension?(await tool('nano_artifact_manage',{operation:'detail',artifact_id:storyDetail.id})).artifact:reply.artifact;last='已保存此产物版本的审核意见。未采用。';
   }catch(err){last=err.message}
   finally{busy=false;render();restoreClip(clipPlayer(),time_seconds);$('#story-select')?.focus()}
   return;

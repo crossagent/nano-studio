@@ -5,6 +5,7 @@ import hashlib,json,math,re,subprocess,uuid,wave
 from pathlib import Path
 from motion_candidates import FFMPEG,FFMPEG_SHA
 from h3_derivative import SHOT as EDITORIAL_SHOT
+import film_review as film
 
 DECLARED=[
  ('S01-010','act01/scene01','r6-original',0,144),
@@ -58,24 +59,28 @@ def reviewed_mix(root,safe,refs,formal,dialogue,captions):
                 sample_rate=48000,samples=MIX_SAMPLES,channels=2,
                 audio_policy='approved local mix replaces all five native audio streams',dialogue_status=dialogue),wb
 
-def plan(db,story,refs,formal,out,safe,origin,dialogue,captions,mix_profile="",project_root=None):
+def plan(db,story,refs,formal,out,safe,origin,dialogue,captions,mix_profile="",project_root=None,delivery_intent="review-draft"):
+    if delivery_intent not in ('review-draft','film-picture-review'):
+        raise ValueError('Unknown reel delivery intent')
     if mix_profile not in ("",MIX_PROFILE) or (dialogue=="approved-temp-dub" and mix_profile!=MIX_PROFILE):raise ValueError("Unsupported audio source or temporary-dub scope")
     if formal.get('sha256')!=FORMAL_SHA:raise ValueError('Formal v001 scene source no longer matches')
     if not isinstance(refs,list) or (refs and len(refs)!=5):raise ValueError('Supply exactly five ordered shot references, or none to inspect readiness')
-    rows=[];at=0;inputs=[];blockers=[]
+    rows=[];at=0;inputs=[];blockers=[];picture_blockers=[]
     for i,(shot,scene,profile,inframe,endframe) in enumerate(DECLARED):
         n=endframe-inframe
         slot=dict(id=shot,scene=scene,source_profile=profile,clip_in_frame=at,clip_out_frame_exclusive=at+n,in_frame=inframe,out_frame_exclusive=endframe,frames=n)
         at+=n
+        look=film.metadata(project_root,safe,shot,origin) if project_root else None
         if not refs:
             eligible=[]
             for z in db.execute("SELECT info FROM story_candidate WHERE json_extract(info,'$.category')='shot' AND json_extract(info,'$.purpose')='production' ORDER BY rowid DESC LIMIT 200"):
                 c=json.loads(z['info']);h=c.get('h3_provenance') or c.get('h3_derivative') or {};sc=c.get('shots') or []
                 if c.get('scene')!=scene or h.get('source_profile')!=profile or len(sc)!=1 or sc[0].get('id')!=shot:continue
-                approved=db.execute("SELECT id,action,sha FROM story_review WHERE candidate=? AND shot IN ('',?) ORDER BY rowid DESC LIMIT 1",(c['id'],shot)).fetchone()
+                approved=db.execute("SELECT r.id,r.action,r.sha FROM story_review r LEFT JOIN story_review_video v ON v.review_id=r.id WHERE r.candidate=? AND r.shot IN ('',?) AND coalesce(json_extract(v.position,'$.review_dimension'),'')='' ORDER BY r.rowid DESC LIMIT 1",(c['id'],shot)).fetchone()
                 if approved and approved['action']=='approve' and approved['sha']==c['sha256']:
                     eligible.append({'artifact_id':c['id'],'sha256':c['sha256'],'candidate_title':c['title'],'approval_id':approved['id']})
             slot['eligible_reviewed_candidates']=eligible
+            picture_blockers.append(shot+' has no bound exact film-art and motion approvals')
             rows.append(slot);continue
         binding=refs[i]
         if set(binding)!= {'shot_id','artifact_id','sha256'} or binding['shot_id']!=shot:raise ValueError('Shot references must match the five exact slot IDs and order')
@@ -103,13 +108,23 @@ def plan(db,story,refs,formal,out,safe,origin,dialogue,captions,mix_profile="",p
         if not (a['sha256']==binding['sha256'] and a.get('source_sha256')==FORMAL_SHA and a['category']=='shot'
             and a['purpose']=='production' and a['mime']=='video/mp4' and a.get('scene')==scene
             and h.get('source_profile')==profile and h.get('engine')=='local ComfyUI MiniMax H3' and h.get('prompt_id')):
-            raise ValueError('Not the exact production-bound final-quality H3 source: '+shot)
+            raise ValueError('Not the exact production-bound H3 source: '+shot)
         declared=a.get('shots',[])
         if len(declared)!=1 or any(declared[0].get(k)!=slot[k] for k in ('id','in_frame','out_frame_exclusive','frames')):
             raise ValueError('Shot timings differ from the formal assembly slots: '+shot)
-        verdict=next((x for x in a['history'] if x['shot'] in ('',shot)),None)
-        if not verdict or verdict['sha']!=a['sha256'] or verdict['action']!='approve':
-            blockers.append(shot+' has no current exact-content approval')
+        verdict=next((x for x in a['history'] if x['shot'] in ('',shot) and not x.get('review_dimension')),None)
+        motion_id=film.current(a['history'],'motion-continuity',shot,a['sha256'],n)
+        art_id=film.current(a['history'],'film-art',shot,a['sha256'],n,look['sha256'] if look else None)
+        tech=bool(h.get('raw_decoded') and h.get('raw_sha256') and h.get('prompt_id') and (not deriv or deriv.get('verified_timing')))
+        if not tech:picture_blockers.append(shot+' needs technical conformance evidence')
+        if not motion_id:picture_blockers.append(shot+' needs an independent motion/continuity decision')
+        if not art_id:picture_blockers.append(shot+' needs independent full-clip film-art approval tied to current reference')
+        slot.update(technical_verified=tech,motion_review_id=motion_id,film_art_review_id=art_id,
+                    film_reference_sha256=look['sha256'] if look else None)
+        last_motion=next((x for x in a['history'] if x.get('review_dimension')=='motion-continuity' and x['shot']==shot),None)
+        if ((not motion_id and (not verdict or verdict['sha']!=a['sha256'] or verdict['action']!='approve')) or
+            (last_motion and last_motion['sha']==a['sha256'] and last_motion['action']=='return')):
+            blockers.append(shot+' has no current exact motion/content approval for draft')
         slot.update(candidate_id=a['id'],sha256=a['sha256'],raw_sha256=h['raw_sha256'],comfy_prompt_id=h['prompt_id'],
                     approval_id=verdict['id'] if verdict and verdict['action']=='approve' else None,
                     audio_stream=bool((deriv or {}).get('verified_timing',h.get('raw_decoded',{})).get('audio')))
@@ -138,19 +153,25 @@ def plan(db,story,refs,formal,out,safe,origin,dialogue,captions,mix_profile="",p
     mix=None
     if mix_profile:
         mix,_=reviewed_mix(project_root,safe,refs,formal,dialogue,captions)
-    return dict(mix=mix,shots=rows,duration=22,fps={'numerator':24,'denominator':1},frame_count=TOTAL,
+    if delivery_intent=='film-picture-review':blockers.extend(picture_blockers)
+    return dict(delivery_intent=delivery_intent,film_picture_inputs_ready=not picture_blockers,
+                film_picture_blockers=picture_blockers,whole_reel_approved=False,can_adopt=False,mix=mix,shots=rows,duration=22,fps={'numerator':24,'denominator':1},frame_count=TOTAL,
                 formal_source_sha256=FORMAL_SHA,can_render=not blockers,blockers=blockers,
                 dialogue_status=dialogue,captions_supplied=srt is not None,
-                delivery_status='picture and dialogue candidate' if dialogue=='approved-original-dialogue' else ('cut with approved temporary dub; not final original dialogue' if dialogue=='approved-temp-dub' else 'picture cut / dialogue not verified; not final')),inputs,srt
+                delivery_status='Film-picture review candidate; whole cut and audio are not approved' if delivery_intent=='film-picture-review' else 'Review draft / not final, even if dialogue or continuity was reviewed'),inputs,srt
 
-def execute(db,story,refs,formal,out,safe,digest,now,origin,settings,dialogue,captions,mix_profile="",project_root=None):
-    p,inputs,srt=plan(db,story,refs,formal,out,safe,origin,dialogue,captions,mix_profile,project_root)
+def execute(db,story,refs,formal,out,safe,digest,now,origin,settings,dialogue,captions,mix_profile="",project_root=None,delivery_intent="review-draft"):
+    p,inputs,srt=plan(db,story,refs,formal,out,safe,origin,dialogue,captions,mix_profile,project_root,delivery_intent)
     if not p['can_render']:raise ValueError('; '.join(p['blockers']))
     identity=dict(recipe='nano-reel-av-v2',formal_sha256=FORMAL_SHA,ordered_refs=refs,
                   timing=[(x['id'],x['clip_in_frame'],x['clip_out_frame_exclusive']) for x in p['shots']],
                   native_audio=[x['audio_stream'] for x in p['shots']] if not mix_profile else [],
                   mix_sha256=p['mix']['sha256'] if p['mix'] else None,dialogue_status=dialogue,
                   srt_sha256=hashlib.sha256(srt.encode()).hexdigest() if srt is not None else None)
+    if delivery_intent=='film-picture-review':
+        identity['delivery_intent']=delivery_intent
+        identity['film_art_review_locks']=[x['film_art_review_id'] for x in p['shots']]
+        identity['motion_review_locks']=[x['motion_review_id'] for x in p['shots']]
     recipe_sha=hashlib.sha256(json.dumps(identity,sort_keys=True,separators=(',',':')).encode()).hexdigest()
     key=uuid.uuid5(uuid.NAMESPACE_URL,'nano-reel:'+recipe_sha).hex
     prior=story.lookup(db,key)
@@ -159,7 +180,7 @@ def execute(db,story,refs,formal,out,safe,digest,now,origin,settings,dialogue,ca
         if previous.get('reel_recipe_sha256')!=recipe_sha or (srt is not None and
             (previous.get('captions') or {}).get('sha256')!=identity['srt_sha256']):
             raise ValueError('Existing reel or its exact subtitle no longer matches; will not overwrite')
-        return {**previous,'reused':True}
+        return {**previous,'delivery_intent':delivery_intent,'film_picture_inputs_ready':p['film_picture_inputs_ready'],'film_picture_blockers':p['film_picture_blockers'],'whole_reel_approved':False,'can_adopt':False,'delivery_status':p['delivery_status'],'reused':True}
     ff=safe(FFMPEG,FFMPEG.parent,True)
     if digest(ff)!=FFMPEG_SHA:raise ValueError('Pinned FFmpeg changed')
     output=out(settings['output'])

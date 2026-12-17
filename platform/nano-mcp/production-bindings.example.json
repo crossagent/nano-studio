@@ -63,5 +63,11 @@
   "reel_audition_video": null,
   "reel_audition_wav": null,
   "reel_audition_srt": null,
-  "reel_audition_receipt": null
+  "reel_audition_receipt": null,
+  "film_reference_location": null,
+  "film_reference_s01_010": null,
+  "film_reference_s01_020": null,
+  "film_reference_s01_030": null,
+  "film_reference_s01_040": null,
+  "film_reference_s02_03": null
 }
