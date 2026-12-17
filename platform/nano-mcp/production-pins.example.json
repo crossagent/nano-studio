@@ -44,5 +44,11 @@
   "film_reference.s01_020": null,
   "film_reference.s01_030": null,
   "film_reference.s01_040": null,
-  "film_reference.s02_03": null
+  "film_reference.s02_03": null,
+  "film_pilot.f0": null,
+  "film_pilot.identity_a": null,
+  "film_pilot.identity_b": null,
+  "film_pilot.guide": null,
+  "film_pilot.prompt": null,
+  "film_pilot.approval": null
 }

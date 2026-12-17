@@ -43,6 +43,8 @@ def stamp(root,safe,asset,review,shot,position,dimension,look_sha,whole_clip):
         raise ValueError('Use this review only on the exact played production shot')
     if not (asset.get('h3_provenance') or asset.get('h3_derivative')):
         raise ValueError('A Blender preview or still does not qualify for film sign-off')
+    if asset.get('h3_provenance',{}).get('preview_only'):
+        raise ValueError('A short technical pilot is not a formal delivery shot')
     shots=asset.get('shots') or []
     if len(shots)!=1 or shot not in SHOTS or shots[0]['id']!=shot or not position:
         raise ValueError('Select the exact shot and actual playback position')

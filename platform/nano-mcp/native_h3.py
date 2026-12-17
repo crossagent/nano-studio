@@ -47,7 +47,7 @@ def atomic_exclusive_json(path,data):
     with path.open('x',encoding='utf8') as f:json.dump(data,f,ensure_ascii=False,indent=2)
 
 def run(domain,task,tool,args,dry,inputs=None,outputs=None):
-    if domain!='clip' or tool!='comfyui' or task not in set(FINAL_TASKS.values())|set(REVISED_TASKS.values())|{slug("cockpit_sync_task","unconfigured-cockpit-sync")} or task.startswith('unconfigured-'):
+    if domain!='clip' or tool!='comfyui' or task not in set(FINAL_TASKS.values())|set(REVISED_TASKS.values())|{slug("cockpit_sync_task","unconfigured-cockpit-sync"),slug("film_pilot_task","unconfigured-film-three-picture")} or task.startswith('unconfigured-'):
         raise ValueError('Only the exact approved pilot H3 tasks are permitted')
     dest=safe_dir(TASKROOT/'comfyui'/task,TASKROOT/'comfyui')
     manifest=dest/'work/batch.json'
@@ -56,6 +56,7 @@ def run(domain,task,tool,args,dry,inputs=None,outputs=None):
     else:raise ValueError('Unknown action or outside scoped manifest')
     if dry:return {'task':task,'action':action,'status':'plan-only','submitted':False}
     if action=='submit':
+        if task==slug('film_pilot_task','unconfigured-film-three-picture'):raise ValueError('Three-picture pilot must use its exact graph compiler')
         # Both public adapters have already verified fixed inputs, content approval, and live resource gates.
         batch=read_json(manifest,dest)
         if len(batch['jobs'])!=1 or batch['jobs'][0]['task']!=task:raise ValueError('Wrong pinned task')

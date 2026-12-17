@@ -55,7 +55,7 @@ def run(operation,shot,confirmed,settings,safe,digest):
         return g.nano_h3_final_collect(shot,dry_run=False)
     raise ValueError('Unknown H3 operation')
 
-def decoded(path,expected,safe,digest,require_unique=False):
+def decoded(path,expected,safe,digest,require_unique=False,require_single_tail=False):
     exe=safe(FFMPEG,FFMPEG.parent,True)
     if digest(exe)!=FFMPEG_SHA:raise ValueError("Trusted FFmpeg SHA changed")
     cmd=[str(exe),'-hide_banner','-nostdin','-xerror','-err_detect','explode','-protocol_whitelist','file','-threads','2',
@@ -68,6 +68,8 @@ def decoded(path,expected,safe,digest,require_unique=False):
     checksums=re.findall(r'(?<![A-Za-z_])checksum:\s*([0-9A-Fa-f]{8})\b',r.stderr)
     if require_unique and (len(checksums)!=expected or len(set(checksums))!=expected):
         raise ValueError('Decoded editorial frames are not all unique')
+    if require_single_tail and (len(checksums)!=expected or len(set(checksums[:-1]))!=expected-1 or checksums[-1]!=checksums[-2]):
+        raise ValueError('Expected exact consecutive native frame checks and only one duplicated final guide frame')
     return {'frames':expected,'width':608,'height':256,'fps':24,'audio':bool(re.search(r'Audio: ',r.stderr)),
             'unique_frame_checksums':len(set(checksums))}
 
@@ -76,14 +78,19 @@ def read_doc(p,safe,root):
     if p.stat().st_size>8*1024*1024:raise ValueError('H3 receipt exceeds bounds')
     return json.loads(p.read_text(encoding='utf-8-sig'))
 
+import three_picture_h3 as three
+
 def register(db,story,settings,root,out,safe,digest,formal,now,origin,shot,source_sha,media_sha,purpose,job_id,source_profile=""):
     g=adapter(safe,digest)
     cockpit=source_profile==cockpit_h3.PROFILE
-    if ((shot!=cockpit_h3.SHOT) if cockpit else (shot not in g.SLOTS)) or settings['comfy']!=g.COMFY or purpose!='production':
+    pilot=source_profile==three.PROFILE
+    if ((shot!=three.SHOT) if pilot else ((shot!=cockpit_h3.SHOT) if cockpit else (shot not in g.SLOTS))) or settings['comfy']!=g.COMFY or purpose!='production':
         raise ValueError('Only exact production H3 plans are accepted')
     if source_sha!=formal.get('sha256') or not re.fullmatch(r'[a-f0-9]{64}',media_sha):raise ValueError('Formal script SHA and exact H3 output SHA required')
     revised_plan=None;guide_cmp=None;cab=None
-    if cockpit:
+    if pilot:
+        base,pilot_pid,pilot_item,pilot_seal,pilot_slot,expected_graph=three.registration(g,settings,formal,shot,safe,digest,read_doc)
+    elif cockpit:
         base,cab,guide_cmp=cockpit_h3.cooked(g,settings,formal,shot,read_doc,safe,digest,decoded)
     elif source_profile==revised_h3.KEY:
         base,revised_plan,guide_cmp=revised_h3.validate(db,story,g,settings,root,out,safe,digest,formal,now,origin,shot,read_doc,decoded)
@@ -103,25 +110,30 @@ def register(db,story,settings,root,out,safe,digest,formal,now,origin,shot,sourc
     live=item.get('prompt')
     if not isinstance(live,list) or len(live)<3 or live[2]!=local_graph:
         raise ValueError('ComfyUI history graph does not match locally recorded executed graph')
-    # Every executable node must be on the previously pinned canonical H3 graph.
-    canonical=read_doc(g.GRAPH,safe,g.GRAPH.parent)
-    if set(local_graph)!=set(canonical) or any(local_graph[k].get('class_type')!=canonical[k].get('class_type') for k in canonical):
-        raise ValueError('Executed graph does not have the approved H3 node topology')
-    inputs=read_doc(base/'work/input-receipt.json',safe,base)
-    args=read_doc(base/'work/batch.json',safe,base)['jobs'][0]['parameters']
-    definition=read_doc(g.DEFINITION,safe,g.DEFINITION.parent)
-    # Check all graph inputs and fixed link topology using scoped definition bindings.
-    bindings=definition.get('bindings')
-    if not isinstance(bindings,dict):raise ValueError('Unknown canonical graph parameter mapping')
-    expected={k:{'class_type':v['class_type'],'inputs':dict(v['inputs'])} for k,v in canonical.items()}
-    for arg, binding in bindings.items():
-        if arg not in args:continue
-        for link in binding if isinstance(binding,list) else [binding]:
-            if not isinstance(link,dict) or not {'node','input'}.issubset(link):raise ValueError('Unknown exact H3 parameter mapping')
-            expected[str(link['node'])]['inputs'][link['input']]=args[arg]
-    for k,v in expected.items():
-        if v['inputs']!=local_graph[k].get('inputs'):
-            raise ValueError('Executed H3 graph may differ from approved job parameters')
+    if pilot:
+        if pid!=pilot_pid or item!=pilot_item or local_graph!=expected_graph:
+            raise ValueError('Three-picture receipt differs from live graph')
+        inputs=None
+    else:
+        # Every executable node must be on the previously pinned canonical H3 graph.
+        canonical=read_doc(g.GRAPH,safe,g.GRAPH.parent)
+        if set(local_graph)!=set(canonical) or any(local_graph[k].get('class_type')!=canonical[k].get('class_type') for k in canonical):
+            raise ValueError('Executed graph does not have the approved H3 node topology')
+        inputs=read_doc(base/'work/input-receipt.json',safe,base)
+        args=read_doc(base/'work/batch.json',safe,base)['jobs'][0]['parameters']
+        definition=read_doc(g.DEFINITION,safe,g.DEFINITION.parent)
+        # Check all graph inputs and fixed link topology using scoped definition bindings.
+        bindings=definition.get('bindings')
+        if not isinstance(bindings,dict):raise ValueError('Unknown canonical graph parameter mapping')
+        expected={k:{'class_type':v['class_type'],'inputs':dict(v['inputs'])} for k,v in canonical.items()}
+        for arg, binding in bindings.items():
+            if arg not in args:continue
+            for link in binding if isinstance(binding,list) else [binding]:
+                if not isinstance(link,dict) or not {'node','input'}.issubset(link):raise ValueError('Unknown exact H3 parameter mapping')
+                expected[str(link['node'])]['inputs'][link['input']]=args[arg]
+        for k,v in expected.items():
+            if v['inputs']!=local_graph[k].get('inputs'):
+                raise ValueError('Executed H3 graph may differ from approved job parameters')
     candidates=read_doc(base/'outputs.json',safe,base)
     chosen=None
     for outrow in candidates:
@@ -146,10 +158,11 @@ def register(db,story,settings,root,out,safe,digest,formal,now,origin,shot,sourc
             if nbytes>MAX:raise ValueError('Output bytes exceed approved cap')
             h.update(chunk)
     if h.hexdigest()!=media_sha:raise ValueError('Collected output differs from live ComfyUI bytes')
-    if cab:native,generated=cockpit_h3.NATIVE,cockpit_h3.PADDED
+    if pilot:native,generated=three.NATIVE,three.PADDED
+    elif cab:native,generated=cockpit_h3.NATIVE,cockpit_h3.PADDED
     elif revised_plan:native,generated=revised_plan['native_frames'],revised_plan['h3_frames']
     else:native,generated,_=g.SLOTS[shot]
-    f={'id':cockpit_h3.SHOT,'in_frame':0,'out_frame_exclusive':cockpit_h3.NATIVE,'frames':cockpit_h3.NATIVE} if cab else next(x for x in formal['shots'] if x['id']==shot)
+    f=pilot_slot if pilot else ({'id':cockpit_h3.SHOT,'in_frame':0,'out_frame_exclusive':cockpit_h3.NATIVE,'frames':cockpit_h3.NATIVE} if cab else next(x for x in formal['shots'] if x['id']==shot))
     if f['frames']!=native:raise ValueError('H3 shot frame count not tied to formal scene')
     raw_info=decoded(p,generated,safe,digest)
     key=uuid.uuid5(uuid.NAMESPACE_URL,'nano-h3:'+shot+':'+pid+':'+media_sha).hex
@@ -170,9 +183,13 @@ def register(db,story,settings,root,out,safe,digest,formal,now,origin,shot,sourc
     if r.returncode:raise ValueError('Formal leading-frame conform failed. Original native MP4 was not changed.')
     decoded(target,native,safe,digest)
     sha=digest(target)
-    proof={'engine':'local ComfyUI MiniMax H3','prompt_id':pid,'source_profile':source_profile or 'r6-original','source_revision':'Cockpit R03 / v001' if cab else (revised_plan['shot_version']+' / v001' if revised_plan else 'R6 / v001'),'white_model_sha256':inputs['sha256'][f'inputs/{shot.lower()}-clay-{generated:03d}f.mp4'],
-           'first_frame_sha256':inputs['approved_first_frame_sha256'],'workflow_sha256':digest(g.GRAPH),'executed_graph_sha256':digest(base/'workflow.json'),
+    proof={'engine':'local ComfyUI MiniMax H3','prompt_id':pid,'source_profile':source_profile or 'r6-original','source_revision':'Cockpit R03 / v001' if cab else (revised_plan['shot_version']+' / v001' if revised_plan else ('Three-picture pilot' if pilot else 'R6 / v001')),'white_model_sha256':(pilot_seal['guide'] if pilot else inputs['sha256'][f'inputs/{shot.lower()}-clay-{generated:03d}f.mp4']),
+           'first_frame_sha256':(pilot_seal['f0'] if pilot else inputs['approved_first_frame_sha256']),'workflow_sha256':digest(g.GRAPH),'executed_graph_sha256':digest(base/'workflow.json'),
            'raw_sha256':media_sha,'raw_path':p.relative_to(root).as_posix(),'raw_decoded':raw_info,'tail_trim_frames':generated-native}
+    if pilot:
+        proof.update(preview_only=True,eligible_for_reel=False,
+                     ordered_picture_sha256=[pilot_seal[k] for k in ('f0','identity_a','identity_b')],
+                     pilot_input_approval_sha256=pilot_seal['approval'],pilot_prompt_sha256=pilot_seal['prompt'])
     if revised_plan:
         proof.update(motion_candidate_id=revised_h3.MOTION_ID,motion_candidate_sha256=revised_h3.MOTION_SHA,source_shot_sha256=revised_plan["source_sha256"],
                      source_blend_sha256=revised_plan["source_blend_sha256"],neutral_native_sha256=revised_plan["gray_source_pins"]["native"],guide_inspection=guide_cmp,
@@ -181,11 +198,12 @@ def register(db,story,settings,root,out,safe,digest,formal,now,origin,shot,sourc
         proof.update(source_blend_sha256=inputs['source_animation_sha256'],source_gray_receipt_sha256=inputs['source_gray_receipt_sha256'],
                      source_speech_timing_sha256=inputs['source_timing_sha256'],guide_inspection=guide_cmp,
                      dialogue_stage='Generated audio requires independent same-SHA original-dialogue review')
-    item=dict(id=key,category='shot',purpose='production',title=f'{shot} · H3 生成候选 · '+(('驾驶舱 R03' if cab else revised_plan['shot_version']) if (cab or revised_plan) else '旧 R6')+' （待审核）',scene='act01/scene02' if cab else 'act01/scene01',workflow=0,revision=1,
+    item=dict(id=key,category='shot',purpose='production',title=f'{shot} · H3 生成候选 · '+(('驾驶舱 R03' if cab else revised_plan['shot_version']) if (cab or revised_plan) else '旧 R6')+' （待审核）',scene='act01/scene02' if cab or (pilot and shot=='S02-03') else 'act01/scene01',workflow=0,revision=1,
               official_source=formal['id'],source_sha256=source_sha,shots=[{**{k:f[k] for k in ('id','in_frame','out_frame_exclusive','frames')},
               'clip_in_frame':0,'clip_out_frame_exclusive':native}],fps=formal['fps'],duration=native/24,dimensions=[608,256],
               predecessor=None,upstream={'id':revised_h3.MOTION_ID,'sha256':revised_h3.MOTION_SHA,'category':'previs','revision':3} if revised_plan else None,prompt='',h3_provenance=proof,relative_path=rel,mime='video/mp4',size=target.stat().st_size,
               sha256=sha,created_at=now(),output_config_revision=settings['revision'],formal_asset_written=False)
+    if pilot:item['title']=f'{shot} · three-picture H3 technical style pilot (not a release shot)'
     (target.parent/'manifest.json').write_text(json.dumps(item,ensure_ascii=False,indent=2),encoding='utf8')
     db.execute('INSERT INTO story_candidate VALUES (?,?,?)',(key,json.dumps(item,ensure_ascii=False),str(target_root)))
     db.execute('INSERT INTO media VALUES (?,?,?,?,?,?,?,?,?)',(key,item['title'],'shot',rel,str(target_root),sha,item['size'],'video/mp4','Local MiniMax H3 output; pending content review; not adopted'))

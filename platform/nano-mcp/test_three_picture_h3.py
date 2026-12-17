@@ -1,0 +1,60 @@
+import json,unittest
+from pathlib import Path
+import three_picture_h3 as three
+
+class ThreePictureTest(unittest.TestCase):
+ def test_pinned_full_graph(self):
+  f=Path(__file__).parents[1]/'comfyui'/'workflows'/'minimax-h3-previs-firstframe.api.json'
+  orig=json.loads(f.read_text(encoding='utf8'))
+  names=dict(f0='f0.png',identity_a='a.png',identity_b='b.png',guide='guide.mp4')
+  g=three.graph_for(orig,names,'Synthetic marker',42,'pilot-unittest')
+  self.assertEqual(set(g)-set(orig),{'26','27'})
+  self.assertEqual([g['5']['inputs'][f'ref_images.ref_image_{i}'] for i in range(3)],[['19',0],['26',0],['27',0]])
+  self.assertEqual(g['25']['inputs']['image'],['19',0])
+  self.assertEqual(g['25']['inputs']['frame_idx'],0)
+  self.assertEqual(g['23']['inputs']['length'],73)
+  self.assertEqual(g['5']['inputs']['length'],73)
+  self.assertEqual(g['22']['inputs']['file'],'guide.mp4')
+  self.assertNotIn('26',orig)
+  self.assertEqual(g['6'],orig['6'])
+ def test_real_dynamic_shape(self):
+  def opt(prefix,field,n):
+   return ['COMFY_AUTOGROW_V3',dict(prefix=prefix,max=n,template={'input':{'required':{field:['IMAGE',{}]}}})]
+  fixture={'MiniMaxH3ReferenceToVideo':{'input':{'optional':{
+   'ref_images':opt('ref_image_','ref_image',9),
+   'ref_videos':opt('ref_video_','ref_video',3)}}},
+   'LoadImage':{'input':{'required':{'image':[[],{}]}}},
+   'LoadVideo':{'input':{'required':{'file':['COMBO',{'options':[]}]}}}}
+  class Adapter:
+   COMFY='loopback'
+   def call(s,base,path):return fixture
+  three.ensure_schema(Adapter())
+  fixture['MiniMaxH3ReferenceToVideo']['input']['optional']['ref_images'][1]['max']=2
+  with self.assertRaises(ValueError):three.ensure_schema(Adapter())
+ def test_cabin_is_only_short_pilot(self):
+  with self.assertRaises(ValueError):three.official({'shots':[]},'S02-03')
+  self.assertEqual(three.official({'shots':[],'cockpit_dialogue':'fixture'},'S02-03')['frames'],72)
+
+class ThreePicturePublicRouting(unittest.IsolatedAsyncioTestCase):
+ async def test_mcp_registered_tool_calls_pilot_routes(self):
+  from contextlib import nullcontext
+  from unittest.mock import patch
+  import nano_v2 as server
+  calls=[]
+  def device_mock(*args):
+   operation=args[-2];calls.append(operation)
+   return {'state':operation,'preview_only':True}
+  def register_mock(*args):
+   if args[-1]!=three.PROFILE:raise AssertionError('lost pilot profile')
+   calls.append('register_h3');return {'id':'synthetic-test-id','preview_only':True}
+  common=dict(category='shot',source_key=three.PROFILE,shot_id='S02-03',confirmed=True)
+  with patch.multiple(server,connect=lambda:nullcontext(None),
+       get_settings=lambda _:{'output':'mock','comfy':'mock'},approved_output=lambda *_a,**_kw:None,
+       formal_written=lambda :{'sha256':'b'*64}),patch.object(server.h3,'adapter',return_value=None),patch.object(server.h3,'register',side_effect=register_mock),patch.object(three,'state',side_effect=device_mock):
+   for op in ('h3_status','h3_prepare','h3_collect','register_h3'):
+    await server.mcp.call_tool('nano_artifact_edit',{**common,'operation':op})
+   with self.assertRaises(Exception):
+    await server.mcp.call_tool('nano_artifact_edit',{**common,'operation':'register_h3','confirmed':False})
+   with self.assertRaises(Exception):
+    await server.mcp.call_tool('nano_artifact_edit',{**common,'operation':'register_h3','category':'edit'})
+  self.assertEqual(calls,['h3_status','h3_prepare','h3_collect','register_h3'])
