@@ -29,5 +29,16 @@
   "seed_r6_020": null,
   "seed_r6_030": null,
   "seed_r6_040": null,
-  "source_director_blend": null
+  "source_director_blend": null,
+  "cockpit_sync_task": null,
+  "cockpit_sync_seed": null,
+  "cockpit_sync_source_root": null,
+  "cockpit_sync_animation_file": null,
+  "cockpit_sync_timing_file": null,
+  "cockpit_sync_camera_file": null,
+  "cockpit_sync_gray_receipt": null,
+  "cockpit_sync_native_gray": null,
+  "cockpit_sync_padded_guide": null,
+  "cockpit_sync_clay_f0": null,
+  "cockpit_sync_action_lock_field": null
 }

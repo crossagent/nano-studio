@@ -1,6 +1,7 @@
 """Scoped adapter for the existing audited Windows H3 workflow; no standalone server."""
 import hashlib,json,re,subprocess,uuid
 import revised_h3
+import cockpit_h3
 import native_h3 as native
 from urllib.parse import urlencode
 from pathlib import Path
@@ -73,10 +74,14 @@ def read_doc(p,safe,root):
 
 def register(db,story,settings,root,out,safe,digest,formal,now,origin,shot,source_sha,media_sha,purpose,job_id,source_profile=""):
     g=adapter(safe,digest)
-    if shot not in g.SLOTS or settings['comfy']!=g.COMFY or purpose!='production':raise ValueError('Only exact production Scene 01 H3 plans can be registered')
+    cockpit=source_profile==cockpit_h3.PROFILE
+    if ((shot!=cockpit_h3.SHOT) if cockpit else (shot not in g.SLOTS)) or settings['comfy']!=g.COMFY or purpose!='production':
+        raise ValueError('Only exact production H3 plans are accepted')
     if source_sha!=formal.get('sha256') or not re.fullmatch(r'[a-f0-9]{64}',media_sha):raise ValueError('Formal script SHA and exact H3 output SHA required')
-    revised_plan=None;guide_cmp=None
-    if source_profile==revised_h3.KEY:
+    revised_plan=None;guide_cmp=None;cab=None
+    if cockpit:
+        base,cab,guide_cmp=cockpit_h3.cooked(g,settings,formal,shot,read_doc,safe,digest,decoded)
+    elif source_profile==revised_h3.KEY:
         base,revised_plan,guide_cmp=revised_h3.validate(db,story,g,settings,root,out,safe,digest,formal,now,origin,shot,read_doc,decoded)
     elif not source_profile or source_profile=="r6-original":
         base=g.final_frame_record(shot,verify_upload=True)
@@ -137,9 +142,10 @@ def register(db,story,settings,root,out,safe,digest,formal,now,origin,shot,sourc
             if nbytes>MAX:raise ValueError('Output bytes exceed approved cap')
             h.update(chunk)
     if h.hexdigest()!=media_sha:raise ValueError('Collected output differs from live ComfyUI bytes')
-    if revised_plan:native,generated=revised_plan['native_frames'],revised_plan['h3_frames']
+    if cab:native,generated=cockpit_h3.NATIVE,cockpit_h3.PADDED
+    elif revised_plan:native,generated=revised_plan['native_frames'],revised_plan['h3_frames']
     else:native,generated,_=g.SLOTS[shot]
-    f=next(x for x in formal['shots'] if x['id']==shot)
+    f={'id':cockpit_h3.SHOT,'in_frame':0,'out_frame_exclusive':cockpit_h3.NATIVE,'frames':cockpit_h3.NATIVE} if cab else next(x for x in formal['shots'] if x['id']==shot)
     if f['frames']!=native:raise ValueError('H3 shot frame count not tied to formal scene')
     raw_info=decoded(p,generated,safe,digest)
     key=uuid.uuid5(uuid.NAMESPACE_URL,'nano-h3:'+shot+':'+pid+':'+media_sha).hex
@@ -160,14 +166,18 @@ def register(db,story,settings,root,out,safe,digest,formal,now,origin,shot,sourc
     if r.returncode:raise ValueError('Formal leading-frame conform failed. Original native MP4 was not changed.')
     decoded(target,native,safe,digest)
     sha=digest(target)
-    proof={'engine':'local ComfyUI MiniMax H3','prompt_id':pid,'source_profile':source_profile or 'r6-original','source_revision':revised_plan['shot_version']+' / v001' if revised_plan else 'R6 / v001','white_model_sha256':inputs['sha256'][f'inputs/{shot.lower()}-clay-{generated:03d}f.mp4'],
+    proof={'engine':'local ComfyUI MiniMax H3','prompt_id':pid,'source_profile':source_profile or 'r6-original','source_revision':'Cockpit R03 / v001' if cab else (revised_plan['shot_version']+' / v001' if revised_plan else 'R6 / v001'),'white_model_sha256':inputs['sha256'][f'inputs/{shot.lower()}-clay-{generated:03d}f.mp4'],
            'first_frame_sha256':inputs['approved_first_frame_sha256'],'workflow_sha256':digest(g.GRAPH),'executed_graph_sha256':digest(base/'workflow.json'),
            'raw_sha256':media_sha,'raw_path':p.relative_to(root).as_posix(),'raw_decoded':raw_info,'tail_trim_frames':generated-native}
     if revised_plan:
         proof.update(motion_candidate_id=revised_h3.MOTION_ID,motion_candidate_sha256=revised_h3.MOTION_SHA,source_shot_sha256=revised_plan["source_sha256"],
                      source_blend_sha256=revised_plan["source_blend_sha256"],neutral_native_sha256=revised_plan["gray_source_pins"]["native"],guide_inspection=guide_cmp,
                      board_id=revised_h3.BOARD_ID,board_sha256=revised_h3.BOARD_SHA)
-    item=dict(id=key,category='shot',purpose='production',title=f'{shot} · H3 生成候选 · '+(revised_plan['shot_version'] if revised_plan else '旧 R6')+' （待审核）',scene='act01/scene01',workflow=0,revision=1,
+    if cab:
+        proof.update(source_blend_sha256=inputs['source_animation_sha256'],source_gray_receipt_sha256=inputs['source_gray_receipt_sha256'],
+                     source_speech_timing_sha256=inputs['source_timing_sha256'],guide_inspection=guide_cmp,
+                     dialogue_stage='Generated audio requires independent same-SHA original-dialogue review')
+    item=dict(id=key,category='shot',purpose='production',title=f'{shot} · H3 生成候选 · '+(('驾驶舱 R03' if cab else revised_plan['shot_version']) if (cab or revised_plan) else '旧 R6')+' （待审核）',scene='act01/scene02' if cab else 'act01/scene01',workflow=0,revision=1,
               official_source=formal['id'],source_sha256=source_sha,shots=[{**{k:f[k] for k in ('id','in_frame','out_frame_exclusive','frames')},
               'clip_in_frame':0,'clip_out_frame_exclusive':native}],fps=formal['fps'],duration=native/24,dimensions=[608,256],
               predecessor=None,upstream={'id':revised_h3.MOTION_ID,'sha256':revised_h3.MOTION_SHA,'category':'previs','revision':3} if revised_plan else None,prompt='',h3_provenance=proof,relative_path=rel,mime='video/mp4',size=target.stat().st_size,

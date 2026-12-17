@@ -10,7 +10,7 @@ DECLARED=[
  ('S01-020','act01/scene01','r6-original',144,228),
  ('S01-030','act01/scene01','director-motion-v03',228,300),
  ('S01-040','act01/scene01','director-motion-v03',300,432),
- ('S02-03','act01/scene02','cockpit-r02',0,96),
+ ('S02-03','act01/scene02','cockpit-sync-r03',0,96),
 ]
 FORMAL_SHA=pin('cockpit_profile.formal_sha')
 TOTAL=528

@@ -23,5 +23,12 @@
   "revised_h3.bound_22": null,
   "revised_h3.bound_23": null,
   "revised_h3.bound_24": null,
-  "revised_h3.bound_25": null
+  "revised_h3.bound_25": null,
+  "cockpit_sync.animation": null,
+  "cockpit_sync.speech_timing": null,
+  "cockpit_sync.camera": null,
+  "cockpit_sync.receipt": null,
+  "cockpit_sync.native": null,
+  "cockpit_sync.video": null,
+  "cockpit_sync.clay_f0": null
 }

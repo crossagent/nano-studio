@@ -47,7 +47,7 @@ def atomic_exclusive_json(path,data):
     with path.open('x',encoding='utf8') as f:json.dump(data,f,ensure_ascii=False,indent=2)
 
 def run(domain,task,tool,args,dry,inputs=None,outputs=None):
-    if domain!='clip' or tool!='comfyui' or task not in set(FINAL_TASKS.values())|set(REVISED_TASKS.values()) or task.startswith('unconfigured-'):
+    if domain!='clip' or tool!='comfyui' or task not in set(FINAL_TASKS.values())|set(REVISED_TASKS.values())|{slug("cockpit_sync_task","unconfigured-cockpit-sync")} or task.startswith('unconfigured-'):
         raise ValueError('Only the exact approved pilot H3 tasks are permitted')
     dest=safe_dir(TASKROOT/'comfyui'/task,TASKROOT/'comfyui')
     manifest=dest/'work/batch.json'

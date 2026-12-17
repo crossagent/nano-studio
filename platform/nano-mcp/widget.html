@@ -83,7 +83,7 @@ function storyPanel(category){
  const block=x=>!x?'':('<article><h3>'+e(x.title)+'</h3><small>版本 '+x.revision+' · '+pin(x)+'</small>'+
   (x.url?mediaTag(x):'<pre style="white-space:pre-wrap;max-height:26rem;overflow:auto">'+e(x.markdown)+'</pre>')+
   (x.category!=='outline'?'<details><summary>按正式镜表核对</summary>'+x.shots.map(s=>'<p><b>'+e(s.id)+'</b> ['+s.in_frame+', '+s.out_frame_exclusive+') 帧 · '+s.frames+' 帧'+(s.picture?'<br>画面：'+e(s.picture)+'<br>声音：'+e(s.sound)+'<br>转场：'+e(s.cut):'')+'</p>').join('')+'</details>':'')+'</article>');
- const h3Panel=category==='shot'?'<section><h3>本地 H3 准备状态（只读）</h3><div class=row><label>已锁定来源 <select id=h3-profile>'+opt([['director-motion-v03','导演新版：030 V02 / 040 V03'],['r6-original','旧 R6 历史流程']],h3Profile)+'</select></label><label>正式镜号 <select id=h3-shot>'+opt((h3Profile==='director-motion-v03'?['S01-030','S01-040']:['S01-010','S01-020','S01-030','S01-040']).map(x=>[x,x]),h3Shot)+'</select></label>'+btn('h3-status','查看 H3 准备状态')+'</div>'+
+ const h3Panel=category==='shot'?'<section><h3>本地 H3 准备状态（只读）</h3><div class=row><label>已锁定来源 <select id=h3-profile>'+opt([['director-motion-v03','导演新版：030 V02 / 040 V03'],['r6-original','旧 R6 历史流程'],['cockpit-sync-r03','驾驶舱 R03 对白时序']],h3Profile)+'</select></label><label>正式镜号 <select id=h3-shot>'+opt((h3Profile==='cockpit-sync-r03'?['S02-03']:(h3Profile==='director-motion-v03'?['S01-030','S01-040']:['S01-010','S01-020','S01-030','S01-040'])).map(x=>[x,x]),h3Shot)+'</select></label>'+btn('h3-status','查看 H3 准备状态')+'</div>'+
   (h3Report?'<p><b>'+e(h3Report.plan.shot)+'</b> · '+(h3Report.execution_completed?'有成功的 ComfyUI 历史，仍须核对输出并登记':'未核实成功生成')+' · '+(h3Report.plan.submitted?'已有正式提交凭据':'没有正式提交凭据')+'</p>'+
    '<p>'+(h3Report.collected_files_present?'本地已发现待核输出':'没有正式收集的输出文件')+' · '+(h3Report.live.connected?(h3Report.live.h3_execute_ready?'本机资源门通过':'本机资源门未通过'):'当前读不到本机 ComfyUI 状态')+'</p>'+
    (h3Report.plan.profile&&!h3Report.plan.gray_source_pins?'<p>新版中性灰模尚未锁定。不会回退使用旧白模。</p>':'')+(h3Report.plan.blocked?'<p>'+e(h3Report.plan.blocked)+'</p>':'')+
@@ -96,6 +96,7 @@ function storyPanel(category){
   '<label>同类版本对照 <select id=story-compare>'+opt([['','不比较'],...(a.predecessor?.revision===0?[[a.predecessor.id,'正式文字分镜 v001']]:[]),...list.filter(x=>x.id!==a.id).map(x=>[x.id,x.title+' · r'+x.revision])],storyCompare)+'</select></label>'+
   '<div class="'+(b?'pair':'')+'">'+block(a)+block(b)+'</div>'+clipControls+comparison+motionRef+
   (a.prompt?'<details><summary>保留的制作提示（不是产物）</summary><pre style="white-space:pre-wrap">'+e(a.prompt)+'</pre></details>':'')+
+  ((a.h3_provenance?.source_profile==='cockpit-sync-r03')?'<label>驾驶舱对白听审 <select id=story-dialogue>'+opt([['','只审画面，不判对白'],['unverified','对白尚未核对'],['absent','缺原对白或无法听清'],['approved-original-dialogue','已实际听审原对白和口型']],'')+'</select></label><p>对白判断须锁定 S02-03 当前真实声轨；临时参考或只有音轨并不等于通过。</p>':'')+
   '<p>审核精确绑定本版本 SHA；可审整件或单镜。单镜审核不改变整件状态。</p><label>审核范围 <select id=story-shot>'+opt([['','整件'],...a.shots.map(s=>[s.id,s.id])],storyShot)+'</select></label><label>审核意见 <textarea id=story-note maxlength=2000 rows=2></textarea></label><div class=row>'+btn('story-review:return','退回')+btn('story-review:approve','审核通过')+'</div>'+
   '<div>'+a.history.map(h=>'<p>'+e(storyLabels[h.action])+' · '+e(h.shot||'整件')+' · SHA '+e(h.sha.slice(0,12))+' · '+e(h.stamp)+(h.clip_frame!=null?' · 合片 '+Number(h.clip_seconds).toFixed(3)+' 秒 / f'+e(h.clip_frame)+' → 场次 f'+e(h.scene_frame)+' · '+e(h.at_shot):'')+'：'+e(h.note)+'</p>').join('')+'</div>':'')+'</section>';
 }
@@ -283,7 +284,7 @@ main.onchange=ev=>{
   render();restoreClip(clipPlayer(),shot?.clip_in_frame!=null?shot.clip_in_frame/24:previous);
   if($('#story-note'))$('#story-note').value=memo;$('#story-shot')?.focus();return
  }
- if(id==='h3-profile'){h3Profile=value;h3Shot='S01-030';h3Report=null;storyChange();render();$('#h3-profile')?.focus();return}
+ if(id==='h3-profile'){h3Profile=value;h3Shot=value==='cockpit-sync-r03'?'S02-03':'S01-030';h3Report=null;storyChange();render();$('#h3-profile')?.focus();return}
  if(id==='h3-shot'){h3Shot=value;h3Report=null;render();$('#h3-shot')?.focus();return}
  if(id==='story-select'||id==='story-compare'){storyChoose(value,id==='story-compare');return}
  if(id==='p-written-flow'){flow=+value;render();document.getElementById('p-written-flow')?.focus();return}
@@ -322,10 +323,10 @@ main.onclick=async ev=>{
   main.querySelector('[data-a="motion-jump:'+arg+'"]')?.focus();return;
  }
  if(action==='story-review'&&storyDetail){
-  const note=$('#story-note')?.value||'',shot_id=$('#story-shot')?.value||'',time_seconds=clipPlayer()?.currentTime||0;
+  const note=$('#story-note')?.value||'',dialogue_review=$('#story-dialogue')?.value||'',shot_id=dialogue_review?'S02-03':($('#story-shot')?.value||''),time_seconds=clipPlayer()?.currentTime||0;
   busy=true;main.querySelectorAll('button').forEach(b=>b.disabled=true);
   try{
-   const reply=await tool('nano_artifact_manage',{operation:'review',artifact_id:storyDetail.id,sha256:storyDetail.sha256,review:arg,note,shot_id,time_seconds});
+   const reply=await tool('nano_artifact_manage',{operation:'review',artifact_id:storyDetail.id,sha256:storyDetail.sha256,review:arg,note,shot_id,time_seconds,dialogue_review});
    storyDetail=reply.artifact;last='已保存此产物版本的审核意见。未采用。';
   }catch(err){last=err.message}
   finally{busy=false;render();restoreClip(clipPlayer(),time_seconds);$('#story-select')?.focus()}

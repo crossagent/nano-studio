@@ -102,11 +102,15 @@ def inspect(g,settings,doc,shot,read_doc,safe,digest):
 
 def prepare(g,settings,doc,shot,confirmed,read_doc,safe,digest):
     info,x=inspect(g,settings,doc,shot,read_doc,safe,digest)
+    return prepare_verified_bundle(g,shot,confirmed,info,x,lambda verify:g.final_frame_record(shot,verify_upload=verify))
+
+def prepare_verified_bundle(g,shot,confirmed,info,x,verify_receipt):
     if x is None:return {**info,'status':'blocked-missing-inputs','uploaded':[],'written':[]}
-    base,files,data,sha,prompt,workflow,definition,seed=x
+    base,files,data,sha,prompt,workflow,definition,seed=x[:8]
+    extra_identity=x[8] if len(x)>8 else {}
     work=g.safe_dir(base/'work',base); found=work/'input-receipt.json'; batch=work/'batch.json'
     if found.exists() and batch.exists():
-        g.final_frame_record(shot,verify_upload=confirmed)
+        verify_receipt(confirmed)
         return {**info,'status':'already-prepared-verified' if confirmed else 'already-prepared-local','uploaded':[],'written':[]}
     if found.exists() or batch.exists():raise ValueError('Partial preparation already exists: inspect files without overwriting them')
     if not confirmed:return {**info,'status':'ready-for-confirmation','uploaded':[],'written':[]}
@@ -124,13 +128,14 @@ def prepare(g,settings,doc,shot,confirmed,read_doc,safe,digest):
         receipt=dict(schema=1,task=info['task'],shot=shot,revision='R6',mode='production',
             **remote,approved_first_frame_sha256=sha['first_frame'],source_sha256=info['source_sha256'],
             sha256={files[k]:v for k,v in sha.items()})
+        receipt.update(extra_identity)
         params=dict(ref_image_size='match',start_frame=0,frame_idx=0,steps=20,width=608,height=256,length=info['planned_frames'],
                     frames=info['planned_frames'],seed=seed,prefix='studio/'+info['task'],prompt=prompt,**remote)
         closed=dict(workflow=os.path.relpath(workflow,work).replace(os.sep,'/'),definition=os.path.relpath(definition,work).replace(os.sep,'/'),
                     jobs=[dict(task=info['task'],parameters=params,requirements='Approved formal local first frame and exact 24fps native guide')])
         g.atomic_exclusive_json(found,receipt)
         g.atomic_exclusive_json(batch,closed)
-        g.final_frame_record(shot,verify_upload=True)
+        verify_receipt(True)
         return {**info,'status':'prepared-verified','uploaded':wrote,'written':['work/input-receipt.json','work/batch.json']}
     finally:
         lock.unlink()

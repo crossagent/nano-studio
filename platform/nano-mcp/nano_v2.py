@@ -88,6 +88,7 @@ import h3_preparation as h3prep
 import revised_h3 as revised
 import reel_candidates as reel
 import cockpit_profile as cockpit
+import cockpit_h3 as cabin
 
 def initialize():
     RUNTIME.mkdir(parents=True,exist_ok=True)
@@ -465,6 +466,37 @@ def nano_artifact_edit(operation:Literal["plan","save_requirement","snapshot_req
                 approved_output(get_settings(db)["output"],write=True)
                 return reel.execute(db,story,reel_shots or [],formal_written(),approved_output,ensure_safe,digest,now,ORIGIN,get_settings(db),dialogue_status,caption_cue)
             finally:RUN_LOCK.release()
+    if source_key==cabin.PROFILE and operation in {"h3_status","h3_prepare","h3_submit","h3_collect"}:
+        if shot_id!=cabin.SHOT:raise ValueError("Choose the precise Scene 02 Shot 03")
+        with connect() as db:
+            g=h3.adapter(ensure_safe,digest);cfg=get_settings(db);doc=formal_written()
+            if operation=="h3_status":
+                return cabin.status(g,cfg,doc,shot_id,h3.read_doc,ensure_safe,digest,h3.decoded)
+            if not RUN_LOCK.acquire(blocking=False):raise ValueError("A local Nano job is already active")
+            try:
+                cooked=lambda verify:cabin.cooked(g,cfg,doc,shot_id,h3.read_doc,ensure_safe,digest,h3.decoded,upload=verify)
+                if operation=="h3_prepare":
+                    info,bundle=cabin.inspect(g,cfg,doc,shot_id,h3.read_doc,ensure_safe,digest)
+                    return h3prep.prepare_verified_bundle(g,shot_id,confirmed,info,bundle,cooked)
+                if not confirmed:raise ValueError("Explicit confirmation is required for cabin submission or collection")
+                base,plan,_=cooked(operation=="h3_submit")
+                if operation=="h3_submit":
+                    if any((base/name).exists() for name in ("submission.json","execution.json")):
+                        raise ValueError("Existing or uncertain prior cockpit submission; no duplicate")
+                    live=g.nano_h3_status()
+                    if not live.get("h3_execute_ready"):return {"status":"blocked","submitted":False,"live":live}
+                    return g.run("clip",plan["task"],"comfyui",["submit",(base/"work/batch.json").relative_to(ROOT).as_posix()],False,["work/batch.json"])
+                collected=base/"outputs.json"
+                if collected.is_file():
+                    rows=h3.read_doc(collected,ensure_safe,base)
+                    if not isinstance(rows,list) or not rows:raise ValueError("Existing cockpit receipt incomplete; no overwrite")
+                    for row in rows:
+                        if not re.fullmatch(r"output/[0-9]+-[A-Za-z0-9_.-]+",row.get("local","")):raise ValueError("Invalid cockpit output receipt")
+                        ensure_safe(base/row["local"],base/"output",True)
+                    return {"status":"already-collected","collected":True}
+                if not (base/"submission.json").is_file():return {"status":"not-submitted","collected":False}
+                return g.run("clip",plan["task"],"comfyui",["collect",plan["task"]],False)
+            finally:RUN_LOCK.release()
     if operation=="h3_prepare":
         if source_key!="r6-original":raise ValueError("Choose explicit r6-original; this preparation is only for 010/020")
         if not RUN_LOCK.acquire(blocking=False):raise ValueError("A local Nano job is already active")
@@ -478,7 +510,7 @@ def nano_artifact_edit(operation:Literal["plan","save_requirement","snapshot_req
     if operation in {"h3_status","h3_submit","h3_collect","register_h3"}:
         with connect() as db:
             cfg=get_settings(db)
-            if source_key not in ("","r6-original",revised.KEY):raise ValueError("Unknown H3 source profile")
+            if source_key not in ("","r6-original",revised.KEY,cabin.PROFILE):raise ValueError("Unknown H3 source profile")
             destination=h3.adapter(ensure_safe,digest) if source_key==revised.KEY else None
             def revised_call():
                 return revised.operate(operation,db,story,destination,cfg,ROOT,approved_output,ensure_safe,digest,formal_written(),now,ORIGIN,shot_id,confirmed,h3.read_doc,h3.decoded)
