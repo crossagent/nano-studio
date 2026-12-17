@@ -85,8 +85,9 @@ function storyPanel(category){
  const hasCap=!!(cap?.url&&permittedMedia(cap.url));
  const counts=a?e(Number(Number(a.duration).toFixed(3)))+' 秒 · '+e(mediaFrames)+' 帧 @ '+e(hz)+' fps':'';
  const sourceRows=a?.category==='edit'?'<details><summary>逐镜来源与通过回执</summary>'+a.shots.map(t=>'<p>'+e(t.scene)+' · '+e(t.id)+' · 合片 ['+e(t.clip_in_frame)+', '+e(t.clip_out_frame_exclusive)+') · SHA '+e(t.sha256)+' · Comfy '+e(t.comfy_prompt_id)+' · 审核 '+e(t.approval_id)+(t.candidate_id?' '+btn('reel-source:'+t.candidate_id,'查看来源镜头'):'')+'</p>').join('')+'</details>':'';
- const captionInfo=hasCap?'<p>有已核对白的 SRT 侧车和可用字幕 · SHA '+e(cap.sha256)+'</p><p>'+btn('caption-download','打开 SRT 字幕文件')+'</p>':(a?.captions_error?'<p class=warn>字幕文件缺失或校验不符，不显示旧字幕。</p>':'<p>没有已核字幕文件。</p>');
+ const captionInfo=hasCap&&a?.audition?'<p>临配试听字幕（未听审） · SHA '+e(cap.sha256)+'</p><p>'+btn('caption-download','打开试听 SRT')+'</p>':hasCap?'<p>有已核对白的 SRT 侧车和可用字幕 · SHA '+e(cap.sha256)+'</p><p>'+btn('caption-download','打开 SRT 字幕文件')+'</p>':(a?.captions_error?'<p class=warn>字幕文件缺失或校验不符，不显示旧字幕。</p>':'<p>没有已核字幕文件。</p>');
  const mediaInfo=a?.h3_derivative?'<p>由实际 H3 画面和原声派生的局部修订 · '+counts+' · 不是一次新 H3 生成，原版本与退回均保留。</p><details><summary>派生依据</summary><p>父版本 '+e(a.h3_derivative.parent_id)+' · SHA '+e(a.h3_derivative.parent_sha256)+'；原 ComfyUI '+e(a.h3_derivative.original_prompt_id)+'</p></details>':a?.h3_provenance?'<p>本机 MiniMax H3 候选 · '+counts+' · 待审不等于采用。</p><details><summary>生成来源／凭据</summary><p>ComfyUI '+e(a.h3_provenance.prompt_id)+' · 原始输出 SHA '+e(a.h3_provenance.raw_sha256)+' · 按正式镜表剪尾 '+e(a.h3_provenance.tail_trim_frames)+' 帧。</p></details>':
+   a?.audition?'<p class=warn><strong>临配试听 · '+counts+'</strong> · 声音尚未作正式审核；可播放、定位和记意见，不可采用或当作已审混音。</p>'+captionInfo+sourceRows:
    a?.category==='edit'?'<p><strong>合片 · '+counts+'</strong> · '+(a.dialogue_status==='approved-temp-dub'?'临配已审核，不是定稿原声。':a.dialogue_status==='approved-original-dialogue'?'原对白已独立审核。':'对白尚未核验；不是最终成片。')+(a.mix?' 已审核的本机混音替换全部原生音轨 · WAV SHA '+e(a.mix.sha256.slice(0,12))+'。':'')+'</p>'+captionInfo+sourceRows:
    '<p>动态预演 · '+counts+' · 非成片。</p>';
  const clipControls=a?.mime==='video/mp4'?mediaInfo+'<div class=row>'+a.shots.map(t=>btn('motion-jump:'+t.id,(t.scene?t.scene+' · ':'')+t.id+' · '+(t.clip_in_frame/hz).toFixed(2)+' 秒')).join('')+'</div><p data-clip-readout aria-live=off></p>':'';
@@ -103,13 +104,13 @@ function storyPanel(category){
  return h3Panel+'<section><h2>'+(category==='edit'?'跨场 · ':'')+storyLabels[category]+'产物候选</h2><p>故事大纲讲什么。文字分镜写怎么拍、听、接。分镜图看画面怎么摆。候选由两域 MCP 工具提交；网页内不改稿。</p>'+
  '<div class=row>'+btn('story-scope:production','制作候选',storyScope==='production')+btn('story-scope:test-only','独立验收夹具',storyScope==='test-only')+'</div>'+
  (list.length?'<label>产物版本 <select id=story-select>'+opt([['','选择一个产物'],...list.map(x=>[x.id,x.title+' · r'+x.revision])],a?.id||'')+'</select></label>':'<p>此范围尚无候选产物。</p>')+
- (a?'<p><strong>'+e(storyLabels[a.status])+'</strong> · 未采用，未写正式资产</p><p>正式镜表 v001 · SHA '+e(a.source_sha256.slice(0,12))+' · 24fps</p><p>修订基线：'+pin(a.predecessor)+'；上游产物：'+pin(a.upstream)+(a.upstream?' '+btn('story-upstream:'+a.upstream.id,'查看上游'):'')+'</p>'+
+ (a?'<p><strong>'+e(a.audition?'临配试听（不可采用）':storyLabels[a.status])+'</strong> · 未采用，未写正式资产</p><p>正式镜表 v001 · SHA '+e(a.source_sha256.slice(0,12))+' · 24fps</p><p>修订基线：'+pin(a.predecessor)+'；上游产物：'+pin(a.upstream)+(a.upstream?' '+btn('story-upstream:'+a.upstream.id,'查看上游'):'')+'</p>'+
   '<label>同类版本对照 <select id=story-compare>'+opt([['','不比较'],...(a.predecessor?.revision===0?[[a.predecessor.id,'正式文字分镜 v001']]:[]),...list.filter(x=>x.id!==a.id).map(x=>[x.id,x.title+' · r'+x.revision])],storyCompare)+'</select></label>'+
   '<div class="'+(b?'pair':'')+'">'+block(a)+block(b)+'</div>'+clipControls+comparison+motionRef+
   (a.prompt?'<details><summary>保留的制作提示（不是产物）</summary><pre style="white-space:pre-wrap">'+e(a.prompt)+'</pre></details>':'')+
   ((a.h3_provenance?.source_profile==='cockpit-sync-r03')?'<label>驾驶舱对白听审 <select id=story-dialogue>'+opt([['','只审画面，不判对白'],['unverified','对白尚未核对'],['absent','缺原对白或无法听清'],['approved-original-dialogue','已实际听审原对白和口型']],'')+'</select></label><p>对白判断须锁定 S02-03 当前真实声轨；临时参考或只有音轨并不等于通过。</p>':'')+
-  '<p>审核精确绑定本版本 SHA；可审整件或单镜。单镜审核不改变整件状态。</p><label>审核范围 <select id=story-shot>'+opt([['','整件'],...a.shots.map(s=>[s.id,s.id])],storyShot)+'</select></label><label>审核意见 <textarea id=story-note maxlength=2000 rows=2></textarea></label><div class=row>'+btn('story-review:return','退回')+btn('story-review:approve','审核通过')+'</div>'+
-  '<div>'+a.history.map(h=>'<p>'+e(storyLabels[h.action])+' · '+e(h.shot||'整件')+' · SHA '+e(h.sha.slice(0,12))+' · '+e(h.stamp)+(h.scene?' · '+e(h.scene):'')+(h.clip_frame!=null?' · 合片 '+Number(h.clip_seconds).toFixed(3)+' 秒 / f'+e(h.clip_frame)+' → 场次 f'+e(h.scene_frame)+' · '+e(h.at_shot):'')+'：'+e(h.note)+'</p>').join('')+'</div>':'')+'</section>';
+  '<p>审核精确绑定本版本 SHA；可审整件或单镜。单镜审核不改变整件状态。</p><label>审核范围 <select id=story-shot>'+opt([['','整件'],...a.shots.map(s=>[s.id,s.id])],storyShot)+'</select></label><label>审核意见 <textarea id=story-note maxlength=2000 rows=2></textarea></label><div class=row>'+(a.audition?btn('story-review:return','记试听意见')+btn('story-review:heard','本人已完整试听并记录') : btn('story-review:return','退回')+btn('story-review:approve','审核通过'))+'</div>'+
+  '<div>'+a.history.map(h=>'<p>'+e(a.audition?(h.dialogue_status==='audition-heard-temp-dub'?'人工试听记录':'试听意见'):storyLabels[h.action])+' · '+e(h.shot||'整件')+' · SHA '+e(h.sha.slice(0,12))+' · '+e(h.stamp)+(h.scene?' · '+e(h.scene):'')+(h.clip_frame!=null?' · 合片 '+Number(h.clip_seconds).toFixed(3)+' 秒 / f'+e(h.clip_frame)+' → 场次 f'+e(h.scene_frame)+' · '+e(h.at_shot):'')+'：'+e(h.note)+'</p>').join('')+'</div>':'')+'</section>';
 }
 const clipFPS=a=>Number(a?.fps?.numerator??24)/Number(a?.fps?.denominator??1);
 const clipPlayer=()=>storyDetail?.mime==='video/mp4'?main.querySelector('video[data-review-id="'+storyDetail.id+'"]'):null;
@@ -359,10 +360,11 @@ main.onclick=async ev=>{
   main.querySelector('[data-a="motion-jump:'+arg+'"]')?.focus();return;
  }
  if(action==='story-review'&&storyDetail){
-  const note=$('#story-note')?.value||'',dialogue_review=$('#story-dialogue')?.value||'',shot_id=dialogue_review?'S02-03':($('#story-shot')?.value||''),time_seconds=clipPlayer()?.currentTime||0;
+  const heard=arg==='heard',note=$('#story-note')?.value||'',dialogue_review=heard?'audition-heard-temp-dub':($('#story-dialogue')?.value||''),shot_id=heard?'':(dialogue_review?'S02-03':($('#story-shot')?.value||'')),time_seconds=clipPlayer()?.currentTime||0;
+  if(heard&&!confirm('确认你亲自完整听过这版临配，并已填写意见？此操作只记录试听，不能采用或发布。'))return;
   busy=true;main.querySelectorAll('button').forEach(b=>b.disabled=true);
   try{
-   const reply=await tool('nano_artifact_manage',{operation:'review',artifact_id:storyDetail.id,sha256:storyDetail.sha256,review:arg,note,shot_id,time_seconds,dialogue_review});
+   const reply=await tool('nano_artifact_manage',{operation:'review',artifact_id:storyDetail.id,sha256:storyDetail.sha256,review:heard?'approve':arg,note,shot_id,time_seconds,dialogue_review});
    storyDetail=reply.artifact;last='已保存此产物版本的审核意见。未采用。';
   }catch(err){last=err.message}
   finally{busy=false;render();restoreClip(clipPlayer(),time_seconds);$('#story-select')?.focus()}

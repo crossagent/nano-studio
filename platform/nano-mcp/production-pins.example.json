@@ -35,5 +35,9 @@
   "local_editorial.receipt": null,
   "local_editorial.recipe": null,
   "reel_mix.audio": null,
-  "reel_mix.approval": null
+  "reel_mix.approval": null,
+  "reel_audition.video": null,
+  "reel_audition.wav": null,
+  "reel_audition.srt": null,
+  "reel_audition.receipt": null
 }

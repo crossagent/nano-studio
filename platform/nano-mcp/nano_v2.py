@@ -87,6 +87,7 @@ import h3_candidates as h3
 import h3_preparation as h3prep
 import revised_h3 as revised
 import reel_candidates as reel
+import reel_audition as audition
 import cockpit_profile as cockpit
 import cockpit_h3 as cabin
 import h3_derivative as derivative
@@ -340,7 +341,7 @@ def nano_blender_smoke() -> dict:
 
 @mcp.tool(annotations=RW,meta={"ui":{"visibility":["model","app"]}})
 def nano_artifact_manage(operation:Literal["browse","detail","review","use","register_receipt"],artifact_id:str="",sha256:str="",time_seconds:float=0,
-                         review:Literal["approve","return"]="approve",note:str="",shot_id:str="",include_test_only:bool=False,dialogue_review:Literal["","approved-original-dialogue","absent","unverified"]="") -> dict:
+                         review:Literal["approve","return"]="approve",note:str="",shot_id:str="",include_test_only:bool=False,dialogue_review:Literal["","approved-original-dialogue","absent","unverified","audition-heard-temp-dub"]="") -> dict:
     """产物管理：真实素材浏览、详情、审核或明确采用本地预演；不自动发布。register_receipt 仅查验本机诊断工单的既有自动登记。"""
     if operation=="browse":return nano_state(include_test_only)
     if artifact_id:
@@ -353,7 +354,13 @@ def nano_artifact_manage(operation:Literal["browse","detail","review","use","reg
                     pos=None
                     if a["mime"]=="video/mp4":pos=motion.position(a,shot_id,time_seconds)
                     elif time_seconds!=0:raise ValueError("Story reviews are scoped to the whole artifact or shot; time_seconds must be 0")
-                    if dialogue_review:
+                    if a.get("audition"):
+                        if (dialogue_review not in ("","audition-heard-temp-dub") or not note.strip() or
+                            (review=="approve" and (dialogue_review!="audition-heard-temp-dub" or shot_id)) or
+                            (review=="return" and dialogue_review)):
+                            raise ValueError("Audition only: add a time-pinned note, or explicitly record a whole-clip human listening review; never adopts")
+                        if dialogue_review:pos["dialogue_status"]=dialogue_review
+                    elif dialogue_review:
                         if a["category"]!="shot" or a["scene"]!="act01/scene02" or a.get("h3_provenance",{}).get("source_profile")!="cockpit-sync-r03" or shot_id!="S02-03" or pos is None:
                             raise ValueError("Dialogue review is only for the exact generated S02-03 cockpit shot")
                         if dialogue_review=="approved-original-dialogue" and (review!="approve" or not a.get("h3_provenance",{}).get("raw_decoded",{}).get("audio")):
@@ -451,7 +458,7 @@ def create_preview(key,frame,zoom,shift_x):
         return receipt
     finally:RUN_LOCK.release()
 @mcp.tool(annotations=RW,meta={"ui":{"visibility":["model","app"]}})
-def nano_artifact_edit(operation:Literal["plan","save_requirement","snapshot_requirement","verify_output","status","plan_preview","execute_preview","create_candidate","register_scene_video","h3_status","h3_prepare","h3_submit","h3_collect","register_h3","plan_reel","execute_reel","plan_h3_derivative","register_h3_derivative"],
+def nano_artifact_edit(operation:Literal["plan","save_requirement","snapshot_requirement","verify_output","status","plan_preview","execute_preview","create_candidate","register_scene_video","h3_status","h3_prepare","h3_submit","h3_collect","register_h3","plan_reel","execute_reel","plan_reel_audition","register_reel_audition","plan_h3_derivative","register_h3_derivative"],
                        category:str="previs",workflow:int=0,values:list[str]|None=None,artifact_id:str="",
                        confirmed:bool=False, job_id:str="",frame:int=276,zoom:float=1.12,shift_x:float=0,
                        title:str="",source_sha256:str="",shot_ids:list[str]|None=None,markdown:str="",
@@ -470,6 +477,18 @@ def nano_artifact_edit(operation:Literal["plan","save_requirement","snapshot_req
             try:
                 settings=get_settings(db);approved_output(settings["output"],write=True)
                 return derivative.register(g,db,story,settings,artifact_id,media_sha256,approved_output,ensure_safe,digest,ORIGIN,formal_written(),now,h3.decoded)
+            finally:RUN_LOCK.release()
+    if operation in {"plan_reel_audition","register_reel_audition"}:
+        if source_key!=audition.PROFILE or category!="edit" or purpose!="production" or dialogue_status!="dialogue-unverified-cut":
+            raise ValueError("No other source, scope, or dialogue approval is allowed for this audition")
+        with connect() as db:
+            args=(db,story,reel_shots or [],formal_written(),approved_output,ensure_safe,digest,ORIGIN,ROOT,artifact_id,media_sha256,caption_cue)
+            if operation=="plan_reel_audition":return audition.details(*args)[0]
+            if not confirmed:raise ValueError("Confirm the preview-only registration")
+            if not RUN_LOCK.acquire(blocking=False):raise ValueError("A local Nano job is already active")
+            try:
+                st=get_settings(db);approved_output(st["output"],write=True)
+                return audition.register(*args,st,now)
             finally:RUN_LOCK.release()
     if operation in {"plan_reel","execute_reel"}:
         with connect() as db:

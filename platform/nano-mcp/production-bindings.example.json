@@ -57,5 +57,11 @@
   "reel_mix_root": null,
   "reel_mix_audio": null,
   "reel_mix_approval": null,
-  "reel_mix_location": null
+  "reel_mix_location": null,
+  "reel_audition_location": null,
+  "reel_audition_root": null,
+  "reel_audition_video": null,
+  "reel_audition_wav": null,
+  "reel_audition_srt": null,
+  "reel_audition_receipt": null
 }
