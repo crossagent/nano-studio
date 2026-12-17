@@ -7,6 +7,8 @@ from story_candidates import png_bytes
 from revised_h3 import SHA_GRAPH,SHA_DEF
 
 PROFILE='film-three-picture-pilot'
+CAB4='film-three-picture-cockpit-4s'
+PROFILES=(PROFILE,CAB4)
 TASK=slug('film_pilot_task','unconfigured-film-three-picture')
 SHOT=slug('film_pilot_shot','unconfigured-shot')
 NATIVE=72
@@ -14,31 +16,40 @@ PADDED=73
 ROLES=('f0','identity_a','identity_b','guide','prompt','approval')
 FILES={'f0':'picture1.png','identity_a':'picture2.png','identity_b':'picture3.png',
        'guide':'video1.mp4','prompt':'prompt.txt','approval':'approval.json'}
-def official(formal,shot):
+def spec(profile):
+    if profile==PROFILE:return TASK,SHOT,NATIVE,PADDED,'film_pilot'
+    if profile==CAB4:
+        return slug('film_cab4_task','unconfigured-film-cab4'),'S02-03',96,107,'film_cab4'
+    raise ValueError('Unknown three-picture profile')
+
+def official(formal,shot,profile=PROFILE):
+    _,_,native,_,_=spec(profile)
     mark=next((s for s in formal.get('shots',[]) if s['id']==shot),None)
     if shot=='S02-03' and formal.get('cockpit_dialogue'):
-        return {'id':shot,'frames':72,'in_frame':0,'out_frame_exclusive':72}
-    if not mark or mark['frames']!=NATIVE:raise ValueError('Three-picture pilot requires exact approved formal 72-frame slot')
+        return {'id':shot,'frames':native,'in_frame':0,'out_frame_exclusive':native}
+    if profile!=PROFILE or not mark or mark['frames']!=native:raise ValueError('Three-picture pilot requires exact approved formal 72-frame slot')
     return mark
 
-def inspect(g,settings,formal,shot,safe,digest,read):
-    if settings['comfy']!=g.COMFY or (not TASK.startswith('unconfigured-') and shot!=SHOT):raise ValueError('Wrong film-pilot slot or endpoint')
-    mark=official(formal,shot)
-    seal={k:pin('film_pilot.'+k) for k in ROLES}
-    base=g.safe_dir(g.TASKROOT/'comfyui'/TASK,g.TASKROOT/'comfyui')
-    stat=dict(preview_only=True,eligible_for_reel=False,profile=PROFILE,task=TASK,shot=shot,edit_range=[mark['in_frame'],mark['out_frame_exclusive']],
-              native_frames=NATIVE,planned_frames=PADDED,role_order=['Picture1: same-camera first frame',
+def inspect(g,settings,formal,shot,safe,digest,read,profile=PROFILE):
+    task,scoped,native,padded,key=spec(profile)
+    if settings['comfy']!=g.COMFY or (not task.startswith('unconfigured-') and shot!=scoped):raise ValueError('Wrong film-pilot slot or endpoint')
+    mark=official(formal,shot,profile)
+    seal={k:pin(key+'.'+k) for k in ROLES}
+    base=g.safe_dir(g.TASKROOT/'comfyui'/task,g.TASKROOT/'comfyui')
+    stat=dict(preview_only=True,eligible_for_reel=False,requested_native_dimensions=[608,256],profile=profile,task=task,shot=shot,edit_range=[mark['in_frame'],mark['out_frame_exclusive']],
+              native_frames=native,planned_frames=padded,role_order=['Picture1: same-camera first frame',
                 'Picture2: identity A','Picture3: identity B','Video1: animated guide'],
-              configured=not TASK.startswith('unconfigured-') and all(seal.values()),submitted=False,generated=False)
+              configured=not task.startswith('unconfigured-') and all(seal.values()),submitted=False,generated=False)
     if not stat['configured']:return stat,None
-    if TASK in set(g.FINAL_TASKS.values())|set(g.REVISED_TASKS.values())|{slug('cockpit_sync_task','unconfigured-cockpit-sync')}:
+    other=spec(CAB4 if profile==PROFILE else PROFILE)[0]
+    if task in set(g.FINAL_TASKS.values())|set(g.REVISED_TASKS.values())|{slug('cockpit_sync_task','unconfigured-cockpit-sync'),other}:
         raise ValueError('A three-picture pilot cannot reuse an existing formal generation task')
-    root=safe(g.ROOT/relative('film_pilot_input_root','local/unconfigured-film-pilot'),g.ROOT)
-    paths={k:safe(root/relative('film_pilot_'+k,name),root,True) for k,name in FILES.items()}
+    root=safe(g.ROOT/relative(key+'_input_root','local/unconfigured-film-pilot'),g.ROOT)
+    paths={k:safe(root/relative(key+'_'+k,name),root,True) for k,name in FILES.items()}
     if any(not 1<=v.stat().st_size<=MAX or digest(v)!=seal[k] for k,v in paths.items()):
         raise ValueError('Three-picture pilot bytes differ from independent approval')
     a=read(paths['approval'],safe,root)
-    expected=dict(schema=1,verdict='approved-inputs-only',profile=PROFILE,task=TASK,shot=shot,
+    expected=dict(schema=1,verdict='approved-inputs-only',profile=profile,task=task,shot=shot,
                   formal_sha256=formal['sha256'],scope=[mark['in_frame'],mark['out_frame_exclusive']],
                   roles={k:seal[k] for k in ROLES if k!='approval'},fps=24)
     if not isinstance(a,dict) or any(a.get(k)!=v for k,v in expected.items()) or not str(a.get('review_note','')).strip():
@@ -56,7 +67,8 @@ def inspect(g,settings,formal,shot,safe,digest,read):
     stat.update(approved_inputs_sha256=seal,formal_sha256=formal['sha256'])
     return stat,(base,paths,seal,prompt,mark)
 
-def graph_for(canonical,names,prompt,seed,task):
+def graph_for(canonical,names,prompt,seed,task,padded=PADDED):
+    if padded not in (73,107):raise ValueError('Only the verified 73 or 107 frame carrier grid is supported')
     import copy
     graph=copy.deepcopy(canonical)
     if list(graph['5']['inputs']['ref_images.ref_image_0'])!=['19',0] or graph['25']['inputs']['image']!=['19',0]:
@@ -67,9 +79,9 @@ def graph_for(canonical,names,prompt,seed,task):
     for n,role,index in (('26','identity_a',1),('27','identity_b',2)):
         graph[n]=dict(class_type='LoadImage',inputs={'image':names[role]})
         graph['5']['inputs'][f'ref_images.ref_image_{index}']=[n,0]
-    graph['5']['inputs'].update(prompt=prompt,width=608,height=256,length=PADDED,ref_image_size='match')
+    graph['5']['inputs'].update(prompt=prompt,width=608,height=256,length=padded,ref_image_size='match')
     graph['22']['inputs']['file']=names['guide']
-    graph['23']['inputs'].update(start_frame=0,length=PADDED)
+    graph['23']['inputs'].update(start_frame=0,length=padded)
     graph['25']['inputs']['frame_idx']=0
     graph['8']['inputs']['noise_seed']=seed
     graph['9']['inputs']['steps']=20
@@ -106,8 +118,9 @@ def ensure_schema(g):
         if not isinstance(opt,list) or not opt or not (isinstance(opt[0],list) or (opt[0]=='COMBO' and isinstance(opt[-1],dict) and isinstance(opt[-1].get('options'),list))):
             raise ValueError('Live ComfyUI combo schema does not support bounded pilot inputs')
 
-def state(g,settings,doc,shot,safe,digest,read,decode,op,confirmed):
-    stat,private=inspect(g,settings,doc,shot,safe,digest,read)
+def state(g,settings,doc,shot,safe,digest,read,decode,op,confirmed,profile=PROFILE):
+    task,_,native,padded,key=spec(profile)
+    stat,private=inspect(g,settings,doc,shot,safe,digest,read,profile)
     if op=='h3_status':
         if private:
             base=private[0]
@@ -118,14 +131,14 @@ def state(g,settings,doc,shot,safe,digest,read,decode,op,confirmed):
     base,paths,seal,prompt,mark=private
     names={k:f'nano-three-{k.replace("_","-")}-{seal[k][:24]}.{ "mp4" if k=="guide" else "png"}' for k in ('f0','identity_a','identity_b','guide')}
     canonical=read(g.GRAPH,safe,g.GRAPH.parent)
-    graph=graph_for(canonical,names,prompt,binding('film_pilot_seed',1703),TASK)
-    receipt=dict(profile=PROFILE,task=TASK,sha256=seal,uploaded=names,source_sha256=doc['sha256'])
+    graph=graph_for(canonical,names,prompt,binding(key+'_seed',1703),task,padded)
+    receipt=dict(profile=profile,task=task,sha256=seal,uploaded=names,source_sha256=doc['sha256'])
     if op=='h3_prepare':
         ensure_schema(g)
-        guide_proof=decode(paths['guide'],PADDED,safe,digest,require_single_tail=True)
-        if guide_proof.get('frames')!=PADDED or guide_proof.get('audio'):
+        guide_proof=decode(paths['guide'],padded,safe,digest,required_tail_hold=padded-native)
+        if guide_proof.get('frames')!=padded or guide_proof.get('audio'):
             # The shared decoder already rejects any wrong count; no AV upload if it did not verify.
-            raise ValueError('Guide did not report its 73 decoded frames')
+            raise ValueError('Guide did not report the exact decoded frame count')
         base.mkdir(parents=True,exist_ok=True)
         prepared=base/'pilot-inputs.json'
         if prepared.exists():
@@ -145,20 +158,20 @@ def state(g,settings,doc,shot,safe,digest,read,decode,op,confirmed):
             raise ValueError('An existing or uncertain pilot execution cannot be submitted again')
         ensure_schema(g)
         if not g.nano_h3_status()['h3_execute_ready']:raise ValueError('Existing H3 VRAM/commit/RAM/queue guards not satisfied')
-        g.atomic_exclusive_json(base/'execution.json',{'endpoint':g.COMFY,'profile':PROFILE,'status':'reserved'})
+        g.atomic_exclusive_json(base/'execution.json',{'endpoint':g.COMFY,'profile':profile,'status':'reserved'})
         g.atomic_exclusive_json(base/'workflow.json',graph)
         actual=g.call(g.COMFY,'/prompt',{'prompt':graph})
         job=str(uuid.UUID(actual['prompt_id']))
         g.atomic_exclusive_json(base/'submission.json',actual)
         return {**stat,'submitted':True,'prompt_id':job}
     if op!='h3_collect':raise ValueError('Unknown film pilot operation')
-    job,item=history(g,base,graph,safe,read)
+    job,item=history(g,base,graph,safe,read,profile)
     if (base/'outputs.json').exists():
         rows=read(base/'outputs.json',safe,base)
         if not isinstance(rows,list) or len(rows)!=1 or rows[0].get('node')!='14' or rows[0].get('remote')!=output_receipt(item.get('outputs'),graph):raise ValueError('Ambiguous existing pilot collection')
         safe(base/rows[0]['local'],base/'output',True)
         return {**stat,'collected':True,'reused':True,'prompt_id':job}
-    return g.run('clip',TASK,'comfyui',['collect',TASK],False)
+    return g.run('clip',task,'comfyui',['collect',task],False)
 
 def output_receipt(outputs,expected):
     """The input-node thumbnail is not a generated result."""
@@ -186,10 +199,10 @@ def output_receipt(outputs,expected):
         raise ValueError('Only the unique task-scoped generated SaveVideo MP4 is valid')
     return out
 
-def history(g,base,expected,safe,read):
+def history(g,base,expected,safe,read,profile=PROFILE):
     job=str(uuid.UUID(read(base/'submission.json',safe,base)['prompt_id']))
     execution=read(base/'execution.json',safe,base)
-    if execution.get('endpoint')!=g.COMFY or execution.get('profile')!=PROFILE or read(base/'workflow.json',safe,base)!=expected:
+    if execution.get('endpoint')!=g.COMFY or execution.get('profile')!=profile or read(base/'workflow.json',safe,base)!=expected:
         raise ValueError('Local pilot graph or execution envelope changed')
     item=g.call(g.COMFY,'/history/'+job).get(job,{})
     status=item.get('status',{})
@@ -199,14 +212,15 @@ def history(g,base,expected,safe,read):
     output_receipt(item.get('outputs'),expected)
     return job,item
 
-def registration(g,settings,doc,shot,safe,digest,read):
-    stat,x=inspect(g,settings,doc,shot,safe,digest,read)
+def registration(g,settings,doc,shot,safe,digest,read,profile=PROFILE):
+    task,_,native,padded,key=spec(profile)
+    stat,x=inspect(g,settings,doc,shot,safe,digest,read,profile)
     if x is None:raise ValueError('No sealed three-picture task')
     base,paths,seal,prompt,mark=x
     names={k:f'nano-three-{k.replace("_","-")}-{seal[k][:24]}.{ "mp4" if k=="guide" else "png"}' for k in ('f0','identity_a','identity_b','guide')}
-    receipt=dict(profile=PROFILE,task=TASK,sha256=seal,uploaded=names,source_sha256=doc['sha256'])
+    receipt=dict(profile=profile,task=task,sha256=seal,uploaded=names,source_sha256=doc['sha256'])
     if read(base/'pilot-inputs.json',safe,base)!=receipt or any(lookup_remote(g,v)!=seal[k] for k,v in names.items()):
         raise ValueError('Exact pilot inputs are absent or changed on local ComfyUI')
-    graph=graph_for(read(g.GRAPH,safe,g.GRAPH.parent),names,prompt,binding('film_pilot_seed',1703),TASK)
-    job,item=history(g,base,graph,safe,read)
+    graph=graph_for(read(g.GRAPH,safe,g.GRAPH.parent),names,prompt,binding(key+'_seed',1703),task,padded)
+    job,item=history(g,base,graph,safe,read,profile)
     return base,job,item,seal,mark,graph

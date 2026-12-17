@@ -50,5 +50,11 @@
   "film_pilot.identity_b": null,
   "film_pilot.guide": null,
   "film_pilot.prompt": null,
-  "film_pilot.approval": null
+  "film_pilot.approval": null,
+  "film_cab4.f0": null,
+  "film_cab4.identity_a": null,
+  "film_cab4.identity_b": null,
+  "film_cab4.guide": null,
+  "film_cab4.prompt": null,
+  "film_cab4.approval": null
 }

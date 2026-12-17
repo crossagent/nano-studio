@@ -55,7 +55,7 @@ def run(operation,shot,confirmed,settings,safe,digest):
         return g.nano_h3_final_collect(shot,dry_run=False)
     raise ValueError('Unknown H3 operation')
 
-def decoded(path,expected,safe,digest,require_unique=False,require_single_tail=False):
+def decoded(path,expected,safe,digest,require_unique=False,require_single_tail=False,required_tail_hold=0):
     exe=safe(FFMPEG,FFMPEG.parent,True)
     if digest(exe)!=FFMPEG_SHA:raise ValueError("Trusted FFmpeg SHA changed")
     cmd=[str(exe),'-hide_banner','-nostdin','-xerror','-err_detect','explode','-protocol_whitelist','file','-threads','2',
@@ -68,8 +68,11 @@ def decoded(path,expected,safe,digest,require_unique=False,require_single_tail=F
     checksums=re.findall(r'(?<![A-Za-z_])checksum:\s*([0-9A-Fa-f]{8})\b',r.stderr)
     if require_unique and (len(checksums)!=expected or len(set(checksums))!=expected):
         raise ValueError('Decoded editorial frames are not all unique')
-    if require_single_tail and (len(checksums)!=expected or len(set(checksums[:-1]))!=expected-1 or checksums[-1]!=checksums[-2]):
-        raise ValueError('Expected exact consecutive native frame checks and only one duplicated final guide frame')
+    hold=1 if require_single_tail else required_tail_hold
+    if hold:
+        native=expected-hold
+        if not (0<hold<expected and len(checksums)==expected and len(set(checksums[:native]))==native and all(v==checksums[native-1] for v in checksums[native:])):
+            raise ValueError('Neutral guide must contain the complete unique action and only exact tail clones')
     return {'frames':expected,'width':608,'height':256,'fps':24,'audio':bool(re.search(r'Audio: ',r.stderr)),
             'unique_frame_checksums':len(set(checksums))}
 
@@ -83,13 +86,14 @@ import three_picture_h3 as three
 def register(db,story,settings,root,out,safe,digest,formal,now,origin,shot,source_sha,media_sha,purpose,job_id,source_profile=""):
     g=adapter(safe,digest)
     cockpit=source_profile==cockpit_h3.PROFILE
-    pilot=source_profile==three.PROFILE
-    if ((shot!=three.SHOT) if pilot else ((shot!=cockpit_h3.SHOT) if cockpit else (shot not in g.SLOTS))) or settings['comfy']!=g.COMFY or purpose!='production':
+    pilot=source_profile in three.PROFILES
+    if pilot:_,pilot_shot,pilot_native,pilot_padded,_=three.spec(source_profile)
+    if ((shot!=pilot_shot) if pilot else ((shot!=cockpit_h3.SHOT) if cockpit else (shot not in g.SLOTS))) or settings['comfy']!=g.COMFY or purpose!='production':
         raise ValueError('Only exact production H3 plans are accepted')
     if source_sha!=formal.get('sha256') or not re.fullmatch(r'[a-f0-9]{64}',media_sha):raise ValueError('Formal script SHA and exact H3 output SHA required')
     revised_plan=None;guide_cmp=None;cab=None
     if pilot:
-        base,pilot_pid,pilot_item,pilot_seal,pilot_slot,expected_graph=three.registration(g,settings,formal,shot,safe,digest,read_doc)
+        base,pilot_pid,pilot_item,pilot_seal,pilot_slot,expected_graph=three.registration(g,settings,formal,shot,safe,digest,read_doc,source_profile)
     elif cockpit:
         base,cab,guide_cmp=cockpit_h3.cooked(g,settings,formal,shot,read_doc,safe,digest,decoded)
     elif source_profile==revised_h3.KEY:
@@ -158,7 +162,7 @@ def register(db,story,settings,root,out,safe,digest,formal,now,origin,shot,sourc
             if nbytes>MAX:raise ValueError('Output bytes exceed approved cap')
             h.update(chunk)
     if h.hexdigest()!=media_sha:raise ValueError('Collected output differs from live ComfyUI bytes')
-    if pilot:native,generated=three.NATIVE,three.PADDED
+    if pilot:native,generated=pilot_native,pilot_padded
     elif cab:native,generated=cockpit_h3.NATIVE,cockpit_h3.PADDED
     elif revised_plan:native,generated=revised_plan['native_frames'],revised_plan['h3_frames']
     else:native,generated,_=g.SLOTS[shot]
@@ -183,7 +187,7 @@ def register(db,story,settings,root,out,safe,digest,formal,now,origin,shot,sourc
     if r.returncode:raise ValueError('Formal leading-frame conform failed. Original native MP4 was not changed.')
     decoded(target,native,safe,digest)
     sha=digest(target)
-    proof={'engine':'local ComfyUI MiniMax H3','prompt_id':pid,'source_profile':source_profile or 'r6-original','source_revision':'Cockpit R03 / v001' if cab else (revised_plan['shot_version']+' / v001' if revised_plan else ('Three-picture pilot' if pilot else 'R6 / v001')),'white_model_sha256':(pilot_seal['guide'] if pilot else inputs['sha256'][f'inputs/{shot.lower()}-clay-{generated:03d}f.mp4']),
+    proof={'engine':'local ComfyUI MiniMax H3','prompt_id':pid,'source_profile':source_profile or 'r6-original','source_revision':'Cockpit R03 / v001' if cab else (revised_plan['shot_version']+' / v001' if revised_plan else (('Four-second three-picture cockpit' if source_profile==three.CAB4 else 'Three-picture pilot') if pilot else 'R6 / v001')),'white_model_sha256':(pilot_seal['guide'] if pilot else inputs['sha256'][f'inputs/{shot.lower()}-clay-{generated:03d}f.mp4']),
            'first_frame_sha256':(pilot_seal['f0'] if pilot else inputs['approved_first_frame_sha256']),'workflow_sha256':digest(g.GRAPH),'executed_graph_sha256':digest(base/'workflow.json'),
            'raw_sha256':media_sha,'raw_path':p.relative_to(root).as_posix(),'raw_decoded':raw_info,'tail_trim_frames':generated-native}
     if pilot:
@@ -203,7 +207,7 @@ def register(db,story,settings,root,out,safe,digest,formal,now,origin,shot,sourc
               'clip_in_frame':0,'clip_out_frame_exclusive':native}],fps=formal['fps'],duration=native/24,dimensions=[608,256],
               predecessor=None,upstream={'id':revised_h3.MOTION_ID,'sha256':revised_h3.MOTION_SHA,'category':'previs','revision':3} if revised_plan else None,prompt='',h3_provenance=proof,relative_path=rel,mime='video/mp4',size=target.stat().st_size,
               sha256=sha,created_at=now(),output_config_revision=settings['revision'],formal_asset_written=False)
-    if pilot:item['title']=f'{shot} · three-picture H3 technical style pilot (not a release shot)'
+    if pilot:item['title']=f'{shot} · {native/24:g}s three-picture H3 review draft (not a release shot)'
     (target.parent/'manifest.json').write_text(json.dumps(item,ensure_ascii=False,indent=2),encoding='utf8')
     db.execute('INSERT INTO story_candidate VALUES (?,?,?)',(key,json.dumps(item,ensure_ascii=False),str(target_root)))
     db.execute('INSERT INTO media VALUES (?,?,?,?,?,?,?,?,?)',(key,item['title'],'shot',rel,str(target_root),sha,item['size'],'video/mp4','Local MiniMax H3 output; pending content review; not adopted'))
