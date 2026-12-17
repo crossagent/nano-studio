@@ -98,3 +98,54 @@ class HandoffCompareAndSwap(unittest.TestCase):
     h.assert_current(current,*live)
     next_config,_,_=h.challenge(root,safe,sha,'S02-03','testorigin',{'revision':2})
     with self.assertRaisesRegex(ValueError,'stale'):h.assert_current(next_config,*live)
+class HandoffAppearanceSemantics(unittest.TestCase):
+ def test_primary_appearance_requires_distinct_provenance_and_gray_is_evidence(self):
+  with tempfile.TemporaryDirectory() as directory:
+   root=Path(directory)
+   def write(n,data):
+    p=root/n;p.write_bytes(data);return {'path':n,'sha256':sha(p)}
+   source=write('source.blend',b'editable')
+   video=write('white.mp4',b'neutral')
+   photo=write('photo.png',b'photoreal')
+   gray=write('gray.png',b'neutral still')
+   technical=write('photo-receipt.json',json.dumps(dict(schema=1,kind='production-input-provenance-not-an-approval',
+     shot='S02-03',revision='R3',camera='locked',no_review_or_publish=True,editable_blend={'sha256':source['sha256']},
+     white_model_video={'sha256':video['sha256'],'export':dict(frames=96,fps=24,dimensions=[608,256])},
+     aligned_first_frame={'sha256':photo['sha256'],'dimensions':[608,256]})).encode())
+   proof=dict(shot_id='S02-03',source_sha256=source['sha256'],source_revision='R3',camera='locked',fps=24,frames=96)
+   row=dict(shot_id='S02-03',revision='R3',camera='locked',fps=24,frames=96,source=source,
+         exports=dict(white_model_video={**proof,**video},appearance_first_frame={**proof,**photo,'render_frame':0,
+           'provenance_kind':'independently-generated-from-same-camera','provenance_note':'Independently generated, review-attested camera match.',
+           'source_receipt_path':technical['path'],'source_receipt_sha256':technical['sha256']}),
+         evidence={'gray_first_frame':{**proof,**gray,'render_frame':0}})
+   with patch.object(h,'deployment_manifest',return_value=(root,{'S02-03':row},'f'*64)):
+    result,files,_=h.inspection(root,safe,sha,'S02-03','origin')
+    self.assertTrue(result['ready'])
+    self.assertEqual(result['files']['rendered_first_frame']['sha256'],photo['sha256'])
+    self.assertEqual(result['gray_reference']['sha256'],gray['sha256'])
+    self.assertEqual(result['first_frame_provenance']['kind'],'independently-generated-from-same-camera')
+    identity=h.identity(result)
+    row['exports']['appearance_first_frame']['provenance_note']='A separate verifiable production provenance statement.'
+    newer,_,_=h.inspection(root,safe,sha,'S02-03','origin')
+    self.assertNotEqual(identity,h.identity(newer))
+    del row['exports']['appearance_first_frame']['source_receipt_sha256']
+    blocked,_,_=h.inspection(root,safe,sha,'S02-03','origin')
+    self.assertFalse(blocked['ready'])
+    self.assertNotIn('rendered_first_frame',blocked['files'])
+    # Both receipt roles can lie identically; compare the valid receipt with actual decoded media.
+    (root/'photo.png').write_bytes(png())
+    photo['sha256']=sha(root/'photo.png')
+    f=row['exports']['appearance_first_frame'];f['sha256']=photo['sha256']
+    exact=json.loads((root/'photo-receipt.json').read_text(encoding='utf8'))
+    for target in (exact['white_model_video']['export'],exact['aligned_first_frame']):
+     target['dimensions']=[608,256] # both claims agree, actual synthetic PNG and decoded clip are 1×1
+    exact['aligned_first_frame']['sha256']=photo['sha256']
+    (root/'photo-receipt.json').write_text(json.dumps(exact),encoding='utf8')
+    f['source_receipt_sha256']=sha(root/'photo-receipt.json')
+    out=root/'output';out.mkdir()
+    with sqlite3.connect(':memory:') as db:
+     db.row_factory=sqlite3.Row;h.init(db)
+     args=(db,root,Path,safe,sha,'S02-03','testorigin',dict(output=out,revision=1),lambda:'now',
+           lambda *_:dict(width=1,height=1,frames=96,fps=24,square_pixels=True))
+     with self.assertRaisesRegex(ValueError,'receipt raster'):h.export(*args)
+     self.assertFalse(list(out.iterdir()))

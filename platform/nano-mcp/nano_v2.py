@@ -713,24 +713,25 @@ async def health(request):return JSONResponse({"status":"ok","surface":"MCP reso
 @mcp.custom_route("/handoff-source/{shot}/{role}/{sha}",methods=["GET","HEAD"])
 async def handoff_source_preview(request):
     shot,role,sha=(request.path_params[x] for x in ("shot","role","sha"))
-    if role not in handoff.ROLE:return PlainTextResponse("Not found",status_code=404)
+    if role not in (*handoff.ROLE,"gray_first_frame"):return PlainTextResponse("Not found",status_code=404)
     try:
         p,paths,_=handoff.inspection(ROOT,ensure_safe,digest,shot,ORIGIN)
-        if p["files"].get(role,{}).get("sha256")!=sha:raise ValueError()
-        return FileResponse(paths[role],media_type=handoff.ROLE[role][0],
+        found=p.get("gray_reference",{}) if role=="gray_first_frame" else p["files"].get(role,{})
+        if found.get("sha256")!=sha:raise ValueError()
+        return FileResponse(paths[role],media_type=found["mime"],
                             headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Cross-Origin-Resource-Policy":"cross-origin"})
     except (ValueError,OSError):return PlainTextResponse("Not found",status_code=404)
 
 @mcp.custom_route("/handoff-export/{key}/{role}/{sha}",methods=["GET","HEAD"])
 async def handoff_export_preview(request):
     key,role,sha=(request.path_params[x] for x in ("key","role","sha"))
-    if role not in handoff.ROLE:return PlainTextResponse("Not found",status_code=404)
+    if role not in (*handoff.ROLE,"gray_first_frame"):return PlainTextResponse("Not found",status_code=404)
     try:
         with connect() as db:
-            item,out=handoff.load(db,"clip_handoff_export",key); f=item["files"][role]
+            item,out=handoff.load(db,"clip_handoff_export",key); f=item["gray_reference"] if role=="gray_first_frame" else item["files"][role]
             path=ensure_safe(approved_output(out)/f["relative_path"],approved_output(out),True)
             if f["sha256"]!=sha or digest(path)!=sha:raise ValueError()
-        return FileResponse(path,media_type=handoff.ROLE[role][0],
+        return FileResponse(path,media_type=f["mime"],
                             headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Cross-Origin-Resource-Policy":"cross-origin"})
     except (ValueError,OSError,KeyError):return PlainTextResponse("Not found",status_code=404)
 

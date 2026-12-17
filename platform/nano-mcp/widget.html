@@ -44,7 +44,7 @@ addEventListener('message',q=>{
 })
 const mediaOrigin='__NANO_ORIGIN__';
 function permittedMedia(url){
- try{const v=new URL(url);return v.origin===mediaOrigin&&(/^\/media\/[0-9a-f]{32}$/.test(v.pathname)||/^\/film-reference\/S\d{2}-\d{2,3}\/[0-9a-f]{64}$/.test(v.pathname)||/^\/handoff-(?:source|export)\/[A-Za-z0-9-]+\/(?:white_model_video|rendered_first_frame)\/[0-9a-f]{64}$/.test(v.pathname))&&!v.search&&!v.hash}catch{return false}
+ try{const v=new URL(url);return v.origin===mediaOrigin&&(/^\/media\/[0-9a-f]{32}$/.test(v.pathname)||/^\/film-reference\/S\d{2}-\d{2,3}\/[0-9a-f]{64}$/.test(v.pathname)||/^\/handoff-(?:source|export)\/[A-Za-z0-9-]+\/(?:white_model_video|rendered_first_frame|gray_first_frame)\/[0-9a-f]{64}$/.test(v.pathname))&&!v.search&&!v.hash}catch{return false}
 }
 function mediaTag(m){
  if(!m?.url||!permittedMedia(m.url))return '<p class=warn>'+e(m?.error||'暂无实际媒体')+'</p>'
@@ -249,13 +249,15 @@ function handoffPanel(){
   historical.map(y=>'<p>'+e(y.verdict)+' · f'+e(y.frame)+' · '+e(y.note)+' · 票 '+e(y.id)+' · '+e(y.created_at)+'</p>').join('')+
   (a.releases||[]).map(y=>'<p>'+e(y.kind)+' · '+e(y.id)+' · '+e(y.release_id||y.approval_id||'')+' · '+e(y.note||'')+' · '+e(y.created_at)+'</p>').join('')+'</details>':'';
  const card=(role,title)=>'<article><h3>'+title+'</h3>'+(files[role]?mediaTag({title,...files[role],id:'pair-'+role})+'<small>'+hx(files[role])+'</small>':'<p class=warn>缺件</p>')+'</article>';
- return handoffQueue()+'<section><h2>Clip 交接 · 白模视频＋渲染首帧</h2><p>两件必须来自同一修订、机位和镜头。审查不会自动发布。</p>'+
+ return handoffQueue()+'<section><h2>Clip 交接 · 白模视频＋同机位外观首帧</h2><p>两件必须来自同一修订、机位和镜头。审查不会自动发布。</p>'+
  '<label>镜头 <select id=handoff-shot>'+opt(['S01-010','S01-020','S01-030','S01-040','S02-03'].map(t=>[t,t]),handoffShot)+'</select></label> '+btn('handoff-check','检查当前双件')+
  (select.length?'<label>交付版本 <select id=handoff-select>'+opt([['','看当前生产工件'],...select.map(s=>[s.id,s.sha256.slice(0,12)])],handoffSelected?.id||'')+'</select></label>':'')+
  '<p><strong>'+e(handoffSelected?(a.current_matches===false?'已被新修订替代 · 只读沿革':historical[0]?.verdict==='approve'?'可发布':historical[0]?.verdict==='return'?'已退回':'待审'):a?(a.ready?'双件就绪 · 尚未导出':'缺件或来源不符'):'未检查')+'</strong></p>'+
  (work?'<details open><summary>回溯生产工件</summary><p>'+e(work.format)+' · 修订 '+e(work.revision)+' · 机位 '+e(a.camera)+' · ID '+e(work.id)+'</p><p>'+hx(work)+'</p></details>':'')+
  (!handoffSelected&&a?.blockers?.length?'<ul>'+a.blockers.map(q=>'<li>'+e(q)+'</li>').join('')+'</ul>':'')+
- '<div class=pair>'+card('white_model_video','白模镜头视频 · 可播放定位')+card('rendered_first_frame','同机位渲染首帧 · f0')+'</div>'+
+ '<div class=pair>'+card('white_model_video','白模镜头视频 · 可播放定位')+card('rendered_first_frame','同机位完成画面 · 外观首帧 f0')+'</div>'+
+ (a?.first_frame_provenance?'<p><b>外观来源：</b>'+e(a.first_frame_provenance.kind==='source-rendered'?'源工件直接渲染':'同机位独立生成，不是源工件直接渲染')+' · '+e(a.first_frame_provenance.note)+(a.first_frame_provenance.receipt_sha256?' · 回执 SHA '+e(a.first_frame_provenance.receipt_sha256):'')+'</p>':'')+
+ (a?.gray_reference?'<details><summary>灰模首帧对位证据（不是外观交付件）</summary>'+mediaTag({title:'灰模对位证据',...a.gray_reference})+'</details>':'')+
  (handoffSelected&&a.current_matches===false?'<p class=warn>旧版仅供查看。刷新当前双件，再审核或发布新修订。</p>':handoffSelected?'<p>交付物 '+hx(a)+' · '+e(a.frames)+' 帧 / '+e(a.fps)+' fps。把播放头定位到问题处再留言。</p><div class=row><label><input type=checkbox id=qc-camera>机位一致</label><label><input type=checkbox id=qc-hands>手部动作对位</label><label><input type=checkbox id=qc-props>手与道具接触</label><label><input type=checkbox id=qc-full>已看完整白模</label></div><label>审核意见 <textarea id=handoff-note maxlength=2000></textarea></label><div class=row>'+
  btn('handoff-review:return','退回交接')+btn('handoff-review:approve','通过双件审核')+(a.can_publish?btn('handoff-publish','发布到项目交付物库'):'')+'</div>':a?.ready?btn('handoff-export','从已渲文件导出独立交付包'):'')+audit+'</section>';
 }

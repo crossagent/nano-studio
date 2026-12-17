@@ -5,6 +5,7 @@ from runtime_config import RUNTIME,binding,file_json,relative,pin
 from story_candidates import png_bytes
 
 ROLE={'white_model_video':('video/mp4','.mp4'),'rendered_first_frame':('image/png','.png')}
+ORIGINS={'source-rendered','independently-generated-from-same-camera'}
 NATIVE={'.blend','.psd','.kra','.xcf','.clip','.aep','.prproj','.drp','.fcpxml'}
 SHA=re.compile('[0-9a-f]{64}')
 SHOT=re.compile('S[0-9]{2}-[0-9]{2,3}')
@@ -84,23 +85,75 @@ def inspection(root,safe,digest,shot,origin):
         result['source_work']={'id':source_id,'sha256':src['sha256'],'revision':row['revision'],'format':raw['source'].suffix.lower(),'kind':'editable-production-work'}
     except (KeyError,ValueError,OSError):result['blockers'].append('Missing or altered editable source')
     result.update(camera=camera,frames=frames,fps=24)
+    expected_scope=(shot,row.get('source',{}).get('sha256'),row['revision'],camera,24,frames)
+    def scope(f):
+        return (f.get('shot_id'),f.get('source_sha256'),f.get('source_revision'),f.get('camera'),f.get('fps'),f.get('frames'))
+    exports=row.get('exports',{})
+    if not isinstance(exports,dict):raise ValueError('Invalid handoff export declaration')
+    if 'appearance_first_frame' in exports and 'rendered_first_frame' in exports:
+        raise ValueError('Choose one primary first-frame role, not two aliases')
     for role,(mime,ext) in ROLE.items():
         try:
-            f=row['exports'][role]
-            if (f.get('shot_id'),f.get('source_sha256'),f.get('source_revision'),f.get('camera'),f.get('fps'),f.get('frames'))!=(
-                shot,row['source']['sha256'],row['revision'],camera,24,frames):
+            actual='appearance_first_frame' if role=='rendered_first_frame' and 'appearance_first_frame' in exports else role
+            f=exports[actual]
+            if scope(f)!=expected_scope:
                 raise ValueError('Export belongs to another shot/camera/editable revision')
-            if role=='rendered_first_frame' and f.get('render_frame')!=0:raise ValueError('Rendered image is not frame zero')
+            if role=='rendered_first_frame' and f.get('render_frame')!=0:raise ValueError('Primary appearance frame must be frame zero')
             raw[role]=local(base,f,safe,digest,{ext})
             result['files'][role]={'mime':mime,'sha256':f['sha256'],'kind':role,
                                   'url':f'{origin}/handoff-source/{shot}/{role}/{f["sha256"]}'}
-        except (KeyError,ValueError,OSError,AttributeError):result['blockers'].append(f'Missing, wrong revision or altered: {role}')
+            if actual=='appearance_first_frame':
+                kind=f.get('provenance_kind'); reason=f.get('provenance_note')
+                if kind not in ORIGINS or not isinstance(reason,str) or not 12<=len(reason.strip())<=1000:
+                    raise ValueError('Explicit primary first-frame provenance is required')
+                prov={'kind':kind,'note':reason.strip()}
+                if kind=='independently-generated-from-same-camera' or f.get('source_receipt_path') or f.get('source_receipt_sha256'):
+                    receipt=local(base,{'path':f.get('source_receipt_path'),'sha256':f.get('source_receipt_sha256')},safe,digest,{'.json'})
+                    if receipt.stat().st_size>128000:raise ValueError('Appearance provenance receipt exceeds the permitted size')
+                    parsed=json.loads(receipt.read_text(encoding='utf-8-sig'))
+                    if not isinstance(parsed,dict):raise ValueError('Appearance source requires a technical receipt object')
+                    if kind=='independently-generated-from-same-camera':
+                        b=parsed.get('editable_blend',{}); v=parsed.get('white_model_video',{}); picture=parsed.get('aligned_first_frame',{})
+                        if not all(isinstance(part,dict) for part in (b,v,picture)):raise ValueError('Malformed technical receipt roles')
+                        timing=v.get('export',{})
+                        if not isinstance(timing,dict) or (
+                          parsed.get('schema'),parsed.get('kind'),parsed.get('shot'),parsed.get('revision'),parsed.get('camera'),
+                          parsed.get('no_review_or_publish'),b.get('sha256'),v.get('sha256'),picture.get('sha256'),
+                          timing.get('frames'),timing.get('fps'))!=(
+                            1,'production-input-provenance-not-an-approval',shot,row['revision'],camera,True,
+                            row['source']['sha256'],exports['white_model_video']['sha256'],f['sha256'],frames,24):
+                            raise ValueError('Source receipt does not bind this exact workpiece, camera, video, or appearance frame')
+                        dims=timing.get('dimensions')
+                        if (not isinstance(dims,list) or len(dims)!=2 or any(type(v) is not int or v<=0 for v in dims)
+                            or picture.get('dimensions')!=dims):
+                            raise ValueError('Technical appearance and video raster claims differ')
+                        prov['declared_raster'] = dims
+                    raw['appearance_receipt']=receipt
+                    prov['receipt_sha256']=f['source_receipt_sha256']
+                result['first_frame_provenance']=prov
+        except (KeyError,ValueError,OSError,AttributeError,TypeError):
+            result['files'].pop(role,None)
+            raw.pop(role,None)
+            label='appearance_first_frame' if role=='rendered_first_frame' else role
+            result['blockers'].append(f'Missing, wrong revision or altered: {label}')
+    if row.get('evidence'):
+        try:
+            gray=row['evidence']['gray_first_frame']
+            if scope(gray)!=expected_scope or gray.get('render_frame')!=0 or gray['sha256']==result['files'].get('rendered_first_frame',{}).get('sha256'):
+                raise ValueError('Gray first-frame evidence must be distinct and share the exact camera and edit revision')
+            raw['gray_first_frame']=local(base,gray,safe,digest,{'.png'})
+            result['gray_reference']={'kind':'gray-alignment-only','mime':'image/png','sha256':gray['sha256'],
+                                      'url':f'{origin}/handoff-source/{shot}/gray_first_frame/{gray["sha256"]}'}
+        except (KeyError,ValueError,OSError,AttributeError,TypeError):
+            result['blockers'].append('Declared optional gray alignment evidence is altered or does not match the same scope')
     result['ready']=not result['blockers']
     return result,raw,row
 
 def identity(art):
     proof={k:art[k] for k in ('shot_id','camera','fps','frames','source_work')}
     proof['content']={k:v['sha256'] for k,v in art['files'].items()}
+    if art.get('first_frame_provenance'):proof['appearance_origin']=art['first_frame_provenance']
+    if art.get('gray_reference'):proof['gray_evidence_sha256']=art['gray_reference']['sha256']
     return stable('nano-clip-handoff-v1',proof)
 
 def challenge(root,safe,digest,shot,origin,config):
@@ -137,6 +190,16 @@ def detail(db,key,out,safe,digest,origin):
     a,path=load(db,'clip_handoff_export',key)
     verify_parts(a,path,out,safe,digest)
     history=[json.loads(r['info']) for r in db.execute('SELECT info FROM clip_handoff_review WHERE export_id=? ORDER BY rowid DESC',(key,))]
+    proof=a.get('first_frame_provenance') or {}
+    if proof.get('receipt_sha256'):
+        anchor=out(path)
+        target=anchor/next(iter(a['files'].values()))['relative_path']
+        if digest(safe(target.parent/'appearance-provenance.json',anchor,True))!=proof['receipt_sha256']:
+            raise ValueError('Appearance provenance receipt changed after export')
+    if a.get('gray_reference'):
+        gray=a['gray_reference'];go=out(path)
+        if digest(safe(go/gray['relative_path'],go,True))!=gray['sha256']:raise ValueError('Gray alignment evidence changed')
+        gray['url']=f'{origin}/handoff-export/{key}/gray_first_frame/{gray["sha256"]}'
     for role,item in a['files'].items():item['url']=f'{origin}/handoff-export/{key}/{role}/{item["sha256"]}'
     active=[json.loads(r['info']) for r in db.execute('SELECT info FROM deliverable_release_event WHERE export_id=? ORDER BY rowid DESC',(key,))]
     return dict(a,review_history=history,releases=active,source_work=native_info(db,a['source_id'],path,out,safe,digest)[0],
@@ -212,6 +275,9 @@ def export(db,root,out,safe,digest,shot,origin,settings,now,decode,plan=None,gua
     v=decode(raw['white_model_video'],art['frames'],safe,digest)
     if (w,h)!=(v['width'],v['height']) or (v['frames'],v['fps'])!=(art['frames'],24):
         raise ValueError('White model and rendered first frame do not share exact raster and timeline')
+    provenance=art.get('first_frame_provenance') or {}
+    if provenance.get('kind')=='independently-generated-from-same-camera' and (provenance.get('declared_raster')!=[w,h] or v.get('square_pixels') is not True):
+        raise ValueError('Appearance receipt raster disagrees with both decoded media')
     dest=out(settings['output']); dest.mkdir(exist_ok=True)
     created=[]
     try:
@@ -232,6 +298,16 @@ def export(db,root,out,safe,digest,shot,origin,settings,now,decode,plan=None,gua
                 item.update(relative_path=folder+'/'+name)
                 files.append((name,raw[role],item['sha256']))
                 item.pop('url',None)
+            if art.get('gray_reference'):
+                gray=art['gray_reference']
+                b=raw['gray_first_frame'].read_bytes()
+                _,gw,gh=png_bytes(base64.b64encode(b).decode('ascii'))
+                if (gw,gh)!=(w,h):raise ValueError('Gray alignment reference has a different raster')
+                gray.update(relative_path=folder+'/gray-alignment-evidence.png')
+                gray.pop('url',None);files.append(('gray-alignment-evidence.png',raw['gray_first_frame'],gray['sha256']))
+            if raw.get('appearance_receipt'):
+                q=art['first_frame_provenance']
+                files.append(('appearance-provenance.json',raw['appearance_receipt'],q['receipt_sha256']))
             art.update(created_at=now(),output_config_revision=settings['revision'],source_id=wid,
                 export_preset='same-camera-blender-handoff-v1',tool_receipt={'kind':'operator-sealed prerender import','decoded':v,'dimensions':[w,h]})
             art=immutable_package(dest,folder,files,art,'manifest.json',safe,digest,created)
@@ -256,7 +332,9 @@ def decode_video(path,expected,safe,digest):
         raise ValueError('White model video does not preserve exact zero-based 24fps timing')
     w,h=wh.pop()
     if w*h>8388608:raise ValueError('White model preview resolution exceeds the approved cap')
-    return dict(frames=expected,fps=24,width=w,height=h)
+    sample_aspects=re.findall(r'\bsar:\s*(\d+)/(\d+)',x.stderr)
+    square_pixels=(len(sample_aspects)==expected and all(int(an)==int(ad) and int(an)>0 for an,ad in sample_aspects))
+    return dict(frames=expected,fps=24,width=w,height=h,square_pixels=square_pixels)
 
 def export_plan(root,safe,digest,shot,origin,inspection_result=None):
     art,raw,row=inspection_result or inspection(root,safe,digest,shot,origin)
@@ -307,6 +385,7 @@ def publish(db,key,sha,review_id,out,safe,digest,origin,now,settings,guard=lambd
                 rows[role]=dict(sha256=src['sha256'],mime=src['mime'],relative_path=folder+'/'+name)
             release=dict(id=id,kind='published',export_id=key,source_id=a['source_id'],sha256=sha,approval_id=review_id,
                          shot_id=a['shot_id'],destination='local-nano-library',files=rows,created_at=now())
+            if a.get('first_frame_provenance'):release['first_frame_provenance']=a['first_frame_provenance']
             release=immutable_package(dest,folder,files,release,'release.json',safe,digest,created)
             guard()
             db.execute('INSERT INTO deliverable_release_event VALUES (?,?,?,?)',(id,key,json.dumps(release,ensure_ascii=False),str(dest)))
