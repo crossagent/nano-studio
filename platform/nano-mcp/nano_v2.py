@@ -400,11 +400,17 @@ def nano_artifact_manage(operation:Literal["browse","detail","review","use","reg
             row=story.lookup(sdb,artifact_id)
             if row:
                 a=story.get(sdb,row,approved_output,ensure_safe,ORIGIN)
+                def cockpit_lock():
+                    if a.get('h3_provenance',{}).get('source_profile')!=three.CAB4:return None
+                    return film.registered_cockpit_lock(ROOT,ensure_safe,digest,a,approved_output(row["output"]))
                 if operation=="detail":
                     if a['category']=='shot' and len(a.get('shots',[]))==1:
                         shot=a['shots'][0]
                         ref=film.metadata(ROOT,ensure_safe,shot['id'],ORIGIN)
                         a['film_review_reference']=ref
+                        a['may_review_four_second_picture']=bool(
+                           a.get('h3_provenance',{}).get('source_profile')==three.CAB4 and
+                           film.exact_cockpit_four_second(a,cockpit_lock()))
                         a['film_motion_review']=film.current(a['history'],'motion-continuity',shot['id'],a['sha256'],shot['frames'])
                         a['film_art_review']=film.current(a['history'],'film-art',shot['id'],a['sha256'],shot['frames'],ref['sha256'] if ref else None)
                     return {"artifact":a,"history":a["history"]}
@@ -414,7 +420,7 @@ def nano_artifact_manage(operation:Literal["browse","detail","review","use","reg
                     elif time_seconds!=0:raise ValueError("Story reviews are scoped to the whole artifact or shot; time_seconds must be 0")
                     if review_dimension:
                         if dialogue_review:raise ValueError("Dialogue and picture review must be two separate judgements")
-                        film.stamp(ROOT,ensure_safe,a,review,shot_id,pos,review_dimension,look_reference_sha256,reviewed_full_clip)
+                        film.stamp(ROOT,ensure_safe,a,review,shot_id,pos,review_dimension,look_reference_sha256,reviewed_full_clip,cockpit_lock())
                     elif look_reference_sha256 or reviewed_full_clip:
                         raise ValueError("Structured review scope is required")
                     if a.get("audition"):
@@ -424,7 +430,7 @@ def nano_artifact_manage(operation:Literal["browse","detail","review","use","reg
                             raise ValueError("Audition only: add a time-pinned note, or explicitly record a whole-clip human listening review; never adopts")
                         if dialogue_review:pos["dialogue_status"]=dialogue_review
                     elif dialogue_review:
-                        if a["category"]!="shot" or a["scene"]!="act01/scene02" or a.get("h3_provenance",{}).get("source_profile")!="cockpit-sync-r03" or shot_id!="S02-03" or pos is None:
+                        if a["category"]!="shot" or a["scene"]!="act01/scene02" or (a.get("h3_provenance",{}).get("source_profile")!="cockpit-sync-r03" and not film.exact_cockpit_four_second(a,cockpit_lock())) or shot_id!="S02-03" or pos is None:
                             raise ValueError("Dialogue review is only for the exact generated S02-03 cockpit shot")
                         if dialogue_review=="approved-original-dialogue" and (review!="approve" or not a.get("h3_provenance",{}).get("raw_decoded",{}).get("audio")):
                             raise ValueError("Do not approve dialogue if audio stream or content approval is missing")

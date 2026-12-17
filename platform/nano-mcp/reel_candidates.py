@@ -60,6 +60,9 @@ def reviewed_mix(root,safe,refs,formal,dialogue,captions):
                 sample_rate=48000,samples=MIX_SAMPLES,channels=2,
                 audio_policy='approved local mix replaces all five native audio streams',dialogue_status=dialogue),wb
 
+def digest_file(path):
+    with path.open('rb') as f:return hashlib.file_digest(f,'sha256').hexdigest()
+
 def plan(db,story,refs,formal,out,safe,origin,dialogue,captions,mix_profile="",project_root=None,delivery_intent="review-draft"):
     if delivery_intent not in ('review-draft','film-picture-review'):
         raise ValueError('Unknown reel delivery intent')
@@ -107,8 +110,9 @@ def plan(db,story,refs,formal,out,safe,origin,dialogue,captions,mix_profile="",p
                 raise ValueError('Derivative must preserve the exact original shot slots')
 
         source_profile=h.get('source_profile')
-        allied=source_profile==profile or (delivery_intent=='film-picture-review' and shot in exterior.SLOTS
-            and source_profile==exterior.PROFILE and h.get('reshoot_input_approval_sha256') and h.get('source_workpiece_sha256'))
+        aligned_cabin=shot=='S02-03' and h.get('source_profile')=='film-three-picture-cockpit-4s' and project_root and film.exact_cockpit_four_second(a,film.registered_cockpit_lock(project_root,safe,digest_file,a,out(value['output'])))
+        new_exterior=shot in exterior.SLOTS and source_profile==exterior.PROFILE and h.get('reshoot_input_approval_sha256') and h.get('source_workpiece_sha256')
+        allied=source_profile==profile or (delivery_intent=='film-picture-review' and (aligned_cabin or new_exterior))
         if not (a['sha256']==binding['sha256'] and a.get('source_sha256')==FORMAL_SHA and a['category']=='shot'
             and a['purpose']=='production' and a['mime']=='video/mp4' and a.get('scene')==scene
             and allied and h.get('engine')=='local ComfyUI MiniMax H3' and h.get('prompt_id')):
@@ -129,7 +133,7 @@ def plan(db,story,refs,formal,out,safe,origin,dialogue,captions,mix_profile="",p
         if ((not motion_id and (not verdict or verdict['sha']!=a['sha256'] or verdict['action']!='approve')) or
             (last_motion and last_motion['sha']==a['sha256'] and last_motion['action']=='return')):
             blockers.append(shot+' has no current exact motion/content approval for draft')
-        slot.update(source_profile=source_profile,candidate_id=a['id'],sha256=a['sha256'],raw_sha256=h['raw_sha256'],comfy_prompt_id=h['prompt_id'],
+        slot.update(source_profile=source_profile,review_limited_preview=bool(aligned_cabin),candidate_id=a['id'],sha256=a['sha256'],raw_sha256=h['raw_sha256'],comfy_prompt_id=h['prompt_id'],
                     approval_id=verdict['id'] if verdict and verdict['action']=='approve' else None,
                     audio_stream=bool((deriv or {}).get('verified_timing',h.get('raw_decoded',{})).get('audio')))
         if deriv:slot.update(derived_from_id=deriv['parent_id'],derived_from_sha256=deriv['parent_sha256'],treatment=deriv['treatment'])
