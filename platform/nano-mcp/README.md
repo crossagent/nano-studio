@@ -14,6 +14,10 @@ This creates an isolated venv under the ignored local runtime. Later runs can pa
 
 Copy `machine-profile.example.json` plus `production-bindings.example.json` and `production-pins.example.json` into the runtime as `machine-profile.json` and `production-pins.json` and `production-bindings.json`. Empty pins mean production capabilities stay blocked; the MCP workbench, categories and settings still work. Fill only independently reviewed local production provenance; don't paste credentials into either file. The ComfyUI adapter calls loopback ComfyUI directly; it never imports the retired Nano gateway or calls the old web server. It requires the checked-in H3 graph digest, approved first frame and reference guide bytes, an idle queue, and Windows resource gates. No Turbo/fallback generation. Configure Blender or FFmpeg by absolute local executable path in the private profile; active media operations verify their scope and pinned bytes.
 
+### Multi-node, API & local tool configuration (`studio-config`)
+
+For switching between full-API, local-only, and hybrid workflows across multiple machines without an account system, see [docs/tool-config-architecture.md](../../docs/tool-config-architecture.md) and the template [`studio-config.example.json`](studio-config.example.json). Runtime files `studio-config.json` and `secrets.json` live under `NANO_RUNTIME_DIR` (or `NANO_CONFIG_DIR`) and must stay out of Git.
+
 ## Upgrade from the old local installation
 
 1. Keep the old running process and assets untouched while planning: `python platform/nano-mcp/migrate-state.py <old-runtime> <new-runtime>` (read-only).

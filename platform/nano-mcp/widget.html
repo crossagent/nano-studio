@@ -2,13 +2,15 @@
 <style>
 *{box-sizing:border-box}body{margin:0;background:#10151e;color:#eef1f7;font:14px/1.55 system-ui;color-scheme:dark}main{max-width:1140px;margin:auto;padding:14px}.row,header,nav,footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}header{justify-content:space-between;border-bottom:1px solid #2f394a;padding-bottom:12px}nav{margin:12px 0 5px}section{margin-top:10px;background:#192333;border:1px solid #314053;border-radius:12px;padding:14px;overflow-wrap:anywhere}.columns{display:grid;grid-template-columns:minmax(0,2.05fr) minmax(0,1fr);gap:11px}.pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,160px),1fr));gap:8px}.tiles button{text-align:left}.title{font:700 19px system-ui;letter-spacing:.7px}.title b,h1,.accent{color:#9ff0cc}h1{font-size:19px;margin:0}h2{font-size:16px;margin:0}h3{font-size:14px;margin:0}p,dl{margin:7px 0}dt{color:#aabacc}dd{margin:0 0 5px;white-space:pre-wrap}.dim,small{color:#b6c4d6}.warn{color:#ffd096}.row .push{margin-left:auto}button,select,textarea,input{font:inherit;color:#eef1f7;background:#24334a;border:1px solid #425879;padding:7px 10px;border-radius:7px;max-width:100%}button,select{cursor:pointer}button:disabled{cursor:default;opacity:.55}button[aria-pressed=true],button.good{background:#23483e;border-color:#72ae96;color:#bcffe4}button:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #a3ffdb;outline-offset:2px}textarea{display:block;width:100%;resize:vertical}label{display:block}video,img{display:block;width:100%;min-height:26px;background:#0b111b;border-radius:7px}details{margin-top:8px}summary{cursor:pointer}.cap{font-size:12px;margin-top:5px}#notice{min-height:24px;color:#9ff0cc}footer{margin-top:13px;font-size:12px}pre{white-space:pre-wrap}.fields label{margin:6px 0}.pill{padding:3px 7px;border:1px solid #4b5b72;border-radius:6px}.tabs{border-bottom:1px solid #394454;padding-bottom:7px}
 @media(max-width:720px){.columns,.pair{grid-template-columns:minmax(0,1fr)}main{padding:9px}}@media(max-width:420px){main{padding:6px}section{padding:9px}.title{font-size:16px}button,select{padding:5px}}
-.storyshots article{border-top:1px solid #43546a;margin:14px 0;padding-top:11px}.storyraw{border:1px solid #43546a;border-radius:8px;background:#121a28;padding:9px;max-height:360px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}.storyshots dd p{margin:0 0 6px}</style><body><main id=main><p>正在等待 MCP Apps 宿主连接…</p></main><script>
+.storyshots article{border-top:1px solid #43546a;margin:14px 0;padding-top:11px}.storyraw{border:1px solid #43546a;border-radius:8px;background:#121a28;padding:9px;max-height:360px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}.storyshots dd p{margin:0 0 6px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:10px}.card{border:1px solid #39485c;border-radius:9px;padding:11px;background:#131c2b}.ok{color:#9ff0cc}.bad{color:#ff9b9b}table.cfg{width:100%;border-collapse:collapse;margin-top:8px}table.cfg th,table.cfg td{text-align:left;padding:6px 8px;border-bottom:1px solid #2b384b;vertical-align:top}</style><body><main id=main><p>正在等待 MCP Apps 宿主连接…</p></main><script>
 const $=x=>document.querySelector(x),main=$('#main')
 const e=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;")
-const btn=(id,label,on,cls='')=>'<button type=button data-a="'+id+'" '+(on==null?'':'aria-pressed="'+on+'"')+' class="'+cls+'">'+label+'</button>'
+const btn=(id,label,on,cls='',disabled=false)=>'<button type=button data-a="'+e(id)+'" '+(on==null?'':'aria-pressed="'+on+'"')+' class="'+cls+'"'+(disabled?' disabled':'')+'>'+label+'</button>'
 const opt=(list,val)=>list.map(([k,n])=>'<option value="'+e(k)+'" '+(k===val?'selected':'')+'>'+e(n)+'</option>').join('')
 const send=(method,params,id)=>parent.postMessage({jsonrpc:'2.0',method,params,...(id==null?{}:{id})},'*')
 let seq=0,data,view='make',part='previs',browse='published',flow=0,active='',reference='',busy=false,last='',integ,smoke,hydrating=false
+let settingsTab='resources',editingNodeId='',editingToolId='',editingTplId='',nodeDraft=null,toolDraft=null,tplDraft=null,toolProbes={},detectedLocal=null,exportText='',tplExportText='',editorTplId='',editorShowAllTpls=false,editorResOverride='',editorParams={}
 const draftCache={},pending=new Map()
 const call=(method,params)=>new Promise((yes,no)=>{const id=++seq,t=setTimeout(()=>{pending.delete(id);no(Error('MCP 宿主未响应。'))},method==='tools/call'?165000:13000);pending.set(id,[yes,no,t]);send(method,params,id)})
 function decode(r){
@@ -221,6 +223,45 @@ function composePanel(){
  if(!base||!['previs','key'].includes(part))return ''
  return '<section><h2>可执行配方 · S01-030 末段构图</h2><p>锁定 R6 白模与 Look 场景，Blender 本机 CPU 生成单帧候选 PNG。只改此候选的相机参数，不修改原工程，不使用 H3。</p><div class=row><label>场景帧 <input id=c-frame type=number min=270 max=285 value=276></label><label>焦距倍率 <input id=c-zoom type=number min=1 max=1.2 step=.01 value=1.12></label><label>横向微移 <input id=c-shift type=number min=-.04 max=.04 step=.01 value=0></label></div><label><input id=c-confirm type=checkbox> 确认写入新的 PNG 版本，不覆盖旧版</label><div class=row>'+btn('compose-plan','核对配方')+btn('compose-execute','生成新候选 PNG',null,'good')+'</div></section>'
 }
+function editorTemplatePanel(){
+ const sc=data.studio_config
+ if(!sc?.config)return ''
+ const allTpls=Object.values(sc.templates||{}), resolvedMap=Object.fromEntries((sc.resolved_templates||[]).map(r=>[r.template_id,r]))
+ const list=editorShowAllTpls?allTpls:allTpls.filter(t=>t.category===part)
+ const activeList=list.length?list:allTpls
+ if(!activeList.length)return ''
+ const cur=activeList.find(t=>t.id===editorTplId)||activeList[0]
+ const resInfo=resolvedMap[cur.id]||{}, cap=cur.resource?.capability||''
+ const compatTools=Object.values(sc.config.tools||{}).filter(t=>t.capabilities.includes(cap))
+ const chosenTid=editorResOverride&&compatTools.some(t=>t.id===editorResOverride)?editorResOverride:(resInfo.tool_id||'')
+ const chosenTool=sc.config.tools?.[chosenTid], chosenNode=chosenTool?sc.config.nodes?.[chosenTool.node_id]:null
+ const vals=editorParams[cur.id]||{}
+ const fieldsHtml=(cur.view?.inputs||[]).map(f=>{
+  const curVal=Object.prototype.hasOwnProperty.call(vals,f.key)?vals[f.key]:(f.default??'')
+  if(f.type==='textarea')return '<label>'+e(f.label)+' <textarea rows=2 data-ed-param="'+e(f.key)+'">'+e(curVal)+'</textarea></label>'
+  if(f.type==='select')return '<label>'+e(f.label)+' <select data-ed-param="'+e(f.key)+'">'+opt((f.options||[]).map(x=>[x,x]),String(curVal))+'</select></label>'
+  if(f.type==='checkbox')return '<label style="display:inline-flex;align-items:center;gap:6px"><input type=checkbox data-ed-param="'+e(f.key)+'" '+(curVal?'checked':'')+'> '+e(f.label)+'</label>'
+  if(f.type==='number')return '<label>'+e(f.label)+' <input type=number data-ed-param="'+e(f.key)+'" value="'+e(curVal)+'"'+(f.min!=null?' min="'+e(f.min)+'"':'')+(f.max!=null?' max="'+e(f.max)+'"':'')+(f.step!=null?' step="'+e(f.step)+'"':'')+'></label>'
+  return '<label>'+e(f.label)+' <input data-ed-param="'+e(f.key)+'" value="'+e(curVal)+'" placeholder="'+(f.type==='asset_ref'?'资产路径或 SHA':'')+'" ></label>'
+ }).join('')
+ const resOpts=[['','跟随当前方案解析 ('+(resInfo.tool_label||'未绑定')+')'],...compatTools.map(t=>[t.id,t.label+' ['+(sc.config.nodes?.[t.node_id]?.label||t.node_id)+']'])]
+ const pr=chosenTid?toolProbes[chosenTid]:null
+ const es=cur.view?.editable_source
+ const esBtn=es?btn('open-editable-source:'+cur.id,'↗ '+e(es.label||'打开原工程')+'（预留）',null,'',true):''
+ return '<section><h2>工作流模板入口（View ↔ Resource）</h2>'+
+  '<div class=row style="margin-top:6px"><label>选择模板 <select id=ed-tpl>'+opt(activeList.map(t=>[t.id,t.label+' ['+t.category+']']),cur.id)+'</select></label>'+
+  '<span class=pill>预览: '+e(cur.view?.preview||'image')+'</span>'+
+  '<span class=pill>能力: '+e(sc.capabilities?.[cap]||cap)+'</span>'+
+  btn('toggle-all-tpls',editorShowAllTpls?'仅看当前分类模板':'显示全部模板',editorShowAllTpls)+esBtn+'</div>'+
+  (cur.description?'<p class=dim>'+e(cur.description)+'</p>':'')+
+  '<div class=row><label>目标资源 <select id=ed-res-override>'+opt(resOpts,editorResOverride)+'</select></label>'+
+  (chosenTool?'<span class="'+(resInfo.config_ready||editorResOverride?'ok':'bad')+'">'+e(chosenTool.label)+' @ '+e(chosenNode?.label||chosenTool.node_id)+'</span>':'<span class=bad>未绑定资源</span>')+
+  (chosenTid?btn('probe-tool:'+chosenTid,'测试当前资源'):'')+(pr?probeBadge(pr):'')+'</div>'+
+  (!resInfo.config_ready&&!editorResOverride&&resInfo.blockers?.length?'<p class=warn>'+e(resInfo.blockers.join('；'))+'</p>':'')+
+  '<div class=grid2 style="margin-top:8px">'+fieldsHtml+'</div>'+
+  '<div class=row style="margin-top:10px"><input id=ed-save-tpl-id placeholder="新模板ID(如 my-shot-tpl)" style="width:170px"><input id=ed-save-tpl-label placeholder="新模板名称" style="width:170px">'+
+  btn('save-editor-template','将当前参数与资源另存为新模板',null,'good')+btn('open-settings-tpl','管理模板与资源')+'</div></section>'
+}
 function produce(){
  if(part==="text_board")return upper()+storyPanel(part)+written(data.written_storyboard,true)
  const [group,title,workflows,names,src]=data.categories[part],items=data.media.filter(x=>x.category===part)
@@ -228,7 +269,7 @@ function produce(){
  const values=draftCache[part+':'+flow]??drafts?.values??names.map(()=> '')
  const versions=data.versions.filter(x=>x.category===part)
  const cand=versions.find(i=>i.id===focusCandidate)||versions[0]
- return upper()+(part==='shot'?handoffPanel():'')+(storyKinds.includes(part)?storyPanel(part):"")+(part==='outline'?'<section><h1>故事大纲</h1>'+purpose()+'<p>当前工程暂无接入的独立大纲定稿。所见本地记录只是草稿或候选，不能借用文字分镜 v001 的正式身份。</p></section>':part==='board'?'<section>'+purpose()+'</section>':'')+'<div class=columns><div><section><div class=row><h1>'+e(title)+'</h1><small>'+e(src)+'</small></div>'+compareGroup(items)+'</section>'+composePanel()+
+ return upper()+(part==='shot'?handoffPanel():'')+(storyKinds.includes(part)?storyPanel(part):"")+(part==='outline'?'<section><h1>故事大纲</h1>'+purpose()+'<p>当前工程暂无接入的独立大纲定稿。所见本地记录只是草稿或候选，不能借用文字分镜 v001 的正式身份。</p></section>':part==='board'?'<section>'+purpose()+'</section>':'')+'<div class=columns><div><section><div class=row><h1>'+e(title)+'</h1><small>'+e(src)+'</small></div>'+compareGroup(items)+'</section>'+editorTemplatePanel()+composePanel()+
  '<section><h2>本地候选记录</h2>'+(cand?'<label>版本 <select id=p-version>'+opt(versions.map(x=>[x.id,x.status+' · '+x.created_at]),cand.id)+'</select></label>'+fields(cand.values,names)+'<p class=dim>'+e(cand.note||'尚无审核意见')+'</p>'+
  (data.adopted[part]===cand.id?'<p class=accent>旧版选定记录（不是交付物发布）。</p>':'<label>审核意见 <textarea id=p-note rows=2 maxlength=500></textarea></label><div class=row>'+btn('review:return','退回')+btn('review:approve','通过审核')+'</div>'):'<p class=dim>尚无候选。制作区可以从保存的内容建立独立审核记录。</p>')+'</section></div>'+
  '<section><h2>制作'+e(title)+'</h2><label>工作流 <select id=p-flow>'+opt(workflows.map((n,i)=>[i,n]),flow)+'</select></label><div class=fields>'+names.map((name,i)=>'<label>'+e(name)+'<textarea rows=2 maxlength=700 data-field="'+i+'">'+e(values[i])+'</textarea></label>').join('')+'</div><div class=row>'+btn('save','保存草稿')+btn('snapshot','建立候选记录',null,'good')+'</div><p class=dim>不同工作流保留独立草稿。记录可审可采用，不产生新的影片或覆盖已有媒体。</p></section></div>'
@@ -281,19 +322,183 @@ function browsing(){
  '<section><h1>旧版选定记录</h1><p>只属于当前本地工作台，不替换正式项目文件。</p>'+picks.map(x=>'<article><h3>'+e(data.categories[x.category][1])+' · '+e(x.created_at)+'</h3>'+fields(x.values,data.categories[x.category][3])+'</article>').join('')+
  (!picks.length?'<p class=dim>还没有手动采用的制作记录。</p>':'')+'</section>')
 }
+function modeLabel(m){return ({api:'全 API',local:'本地工具',hybrid:'混合'})[m]||m}
+function blankNode(){return {id:'',label:'',type:'remote',host:'http://',auth_credential_ref:'',enabled:true,note:''}}
+function blankTool(){return {id:'',label:'',kind:'openrouter',transport:'api',node_id:'cloud',enabled:true,capabilities:['image_gen'],base_url:'https://openrouter.ai/api/v1',endpoint:'',executable:'',default_model:'',models:[],credential_ref:'',timeout_s:60}}
+function blankTemplate(){return {id:'',label:'',category:part||'shot',description:'',view:{preview:'image',inputs:[{key:'prompt',label:'生成指令',type:'textarea',default:'',required:true}]},resource:{capability:'image_gen',preferred_tool_id:'',model:'',adapter:'custom',fixed_params:{},bindings:{}}}}
+function probeBadge(p){
+ if(!p)return '<span class=dim>未测试</span>'
+ const ok=p.online||p.status==='reachable'
+ return '<span class="'+(ok?'ok':'bad')+'">'+e(p.status)+' · '+e(p.detail||'')+'</span>'
+}
 function settings(){
- const s=data.settings,k=data.choices
- return '<section><h1>设置</h1><small>设备 本地设备 · 本机配置 local · 端口 4292 / 流式 MCP</small><p>项目根目录、输出存储是两件事。选择新输出目录只影响之后的验证任务，不移动旧文件。</p><div class=columns><div>'+
- '<label>项目来源（只读） <select id=s-project>'+opt(k.projects.map(v=>[v,v]),s.project)+'</select></label>'+
- '<label>新任务输出目录 <select id=s-output>'+opt(k.outputs.map(v=>[v,v]),s.output)+'</select></label>'+
- '<label>Blender 可执行文件 <select id=s-blender>'+opt(k.blenders.map(v=>[v,v]),s.blender)+'</select></label>'+
- '<label>本机 ComfyUI 地址 <select id=s-comfy>'+opt(k.comfy.map(v=>[v,v]),s.comfy)+'</select></label></div><div>'+
- '<h3>连接碶验</h3><p>'+btn('integration','检查 Blender 和 H3')+'</p>'+
- (integ?'<p>Blender：'+e(integ.blender_version||'未就绪')+'<br>ComfyUI：'+(integ.comfy_online?e(integ.comfy_version||'已连接'):'未连接')+'；H3 节点：'+(integ.h3_nodes?'已识别':'未确认')+'</p><small>'+e(integ.note)+'</small>':'<p class=dim>检查不提交任务，也不生成。</p>')+
- '</div></div><p class=dim>当前正式保存：'+e(s.output)+'</p><div class=row>'+btn('save-settings','保存设置',null,'good')+btn('smoke','用已保存设置运行 Blender 验证')+'</div>'+
- '<p class=warn>验证会实际生成一个新的 96×64 PNG；不会运行 H3 或写入项目源。</p>'+
- (smoke?'<p><strong>'+e(smoke.status)+'</strong> · '+e(smoke.artifact)+'</p>':'')+'</section><section><h2>历史验证任务（固定原路径）</h2>'+
- data.renders.map(r=>'<p><b>'+e(r.status)+'</b> · '+e(r.artifact)+'</p>').join('')+'</section>'
+ const s=data.settings,k=data.choices,sc=data.studio_config
+ if(!sc?.config){
+  return '<section><h1>设置</h1><p class=warn>未检测到多节点工具配置，仅显示基础存储设置。</p></section>'
+ }
+ const cfg=sc.config,pid=cfg.active_profile,prof=cfg.profiles[pid]||{label:pid,mode:'hybrid',defaults:{},workflows:{}}
+ const nodes=Object.values(cfg.nodes||{}),tools=Object.values(cfg.tools||{}),tpls=Object.values(sc.templates||cfg.templates||{})
+ const profOpts=Object.entries(cfg.profiles||{}).map(([id,p])=>[id,(p.label||id)+' ['+modeLabel(p.mode)+']'])
+ const profCards=Object.entries(cfg.profiles||{}).map(([id,p])=>'<span class=pill><b>'+e(p.label||id)+'</b> ('+e(id)+' · '+e(modeLabel(p.mode))+') '+
+  (id===pid?'<span class=ok>当前生效</span>':btn('switch-profile:'+id,'切换')+' '+btn('delete-profile:'+id,'删除'))+'</span>').join(' ')
+ const topBar='<section><div class=row><h1>资源池与工作流模板设置</h1><span class=pill>版本 rev '+e(cfg.revision)+'</span><span class=pill>主体 '+e(cfg.owner_id)+'</span></div>'+
+  '<p class=dim>配置文件：'+e(sc.storage?.config_file||'')+' · 密钥文件（独立存储，不回显）：'+e(sc.storage?.secrets_file||'')+'</p>'+
+  '<div class=row><label>方案切换 <select id=sc-active-profile>'+opt(profOpts,pid)+'</select></label>'+
+  btn('switch-profile','切换方案',null,'good')+btn('probe-all','检查全部连通性')+
+  '<input id=sc-dup-id placeholder="新方案ID(英文)" style="width:140px"><input id=sc-dup-label placeholder="新方案名称" style="width:150px">'+
+  btn('dup-profile','复制新建')+'</div>'+
+  '<div class=row style="margin-top:8px">'+profCards+'</div>'+
+  '<div class="row tabs" style="margin-top:10px">'+
+  btn('stab:resources','资源池（机器与工具）',settingsTab==='resources')+
+  btn('stab:templates','工作流模板与方案路由',settingsTab==='templates')+
+  btn('stab:secrets','密钥与存储',settingsTab==='secrets')+'</div></section>'
+
+ let body=''
+ if(settingsTab==='templates'){
+  const capRows=Object.entries(sc.capabilities||{}).map(([cap,capName])=>{
+   const compat=tools.filter(t=>t.capabilities.includes(cap))
+   const tOpts=[['','-- 未绑定 --'],...compat.map(t=>[t.id,t.label+' ['+(cfg.nodes[t.node_id]?.label||t.node_id)+']'])]
+   const cur=prof.defaults?.[cap]||{}
+   return '<tr><td><b>'+e(capName)+'</b><br><small>'+e(cap)+'</small></td>'+
+    '<td><select data-def-tool="'+e(cap)+'">'+opt(tOpts,cur.tool_id||'')+'</select></td>'+
+    '<td><input data-def-model="'+e(cap)+'" value="'+e(cur.model||'')+'" placeholder="留空使用默认模型"></td></tr>'
+  }).join('')
+  const resolvedMap=Object.fromEntries((sc.resolved_templates||[]).map(r=>[r.template_id,r]))
+  const tplCards=tpls.map(t=>{
+   const r=resolvedMap[t.id]||{},pr=r.tool_id?toolProbes[r.tool_id]:null,ov=prof.workflows?.[t.id]||{}
+   const compat=tools.filter(x=>x.capabilities.includes(t.resource?.capability))
+   const tOpts=[['','跟随默认能力'],...compat.map(x=>[x.id,x.label+' ['+(cfg.nodes[x.node_id]?.label||x.node_id)+']'])]
+   const statusHtml=r.config_ready?'<span class=ok>配置就绪</span> · '+e(r.tool_label)+' @ '+e(r.node_label):'<span class=bad>'+e(r.readiness_label||'未就绪')+'</span> · '+e((r.blockers||[]).join('；'))
+   return '<article class=card><div class=row><b>'+e(t.label)+'</b><span class=pill>'+e(t.id)+'</span><span class=pill>分类 '+e(t.category)+'</span><span class=pill>预览 '+e(t.view?.preview)+'</span></div>'+
+    (t.description?'<p class=dim>'+e(t.description)+'</p>':'')+
+    '<p class=dim>View 输入：'+e((t.view?.inputs||[]).map(x=>x.label+'('+x.key+')').join('、')||'无')+'</p>'+
+    '<p>解析结果：'+statusHtml+(pr?'<br>'+probeBadge(pr):'')+'</p>'+
+    '<div class=row><label>本方案覆盖资源 <select data-wf-tool="'+e(t.id)+'">'+opt(tOpts,ov.tool_id||'')+'</select></label>'+
+    '<input data-wf-model="'+e(t.id)+'" value="'+e(ov.model||'')+'" placeholder="模型覆盖" style="width:140px"></div>'+
+    '<div class=row style="margin-top:6px">'+btn('open-tpl:'+t.id,'在制作页打开',null,'good')+btn('edit-tpl:'+t.id,'编辑模板')+btn('export-tpl:'+t.id,'导出单模板')+btn('delete-tpl:'+t.id,'删除')+'</div></article>'
+  }).join('')
+
+  const eTpl=tplDraft||(editingTplId&&sc.templates?.[editingTplId])||blankTemplate()
+  const capOpts=Object.entries(sc.capabilities||{}).map(([k2,n2])=>[k2,n2+' ('+k2+')'])
+  const prevOpts=(sc.preview_types||['image','image_compare','video','video_compare','text','audio']).map(x=>[x,x])
+  const prefOpts=[['','-- 自动按能力解析 --'],...tools.filter(x=>x.capabilities.includes(eTpl.resource?.capability||'image_gen')).map(x=>[x.id,x.label+' ['+(cfg.nodes[x.node_id]?.label||x.node_id)+']'])]
+  const rebindOpts=[['','自动匹配目标机器默认资源'],...tools.map(x=>[x.id,x.label+' ['+x.capabilities.join(',')+']'])]
+
+  body='<section><h2>1. 当前方案默认能力路由：'+e(prof.label)+' ('+e(pid)+')</h2>'+
+   '<div class=row style="margin-top:8px"><label>方案名称 <input id=sp-label value="'+e(prof.label||'')+'"></label>'+
+   '<label>运行模式 <select id=sp-mode>'+opt([['api','全云端 API'],['local','本地工具'],['hybrid','混合模式']],prof.mode||'hybrid')+'</select></label>'+
+   btn('save-profile','保存当前方案与工作流覆盖',null,'good')+'</div>'+
+   '<table class=cfg><thead><tr><th>能力槽位</th><th>默认资源 [所属机器]</th><th>默认模型覆盖</th></tr></thead><tbody>'+capRows+'</tbody></table></section>'+
+   '<section><div class=row><h2>2. 工作流模板库（View ↔ Resource 桥接）</h2>'+btn('new-tpl','+ 新建工作流模板')+'</div>'+
+   '<div class=grid2 style="margin-top:8px">'+tplCards+'</div>'+
+   '<div class=card style="margin-top:12px"><h3>'+(editingTplId?'编辑模板：'+e(editingTplId):'新增 / 编辑工作流模板')+'</h3>'+
+   '<div class=grid2 style="margin-top:8px">'+
+   '<label>模板 ID <input id=tp-id value="'+e(eTpl.id)+'" placeholder="如 blender-camera-reframe"></label>'+
+   '<label>模板名称 <input id=tp-label value="'+e(eTpl.label)+'"></label>'+
+   '<label>产物分类 <select id=tp-cat>'+opt(Object.entries(data.categories||{}).map(([ck,cv])=>[ck,cv[1]+' ('+ck+')']),eTpl.category||'shot')+'</select></label>'+
+   '<label>预览类型 <select id=tp-preview>'+opt(prevOpts,eTpl.view?.preview||'image')+'</select></label>'+
+   '<label>所需能力 <select id=tp-cap>'+opt(capOpts,eTpl.resource?.capability||'image_gen')+'</select></label>'+
+   '<label>首选资源(可选) <select id=tp-pref>'+opt(prefOpts,eTpl.resource?.preferred_tool_id||'')+'</select></label>'+
+   '<label>默认模型 <input id=tp-model value="'+e(eTpl.resource?.model||'')+'"></label>'+
+   '<label>适配器 (adapter) <input id=tp-adapter value="'+e(eTpl.resource?.adapter||'')+'"></label></div>'+
+   '<label style="margin-top:6px">说明 <input id=tp-desc value="'+e(eTpl.description||'')+'" style="width:100%"></label>'+
+   '<label style="margin-top:6px">View 参数定义 JSON (inputs) <textarea id=tp-inputs rows=4>'+e(JSON.stringify(eTpl.view?.inputs||[],null,2))+'</textarea></label>'+
+   '<div class=pair style="margin-top:6px"><label>固定参数 JSON (fixed_params) <textarea id=tp-fixed rows=3>'+e(JSON.stringify(eTpl.resource?.fixed_params||{},null,2))+'</textarea></label>'+
+   '<label>参数桥接映射 JSON (bindings) <textarea id=tp-bindings rows=3>'+e(JSON.stringify(eTpl.resource?.bindings||{},null,2))+'</textarea></label></div>'+
+   '<div class=row style="margin-top:8px">'+btn('save-tpl','保存工作流模板',null,'good')+'</div></div></section>'+
+   '<section><h2>3. 单模板便携导出 / 导入（支持跨机资源重绑定）</h2>'+
+   '<div class=row><label>导入时重绑定资源 <select id=sc-tpl-rebind>'+opt(rebindOpts,'')+'</select></label>'+
+   btn('import-tpl','导入下方单模板 JSON',null,'good')+'</div>'+
+   '<textarea id=sc-tpl-export rows=6 placeholder="点击上方卡片的“导出单模板”或在此粘贴单模板 JSON…">'+e(tplExportText)+'</textarea></section>'
+ }else if(settingsTab==='resources'){
+  const eNode=nodeDraft||(editingNodeId&&cfg.nodes[editingNodeId])||blankNode()
+  const nodeCards=nodes.map(n=>'<article class=card><div class=row><b>'+e(n.label)+'</b><span class=pill>'+e(n.id)+' · '+e(n.type)+'</span>'+
+   '<span class="'+(n.enabled?'ok':'bad')+'">'+(n.enabled?'已启用':'已禁用')+'</span></div>'+
+   '<p class=dim>地址：'+e(n.host||'（虚拟/无）')+(n.auth_credential_ref?' · 凭证引用：'+e(n.auth_credential_ref):'')+'</p>'+
+   (n.note?'<small>'+e(n.note)+'</small>':'')+
+   '<div class=row style="margin-top:6px">'+btn('edit-node:'+n.id,'编辑')+
+   (n.type==='remote'?btn('delete-node:'+n.id,'删除'):'')+'</div></article>').join('')
+
+  const apiTools=tools.filter(t=>t.transport==='api')
+  const localTools=tools.filter(t=>t.transport!=='api')
+  const renderToolCard=t=>{
+   const addr=t.base_url||t.endpoint||t.executable||'未配置路径/地址'
+   const nLabel=cfg.nodes[t.node_id]?.label||t.node_id
+   return '<article class=card><div class=row><b>'+e(t.label)+'</b><span class=pill>'+e(t.id)+'</span>'+
+    '<span class=pill>'+e(t.kind)+' / '+e(t.transport)+'</span><span class=pill>节点: '+e(nLabel)+'</span></div>'+
+    '<p class=dim>能力：'+e(t.capabilities.map(c=>sc.capabilities?.[c]||c).join('、'))+'</p>'+
+    '<p class=dim>入口：'+e(addr)+(t.default_model?' · 默认模型：'+e(t.default_model):'')+(t.credential_ref?' · 凭证：'+e(t.credential_ref):'')+'</p>'+
+    '<p>状态：'+probeBadge(toolProbes[t.id])+'</p>'+
+    '<div class=row>'+btn('probe-tool:'+t.id,'测试连接',null,'good')+btn('edit-tool:'+t.id,'编辑')+btn('delete-tool:'+t.id,'删除')+'</div></article>'
+  }
+  const eTool=toolDraft||(editingToolId&&cfg.tools[editingToolId])||blankTool()
+  const nodeOpts=nodes.map(n=>[n.id,n.label+' ('+n.id+')'])
+  const kindOpts=(sc.tool_kinds||[]).map(x=>[x,x])
+  const transOpts=[['api','云端 API (api)'],['http_service','HTTP 私有服务 (http_service)'],['local_cli','本机 CLI (local_cli)'],['remote_runner','远端代理 (remote_runner)']]
+  const capChecks=Object.entries(sc.capabilities||{}).map(([c,cn])=>'<label style="display:inline-flex;align-items:center;gap:4px;margin-right:10px"><input type=checkbox data-tool-cap="'+e(c)+'" '+(eTool.capabilities.includes(c)?'checked':'')+'>'+e(cn)+'</label>').join('')
+  const detectHtml=detectedLocal?'<div class=card style="margin-top:8px"><b>探测结果：</b>'+
+   '<p>Blender：'+(detectedLocal.blenders.length?detectedLocal.blenders.map((x,i)=>e(x)+' '+btn('apply-detect:blender:'+i,'填入')).join('<br>'):'未发现')+'</p>'+
+   '<p>FFmpeg：'+(detectedLocal.ffmpegs.length?detectedLocal.ffmpegs.map((x,i)=>e(x)+' '+btn('apply-detect:ffmpeg:'+i,'填入')).join('<br>'):'未发现')+'</p>'+
+   '<p>本机 ComfyUI：'+(detectedLocal.comfy_endpoints.length?detectedLocal.comfy_endpoints.map((x,i)=>e(x)+' '+btn('apply-detect:comfy:'+i,'填入')).join('<br>'):'未检测到 8188/8189 在线')+'</p></div>':''
+
+  body='<section><div class=row><h2>1. 机器与执行节点（Nodes）</h2>'+btn('new-node','+ 新增远程机器')+'</div>'+
+   '<div class=grid2 style="margin-top:8px">'+nodeCards+'</div>'+
+   '<div class=card style="margin-top:10px"><h3>'+(editingNodeId?'编辑节点：'+e(editingNodeId):'新增 / 编辑远程节点')+'</h3>'+
+   '<div class=grid2 style="margin-top:8px">'+
+   '<label>节点 ID <input id=sn-id value="'+e(eNode.id)+'" '+(editingNodeId==='cloud'||editingNodeId==='local'?'readonly':'')+' placeholder="如 gpu-4090"></label>'+
+   '<label>节点名称 <input id=sn-label value="'+e(eNode.label)+'" placeholder="如 4090 渲染工作站"></label>'+
+   '<label>节点类型 <select id=sn-type '+(editingNodeId==='cloud'||editingNodeId==='local'?'disabled':'')+'>'+opt([['remote','远程机器 (remote)'],['local','本机 (local)'],['cloud','云端 (cloud)']],eNode.type||'remote')+'</select></label>'+
+   '<label>节点地址 (Host URL) <input id=sn-host value="'+e(eNode.host||'')+'" placeholder="http://192.168.1.50"></label>'+
+   '<label>节点鉴权凭证引用(可选) <input id=sn-auth value="'+e(eNode.auth_credential_ref||'')+'" placeholder="如 gpu_4090_token"></label>'+
+   '<label>备注 <input id=sn-note value="'+e(eNode.note||'')+'"></label></div>'+
+   '<div class=row style="margin-top:8px"><label style="display:inline-flex;align-items:center;gap:6px"><input type=checkbox id=sn-enabled '+(eNode.enabled!==false?'checked':'')+'> 启用该节点</label>'+
+   btn('save-node','保存节点',null,'good')+'</div></div></section>'+
+   '<section><div class=row><h2>2. 资源实例管理（云端 API 与本地/跨机服务）</h2>'+btn('new-tool','+ 新增资源')+btn('detect-local','自动探测本机 Blender / FFmpeg / ComfyUI')+'</div>'+detectHtml+
+   '<h3 style="margin-top:12px">云端 API 资源</h3><div class=grid2 style="margin-top:6px">'+(apiTools.length?apiTools.map(renderToolCard).join(''):'<p class=dim>暂无 API 资源</p>')+'</div>'+
+   '<h3 style="margin-top:12px">本地 CLI 与私有/跨机服务资源</h3><div class=grid2 style="margin-top:6px">'+(localTools.length?localTools.map(renderToolCard).join(''):'<p class=dim>暂无本地或私有服务资源</p>')+'</div>'+
+   '<div class=card style="margin-top:12px"><h3>'+(editingToolId?'编辑资源：'+e(editingToolId):'新增 / 编辑资源实例')+'</h3>'+
+   '<div class=grid2 style="margin-top:8px">'+
+   '<label>资源 ID <input id=st-id value="'+e(eTool.id)+'" placeholder="如 comfy-4090 / seedance-ark"></label>'+
+   '<label>显示名称 <input id=st-label value="'+e(eTool.label)+'"></label>'+
+   '<label>资源类型 (kind) <select id=st-kind>'+opt(kindOpts,eTool.kind)+'</select></label>'+
+   '<label>传输方式 (transport) <select id=st-transport>'+opt(transOpts,eTool.transport)+'</select></label>'+
+   '<label>所属节点 <select id=st-node>'+opt(nodeOpts,eTool.node_id)+'</select></label>'+
+   '<label>凭证引用 (credential_ref，非明文Key) <input id=st-cred value="'+e(eTool.credential_ref||'')+'" placeholder="如 openrouter_key / ark_key"></label>'+
+   '<label>API Base URL (仅 api) <input id=st-base value="'+e(eTool.base_url||'')+'" placeholder="https://openrouter.ai/api/v1"></label>'+
+   '<label>HTTP Endpoint (http_service / remote_runner) <input id=st-endpoint value="'+e(eTool.endpoint||'')+'" placeholder="http://192.168.1.50:8188"></label>'+
+   '<label>本机可执行路径 (仅 local_cli) <input id=st-exec value="'+e(eTool.executable||'')+'" placeholder="C:/Program Files/Blender Foundation/Blender 5.2/blender.exe"></label>'+
+   '<label>默认模型 <input id=st-model value="'+e(eTool.default_model||'')+'"></label>'+
+   '<label>候选模型列表(逗号分隔) <input id=st-models value="'+e((eTool.models||[]).join(','))+'"></label>'+
+   '<label>超时(秒) <input id=st-timeout type=number min=1 max=3600 value="'+e(eTool.timeout_s||60)+'"></label></div>'+
+   '<p style="margin-top:8px">能力标签：'+capChecks+'</p>'+
+   '<div class=row><label style="display:inline-flex;align-items:center;gap:6px"><input type=checkbox id=st-enabled '+(eTool.enabled!==false?'checked':'')+'> 启用该资源</label>'+
+   btn('save-tool','保存资源',null,'good')+'</div></div></section>'
+ }else{
+  const secRows=Object.values(sc.secrets_meta||{}).map(m=>{
+   const srcLabel=m.source==='env'?'环境变量 ('+m.env_var+')':m.source==='secrets_file'?'本机密钥文件':'未配置'
+   return '<tr><td><b>'+e(m.ref)+'</b><br><small>Env: '+e(m.env_var)+'</small></td>'+
+    '<td><span class="'+(m.configured?'ok':'warn')+'">'+e(srcLabel)+'</span><br><small>掩码: '+e(m.masked||'—')+'</small></td>'+
+    '<td><input type=password id="sec-val-'+e(m.ref)+'" autocomplete=off placeholder="输入新密钥（只写不回显）"></td>'+
+    '<td class=row>'+btn('save-secret:'+m.ref,'保存',null,'good')+btn('clear-secret:'+m.ref,'清除文件密钥',null,'',!m.has_stored_file_value)+'</td></tr>'
+  }).join('')
+  body='<section><h2>1. API 密钥与节点凭证（只写不回显）</h2>'+
+   '<p class=dim>密钥独立存放在 '+e(sc.storage?.secrets_file||'')+'，环境变量优先级更高。MCP 工具与配置导出永不返回明文。</p>'+
+   '<table class=cfg><thead><tr><th>凭证引用 ID</th><th>当前状态与掩码</th><th>更新密钥</th><th>操作</th></tr></thead><tbody>'+secRows+'</tbody></table>'+
+   '<div class=row style="margin-top:10px"><input id=sec-new-ref placeholder="新增凭证引用ID(如 gpu_4090_token)"><input type=password id=sec-new-val autocomplete=off placeholder="密钥值">'+
+   btn('save-new-secret','保存新凭证')+'</div></section>'+
+   '<section><h2>2. 存储目录与 Blender 隔离验证</h2>'+
+   '<div class=columns><div>'+
+   '<label>项目来源（只读） <select id=s-project>'+opt(k.projects.map(v=>[v,v]),s.project)+'</select></label>'+
+   '<label>新任务输出目录 <select id=s-output>'+opt(k.outputs.map(v=>[v,v]),s.output)+'</select></label>'+
+   '<p class=dim>当前生效输出目录：'+e(s.output)+'</p>'+
+   '<div class=row>'+btn('save-storage','保存输出目录',null,'good')+btn('smoke','用当前设置运行 Blender 96×64 验证')+'</div>'+
+   (smoke?'<p><strong>'+e(smoke.status)+'</strong> · '+e(smoke.artifact)+'</p>':'')+
+   '</div><div><h3>历史验证任务（固定原路径）</h3>'+(data.renders.length?data.renders.map(r=>'<p><b>'+e(r.status)+'</b> · '+e(r.artifact)+'</p>').join(''):'<p class=dim>暂无验证记录。</p>')+'</div></div></section>'+
+   '<section><h2>3. 整份脱敏配置备份导入 / 导出（不含任何密钥）</h2>'+
+   '<div class=row>'+btn('export-cfg','导出当前脱敏配置 JSON')+btn('import-cfg','从下方 JSON 导入并覆盖配置',null,'warn')+'</div>'+
+   '<textarea id=sc-export rows=6 placeholder="点击导出或粘贴脱敏配置 JSON…">'+e(exportText)+'</textarea></section>'
+ }
+ return topBar+body
 }
 function armImagePreviews(){
  for(const box of main.querySelectorAll('[data-media-preview]')){
@@ -362,12 +567,38 @@ function seek(t){
  }
  const lab=$('#p-time-text');if(lab)lab.textContent=t.toFixed(2)+' 秒'
 }
+function readNodeForm(){
+ const prev=nodeDraft||data?.studio_config?.config?.nodes?.[editingNodeId]||blankNode()
+ return {id:$('#sn-id')?.value?.trim()||'',label:$('#sn-label')?.value??prev.label,type:$('#sn-type')?.value||prev.type||'remote',host:$('#sn-host')?.value??prev.host,auth_credential_ref:$('#sn-auth')?.value?.trim()||null,note:$('#sn-note')?.value??prev.note,enabled:$('#sn-enabled')?!!$('#sn-enabled').checked:prev.enabled!==false}
+}
+function readToolForm(){
+ const prev=toolDraft||data?.studio_config?.config?.tools?.[editingToolId]||blankTool()
+ const caps=[...main.querySelectorAll('[data-tool-cap]:checked')].map(x=>x.dataset.toolCap)
+ const models=($('#st-models')?.value??'').split(',').map(x=>x.trim()).filter(Boolean)
+ const rawT=parseInt($('#st-timeout')?.value||String(prev.timeout_s||60),10)
+ return {id:$('#st-id')?.value?.trim()||'',label:$('#st-label')?.value??prev.label,kind:$('#st-kind')?.value||prev.kind||'custom',transport:$('#st-transport')?.value||prev.transport||'api',node_id:$('#st-node')?.value||prev.node_id||'cloud',capabilities:caps.length?caps:prev.capabilities,base_url:$('#st-base')?.value??'',endpoint:$('#st-endpoint')?.value??'',executable:$('#st-exec')?.value??'',default_model:$('#st-model')?.value??'',models,credential_ref:$('#st-cred')?.value?.trim()||null,timeout_s:Number.isFinite(rawT)&&rawT>0?rawT:60,enabled:$('#st-enabled')?!!$('#st-enabled').checked:prev.enabled!==false}
+}
+function syncDraft(ev){
+ const t=ev.target;if(!t)return
+ if(t.dataset.edParam){
+  const tid=$('#ed-tpl')?.value||editorTplId||Object.keys(data?.studio_config?.templates||{})[0]
+  if(tid){editorParams[tid]={...(editorParams[tid]||{}),[t.dataset.edParam]:t.type==='checkbox'?!!t.checked:(t.type==='number'&&t.value!==''?+t.value:t.value)}}
+ }
+ if(t.id==='sc-export')exportText=t.value
+ if(t.id==='sc-tpl-export')tplExportText=t.value
+ if(['sn-id','sn-label','sn-type','sn-host','sn-auth','sn-note','sn-enabled'].includes(t.id))nodeDraft=readNodeForm()
+ if(['st-id','st-label','st-kind','st-transport','st-node','st-cred','st-base','st-endpoint','st-exec','st-model','st-models','st-timeout','st-enabled'].includes(t.id)||t.dataset.toolCap)toolDraft=readToolForm()
+}
 main.oninput=ev=>{
  if(ev.target.id==='p-time')seek(+ev.target.value)
  const i=ev.target.dataset.field
  if(i!=null)draftCache[part+':'+flow]=[...main.querySelectorAll('[data-field]')].map(f=>f.value)
+ syncDraft(ev)
 }
 main.onchange=async ev=>{
+ syncDraft(ev)
+ if(ev.target.id==='ed-tpl'){editorTplId=ev.target.value;editorResOverride='';render();$('#ed-tpl')?.focus();return}
+ if(ev.target.id==='ed-res-override'){editorResOverride=ev.target.value;render();$('#ed-res-override')?.focus();return}
  if(ev.target.id==='handoff-shot'){handoffShot=ev.target.value;handoffView=handoffSelected=null;render();$('#handoff-shot')?.focus();return}
  if(ev.target.id==='handoff-select'){
   try{handoffSelected=ev.target.value?(await tool('nano_artifact_manage',{operation:'handoff_detail',artifact_id:ev.target.value})):null}
@@ -394,7 +625,7 @@ main.onchange=async ev=>{
 main.onclick=async ev=>{
  const id=ev.target.closest('[data-a]')?.dataset.a
  if(!id||busy||!data)return
- const [action,arg]=id.split(':')
+ const splitAt=id.indexOf(':'),action=splitAt<0?id:id.slice(0,splitAt),arg=splitAt<0?'':id.slice(splitAt+1)
  if(action==='handoff-confirm-cancel'){cancelHandoff();return}
  if(action==='handoff-confirm-apply'){
   const pending=handoffConfirm;if(!pending)return;
@@ -507,6 +738,32 @@ main.onclick=async ev=>{
   return;
  }
  if(['make','browse','settings'].includes(action)){view=action;render();return}
+ if(action==='open-settings-tpl'){view='settings';settingsTab='templates';render();return}
+ if(action==='open-tpl'){
+  const t=data.studio_config?.templates?.[arg]
+  if(t){part=data.categories?.[t.category]?t.category:part;editorTplId=arg;editorResOverride='';view='make';render();return}
+ }
+ if(action==='toggle-all-tpls'){editorShowAllTpls=!editorShowAllTpls;render();return}
+ if(action==='stab'){settingsTab=arg;render();return}
+ if(action==='edit-node'){editingNodeId=arg;nodeDraft=structuredClone(data.studio_config?.config?.nodes?.[arg]||blankNode());render();return}
+ if(action==='new-node'){editingNodeId='';nodeDraft=blankNode();render();return}
+ if(action==='edit-tool'){editingToolId=arg;toolDraft=structuredClone(data.studio_config?.config?.tools?.[arg]||blankTool());render();return}
+ if(action==='new-tool'){editingToolId='';toolDraft=blankTool();render();return}
+ if(action==='edit-tpl'){editingTplId=arg;tplDraft=structuredClone(data.studio_config?.templates?.[arg]||blankTemplate());render();return}
+ if(action==='new-tpl'){editingTplId='';tplDraft=blankTemplate();render();return}
+ if(action==='apply-detect'){
+  const [kind,idxStr]=arg.split(':'),idx=+idxStr
+  const cur=toolDraft||blankTool()
+  if(kind==='blender'&&detectedLocal?.blenders?.[idx]){
+   toolDraft={...cur,id:cur.id||'blender-local',label:cur.label==='OpenRouter · 图像生成'||!cur.label?'本机 Blender':cur.label,kind:'blender',transport:'local_cli',node_id:'local',capabilities:['previs_3d'],base_url:'',endpoint:'',executable:detectedLocal.blenders[idx],credential_ref:null}
+  }else if(kind==='ffmpeg'&&detectedLocal?.ffmpegs?.[idx]){
+   toolDraft={...cur,id:cur.id||'ffmpeg-local',label:!cur.label?'本机 FFmpeg':cur.label,kind:'ffmpeg',transport:'local_cli',node_id:'local',capabilities:['media_mux'],base_url:'',endpoint:'',executable:detectedLocal.ffmpegs[idx],credential_ref:null}
+  }else if(kind==='comfy'&&detectedLocal?.comfy_endpoints?.[idx]){
+   toolDraft={...cur,id:cur.id||'comfy-local',label:!cur.label?'本机 ComfyUI':cur.label,kind:'comfyui',transport:'http_service',node_id:'local',capabilities:['image_gen','video_gen'],base_url:'',endpoint:detectedLocal.comfy_endpoints[idx],executable:'',credential_ref:null}
+  }
+  editingToolId=toolDraft?.id&&data.studio_config?.config?.tools?.[toolDraft.id]?toolDraft.id:''
+  last='已填入探测路径，请点击“保存资源”生效。';render();return
+ }
  if(action==='group'||action==='select'){
   part=action==='select'?arg:Object.keys(data.categories).find(k=>data.categories[k][0]===arg)
   flow=0;reviewAt=0;active=reference=focusCandidate='';render();return
@@ -529,7 +786,63 @@ main.onclick=async ev=>{
  const cand=$('#p-version')?.value,note=$('#p-note')?.value||''
  const base=data.media.find(x=>x.scope==='R6'&&x.mime==='video/mp4'&&x.shot==='S01-030')
  const recipe={artifact_id:base?.id,frame:+($('#c-frame')?.value??276),zoom:+($('#c-zoom')?.value??1.12),shift_x:+($('#c-shift')?.value??0),confirmed:!!$('#c-confirm')?.checked}
- const config={revision:data.settings.revision,project:$('#s-project')?.value,output:$('#s-output')?.value,blender:$('#s-blender')?.value,comfy:$('#s-comfy')?.value}
+ const scCfg=data.studio_config?.config
+ const collectProfile=()=>{
+  const defaults={},workflows={}
+  for(const sel of main.querySelectorAll('[data-def-tool]')){
+   const cap=sel.dataset.defTool,tid=sel.value
+   if(tid)defaults[cap]={tool_id:tid,model:main.querySelector('[data-def-model="'+cap+'"]')?.value||'',params:{}}
+  }
+  for(const sel of main.querySelectorAll('[data-wf-tool]')){
+   const wf=sel.dataset.wfTool,tid=sel.value
+   if(tid)workflows[wf]={tool_id:tid,model:main.querySelector('[data-wf-model="'+wf+'"]')?.value||'',params:{}}
+  }
+  return {label:$('#sp-label')?.value||scCfg?.active_profile,mode:$('#sp-mode')?.value||'hybrid',defaults,workflows}
+ }
+ const captureEditorTpl=()=>{
+  const sc=data.studio_config, allTpls=Object.values(sc?.templates||{})
+  const list=editorShowAllTpls?allTpls:allTpls.filter(t=>t.category===part)
+  const activeList=list.length?list:allTpls
+  const cur=activeList.find(t=>t.id===($('#ed-tpl')?.value||editorTplId))||activeList[0]
+  const resolved=(sc?.resolved_templates||[]).find(r=>r.template_id===cur?.id)
+  const paramVals={}
+  for(const el of main.querySelectorAll('[data-ed-param]')){
+   const k=el.dataset.edParam
+   paramVals[k]=el.type==='checkbox'?!!el.checked:(el.type==='number'&&el.value!==''?+el.value:el.value)
+  }
+  return {
+   newId:$('#ed-save-tpl-id')?.value?.trim()||'',
+   newLabel:$('#ed-save-tpl-label')?.value?.trim()||'',
+   cur,
+   prefTool:$('#ed-res-override')?.value||editorResOverride||resolved?.tool_id||cur?.resource?.preferred_tool_id||'',
+   paramVals,
+  }
+ }
+ const snap={
+  profileId:arg||$('#sc-active-profile')?.value||'',
+  dupId:$('#sc-dup-id')?.value?.trim()||'',
+  dupLabel:$('#sc-dup-label')?.value||'',
+  profile:action==='save-profile'?collectProfile():null,
+  node:action==='save-node'?readNodeForm():null,
+  tool:action==='save-tool'?readToolForm():null,
+  tpl:action==='save-tpl'?{
+   id:$('#tp-id')?.value?.trim()||'',label:$('#tp-label')?.value||'',category:$('#tp-cat')?.value||'shot',
+   preview:$('#tp-preview')?.value||'image',cap:$('#tp-cap')?.value||'image_gen',pref:$('#tp-pref')?.value||'',
+   model:$('#tp-model')?.value||'',adapter:$('#tp-adapter')?.value||'',desc:$('#tp-desc')?.value||'',
+   inputsRaw:$('#tp-inputs')?.value||'[]',fixedRaw:$('#tp-fixed')?.value||'{}',bindingsRaw:$('#tp-bindings')?.value||'{}'
+  }:null,
+  importTplRaw:action==='import-tpl'?($('#sc-tpl-export')?.value?.trim()||''):'',
+  importTplRebind:action==='import-tpl'?($('#sc-tpl-rebind')?.value||null):null,
+  secretVal:action==='save-secret'?($('#sec-val-'+arg)?.value?.trim()||''):'',
+  newSecretRef:action==='save-new-secret'?($('#sec-new-ref')?.value?.trim()||''):'',
+  newSecretVal:action==='save-new-secret'?($('#sec-new-val')?.value?.trim()||''):'',
+  storageRev:data.settings.revision,
+  storageProj:$('#s-project')?.value||'',
+  storageOut:$('#s-output')?.value||'',
+  importCfgRaw:action==='import-cfg'?($('#sc-export')?.value?.trim()||''):'',
+  editorTpl:action==='save-editor-template'?captureEditorTpl():null,
+ }
+ const readOnlyAction=['probe-all','probe-tool','detect-local','export-cfg','export-tpl','written-plan'].includes(action)
  const keep=action==='visual'&&vm?{
   master:vm.id,reference:$('#p-reference')?.value||'none',scroll:window.scrollY,
   videos:[...main.querySelectorAll('video[data-review-id]')].map(v=>({id:v.dataset.reviewId,time:v.currentTime,playing:!v.paused}))
@@ -541,8 +854,52 @@ main.onclick=async ev=>{
    const r=await tool('nano_artifact_edit',{operation:'plan',category:'text_board',workflow:flow,artifact_id:data.written_storyboard?.id??''})
    last=r.workflow?'已核对 '+r.version+'：'+r.shots.map(s=>s.id+' '+s.in_frame+'→'+s.out_frame_exclusive).join('，')+'；没有改动任何文本。':r.source_status
   }
-  else if(action==='integration'){integ=await tool('nano_integrations');last='检查完成，没有提交生成。'}
-  else if(action==='save-settings'){await tool('nano_save_settings',config);last='已保存设置，旧文件未移动。'}
+  else if(action==='integration'){integ=await tool('nano_integrations');toolProbes={...toolProbes,...(integ.studio_probes||{})};last='检查完成，没有提交生成。'}
+  else if(action==='probe-all'){const r=await tool('nano_integrations');toolProbes=r.studio_probes||{};last='已完成当前方案全部资源连通性检查。'}
+  else if(action==='probe-tool'){const r=await tool('nano_integrations',{tool_id:arg});toolProbes={...toolProbes,[arg]:r.probe};last='已完成 '+arg+' 连通性检查：'+(r.probe?.detail||'')}
+  else if(action==='detect-local'){const r=await tool('nano_integrations',{detect:true});detectedLocal=r.detected;last='已完成本机工具探测。'}
+  else if(action==='switch-profile'){await tool('nano_save_settings',{action:'switch_profile',payload:{revision:scCfg?.revision,profile_id:snap.profileId}});last='已切换配置方案。'}
+  else if(action==='save-profile'){await tool('nano_save_settings',{action:'save_profile',payload:{revision:scCfg?.revision,profile_id:scCfg?.active_profile,profile:snap.profile,activate:true}});last='已保存当前方案与工作流覆盖。'}
+  else if(action==='dup-profile'){if(!snap.dupId)throw Error('请填写新方案 ID');await tool('nano_save_settings',{action:'duplicate_profile',payload:{revision:scCfg?.revision,source_id:scCfg?.active_profile,new_id:snap.dupId,label:snap.dupLabel,activate:true}});last='已复制并切换到新方案：'+snap.dupId}
+  else if(action==='delete-profile'){await tool('nano_save_settings',{action:'delete_profile',payload:{revision:scCfg?.revision,profile_id:snap.profileId}});last='已删除方案：'+snap.profileId}
+  else if(action==='save-node'){
+   const n=snap.node;if(!n?.id)throw Error('请填写节点 ID')
+   await tool('nano_save_settings',{action:'save_node',payload:{revision:scCfg?.revision,node_id:n.id,node:n}})
+   editingNodeId=n.id;nodeDraft=null;last='已保存节点：'+n.id
+  }
+  else if(action==='delete-node'){await tool('nano_save_settings',{action:'delete_node',payload:{revision:scCfg?.revision,node_id:arg}});if(editingNodeId===arg){editingNodeId='';nodeDraft=null}last='已删除节点：'+arg}
+  else if(action==='save-tool'){
+   const t=snap.tool;if(!t?.id)throw Error('请填写资源 ID')
+   await tool('nano_save_settings',{action:'save_tool',payload:{revision:scCfg?.revision,tool_id:t.id,tool:t}})
+   editingToolId=t.id;toolDraft=null;last='已保存资源：'+t.id
+  }
+  else if(action==='delete-tool'){await tool('nano_save_settings',{action:'delete_tool',payload:{revision:scCfg?.revision,tool_id:arg}});if(editingToolId===arg){editingToolId='';toolDraft=null}last='已删除资源：'+arg}
+  else if(action==='save-tpl'){
+   const t=snap.tpl;if(!t?.id)throw Error('请填写模板 ID')
+   const existingEs=tplDraft?.view?.editable_source??data.studio_config?.templates?.[t.id]?.view?.editable_source
+   const viewObj={preview:t.preview,inputs:JSON.parse(t.inputsRaw),...(existingEs?{editable_source:structuredClone(existingEs)}:{})}
+   const tplObj={id:t.id,label:t.label||t.id,category:t.category,description:t.desc,view:viewObj,resource:{capability:t.cap,preferred_tool_id:t.pref,model:t.model,adapter:t.adapter,fixed_params:JSON.parse(t.fixedRaw),bindings:JSON.parse(t.bindingsRaw)}}
+   await tool('nano_save_settings',{action:'save_template',payload:{revision:scCfg?.revision,template_id:t.id,template:tplObj}})
+   editingTplId=t.id;tplDraft=null;last='已保存工作流模板：'+t.id
+  }
+  else if(action==='delete-tpl'){await tool('nano_save_settings',{action:'delete_template',payload:{revision:scCfg?.revision,template_id:arg}});if(editingTplId===arg){editingTplId='';tplDraft=null}last='已删除模板：'+arg}
+  else if(action==='export-tpl'){const r=await tool('nano_save_settings',{action:'export_template',payload:{template_id:arg}});tplExportText=JSON.stringify(r.template_bundle,null,2);last='已导出单模板 JSON（无本地路径或密钥）。'}
+  else if(action==='import-tpl'){if(!snap.importTplRaw)throw Error('请先在文本框填入单模板 JSON');await tool('nano_save_settings',{action:'import_template',payload:{revision:scCfg?.revision,template_bundle:JSON.parse(snap.importTplRaw),rebind_tool_id:snap.importTplRebind}});last='已导入并桥接单工作流模板。'}
+  else if(action==='save-editor-template'){
+   const ed=snap.editorTpl;if(!ed?.newId||!ed?.cur)throw Error('请填写新模板 ID')
+   const cloned=structuredClone(ed.cur)
+   cloned.id=ed.newId;cloned.label=ed.newLabel||ed.newId
+   cloned.view.inputs=(cloned.view.inputs||[]).map(f=>({...f,default:Object.prototype.hasOwnProperty.call(ed.paramVals,f.key)?ed.paramVals[f.key]:f.default}))
+   cloned.resource.preferred_tool_id=ed.prefTool||''
+   await tool('nano_save_settings',{action:'save_template',payload:{revision:scCfg?.revision,template_id:ed.newId,template:cloned}})
+   editorTplId=ed.newId;last='已将当前参数与资源桥接另存为模板：'+ed.newId
+  }
+  else if(action==='save-secret'){if(!snap.secretVal)throw Error('请输入新密钥');await tool('nano_save_settings',{action:'save_secret',payload:{ref:arg,value:snap.secretVal}});last='已安全写入密钥：'+arg}
+  else if(action==='clear-secret'){await tool('nano_save_settings',{action:'clear_secret',payload:{ref:arg}});last='已清除密钥文件中的 '+arg}
+  else if(action==='save-new-secret'){if(!snap.newSecretRef||!snap.newSecretVal)throw Error('请填写凭证引用 ID 和密钥值');await tool('nano_save_settings',{action:'save_secret',payload:{ref:snap.newSecretRef,value:snap.newSecretVal}});last='已保存新凭证：'+snap.newSecretRef}
+  else if(action==='save-storage'){await tool('nano_save_settings',{action:'save_storage',revision:snap.storageRev,project:snap.storageProj,output:snap.storageOut});last='已保存输出目录，旧文件未移动。'}
+  else if(action==='export-cfg'){const r=await tool('nano_save_settings',{action:'export_config'});exportText=JSON.stringify(r.config,null,2);last='已导出脱敏配置 JSON（不含密钥）。'}
+  else if(action==='import-cfg'){if(!snap.importCfgRaw)throw Error('请先在文本框填入配置 JSON');await tool('nano_save_settings',{action:'import_config',payload:{revision:scCfg?.revision,config:JSON.parse(snap.importCfgRaw)}});last='已校验并导入整份配置。'}
   else if(action==='smoke'){smoke=await tool('nano_blender_smoke');last=smoke.status==='succeeded'?'新验证图已写入当前保存的输出目录。':'验证失败，请检查同目录日志。'}
   else if(action==='compose-plan'){const plan=await tool('nano_artifact_edit',{operation:'plan_preview',...recipe});last=plan.workflow+'；帧 '+plan.frame+'，镜头内 '+plan.source_seconds+' 秒。将生成一个新 PNG。'}
   else if(action==='compose-execute'){
@@ -553,7 +910,7 @@ main.onclick=async ev=>{
   else if(action==='visual'){const r=await tool('nano_visual_review',{media_id:vm.id,sha256:vm.sha,seconds,action:arg,note:visualNote});last=r.state+'，旧记录保留，未写正式资产。'}
   else if(action==='review'){const r=await tool('nano_review_sheet',{candidate_id:cand,operation:arg,note});last=r.state+'，未写正式资产。'}
   else if(action==='save'||action==='snapshot'){const r=await tool('nano_save_draft',{category:part,flow,values,snapshot:action==='snapshot'});focusCandidate=r.candidate_id||focusCandidate;last='已保存。'}
-  data=await tool('nano_state')
+  if(!readOnlyAction)data=await tool('nano_state')
  }catch(err){last=err.message}
  finally{
   busy=false;render()

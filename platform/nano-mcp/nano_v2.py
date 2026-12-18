@@ -1,11 +1,12 @@
 from __future__ import annotations
 from runtime_config import binding, relative, slug
-import hashlib, json, math, os, re, site, sqlite3, subprocess, sys, threading, uuid
+import hashlib, inspect, json, math, os, re, site, sqlite3, subprocess, sys, threading, uuid
 from pathlib import Path
 from datetime import datetime, timezone
 from urllib.request import build_opener, HTTPRedirectHandler, ProxyHandler
-from typing import Literal
+from typing import Any, Literal
 from runtime_config import APP_DIR as HERE, PROJECT_ROOT as ROOT, RUNTIME, PORT, ORIGIN, PROFILE, executable, pin
+import studio_config as scfg
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
@@ -59,8 +60,10 @@ APP={"ui":{"visibility":["app"]}}
 RW=ToolAnnotations(readOnlyHint=False,destructiveHint=False,openWorldHint=False,idempotentHint=False)
 RO=ToolAnnotations(readOnlyHint=True,openWorldHint=False)
 RUN_LOCK=threading.Lock()
-mcp=FastMCP("Nano Studio Windows v2",host="127.0.0.1",port=PORT,json_response=True,stateless_http=True,max_request_body_size=6*1024*1024,
+_mcp_kw=dict(host="127.0.0.1",port=PORT,json_response=True,stateless_http=True,
  transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=True,allowed_hosts=[f"127.0.0.1:{PORT}",f"localhost:{PORT}"],allowed_origins=REFS))
+if "max_request_body_size" in inspect.signature(FastMCP.__init__).parameters:_mcp_kw["max_request_body_size"]=6*1024*1024
+mcp=FastMCP("Nano Studio Windows v2",**_mcp_kw)
 def eq(p,q):return str(p).casefold()==str(q).casefold()
 def ensure_safe(path,root,require_file=False):
     path=Path(path); root=Path(root)
@@ -134,6 +137,32 @@ def initialize():
                 if db.execute("SELECT id FROM media WHERE sha=? AND scope='R6'",(sha,)).fetchone():continue
                 db.execute("INSERT INTO media VALUES (?,?,?,?,?,?,?,?,?)",(key,title+" · 历史 R3",cat,rel.as_posix(),"R3",sha,file.stat().st_size,mime,"原 Windows R3 历史预演；仅作同镜比较，不是当前交付"))
 def get_settings(db):return dict(db.execute("SELECT revision,project,output,blender,comfy FROM settings WHERE id=1").fetchone())
+def allowed_blenders(cfg=None):
+    items=[BLENDER,APPROVED_BLENDER]
+    cfg=cfg or scfg.load_config()
+    for tool in cfg.get("tools",{}).values():
+        if tool.get("kind")=="blender" and tool.get("transport")=="local_cli" and tool.get("executable"):
+            p=Path(tool["executable"])
+            if not any(eq(p,x) for x in items):items.append(p)
+    return items
+def allowed_comfy_endpoints(cfg=None):
+    items=list(APPROVED_COMFY)
+    for ep in scfg.approved_comfy_endpoints(cfg):
+        if ep not in items:items.append(ep)
+    return tuple(items)
+def sync_legacy_settings_from_studio(db,cfg):
+    sync=scfg.active_local_sync_values(cfg)
+    cur=get_settings(db)
+    allowed_comfy=allowed_comfy_endpoints(cfg)
+    new_blender=sync["blender"] or cur["blender"]
+    if sync["comfy"]:
+        new_comfy=sync["comfy"]
+    elif cur["comfy"] in allowed_comfy:
+        new_comfy=cur["comfy"]
+    else:
+        new_comfy=allowed_comfy[0]
+    if new_blender!=cur["blender"] or new_comfy!=cur["comfy"]:
+        db.execute("UPDATE settings SET blender=?,comfy=?,revision=revision+1 WHERE id=1",(new_blender,new_comfy))
 def historical_roots():
     raw=PROFILE.get("legacy_read_roots",[])
     if not isinstance(raw,list) or len(raw)>20:raise ValueError("Invalid history roots")
@@ -204,9 +233,14 @@ def nano_open() -> dict:
 def nano_state(include_test_only=False) -> dict:
     """Read the project workbench, the pinned R6 media catalogue and the saved settings."""
     with connect() as db:
-        return {"file_management":{**handoff.listing(db),"queue":handoff.queue(db,ROOT,ensure_safe,digest,ORIGIN)},"settings":get_settings(db),"written_storyboard":formal_written(),"story_candidates":[json.loads(r["info"]) for r in db.execute("SELECT info FROM story_candidate WHERE (? OR json_extract(info, '$.purpose') != 'test-only') ORDER BY rowid DESC LIMIT 200",(include_test_only,))],"machine_profile":{"name":"Nano local","file":"machine-profile.json","credentials":"none"},"groups":GROUPS,"categories":CATEGORIES,
+        cur_settings=get_settings(db)
+        studio=scfg.public_state(legacy_settings=cur_settings)
+        cfg=studio["config"]
+        blenders=[str(p) for p in allowed_blenders(cfg)]
+        comfys=list(allowed_comfy_endpoints(cfg))
+        return {"file_management":{**handoff.listing(db),"queue":handoff.queue(db,ROOT,ensure_safe,digest,ORIGIN)},"settings":cur_settings,"studio_config":studio,"written_storyboard":formal_written(),"story_candidates":[json.loads(r["info"]) for r in db.execute("SELECT info FROM story_candidate WHERE (? OR json_extract(info, '$.purpose') != 'test-only') ORDER BY rowid DESC LIMIT 200",(include_test_only,))],"machine_profile":{"name":"Nano local","file":"machine-profile.json","credentials":"none"},"groups":GROUPS,"categories":CATEGORIES,
                 "choices":{"projects":[str(ROOT)],"outputs":list(map(str,APPROVED_OUTPUTS.values())),
-                    "blenders":[str(BLENDER),str(APPROVED_BLENDER)] if BLENDER!=APPROVED_BLENDER else [str(BLENDER)],"comfy":list(APPROVED_COMFY)},
+                    "blenders":blenders,"comfy":comfys},
                 "media":[media_obj(x) for x in db.execute("SELECT * FROM media WHERE id NOT IN (SELECT id FROM story_candidate) AND mime<>'application/x-subrip' ORDER BY rowid")],
                 "drafts":[{"category":x["category"],"flow":x["flow"],"values":json.loads(x["values_json"])}
                           for x in db.execute("SELECT * FROM draft")],
@@ -216,17 +250,73 @@ def nano_state(include_test_only=False) -> dict:
                 "renders":[dict(x) for x in db.execute("SELECT * FROM render ORDER BY rowid DESC LIMIT 30")]}
 
 @mcp.tool(annotations=RW,meta=APP)
-def nano_save_settings(revision:int,project:str,output:str,blender:str,comfy:str) -> dict:
-    """Change the separate approved output path; does not create render files, move previous artifacts, or write to the project checkout."""
-    out=approved_output(output,write=True)
-    if not eq(Path(project),ROOT) or not any(eq(Path(blender),x) for x in (BLENDER,APPROVED_BLENDER)):raise ValueError("项目源和 Blender 必须选择已批准的本机值。")
-    if comfy not in APPROVED_COMFY:raise ValueError("仅可选择配置范围内的本机 ComfyUI 环回端口。")
+def nano_save_settings(revision:int|None=None,project:str="",output:str="",blender:str="",comfy:str="",action:str="legacy_settings",payload:dict[str,Any]|None=None) -> dict:
+    """Manage storage settings, multi-node/API/local resources, workflow templates, profiles, and isolated secrets."""
+    p=payload or {}
+    act=action or "legacy_settings"
+    if act=="legacy_settings":
+        out=approved_output(output,write=True)
+        if not eq(Path(project),ROOT) or not any(eq(Path(blender),x) for x in allowed_blenders()):raise ValueError("项目源和 Blender 必须选择已批准的本机值。")
+        if comfy not in allowed_comfy_endpoints():raise ValueError("仅可选择配置范围内的 ComfyUI 地址。")
+        rev_val=0 if revision is None else revision
+        with connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            current=get_settings(db)
+            if current["revision"]!=rev_val:raise ValueError("另一窗口修改了设置，重新读取后再保存。")
+            db.execute("UPDATE settings SET project=?,output=?,blender=?,comfy=?,revision=revision+1 WHERE id=1",(str(ROOT),str(out),str(Path(blender)),comfy))
+            return {"saved":True,"settings":get_settings(db),"moved_files":0}
+    if act=="save_storage":
+        out=approved_output(str(p.get("output") or output),write=True)
+        proj=str(p.get("project") or project)
+        if not eq(Path(proj),ROOT):raise ValueError("项目源必须选择已批准的本机值。")
+        rev=p["revision"] if "revision" in p else (0 if revision is None else revision)
+        with connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            current=get_settings(db)
+            if current["revision"]!=rev:raise ValueError("另一窗口修改了设置，重新读取后再保存。")
+            db.execute("UPDATE settings SET project=?,output=?,revision=revision+1 WHERE id=1",(str(ROOT),str(out)))
+            return {"saved":True,"settings":get_settings(db),"moved_files":0}
+    if act=="save_secret":
+        meta=scfg.set_secret(str(p.get("ref","")),str(p.get("value","")))
+        return {"saved":True,"secrets_meta":meta}
+    if act=="clear_secret":
+        meta=scfg.clear_secret(str(p.get("ref","")))
+        return {"saved":True,"secrets_meta":meta}
+    if act=="export_config":
+        return {"config":scfg.export_sanitized_config()}
+    if act=="export_template":
+        return {"template_bundle":scfg.export_template(str(p.get("template_id","")))}
+    rev=p["revision"] if "revision" in p else revision
+    if act=="switch_profile":
+        cfg=scfg.switch_profile(str(p.get("profile_id","")),rev)
+    elif act=="save_profile":
+        cfg=scfg.upsert_profile(str(p.get("profile_id","")),p.get("profile") or {},rev,activate=bool(p.get("activate",False)))
+    elif act=="duplicate_profile":
+        cfg=scfg.duplicate_profile(str(p.get("source_id","")),str(p.get("new_id","")),str(p.get("label","")),rev,activate=bool(p.get("activate",True)))
+    elif act=="delete_profile":
+        cfg=scfg.delete_profile(str(p.get("profile_id","")),rev)
+    elif act=="save_node":
+        cfg=scfg.upsert_node(str(p.get("node_id","")),p.get("node") or {},rev)
+    elif act=="delete_node":
+        cfg=scfg.delete_node(str(p.get("node_id","")),rev)
+    elif act=="save_tool":
+        cfg=scfg.upsert_tool(str(p.get("tool_id","")),p.get("tool") or {},rev)
+    elif act=="delete_tool":
+        cfg=scfg.delete_tool(str(p.get("tool_id","")),rev)
+    elif act=="save_template":
+        cfg=scfg.upsert_template(str(p.get("template_id","")),p.get("template") or {},rev)
+    elif act=="delete_template":
+        cfg=scfg.delete_template(str(p.get("template_id","")),rev)
+    elif act=="import_template":
+        cfg=scfg.import_template(p.get("template_bundle") or p.get("template") or {},p.get("rebind_tool_id"),rev)
+    elif act=="import_config":
+        cfg=scfg.import_sanitized_config(p.get("config") or {},rev)
+    else:
+        raise ValueError(f"不支持的设置操作: {act}")
     with connect() as db:
         db.execute("BEGIN IMMEDIATE")
-        current=get_settings(db)
-        if current["revision"]!=revision:raise ValueError("另一窗口修改了设置，重新读取后再保存。")
-        db.execute("UPDATE settings SET project=?,output=?,blender=?,comfy=?,revision=revision+1 WHERE id=1",(str(ROOT),str(out),str(Path(blender)),comfy))
-        return {"saved":True,"settings":get_settings(db),"moved_files":0}
+        sync_legacy_settings_from_studio(db,cfg)
+        return {"saved":True,"settings":get_settings(db),"studio_config":scfg.public_state()}
 
 def classify(category,flow):
     cat=CATEGORIES.get(category)
@@ -293,10 +383,15 @@ def comfy_json(origin,path,limit=2*1024**2):
         if len(data)>limit:raise ValueError("本机状态响应超限")
         return json.loads(data)
 @mcp.tool(annotations=RO,meta=APP)
-def nano_integrations() -> dict:
-    """Check configured Blender and local ComfyUI H3 without triggering inference."""
+def nano_integrations(tool_id:str="",detect:bool=False) -> dict:
+    """Check configured local tools, remote nodes, and API providers without triggering billed inference."""
+    if detect:
+        return {"detected":scfg.detect_local_tools(),"generated":False}
+    if tool_id:
+        return {"probe":scfg.probe_tool(tool_id),"generated":False}
     with connect() as db:s=get_settings(db)
-    exe=Path(s["blender"]); allowed=any(eq(exe,x) for x in (BLENDER,APPROVED_BLENDER))
+    cfg=scfg.load_config(legacy_settings=s)
+    exe=Path(s["blender"]); allowed=any(eq(exe,x) for x in allowed_blenders(cfg))
     result={"blender_exists":allowed and exe.is_file(),"blender_version":None,"comfy_online":False,"comfy_version":None,"h3_nodes":False,"generated":False}
     if result["blender_exists"]:
         try:
@@ -304,13 +399,14 @@ def nano_integrations() -> dict:
             result["blender_version"]=r.stdout.splitlines()[0] if r.stdout else None
         except (OSError,subprocess.SubprocessError):pass
     try:
-        if s["comfy"] not in APPROVED_COMFY:raise ValueError()
+        if s["comfy"] not in allowed_comfy_endpoints(cfg):raise ValueError()
         stats=comfy_json(s["comfy"],"/system_stats")
         result.update(comfy_online=True,comfy_version=stats.get("system",{}).get("comfyui_version"))
         names=("MiniMaxH3ReferenceToVideo","MiniMaxH3AddGuide")
         result["h3_nodes"]=all(x in comfy_json(s["comfy"],"/object_info/"+x) for x in names)
     except (OSError,ValueError):pass
-    result["note"]="仅检查本机在线和 H3 节点，不提交任务、不生成；本版不提供 H3 推理入口。"
+    result["studio_probes"]=scfg.probe_active_tools(cfg)
+    result["note"]="仅检查节点连通性、鉴权状态与本地工具版本，不提交生成或计费任务。"
     return result
 
 def nano_blender_smoke() -> dict:
@@ -328,7 +424,7 @@ def nano_blender_smoke() -> dict:
         with connect() as db:
             db.execute("INSERT INTO render VALUES (?,?,?,?,?,?,?,?)",(key,str(out),s["project"],str(target),"running",s["revision"],"",receipt["created_at"]))
         exe=ensure_safe(Path(s["blender"]),Path(s["blender"]).parent,True)
-        if not any(eq(exe,x.resolve()) for x in (BLENDER,APPROVED_BLENDER)):raise ValueError("Blender 可执行位置未获准。")
+        if not any(eq(exe,x.resolve()) for x in allowed_blenders() if x.exists()):raise ValueError("Blender 可执行位置未获准。")
         args=[str(exe),"--disable-autoexec","--factory-startup","-b","--python-exit-code","1","--python",str(HERE/"smoke_scene.py"),"--",str(target)]
         ok=False
         try:
@@ -481,7 +577,7 @@ def create_preview(key,frame,zoom,shift_x):
         plan=preview_plan(key,frame,zoom,shift_x)
         with connect() as db:s=get_settings(db)
         exe=ensure_safe(Path(s["blender"]),Path(s["blender"]).parent,True)
-        if not any(eq(exe,x.resolve()) for x in (BLENDER,APPROVED_BLENDER)):raise ValueError("未获准的 Blender。")
+        if not any(eq(exe,x.resolve()) for x in allowed_blenders() if x.exists()):raise ValueError("未获准的 Blender。")
         out=approved_output(s["output"],write=True)
         job=uuid.uuid4().hex
         jobdir=ensure_safe(out/("nano-compose-"+job),out if out.is_dir() else RUNTIME)

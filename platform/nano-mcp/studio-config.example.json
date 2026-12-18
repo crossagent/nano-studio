@@ -1,0 +1,344 @@
+{
+  "schema": 2,
+  "revision": 0,
+  "owner_id": "local",
+  "active_profile": "hybrid-studio",
+  "nodes": {
+    "cloud": {
+      "id": "cloud",
+      "type": "cloud",
+      "label": "云端 API",
+      "enabled": true,
+      "host": "",
+      "auth_credential_ref": null,
+      "note": "公共或第三方云端推理 API"
+    },
+    "local": {
+      "id": "local",
+      "type": "local",
+      "label": "当前控制机",
+      "enabled": true,
+      "host": "http://127.0.0.1",
+      "auth_credential_ref": null,
+      "note": "运行 nano-mcp 的本机工具与回环服务"
+    },
+    "gpu-4090": {
+      "id": "gpu-4090",
+      "type": "remote",
+      "label": "4090 渲染工作站 (示例)",
+      "enabled": false,
+      "host": "http://192.168.1.50",
+      "auth_credential_ref": null,
+      "note": "跨机 ComfyUI 或远端执行节点"
+    }
+  },
+  "tools": {
+    "openrouter-llm": {
+      "id": "openrouter-llm",
+      "label": "OpenRouter · 剧本与文本",
+      "kind": "openrouter",
+      "transport": "api",
+      "node_id": "cloud",
+      "enabled": true,
+      "capabilities": ["llm_script"],
+      "base_url": "https://openrouter.ai/api/v1",
+      "endpoint": "",
+      "executable": "",
+      "default_model": "google/gemini-2.5-pro",
+      "models": ["google/gemini-2.5-pro", "openai/gpt-4.1"],
+      "credential_ref": "openrouter_key",
+      "timeout_s": 60,
+      "extra": {}
+    },
+    "openrouter-img": {
+      "id": "openrouter-img",
+      "label": "OpenRouter · 图像生成",
+      "kind": "openrouter",
+      "transport": "api",
+      "node_id": "cloud",
+      "enabled": true,
+      "capabilities": ["image_gen"],
+      "base_url": "https://openrouter.ai/api/v1",
+      "endpoint": "",
+      "executable": "",
+      "default_model": "openai/gpt-5.4-image-2",
+      "models": ["openai/gpt-5.4-image-2"],
+      "credential_ref": "openrouter_key",
+      "timeout_s": 120,
+      "extra": {}
+    },
+    "seedance-ark": {
+      "id": "seedance-ark",
+      "label": "火山方舟 · Seedance 视频",
+      "kind": "volcengine_ark",
+      "transport": "api",
+      "node_id": "cloud",
+      "enabled": true,
+      "capabilities": ["video_gen"],
+      "base_url": "https://ark.cn-beijing.volces.com/api/v3",
+      "endpoint": "",
+      "executable": "",
+      "default_model": "doubao-seedance-2-0-fast-260128",
+      "models": ["doubao-seedance-2-0-fast-260128"],
+      "credential_ref": "ark_key",
+      "timeout_s": 300,
+      "extra": { "resolution": "480p", "ratio": "16:9", "duration": 5 }
+    },
+    "comfy-local": {
+      "id": "comfy-local",
+      "label": "本机 ComfyUI (8188)",
+      "kind": "comfyui",
+      "transport": "http_service",
+      "node_id": "local",
+      "enabled": true,
+      "capabilities": ["image_gen", "video_gen"],
+      "base_url": "",
+      "endpoint": "http://127.0.0.1:8188",
+      "executable": "",
+      "default_model": "minimax-h3",
+      "models": ["minimax-h3"],
+      "credential_ref": null,
+      "timeout_s": 5,
+      "extra": {}
+    },
+    "comfy-4090": {
+      "id": "comfy-4090",
+      "label": "4090 渲染机 ComfyUI (示例)",
+      "kind": "comfyui",
+      "transport": "http_service",
+      "node_id": "gpu-4090",
+      "enabled": false,
+      "capabilities": ["image_gen", "video_gen"],
+      "base_url": "",
+      "endpoint": "http://192.168.1.50:8188",
+      "executable": "",
+      "default_model": "minimax-h3",
+      "models": ["minimax-h3"],
+      "credential_ref": null,
+      "timeout_s": 5,
+      "extra": {}
+    },
+    "blender-local": {
+      "id": "blender-local",
+      "label": "本机 Blender",
+      "kind": "blender",
+      "transport": "local_cli",
+      "node_id": "local",
+      "enabled": true,
+      "capabilities": ["previs_3d"],
+      "base_url": "",
+      "endpoint": "",
+      "executable": "",
+      "default_model": "",
+      "models": [],
+      "credential_ref": null,
+      "timeout_s": 70,
+      "extra": {}
+    },
+    "ffmpeg-local": {
+      "id": "ffmpeg-local",
+      "label": "本机 FFmpeg",
+      "kind": "ffmpeg",
+      "transport": "local_cli",
+      "node_id": "local",
+      "enabled": true,
+      "capabilities": ["media_mux"],
+      "base_url": "",
+      "endpoint": "",
+      "executable": "",
+      "default_model": "",
+      "models": [],
+      "credential_ref": null,
+      "timeout_s": 60,
+      "extra": {}
+    }
+  },
+  "templates": {
+    "storyboard-still": {
+      "id": "storyboard-still",
+      "label": "分镜与关键帧出图",
+      "category": "board",
+      "description": "根据镜号提示词与参考图生成分镜图或外观锚点首帧。",
+      "view": {
+        "preview": "image",
+        "inputs": [
+          { "key": "prompt", "label": "生图指令", "type": "textarea", "default": "", "required": true },
+          { "key": "aspect_ratio", "label": "画幅比例", "type": "select", "default": "21:9", "options": ["16:9", "21:9", "9:16", "1:1"] },
+          { "key": "size", "label": "分辨率档位", "type": "select", "default": "2k", "options": ["1k", "2k", "4k"] }
+        ]
+      },
+      "resource": {
+        "capability": "image_gen",
+        "preferred_tool_id": "openrouter-img",
+        "model": "openai/gpt-5.4-image-2",
+        "adapter": "image_generate",
+        "fixed_params": {},
+        "bindings": { "prompt": "prompt", "aspect_ratio": "aspect_ratio", "size": "size" }
+      }
+    },
+    "blender-camera-reframe": {
+      "id": "blender-camera-reframe",
+      "label": "Blender · 镜头构图单帧",
+      "category": "key",
+      "description": "锁定白模与 Look 工程，通过参数对话框驱动 Blender 渲染同机位单帧并对比基线。",
+      "view": {
+        "preview": "image_compare",
+        "editable_source": {
+          "label": "用 Blender 打开原工程精修",
+          "kind": "local_app",
+          "resource_id": "blender-local",
+          "source_binding": "preview_source_blend",
+          "enabled": false
+        },
+        "inputs": [
+          { "key": "frame", "label": "场景帧", "type": "number", "default": 276, "min": 270, "max": 285, "step": 1 },
+          { "key": "zoom", "label": "焦距倍率", "type": "number", "default": 1.12, "min": 1.0, "max": 1.2, "step": 0.01 },
+          { "key": "shift_x", "label": "横向微移", "type": "number", "default": 0.0, "min": -0.04, "max": 0.04, "step": 0.01 }
+        ]
+      },
+      "resource": {
+        "capability": "previs_3d",
+        "preferred_tool_id": "blender-local",
+        "model": "",
+        "adapter": "blender_compose_s030",
+        "fixed_params": { "width": 320, "height": 134 },
+        "bindings": { "frame": "frame", "zoom": "zoom", "shift_x": "shift_x" }
+      }
+    },
+    "whitemodel-to-video-api": {
+      "id": "whitemodel-to-video-api",
+      "label": "白模预演转写实视频 (API)",
+      "category": "shot",
+      "description": "输入提示词、对齐首帧与白模视频，调用云端 Seedance 或兼容视频资源生成镜头。",
+      "view": {
+        "preview": "video",
+        "inputs": [
+          { "key": "prompt", "label": "运镜与还原描述", "type": "textarea", "default": "", "required": true },
+          { "key": "first_frame", "label": "对齐首帧资产", "type": "asset_ref", "default": "" },
+          { "key": "reference_video", "label": "白模参考视频", "type": "asset_ref", "default": "" },
+          { "key": "resolution", "label": "清晰度", "type": "select", "default": "480p", "options": ["480p", "720p", "1080p"] },
+          { "key": "duration", "label": "时长(秒)", "type": "number", "default": 5, "min": 2, "max": 12, "step": 1 }
+        ]
+      },
+      "resource": {
+        "capability": "video_gen",
+        "preferred_tool_id": "seedance-ark",
+        "model": "doubao-seedance-2-0-fast-260128",
+        "adapter": "seedance_ref2video",
+        "fixed_params": { "ratio": "16:9", "watermark": false },
+        "bindings": { "prompt": "prompt", "first_frame": "reference_image", "reference_video": "reference_video" }
+      }
+    },
+    "h3-film-shot-comfy": {
+      "id": "h3-film-shot-comfy",
+      "label": "H3 电影镜头生成 (ComfyUI)",
+      "category": "shot",
+      "description": "桥接至本机或远端渲染工作站 ComfyUI，驱动 MiniMax H3 节点生成固定帧长镜头。",
+      "view": {
+        "preview": "video_compare",
+        "editable_source": {
+          "label": "在 ComfyUI 界面微调工作流",
+          "kind": "web_ui",
+          "resource_id": "comfy-local",
+          "source_binding": "",
+          "enabled": false
+        },
+        "inputs": [
+          { "key": "prompt", "label": "镜头描述", "type": "textarea", "default": "", "required": true },
+          { "key": "first_frame", "label": "外观首帧 f0", "type": "asset_ref", "default": "" },
+          { "key": "guide_video", "label": "中性灰模引导", "type": "asset_ref", "default": "" },
+          { "key": "frames", "label": "模型帧长 (17n+5)", "type": "number", "default": 158, "min": 56, "max": 260, "step": 1 },
+          { "key": "seed", "label": "随机种子", "type": "number", "default": 2026111201, "min": 0, "max": 4294967295, "step": 1 }
+        ]
+      },
+      "resource": {
+        "capability": "video_gen",
+        "preferred_tool_id": "comfy-local",
+        "model": "minimax-h3",
+        "adapter": "comfyui_minimax_h3",
+        "fixed_params": { "width": 608, "height": 256, "steps": 20 },
+        "bindings": { "first_frame": "19.image", "guide_video": "22.file", "frames": "5.length" }
+      }
+    },
+    "reel-assembly-ffmpeg": {
+      "id": "reel-assembly-ffmpeg",
+      "label": "成片合片与混音转码",
+      "category": "edit",
+      "description": "按已审核镜号顺序合片封装 H.264 审片版并可选挂载混音。",
+      "view": {
+        "preview": "video",
+        "inputs": [
+          { "key": "delivery_intent", "label": "交付意图", "type": "select", "default": "review-draft", "options": ["review-draft", "film-picture-review"] },
+          { "key": "burn_subtitles", "label": "挂载独立 SRT 字幕", "type": "checkbox", "default": false }
+        ]
+      },
+      "resource": {
+        "capability": "media_mux",
+        "preferred_tool_id": "ffmpeg-local",
+        "model": "",
+        "adapter": "ffmpeg_reel_mux",
+        "fixed_params": { "fps": 24, "pix_fmt": "yuv420p" },
+        "bindings": { "delivery_intent": "delivery_intent" }
+      }
+    },
+    "dialogue-dub-audio": {
+      "id": "dialogue-dub-audio",
+      "label": "对白配音处理",
+      "category": "voice",
+      "description": "对白试配与时间码对齐处理模板。",
+      "view": {
+        "preview": "audio",
+        "inputs": [
+          { "key": "dialogue_text", "label": "台词文本", "type": "textarea", "default": "", "required": true },
+          { "key": "sample_rate", "label": "采样率", "type": "select", "default": "48000", "options": ["44100", "48000"] }
+        ]
+      },
+      "resource": {
+        "capability": "audio_gen",
+        "preferred_tool_id": "",
+        "model": "",
+        "adapter": "audio_dub_track",
+        "fixed_params": { "channels": 2 },
+        "bindings": { "dialogue_text": "text" }
+      }
+    }
+  },
+  "profiles": {
+    "all-api": {
+      "label": "全云端 API（无显卡便携）",
+      "mode": "api",
+      "defaults": {
+        "llm_script": { "tool_id": "openrouter-llm", "model": "google/gemini-2.5-pro", "params": {} },
+        "image_gen": { "tool_id": "openrouter-img", "model": "openai/gpt-5.4-image-2", "params": {} },
+        "video_gen": { "tool_id": "seedance-ark", "model": "doubao-seedance-2-0-fast-260128", "params": { "resolution": "480p" } }
+      },
+      "workflows": {}
+    },
+    "local-default": {
+      "label": "本地工具主力",
+      "mode": "local",
+      "defaults": {
+        "previs_3d": { "tool_id": "blender-local", "model": "", "params": {} },
+        "image_gen": { "tool_id": "comfy-local", "model": "minimax-h3", "params": {} },
+        "video_gen": { "tool_id": "comfy-local", "model": "minimax-h3", "params": {} },
+        "media_mux": { "tool_id": "ffmpeg-local", "model": "", "params": {} }
+      },
+      "workflows": {}
+    },
+    "hybrid-studio": {
+      "label": "混合主力（本机 3D + 云端/跨机视频）",
+      "mode": "hybrid",
+      "defaults": {
+        "llm_script": { "tool_id": "openrouter-llm", "model": "google/gemini-2.5-pro", "params": {} },
+        "previs_3d": { "tool_id": "blender-local", "model": "", "params": {} },
+        "image_gen": { "tool_id": "openrouter-img", "model": "openai/gpt-5.4-image-2", "params": {} },
+        "video_gen": { "tool_id": "seedance-ark", "model": "doubao-seedance-2-0-fast-260128", "params": {} },
+        "media_mux": { "tool_id": "ffmpeg-local", "model": "", "params": {} }
+      },
+      "workflows": {
+        "whitemodel-to-video-api": { "tool_id": "seedance-ark", "model": "doubao-seedance-2-0-fast-260128", "params": { "resolution": "480p" } },
+        "h3-film-shot-comfy": { "tool_id": "comfy-local", "model": "minimax-h3", "params": {} }
+      }
+    }
+  }
+}

@@ -95,6 +95,8 @@ __pycache__/
 /platform/nano-mcp/production-pins.json
 /platform/nano-mcp/*.zip
 /platform/nano-mcp/production-bindings.json
+/platform/nano-mcp/studio-config.json
+/platform/nano-mcp/secrets.json
 
 # Keep all project content only in local working directories.
 /project/
