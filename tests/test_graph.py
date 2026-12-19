@@ -1,12 +1,15 @@
 """Run with python tests/test_graph.py. Uses only disposable project directories."""
 import json
 from pathlib import Path
-import sys
+import multiprocessing
+import socket
+import asyncio
+from test_ui import start_server
 import tempfile
 import unittest
 
-from mcp import ClientSession, StdioServerParameters
-from mcp.client.stdio import stdio_client
+from mcp import ClientSession
+from mcp.client.streamable_http import streamable_http_client
 
 
 BASE = Path(__file__).resolve().parents[1]
@@ -172,13 +175,28 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 ),
                 encoding='utf8',
             )
-            params = StdioServerParameters(
-                command=sys.executable,
-                args=['-B', str(BASE / 'mcp' / 'server.py')],
-                cwd=str(base),
-                env={'STUDIO_CONFIG': str(config)},
-            )
-            async with stdio_client(params) as (rd, wr), ClientSession(rd, wr) as session:
+            with socket.socket() as sock:
+                sock.bind(('127.0.0.1', 0))
+                port = sock.getsockname()[1]
+            proc = multiprocessing.get_context('spawn').Process(
+                target=start_server, args=(BASE / 'mcp/server.py', config, port, 0))
+            proc.start()
+            self.addCleanup(proc.join, 10)
+            self.addCleanup(proc.terminate)
+            for _ in range(200):
+                self.assertTrue(proc.is_alive())
+                try:
+                    _, writer = await asyncio.open_connection('127.0.0.1', port)
+                except OSError:
+                    await asyncio.sleep(0.05)
+                    continue
+                writer.close()
+                await writer.wait_closed()
+                break
+            else:
+                self.fail('Test MCP did not listen')
+            url = f'http://127.0.0.1:{port}/mcp'
+            async with streamable_http_client(url) as (rd, wr, _), ClientSession(rd, wr) as session:
                 self.session = session
                 await session.initialize()
                 tools = await session.list_tools()

@@ -32,8 +32,8 @@ def call(name, args, timeout=None):
     if not port:
         raise ValueError('未配置服务管理器 serviceManagerPort')
     port = int(port)
-    self_port = int(os.getenv('MH_MCP_PORT', '14658'))
-    if os.getenv('STUDIO_HTTP_ACTIVE') == '1' and port == self_port:
+    self_port = int(os.getenv('STUDIO_MCP_PORT', '14659'))
+    if port == self_port:
         raise ValueError(f'serviceManagerPort ({port}) 与当前 Studio MCP HTTP 端口冲突，请修改配置')
     effective_timeout = timeout or int(config.get('serviceManagerTimeout', 120))
     conn = HTTPConnection('127.0.0.1', port, timeout=effective_timeout)

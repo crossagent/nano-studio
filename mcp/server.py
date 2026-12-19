@@ -15,7 +15,7 @@ from ui.bundle import workbench_html
 app = FastMCP(
     "Studio",
     host="127.0.0.1",
-    port=int(os.getenv("MH_MCP_PORT", "14658")),
+    port=int(os.getenv("STUDIO_MCP_PORT", "14659")),
     stateless_http=True,
     json_response=True,
 )
@@ -34,7 +34,4 @@ def workbench() -> str:
 register_all(app)
 
 if __name__ == "__main__":
-    use_http = "--http" in sys.argv
-    if use_http:
-        os.environ["STUDIO_HTTP_ACTIVE"] = "1"
-    app.run(transport="streamable-http" if use_http else "stdio")
+    app.run(transport="streamable-http")

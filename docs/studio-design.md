@@ -148,7 +148,7 @@ node --test tests/test_components.mjs
 # 仅测模块边界与工作台组装，不需要本机项目配置
 .venv/Scripts/python.exe -B -m unittest discover -s tests -p test_boundaries.py -v
 
-# 全量测试，含 stdio MCP 工具、资源读取和两条流程
+# 全量测试，含 Streamable HTTP MCP 工具、资源读取和两条流程
 .venv/Scripts/python.exe -B -m unittest discover -s tests -v
 ```
 

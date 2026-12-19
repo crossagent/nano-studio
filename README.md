@@ -28,8 +28,11 @@
 py -3.12 -m venv .venv
 .venv/Scripts/python.exe -m pip install -r requirements.txt
 Copy-Item studio.example.json studio.local.json
-codex mcp add studio -- "$PWD/.venv/Scripts/python.exe" "$PWD/mcp/server.py"
+./Studio.ps1 start
+codex mcp add studio --url http://127.0.0.1:14659/mcp
 ```
+
+Studio 通过 Streamable HTTP 独立运行。Codex 只需注册一次 URL。更新代码后执行 `./Studio.ps1 restart`，用 `./Studio.ps1 status` 查看监听，`./Studio.ps1 stop` 停止。电脑重启后需要再次 start。本机制作服务管理器使用独立的 14658 端口，由 studio.local.json 的 serviceManagerPort 指定。
 
 在 Codex 中调用 `studio` → `studio_workbench_open` 打开项目工作台（留空显示项目列表，或传入项目标识直达）。不要启动已退役的独立网页或旧版 v1/v2 服务。
 

@@ -19,7 +19,7 @@ import time
 
 
 def start_server(server, config, port, host_port):
-    os.environ.update(STUDIO_CONFIG=str(config), MH_MCP_PORT=str(port), MH_HOST_PORT=str(host_port))
+    os.environ.update(STUDIO_CONFIG=str(config), STUDIO_MCP_PORT=str(port), MH_HOST_PORT=str(host_port))
     sys.path.insert(0, str(server.parent))
     sys.argv = [str(server), "--http"]
     runpy.run_path(str(server), run_name="__main__")
