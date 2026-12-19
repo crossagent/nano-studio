@@ -53,10 +53,11 @@ function draw() {
   const right = add(h, 'div', undefined, 'row studio-controls');
   click(right, '刷新', load);
   click(right, '设置', () => { terminalFilter = ''; return managePage('服务'); });
-  if (page === 'references') return referenceGallery();
-  if (page === 'artifacts') return detail ? artifactView(detail) : assets();
-  if (detail) return taskView(detail);
-  return taskGallery();
+  if (page === 'references') return detail ? renderReferenceView(detail) : renderReferenceCollection();
+  if (page === 'artifacts') return detail ? renderArtifactView(detail) : renderArtifactCollection();
+  if (detail?.create) return renderTaskCreateForm();
+  if (detail) return renderEditorView(detail);
+  return renderTaskCollection();
 }
 window.addEventListener('message', (e) => {
   if (e.source !== parent || e.data?.method !== 'ui/notifications/tool-input') return;

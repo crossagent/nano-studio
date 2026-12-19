@@ -74,7 +74,7 @@ function artifactEntries() {
   }
   return rows;
 }
-function assets() {
+function renderArtifactCollection() {
   add(B, 'h1', '产物');
   const entries = artifactEntries();
   if (!entries.length) {
@@ -82,6 +82,7 @@ function assets() {
     return;
   }
   const grid = add(B, 'div', undefined, 'studio-gallery');
+  grid.dataset.collection = 'artifact';
   for (const e of entries) {
     const b = click(grid, '', () => {
       detail = {taskId:e.taskId,kind:e.kind};
@@ -93,7 +94,7 @@ function assets() {
     add(b, 'span', e.files.length + ' 文件', 'badge');
   }
 }
-function artifactView({taskId,kind}) {
+function renderArtifactView({taskId,kind}) {
   click(B, '← 返回产物', () => showPage('artifacts'));
   const entry = artifactEntries().find(e => e.taskId === taskId && e.kind === kind);
   if (!entry) { add(B,'p','此交付结果已不可用。','muted'); return; }
@@ -101,6 +102,7 @@ function artifactView({taskId,kind}) {
   const isGLB = f => /\.glb$/i.test(f.path);
   const files = [...entry.files].sort((a,b)=>Number(isGLB(b))-Number(isGLB(a)));
   const section = add(B,'section',undefined,'artifact-reader detail-panel');
+  section.dataset.view = 'artifact';
   add(section,'h1',title);
   add(section,'p', t ? '已发布 · v' + t.version : '已采用正式成果','muted');
   const chooser = files.length > 1 ? add(section,'select') : null;
@@ -145,7 +147,7 @@ function artifactView({taskId,kind}) {
     } else if (isText || isVideo) {
       click(mount,isVideo ? '播放已发布视频' : '阅读文稿',async()=>{
         const r=await preview();
-        if(r.text !== undefined) add(mount,'pre',r.text,'artifact-text');
+        if(r.text !== undefined) add(mount,'pre',r.text,'view-text');
         if(r.video) {
           const v=add(mount,'video'); v.controls=true; v.playsInline=true; v.src=r.video;
         }

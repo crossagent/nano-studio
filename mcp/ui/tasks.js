@@ -1,4 +1,4 @@
-function taskGallery() {
+function renderTaskCollection() {
   add(B, 'h1', '任务');
   if (db.description) add(B, 'p', db.description, 'muted');
   const filters = add(B, 'div', undefined, 'row gallery-controls');
@@ -8,6 +8,7 @@ function taskGallery() {
   db.checkpoints.forEach(({title}, i) => { add(cp,'option',`${i+1} · ${title}`).value = i + 1; });
   cp.value = taskFilterProject === project ? taskFilter : '';
   const grid = add(B, 'div', undefined, 'studio-gallery');
+  grid.dataset.collection = 'task';
   click(filters, '＋ 新建任务', () => {
     step = Number(cp.value) || 1;
     draft = '';
@@ -33,24 +34,32 @@ function taskGallery() {
 }
 let taskFilter = '', taskFilterProject = '';
 
-function taskView(view) {
-  const t = view.id ? db.tasks.find((row) => row.id === view.id) : null;
+function renderTaskCreateForm() {
   click(B, '← 返回任务', () => showPage('tasks'));
-  if (view.id && !t) { add(B,'p','任务已不在当前项目。','muted'); return; }
-  if (t) step = t.step;
-  const node = db.checkpoints[step - 1];
-  if (!node) { add(B, 'p', '此项目尚无可用关卡。', 'muted'); return; }
   const p = add(B, 'section', undefined, 'detail-panel');
-  if (view.create) {
-    add(p,'h1','新建任务');
-    const cp = add(p,'select');
-    cp.setAttribute('aria-label','新建任务关卡');
-    db.checkpoints.forEach(({title},i)=>{ add(cp,'option',`${i+1} · ${title}`).value=i+1; });
-    cp.value=step;
-    cp.onchange=()=>{step=+cp.value;draw();};
-    add(p,'p',node.goal,'muted');
-    return renderTaskCreate(p,node.scope);
-  }
+  const node = db.checkpoints[step - 1];
+  if (!node) { add(p, 'p', '此项目尚无可用关卡。', 'muted'); return; }
+  add(p, 'h1', '新建任务');
+  const cp = add(p, 'select');
+  cp.setAttribute('aria-label', '新建任务关卡');
+  db.checkpoints.forEach(({ title }, i) => {
+    add(cp, 'option', (i + 1) + ' · ' + title).value = i + 1;
+  });
+  cp.value = step;
+  cp.onchange = () => { step = +cp.value; draw(); };
+  add(p, 'p', node.goal, 'muted');
+  renderTaskCreate(p, node.scope);
+}
+
+function renderEditorView({ id }) {
+  const t = db.tasks.find(row => row.id === id);
+  click(B, '← 返回任务', () => showPage('tasks'));
+  if (!t) { add(B, 'p', '任务已不在当前项目。', 'muted'); return; }
+  step = t.step;
+  const node = db.checkpoints[step - 1];
+  if (!node) { add(B, 'p', '此任务的关卡已不可用。', 'muted'); return; }
+  const p = add(B, 'section', undefined, 'detail-panel');
+  p.dataset.view = 'editor';
 
   add(p, 'small', '关卡 ' + step + ' · ' + node.title, 'accent');
   add(p, 'h1', t.issue || t.id);

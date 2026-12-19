@@ -2,6 +2,30 @@
 
 Studio 把「要交付什么」和「由谁、在哪里执行」分开管理，用稳定的类型 ID 连接可独立维护的流程、编辑器、产物与视图。制作人员在项目里选择关卡，按照强类型产物契约与验收标准判断交付；维护人员在设置里管理可调用的服务，给可编辑类型声明的服务槽绑定执行方式。
 
+## 0. 业务术语：数据类别、呈现模式、卡片与详情分开
+
+| 概念 | 定义与边界 |
+|---|---|
+| **Reference · 参考** | 项目中可独立查阅、可被任务引作输入的参考资料；存在不代表已用于某个任务，更不代表验收或发布。 |
+| **Task · 任务** | 一次实际制作或修改活动，拥有输入、可编辑源、候选交付、验收证据和状态。 |
+| **Artifact · 产物** | 已正式发布的交付结果；读取已发布版本，不显示制作中的最新工作文件。 |
+| **Gallery / List · 画廊 / 列表** | 同一数据集合的两种呈现模式，不是两套数据，也不是详情页。规划默认：Reference、Artifact 用 Gallery，Task 用 List；未来可切换。本次不改模式：目前三类集合仍用原有卡片布局，没有 Gallery/List 切换。 |
+| **Card Preview · 卡片预览** | 进入详情前直接显示在卡片上、源自该实体的实际内容（如缩略图、短文摘录、受支持预览帧）。原则适用于三种实体；没有实际可读内容就不显示预览。标题、文件数、状态和格式图标是元信息，不算预览，更不叫 View。目前卡片只展示元信息，未实现统一的 Card Preview。 |
+| **Reference View · 参考查看** | 从参考条目打开的独立只读详情，读取 Reference 自身内容与元信息；不读取任务源，不提供任务编辑、验收或产物发布。 |
+| **Editor View · 任务编辑** | 打开选定 Task 后进入的详情；展示该任务的可编辑源、工具、候选与证据，并按服务器许可提供制作与验收操作。不是单个文件的编辑器组件，创建任务也不是一个已存在任务的 Editor View。 |
+| **Artifact View · 产物查看** | 打开已发布产物后的独立只读详情，读取发布时冻结的数据。可以查看或下载支持的文件，不跳到 Editor View，也不开放修改和审核操作。 |
+
+工作台入口仍为同级「参考｜任务｜产物」，初次进入项目选中任务。各详情可复用图像、文稿或模型展示组件；复用展示技术不改变数据归属和权限。
+
+### 命名映射与接口边界
+
+- 集合：`renderReferenceCollection`、`renderTaskCollection`、`renderArtifactCollection`。使用 Collection 而不是把 Gallery 写成数据类型。
+- 详情：`renderReferenceView`、`renderEditorView`、`renderArtifactView`。只给实际详情入口用 View 名称；创建任务的表单不是 Editor View。
+- 卡片：`gallery-card` 是当前 UI 布局样式，不承诺该卡片含 Card Preview。不设置虚假的 `cardPreview` 字段。
+- 展示绑定 `editorView` / `artifactView` 是现有项目查询中的**组件 ID**，不是详情路由。路径、键及类型 ID 不因术语调整而改名。
+- `studio_reference_preview` 和 `studio_artifact_preview` 返回受权限限制的媒体数据，不打开 View，未来也可由 Card Preview 复用；沿用已有名称与参数。`studio_workbench_open` 仍打开工作台资源，不代表某一种详情。
+
+
 ## 一张图看懂两个方向
 
 ```mermaid
@@ -12,14 +36,14 @@ flowchart LR
   L --> C[Checkpoint 关卡 · 零 UI 字段]
   C -->|引用 ID| ET
   C -->|引用 ID| AT
-  ET -.->|UI 按 ID 选择| EV[EditorView 白名单组件]
+  ET -.->|UI 按 ID 选择| EV[可编辑源白名单组件]
   ET -->|声明| SL[serviceSlots 服务槽]
   SL -->|按绑定选择| S[Service 制作服务]
   S -->|运行于| T[Terminal 终端]
   S -->|按需引用| K[Credential 凭证]
   K -->|属于| T
   AT -->|定义形状与校验| SH[single / pair / set]
-  AT -.->|UI 按 ID 选择| AV[ArtifactView 白名单组件]
+  AT -.->|UI 按 ID 选择| AV[交付物白名单组件]
   C -->|发起| J[Task 任务]
   J --> W[工作源与候选产物]
   W --> R{人工验收}
@@ -63,7 +87,7 @@ flowchart LR
 | Pipeline · 流程 | 定义可复用的制作顺序、依赖和可选环节 | [pipelines](../pipelines) 下的 JSON 文件，使用稳定的流程 ID |
 | Checkpoint · 关卡 | 在一类错误还容易定位和返工时独立验收，明确下游可以依赖什么（零 UI 字段） | 流程内唯一的节点 ID，通过 `editable` 与 `exports` 引用强类型 ID |
 | Task · 任务 | 记录为完成该关而进行的一次具体工作 | 项目内的任务 ID、上游版本、工作源、候选和状态 |
-| Asset · 资产 | 可供制作或下游引用的具体文件及其版本 | 交付清单记录强类型 ID、来源和内容标识，共享内容可复用 |
+| Artifact · 产物 | 可供下游引用的已发布交付结果及其版本 | 交付清单记录强类型 ID、来源和内容标识，共享内容可复用 |
 | Evidence · 验收证据 | 说明产物在何种条件下通过了哪些检查 | 截图、对照图、录屏、测量报告等 |
 
 **目录负责发现，项目声明负责选择流程。** 在独立 Studio 中，扫描配置根目录即可发现项目，无需另建项目登记表。项目目录中的 `project.json` 用 `pipeline` 选择流程，`enabled` 启用可选节点。声明不完整时应显示修复提示。目录中已有文件不代表履行过验收和发布手续。
@@ -95,7 +119,7 @@ flowchart LR
 
 ### 绑定的粒度
 
-服务槽由 `editableTypes` 声明，在具体关卡展开为 `<pipeline>/<checkpoint_id>/<slot_id>`。在 **工作台 → 编辑 → 可编辑源与 Editor 视图** 中，可为每个服务槽选择已注册的服务或解绑。同一流程的项目共享该绑定，项目文件和任务记录始终按项目隔离。
+服务槽由 `editableTypes` 声明，在具体关卡展开为 `<pipeline>/<checkpoint_id>/<slot_id>`。在 **任务 → 打开任务 → Editor View 的可编辑源与工具** 中，可为每个服务槽选择已注册的服务或解绑。同一流程的项目共享该绑定，项目文件和任务记录始终按项目隔离。
 
 **已定义、已绑定、已接入、当前在线分别判断。** 保存服务定义不会安装执行器。连通性检查成功只说明检查操作可用。派发前应验证服务启用状态、操作兼容性、输入 Schema 和目标会话。停用、解绑或离线时保留人工路径，不应静默切换到其他终端。
 
@@ -110,7 +134,7 @@ flowchart LR
 
 | 项目内路径 | 作用 |
 |---|---|
-| `Source/` | 历史可编辑工程，可按项目声明关联到关卡 |
+| `Source/` | 共享原生工程文件；只有任务明确登记的成员才属于该任务的可编辑源 |
 | `Pipeline/<任务ID>/Inputs/` | 从上游已发布版本取回的工作副本 |
 | `Pipeline/<任务ID>/Source/` | 当前任务可编辑文件 |
 | `Pipeline/<任务ID>/Output/<artifact_type_id>/` | 按强类型 ID 分目录存放的候选交付文件 |
@@ -124,8 +148,8 @@ flowchart LR
 | 关卡 | 可编辑源类型 (`editable`) | 交付产物类型 (`exports`) | 形状与视图 |
 |---|---|---|---|
 | ① 双版三视图 (`mh1`) | `image_source` | `turnaround_pair` | `pair` → `image_pair_compare` |
-| ② 无毛发 3D 头模 (`mh2`) | `blender_scene`, `texture_source` | `mesh_bundle` | `set` → `file_bundle_preview` |
-| ③ Blender 尺寸与对位 (`mh3`) | `blender_scene` | `mesh_bundle` | `set` → `file_bundle_preview` |
+| ② 无毛发 3D 头模 (`mh2`) | `blender_scene`, `texture_source` | `mesh_bundle` | `set` → `static_glb` |
+| ③ Blender 尺寸与对位 (`mh3`) | `blender_scene` | `mesh_bundle` | `set` → `static_glb` |
 | ④ UE 中立脸贴合 (`mh4`) | `ue_project` | `ue_asset_bundle` | `set` → `file_bundle_preview` |
 | ⑤ 面部绑定与表情校正 (`mh5`) | `ue_project` | `ue_asset_bundle` | `set` → `file_bundle_preview` |
 | ⑥ 皮肤、妆容与毛发 (`mh6`) | `ue_project`, `texture_source`, `groom_source` | `look_pair`, `groom_bundle` | `pair` → `image_pair_compare`, `set` → `file_bundle_preview` |
@@ -157,7 +181,7 @@ node --test tests/test_components.mjs
 
 ### 项目参考资料、输入快照与任务源
 
-项目工作台仅根据 Task 状态展示进度。查阅分为「参考」「产物」：登记参考不代表已使用、验收或发布。Editor 只显示当前 Task 归属的源文件。未迁移的 project.json.sources 被忽略，不充当 Reference、进度或可编辑源。Nano 既有带凭据的已发布媒体采纳路径不属于本机制。
+项目工作台仅根据 Task 状态展示进度。「参考」与「产物」是项目下两个相互独立的类别：登记参考不代表已使用、验收或发布。Editor View 只显示当前 Task 归属的源文件。未迁移的 project.json.sources 被忽略，不充当 Reference、进度或可编辑源。Nano 既有带凭据的已发布媒体采纳路径不属于本机制。
 
 项目操作员先在 References/ 内放置资料，在 References/index.json 明确登记：
 

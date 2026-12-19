@@ -1,28 +1,66 @@
-function referenceGallery() {
-  const section=add(B,'section');
-  add(section,'h2','项目参考资料');
-  const refs=db.references || [];
-  if (db.reference_error) add(section,"p","参考目录无法读取："+db.reference_error,"muted");
-  else if (!refs.length) add(section,'p','尚未登记参考资料。参考与任务交付分开管理。','muted');
-  const gallery=add(section,'div',undefined,'studio-gallery');
-  for (const r of refs) {
-    const card=add(gallery,'article');
-    add(card,'strong',r.title); add(card,'small',[r.category,r.extension,r.id].filter(Boolean).join(' · '));
-    if (r.description) add(card,'p',r.description);
-    if (r.origin) add(card,'p','来源：'+r.origin);
-    add(card,'code',r.path);
-    const uses=db.tasks.filter(t=>(t.reference_inputs||[]).some(input=>input.id===r.id));
-    add(card,'small',uses.length ? '引用任务：'+uses.map(t=>t.id).join('、') : '暂无任务引用');
-    const preview=add(card,'div');
-    if (r.available === false) { add(card,'p','文件不可用，请核对项目内登记位置。','muted'); continue; }
-    click(card,'预览参考',async()=>{
-      const result=await tool('studio_reference_preview',{project,reference_id:r.id});
-      preview.replaceChildren();
-      if(result.image) { const image=add(preview,'img'); image.alt=r.title; image.src=result.image; image.style.maxWidth='100%'; }
-      else add(preview,'pre',result.text ?? result.info ?? '暂无预览');
+function renderReferenceCollection() {
+  const section = add(B, 'section');
+  section.dataset.collection = 'reference';
+  add(section, 'h2', '项目参考资料');
+  const refs = db.references || [];
+  if (db.reference_error) add(section, 'p', '参考目录无法读取：' + db.reference_error, 'muted');
+  else if (!refs.length)
+    add(section, 'p', '尚未登记参考资料。参考与任务交付分开管理。', 'muted');
+  const gallery = add(section, 'div', undefined, 'studio-gallery');
+  for (const reference of refs) {
+    const card = add(gallery, 'article');
+    add(card, 'strong', reference.title);
+    renderReferenceMetadata(card, reference);
+    click(card, '打开参考', () => {
+      detail = { id: reference.id };
+      draw();
     });
   }
 }
+
+function renderReferenceMetadata(container, reference) {
+  add(container, 'small', [reference.category, reference.extension, reference.id].filter(Boolean).join(' · '));
+  if (reference.description) add(container, 'p', reference.description);
+  if (reference.origin) add(container, 'p', '来源：' + reference.origin);
+  add(container, 'code', reference.path);
+  const uses = db.tasks.filter(t => (t.reference_inputs || []).some(input => input.id === reference.id));
+  add(container, 'small', uses.length ? '引用任务：' + uses.map(t => t.id).join('、') : '暂无任务引用');
+  if (reference.available === false)
+    add(container, 'p', '文件不可用，请核对项目内登记位置。', 'muted');
+}
+
+function renderReferenceView({ id }) {
+  click(B, '← 返回参考', () => showPage('references'));
+  const section = add(B, 'section', undefined, 'detail-panel');
+  section.dataset.view = 'reference';
+  const reference = (db.references || []).find(r => r.id === id);
+  if (!reference) {
+    add(section, 'p', db.reference_error || '参考资料已不在当前项目。', 'muted');
+    return;
+  }
+  add(section, 'h1', reference.title);
+  if (reference.available !== false) {
+    const content = add(section, 'div');
+    const status = add(content, 'p', '正在读取参考资料…', 'muted');
+    const selectedProject = project;
+    tool('studio_reference_preview', { project: selectedProject, reference_id: id })
+      .then(result => {
+        if (!content.isConnected) return;
+        status.remove();
+        if (result.image) {
+          const image = add(content, 'img');
+          image.alt = reference.title;
+          image.src = result.image;
+        } else if (result.text !== undefined) add(content, 'pre', result.text, 'view-text');
+        else add(content, 'p', result.info || '此文件暂不可在线查看。', 'muted');
+      })
+      .catch(error => {
+        if (content.isConnected) status.textContent = '参考资料无法读取：' + error.message;
+      });
+  }
+  renderReferenceMetadata(section, reference);
+}
+
 function referenceChoices(container) {
   const inputs=[];
   if ((db.references||[]).length) {

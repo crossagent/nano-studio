@@ -1,4 +1,6 @@
-# 修改一个 Editor 或 View
+# 维护详情中的展示组件
+
+[业务术语](../../docs/studio-design.md#0-业务术语数据类别呈现模式卡片与详情分开)区分 Card Preview、Reference View、Editor View 与 Artifact View。这里的组件目录不是详情路由。
 
 维护现有组件时，在 `editors/<组件 ID>/` 或 `views/<组件 ID>/` 中修改 `render.js`。样式可放在同目录的 `style.css`，用组件自己的类名限制作用范围。双图示例见 [render.js](views/image_pair_compare/render.js) 和 [style.css](views/image_pair_compare/style.css)。
 
@@ -6,7 +8,7 @@
 
 每个组件定义同步函数 `render(container, data, helpers)`。在 container 下创建 DOM，对预览等异步操作使用 click 回调。组件在独立函数作用域内运行。不要读取项目全局变量、调用 MCP 或根据审核状态推断权限。
 
-| 参数 | View | Editor |
+| 参数 | 交付展示组件 | 可编辑源组件 |
 |---|---|---|
 | data | typeId、label、shape、files、props | typeId、label、taskId、sources、props |
 | helpers | add、click、file、preview | add、click、shell |
@@ -17,7 +19,7 @@
 - `file(parent, item)` 展示一个交付文件。`await preview(item)` 请求当前任务已冻结的图像或文稿，结果包含 image 或 text；已发布的 GLB 可返回 model。
 - `shell(tags)` 绘制标准编辑器外框、当前类型匹配的源文件、空状态和服务槽。组件只提供额外标签。
 
-## 新建一个视图
+## 新建一个展示组件
 
 创建 `views/compact_list/render.js`，示例如下。
 
@@ -43,7 +45,7 @@ node --test --test-name-pattern=image_pair_compare tests/test_components.mjs
 
 ## 工作台导航与交付阅读器
 
-项目只有「参考｜任务｜产物」三项，默认直接列出任务，关卡是筛选项。任务卡打开同一任务的详情及现有 Editor；正式发布产物卡打开只读阅读器，不跳到任务编辑。可按文件切换，图片支持缩放、适应与全屏。
+项目只有「参考｜任务｜产物」三项，默认打开任务集合，关卡只做筛选。集合与详情的入口分别用 render…Collection 和 render…View 命名。参考在 Reference View 只读查看；任务在 Editor View 打开；发布产物在 Artifact View 查看，不跳转编辑。当前卡片展示元信息，不等于 Card Preview；Gallery/List 模式切换不在本次实现。
 
 静态 GLB 阅读器仅读取已发布 Output 的原冻结快照，无 CDN 或外部资源请求。它只检查静态内嵌三角几何、节点变换、固定中性光照；不渲染贴图、动画、骨骼或压缩扩展。在线上限 8 MiB、15 万三角面；不能预览的仍可查阅交付元数据。在现有发布/导出流程中查询原文件，不通过网页编辑。
 
