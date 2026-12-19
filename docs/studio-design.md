@@ -9,8 +9,8 @@ Studio 把「要交付什么」和「由谁、在哪里执行」分开管理，�
 | **Reference · 参考** | 项目中可独立查阅、可被任务引作输入的参考资料；存在不代表已用于某个任务，更不代表验收或发布。 |
 | **Task · 任务** | 一次实际制作或修改活动，拥有输入、可编辑源、候选交付、验收证据和状态。 |
 | **Artifact · 产物** | 已正式发布的交付结果；读取已发布版本，不显示制作中的最新工作文件。 |
-| **Gallery / List · 画廊 / 列表** | 同一数据集合的两种呈现模式，不是两套数据，也不是详情页。规划默认：Reference、Artifact 用 Gallery，Task 用 List；未来可切换。本次不改模式：目前三类集合仍用原有卡片布局，没有 Gallery/List 切换。 |
-| **Card Preview · 卡片预览** | 进入详情前直接显示在卡片上、源自该实体的实际内容（如缩略图、短文摘录、受支持预览帧）。原则适用于三种实体；没有实际可读内容就不显示预览。标题、文件数、状态和格式图标是元信息，不算预览，更不叫 View。目前卡片只展示元信息，未实现统一的 Card Preview。 |
+| **Gallery / List · 画廊 / 列表** | 同一数据集合的两种呈现模式，不是两套数据，也不是详情页。默认 Reference、Artifact 使用 Gallery，Task 使用 List。三个集合可以独立切换，保持同一组条目、顺序、过滤条件及详情入口；宿主支持时记忆偏好。 |
+| **Card Preview · 卡片预览** | 进入详情前直接显示在卡片上、源自该实体的实际内容（如缩略图、短文摘录、受支持预览帧）。原则适用于三种实体；没有实际可读内容就不显示预览。标题、文件数、状态和格式图标是元信息，不算预览，更不叫 View。画廊只对视口内需要预览的卡片懒加载；列表不请求预览。 |
 | **Reference View · 参考查看** | 从参考条目打开的独立只读详情，读取 Reference 自身内容与元信息；不读取任务源，不提供任务编辑、验收或产物发布。 |
 | **Editor View · 任务编辑** | 打开选定 Task 后进入的详情；展示该任务的可编辑源、工具、候选与证据，并按服务器许可提供制作与验收操作。不是单个文件的编辑器组件，创建任务也不是一个已存在任务的 Editor View。 |
 | **Artifact View · 产物查看** | 打开已发布产物后的独立只读详情，读取发布时冻结的数据。可以查看或下载支持的文件，不跳到 Editor View，也不开放修改和审核操作。 |
@@ -21,9 +21,9 @@ Studio 把「要交付什么」和「由谁、在哪里执行」分开管理，�
 
 - 集合：`renderReferenceCollection`、`renderTaskCollection`、`renderArtifactCollection`。使用 Collection 而不是把 Gallery 写成数据类型。
 - 详情：`renderReferenceView`、`renderEditorView`、`renderArtifactView`。只给实际详情入口用 View 名称；创建任务的表单不是 Editor View。
-- 卡片：`gallery-card` 是当前 UI 布局样式，不承诺该卡片含 Card Preview。不设置虚假的 `cardPreview` 字段。
+- 卡片：`gallery-card` 是卡片样式，不承诺该卡片含 Card Preview；只在实际返回图像内容后展示。
 - 展示绑定 `editorView` / `artifactView` 是现有项目查询中的**组件 ID**，不是详情路由。路径、键及类型 ID 不因术语调整而改名。
-- `studio_reference_preview` 和 `studio_artifact_preview` 返回受权限限制的媒体数据，不打开 View，未来也可由 Card Preview 复用；沿用已有名称与参数。`studio_workbench_open` 仍打开工作台资源，不代表某一种详情。
+- `studio_reference_preview` 和 `studio_artifact_preview` 返回受权限限制的媒体数据，不打开 View，未来也可由 Card Preview 复用；沿用已有名称与参数。`studio_workbench_open` 仍打开工作台资源，不代表某一种详情。`studio_card_preview` 是只读 App 工具，按项目和实体 ID 取得派生的缩略内容；详情保留原接口。
 
 
 ## 一张图看懂两个方向

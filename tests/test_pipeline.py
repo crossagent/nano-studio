@@ -163,6 +163,47 @@ class PipelineTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             preview("乙", task, key)
 
+    def test_card_thumbnail_authorization_and_small_actual_geometry(self):
+        from core.card_previews import preview
+        # Small real non-indexed triangle. No installed media tool is needed.
+        mesh = struct.pack("<9f", -.7, -.6, 0, .8, -.6, 0, 0, .85, .2)
+        scene = {
+            "asset": {"version": "2.0"}, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}],
+            "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+            "buffers": [{"byteLength": len(mesh)}],
+            "bufferViews": [{"buffer": 0, "byteLength": len(mesh)}],
+            "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"}],
+        }
+        raw = json.dumps(scene).encode("utf-8")
+        raw += b" " * ((-len(raw)) % 4)
+        glb = struct.pack("<4sIII4s", b"glTF", 2, 28 + len(raw) + len(mesh), len(raw), b"JSON")
+        glb += raw + struct.pack("<I4s", len(mesh), b"BIN\0") + mesh
+
+        upstream, _ = self.candidate()
+        for action in ("submit", "approve", "publish"):
+            p.change("甲", 1, action, task_id=upstream)
+        task, folder = self.candidate(2)
+        p.change("甲", 2, "prepare", task_id=task)
+        item = folder / "Output" / "mesh_bundle" / "geometry.glb"
+        item.write_bytes(glb)
+        draft = preview("甲", "task", task)
+        self.assertEqual(draft["label"], "候选 · 模型线框")
+        img = base64.b64decode(draft["image"].split(",", 1)[1])
+        self.assertLessEqual(len(img), 24 * 1024)
+        self.assertEqual(struct.unpack_from(">II", img, 16), (240,135))
+        self.assertEqual(preview("甲", "artifact", task, "mesh_bundle"), {})
+        self.assertEqual(preview("乙", "task", task), {})
+        self.assertEqual(preview("甲", "task", "../geometry.glb"), {})
+        for action in ("submit", "approve"):
+            p.change("甲", 2, action, task_id=task)
+        self.assertEqual(preview("甲", "artifact", task, "mesh_bundle"), {})
+        p.change("甲", 2, "publish", task_id=task)
+        item.write_bytes(b"mutable workfile no longer a model")
+        released = preview("甲", "artifact", task, "mesh_bundle")
+        self.assertEqual(released["label"], "已发布 · 模型线框")
+        self.assertEqual(released["image"], draft["image"])
+        self.assertEqual(preview("甲", "artifact", task, "image_single"), {})
+
     def test_scope(self):
         self.assertEqual(len(p.view("甲")["checkpoints"]), 8)
         self.assertEqual(len(p.view("乙")["checkpoints"]), 9)

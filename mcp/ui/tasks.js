@@ -7,8 +7,8 @@ function renderTaskCollection() {
   add(cp,'option','全部关卡').value = '';
   db.checkpoints.forEach(({title}, i) => { add(cp,'option',`${i+1} · ${title}`).value = i + 1; });
   cp.value = taskFilterProject === project ? taskFilter : '';
-  const grid = add(B, 'div', undefined, 'studio-gallery');
-  grid.dataset.collection = 'task';
+  const mode = renderCollectionMode(filters,'task');
+  const grid = collectionBody(B,'task',mode);
   click(filters, '＋ 新建任务', () => {
     step = Number(cp.value) || 1;
     draft = '';
@@ -18,11 +18,17 @@ function renderTaskCollection() {
   function render() {
     taskFilterProject = project;
     taskFilter = cp.value;
+    for (const slot of grid.querySelectorAll?.('.card-preview') || []) removeCardPreview(slot);
     grid.replaceChildren();
     const rows = db.tasks.filter((t) => !cp.value || String(t.step) === cp.value);
     if (!rows.length) add(grid, 'p', '当前范围没有任务。', 'muted');
     for (const t of rows) {
       const b = click(grid, '', () => { detail = {id:t.id}; draw(); }, false, 'gallery-card');
+      const paths = t.published
+        ? (t.files || []).filter(f=>f.path.startsWith('Output/')).map(f=>f.path)
+        : [...(t.working_files?.Output || []),...(t.working_files?.Evidence || []),...(t.source || [])];
+      if (mode === 'gallery' && paths.some(previewablePath))
+        queueCardPreview(b,{category:'task',id:t.id});
       add(b, 'small', t.step + ' · ' + (db.checkpoints[t.step - 1]?.title || ''));
       add(b, 'strong', t.issue || t.id);
       add(b, 'span', t.state, 'badge');

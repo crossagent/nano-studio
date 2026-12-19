@@ -1,4 +1,24 @@
+let slotRegistryRequest;
 function renderServiceSlotRow(container, slotKey, slotTitle) {
+  if (registry) return renderBoundServiceSlot(container, slotKey, slotTitle);
+  const mount = add(container, 'div');
+  add(mount, 'p', '正在读取服务槽配置…', 'muted');
+  if (!slotRegistryRequest)
+    slotRegistryRequest = tool('studio_service_list', {}, { timeoutMs: 8000 })
+      .finally(() => { slotRegistryRequest = null; });
+  slotRegistryRequest.then(result => {
+    if (!mount.isConnected) return;
+    if (!registry) registry = result;
+    mount.replaceChildren();
+    renderBoundServiceSlot(mount, slotKey, slotTitle);
+  }).catch(() => {
+    if (mount.isConnected) {
+      mount.replaceChildren();
+      add(mount, 'p', '服务槽配置暂不可用，可继续人工制作或刷新重试。', 'muted');
+    }
+  });
+}
+function renderBoundServiceSlot(container, slotKey, slotTitle) {
   const row = add(container, 'article');
   const key = registry?.bindings?.[slotKey];
   const unit = key ? registry?.services?.[key] : null;
@@ -53,6 +73,7 @@ async function managePage(page, action = 'list', key = '', data = {}) {
   showServices(page);
 }
 function showServices(page) {
+  resetCardPreviewQueue();
   B.replaceChildren();
   const h = add(B, 'header');
   click(h, '← 返回' + (project ? '工作台' : '项目列表'), load);

@@ -229,3 +229,20 @@ body[aria-busy='true'] main {
 
 
 .artifact-download:not(:empty) { margin:10px 0; }
+
+.collection-mode-controls { margin: 8px 0; }
+.studio-list { display:grid; gap:6px; }
+.studio-list .gallery-card { min-height:0; padding:8px 12px; flex-direction:row; align-items:center; flex-wrap:wrap; gap:8px; }
+.studio-list article { margin:0; padding:8px 12px; }
+.card-preview {
+  display:block; width:100%; aspect-ratio:16/9; position:relative; overflow:hidden;
+  background:#0d1520; border-radius:6px; margin-bottom:4px;
+}
+.card-preview img {
+  position:absolute; inset:0; width:100%; height:100%; max-height:none;
+  object-fit:contain; display:block; margin:0;
+}
+.card-preview small {
+  position:absolute; bottom:3px; left:4px; padding:2px 4px; border-radius:3px;
+  color:#e7edf7; background:#0d1520d9; letter-spacing:0;
+}

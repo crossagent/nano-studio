@@ -77,17 +77,19 @@ function artifactEntries() {
 function renderArtifactCollection() {
   add(B, 'h1', '产物');
   const entries = artifactEntries();
+  const mode = renderCollectionMode(B,'artifact');
   if (!entries.length) {
     add(B, 'p', '暂无已发布版本。任务候选件不会出现在这里。', 'muted');
     return;
   }
-  const grid = add(B, 'div', undefined, 'studio-gallery');
-  grid.dataset.collection = 'artifact';
+  const grid = collectionBody(B,'artifact',mode);
   for (const e of entries) {
     const b = click(grid, '', () => {
       detail = {taskId:e.taskId,kind:e.kind};
       draw();
     }, false, 'gallery-card');
+    if (mode === 'gallery' && e.files.some(f=>previewablePath(f.path)))
+      queueCardPreview(b,{category:'artifact',id:e.taskId,artifact_kind:e.kind});
     add(b, 'small', e.t ? '关卡 ' + e.t.step + ' · v' + e.t.version : '已采用正式成果');
     add(b, 'strong', e.title);
     if (e.t?.issue) add(b,'small',e.t.issue);

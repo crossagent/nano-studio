@@ -11,6 +11,7 @@ SHELL = (
     "services",
     "home",
     "assets",
+    "collections",
     "references",
     "tasks",
     "components/editable",

@@ -45,8 +45,14 @@ node --test --test-name-pattern=image_pair_compare tests/test_components.mjs
 
 ## 工作台导航与交付阅读器
 
-项目只有「参考｜任务｜产物」三项，默认打开任务集合，关卡只做筛选。集合与详情的入口分别用 render…Collection 和 render…View 命名。参考在 Reference View 只读查看；任务在 Editor View 打开；发布产物在 Artifact View 查看，不跳转编辑。当前卡片展示元信息，不等于 Card Preview；Gallery/List 模式切换不在本次实现。
+项目只有「参考｜任务｜产物」三项，默认打开任务集合，关卡只做筛选。集合与详情的入口分别用 render…Collection 和 render…View 命名。参考在 Reference View 只读查看；任务在 Editor View 打开；发布产物在 Artifact View 查看，不跳转编辑。卡片默认只渲染元信息；真正的 Card Preview 仅在 Gallery 且预览可用时按需加载。参考和产物默认画廊，任务默认列表，各自保存模式。
 
 静态 GLB 阅读器仅读取已发布 Output 的原冻结快照，无 CDN 或外部资源请求。它只检查静态内嵌三角几何、节点变换、固定中性光照；不渲染贴图、动画、骨骼或压缩扩展。在线上限 8 MiB、15 万三角面；不能预览的仍可查阅交付元数据。在现有发布/导出流程中查询原文件，不通过网页编辑。
 
 支持文件下载的 MCP 宿主通过协商的 `ui/download-file` 接收 PNG/JPEG/WebP 与 GLB 的原始冻结字节。不支持该能力的宿主明确提示使用现有本机导出；工作台不会改写宿主沙箱或尝试降级绕过限制。
+
+### Card Preview 性能与部署
+
+- 仅可视卡片在集合首屏渲染后隐式调用只读 `studio_card_preview`，无需等待预览进入详情；画廊为候选缩略图预留固定比例的区域，真实图像到达不会推移卡片按钮。List、非可见条目和无候选的条目不发送请求；前端最多 2 个预览同时在途、每次工作台快照最多缓存 96 个缩略图。
+- 服务端另外限制 2 个同时生成任务并让媒体工作在线程内执行，不占住 MCP 请求主循环。图片和视频派生小型 WebP；已支持的静态 GLB 在服务端生成真实三角网格的简化线框 PNG。每张二进制不超过 24 KiB、最长边 240 px，同时设置输入上限与视频解码时限；不把原图、原模型或整段原视频传给卡片。模型缩略图是几何预览，不代表材质和灯光。
+- 操作员可在现有未提交的 `studio.local.json` 中设置 `cardPreviewFfmpeg` 为可信本机 FFmpeg 绝对路径，重启后仍生效；可用 `STUDIO_PREVIEW_FFMPEG` 覆盖，未配置则查找运行 MCP 的 PATH。缺少可用解码器、格式不支持、对象过大或损坏时不假造预览。工作台保留只读详情；不会改源文件、创建发布记录或引入网络解码依赖。

@@ -1,14 +1,16 @@
 function renderReferenceCollection() {
   const section = add(B, 'section');
-  section.dataset.collection = 'reference';
   add(section, 'h2', '项目参考资料');
   const refs = db.references || [];
   if (db.reference_error) add(section, 'p', '参考目录无法读取：' + db.reference_error, 'muted');
   else if (!refs.length)
     add(section, 'p', '尚未登记参考资料。参考与任务交付分开管理。', 'muted');
-  const gallery = add(section, 'div', undefined, 'studio-gallery');
+  const mode = renderCollectionMode(section, 'reference');
+  const gallery = collectionBody(section, 'reference', mode);
   for (const reference of refs) {
     const card = add(gallery, 'article');
+    if (mode === 'gallery' && reference.available !== false && previewablePath(reference.path))
+      queueCardPreview(card,{ category:'reference', id:reference.id });
     add(card, 'strong', reference.title);
     renderReferenceMetadata(card, reference);
     click(card, '打开参考', () => {

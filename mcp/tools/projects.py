@@ -1,10 +1,13 @@
 """Project & workbench MCP tools."""
 
-from core import projects, references
+import asyncio
+from typing import Literal
+
+from core import card_previews, projects, references
 from core.project import root
 from ui.bindings import present
 
-from tools import RO, RW, VISIBILITY_BOTH, VISIBILITY_OPEN
+from tools import RO, RW, VISIBILITY_APP, VISIBILITY_BOTH, VISIBILITY_OPEN
 
 
 def register(app):
@@ -29,6 +32,13 @@ def register(app):
     def studio_reference_preview(project: str, reference_id: str) -> dict:
         """按项目内登记的参考 ID 预览，不接受任意文件路径。"""
         return references.preview(root(project), reference_id)
+
+    @app.tool(meta=VISIBILITY_APP, annotations=RO, structured_output=False)
+    async def studio_card_preview(
+        project: str, category: Literal["reference", "task", "artifact"], id: str, artifact_kind: str = ""
+    ) -> dict:
+        """仅按项目与实体 ID 获取小型真实卡片预览，不返回原图、模型或完整视频。"""
+        return await asyncio.to_thread(card_previews.preview, project, category, id, artifact_kind)
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RW, structured_output=False)
     def studio_project_init(

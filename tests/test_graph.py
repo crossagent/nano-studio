@@ -19,6 +19,7 @@ EXPECTED_TOOLS = {
     'studio_workbench_open',
     'studio_project_list',
     'studio_reference_preview',
+    'studio_card_preview',
     'studio_task_link_native_source',
     'studio_project_get',
     'studio_project_init',

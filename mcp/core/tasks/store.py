@@ -10,23 +10,36 @@ from core.files import jread, safe
 LOCK = threading.RLock()
 
 
-def tasks(p, spec, nodes):
-    rows = []
-    for f in sorted(
-        safe(p / "Pipeline").glob("T-*/task.json"), key=lambda f: f.stat().st_ctime_ns, reverse=True
+TASK_ID = re.compile(r"T-[a-f0-9]{16}")
+
+
+def _read_task(file, spec, nodes):
+    task = jread(file)
+    step = task["step"] - 1
+    if (
+        not TASK_ID.fullmatch(task["id"])
+        or task["id"] != file.parent.name
+        or not 0 <= step < len(nodes)
+        or task["pipeline"] != spec["id"]
+        or task["checkpoint"] != nodes[step]["id"]
     ):
-        t = jread(f)
-        i = t["step"] - 1
-        if (
-            not re.fullmatch(r"T-[a-f0-9]{16}", t["id"])
-            or t["id"] != f.parent.name
-            or not 0 <= i < len(nodes)
-            or t["pipeline"] != spec["id"]
-            or t["checkpoint"] != nodes[i]["id"]
-        ):
-            raise ValueError("流程与历史任务不匹配，请检查目录和节点")
-        rows.append(t)
-    return rows
+        raise ValueError("流程与历史任务不匹配，请检查目录和节点")
+    return task
+
+
+def tasks(p, spec, nodes):
+    files = sorted(
+        safe(p / "Pipeline").glob("T-*/task.json"), key=lambda f: f.stat().st_ctime_ns, reverse=True
+    )
+    return [_read_task(f, spec, nodes) for f in files]
+
+
+def find_task(p, spec, nodes, task_id):
+    """Read and validate one known task with the same contract as the catalogue."""
+    if not TASK_ID.fullmatch(task_id):
+        return None
+    f = safe(p / "Pipeline" / task_id / "task.json")
+    return _read_task(f, spec, nodes) if f.is_file() else None
 
 
 @contextmanager

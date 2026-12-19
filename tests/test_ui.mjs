@@ -1,6 +1,7 @@
 import {createServer, request} from "node:http";
 import {createRequire} from "node:module";
 import {join} from "node:path";
+import {execFileSync} from "node:child_process";
 import {mkdir, readFile, readdir, writeFile} from "node:fs/promises";
 import assert from "node:assert/strict";
 
@@ -33,6 +34,8 @@ hostServer.unref();
 const browser = await chromium.launch({executablePath: process.env.CHROME_PATH});
 const page = await browser.newPage({viewport: {width: 1390, height: 940}});
 const errors = [];
+const thumbnailRequests = [];
+let slowThumbnails = 0, activePreviews = 0, maxPreviews = 0;
 page.on("console", m => {if(m.type()==="error") errors.push(m.text())});
 page.on("requestfailed", req => errors.push(req.url() + " " + req.failure()?.errorText));
 page.on("pageerror", e => errors.push(e.message));
@@ -42,7 +45,19 @@ page.setDefaultTimeout(8000);
 // Permit traffic only to the isolated localhost services.
 await page.route("**/*", async route => {
     const url = new URL(route.request().url());
-    if (url.origin === hostUrl) return route.continue();
+    if (url.origin === hostUrl) {
+        let rpc;
+        try { rpc = route.request().postDataJSON(); } catch {}
+        if (rpc?.method === "tools/call" && rpc.params?.name === "studio_card_preview") {
+            thumbnailRequests.push(rpc.params.arguments);
+            ++activePreviews;
+            maxPreviews = Math.max(maxPreviews, activePreviews);
+            if (slowThumbnails) await new Promise(resolve=>setTimeout(resolve,slowThumbnails));
+            try { return await route.fulfill({response:await route.fetch()}); }
+            finally {--activePreviews;}
+        }
+        return route.continue();
+    }
     if (url.hostname === "localhost" && url.pathname === "/sandbox.html") {
         return route.fulfill({path: join(host, "sandbox.html"), headers: {
             "Content-Security-Policy": "default-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: data:; img-src 'self' data: blob:; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'"
@@ -164,14 +179,83 @@ try {
     const refFolder=join(nano,"References");
     await mkdir(refFolder);
     await writeFile(join(refFolder,"brief.txt"),"Fixture brief for Studio");
-    await writeFile(join(refFolder,"index.json"),JSON.stringify({version:1,items:[{id:"R-brief",title:"Fixture reference",path:"References/brief.txt"}]}));
+    const thumbPng=await page.evaluate(()=>{
+      const c=document.createElement("canvas");c.width=960;c.height=540;
+      const ctx=c.getContext("2d");ctx.fillStyle="#3377bb";ctx.fillRect(20,10,910,520);
+      ctx.fillStyle="#f8ac32";ctx.fillRect(100,70,190,150);return c.toDataURL().split(",")[1];
+    });
+    await writeFile(join(refFolder,"large.png"),Buffer.from(thumbPng,"base64"));
+    await writeFile(join(refFolder,"head.glb"),glbFixture());
+    const items=[{id:"R-brief",title:"Fixture reference",path:"References/brief.txt"},
+      {id:"R-photo", title:"Preview photograph",path:"References/large.png"},
+      {id:"R-model", title:"Preview model",path:"References/head.glb"}];
+    if(process.env.STUDIO_PREVIEW_FFMPEG){
+      execFileSync(process.env.STUDIO_PREVIEW_FFMPEG,["-nostdin","-v","error","-f","lavfi","-i",
+        "color=c=green:s=320x180:d=0.300","-c:v","libx264","-pix_fmt","yuv420p",join(refFolder,"clip.mp4")]);
+      items.push({id:"R-video",title:"Preview video",path:"References/clip.mp4"});
+    }
+    await writeFile(join(refFolder,"index.json"),JSON.stringify({version:1,items}));
     await open("nano/Demo");
     await initialMain();
     assert.equal(await app.getByLabel("筛选关卡").locator("option").count(),16);
+    slowThumbnails = 5000;
+    const galleryStart=performance.now();
     await click("参考");
     await see("Fixture reference");
+    const shellMs=performance.now()-galleryStart;
+    assert.equal(await app.locator('[data-collection="reference"]').getAttribute("data-mode"),"gallery");
+    assert.equal(await app.locator('.card-preview-ready').count(),0,
+      "collection visible before delayed network thumbnails");
+    // Hold thumbnail HTTP traffic while visiting a live Detail and switching projects.
+    const until = async predicate => {
+      const deadline=Date.now()+7000;
+      while (!predicate()) {if(Date.now()>deadline)throw Error("thumbnail wait timed out");
+        await new Promise(ok=>setTimeout(ok,25));}
+    };
+    await until(()=>activePreviews>0);
+    assert.equal(await app.locator("body").getAttribute("aria-busy"),null);
+    await app.locator("article").filter({has:app.getByText("Fixture reference",{exact:true})}).getByRole("button",{name:"打开参考"}).click();
+    await see("Fixture brief for Studio");
+    assert(activePreviews>0,"reference detail works before held background response");
+    await click("← 返回参考");
+    await app.getByText("Preview model",{exact:true}).scrollIntoViewIfNeeded();
+    await click("列表");
+    await click("任务");
+    await click("切换项目");
+    await open("Demo");
+    assert(activePreviews>0,"tabs/project switch work while thumbnail responses are held");
+    await until(()=>activePreviews===0);
+    assert.equal(await app.locator(".card-preview-ready").count(),0,"late previews never land in another project");
+    slowThumbnails = 400;
+    await click("切换项目"); await open("nano/Demo"); await click("参考");
+    await click("画廊");
+    const modelCard=app.locator("article").filter({has:app.getByText("Preview model",{exact:true})});
+    const modelButton=modelCard.getByRole("button",{name:"打开参考"});
+    const y=()=>modelButton.evaluate(el=>el.getBoundingClientRect().y + window.scrollY);
+    const beforeThumb=await y();
+    await app.getByAltText("参考 · 模型线框").waitFor();
+    assert(Math.abs((await y())-beforeThumb)<=1,"thumbnail may not move its card action");
+    if (process.env.STUDIO_PREVIEW_FFMPEG) {
+      await app.getByAltText("参考 · 图像缩略图").waitFor();
+      // In a short host viewport, this card may not load until scrolled into view.
+      await app.getByText("Preview video",{exact:true}).scrollIntoViewIfNeeded();
+      await app.getByAltText("参考 · 视频首帧").waitFor();
+    }
+    const thumbs=await app.locator('.card-preview-ready img').evaluateAll(imgs=>imgs.map(i=>i.src.length));
+    assert(thumbs.length >= (process.env.STUDIO_PREVIEW_FFMPEG ? 3 : 1));
+    assert(thumbs.every(n=>n<=32800));
+    assert(maxPreviews<=2,"preview concurrency: "+maxPreviews);
+    const warmed=thumbnailRequests.length;
+    await click("列表");
+    assert.equal(await app.locator('[data-collection="reference"]').getAttribute("data-mode"),"list");
+    assert.equal(await app.locator('.card-preview').count(),0);
+    await click("任务"); await click("参考");
+    assert.equal(await app.locator('[data-collection="reference"]').getAttribute("data-mode"),"list");
+    assert.equal(thumbnailRequests.length,warmed);
+    console.log("PASS collection no blocking thumbnails, 2-concurrency, List zero, mode persistence; shell "+Math.round(shellMs)+" ms, max data URI "+Math.max(...thumbs));
+    slowThumbnails = 0;
     assert.equal(await app.locator('[data-collection="reference"] pre, [data-view="reference"]').count(),0);
-    await click("打开参考");
+    await app.locator("article").filter({has:app.getByText("Fixture reference",{exact:true})}).getByRole("button",{name:"打开参考"}).press("Enter");
     await app.locator('[data-view="reference"]').waitFor();
     await see("Fixture brief for Studio");
     assert.equal(await app.locator('[data-collection="reference"], [data-view="editor"], [data-view="artifact"]').count(),0);

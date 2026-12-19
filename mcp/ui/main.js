@@ -19,10 +19,9 @@ async function load() {
   const next = selected
     ? await tool('studio_project_get', { project: selected })
     : await tool('studio_project_list');
-  const services = selected ? await tool('studio_service_list').catch(() => null) : null;
   if (selected === project) {
     db = next;
-    registry = services;
+    registry = null;
     draw();
   }
 }
@@ -33,6 +32,7 @@ function showPage(next) {
   draw();
 }
 function draw() {
+  resetCardPreviewQueue();
   B.replaceChildren();
   const h = add(B, 'header', undefined, 'studio-bar');
   if (!project) {

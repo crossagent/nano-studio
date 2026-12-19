@@ -10,13 +10,13 @@ const origin = (() => {
 function send(x) {
   parent.postMessage({ jsonrpc: '2.0', ...x }, origin === 'null' ? '*' : origin);
 }
-function rpc(method, params) {
+function rpc(method, params, timeoutMs = 240000) {
   const k = ++id;
   return new Promise((ok, no) => {
     const timer = setTimeout(() => {
       pending.delete(k);
       no(Error('工作台连接超时；请刷新确认任务状态，不要重复提交。'));
-    }, 240000);
+    }, timeoutMs);
     pending.set(k, { ok, no, timer });
     send({ id: k, method, params });
   });
@@ -32,9 +32,9 @@ window.addEventListener('message', (e) => {
   if (m.error) p.no(Error(m.error.message));
   else p.ok(m.result);
 });
-async function tool(name, args = {}) {
+async function tool(name, args = {}, {timeoutMs} = {}) {
   const params = { name, arguments: args };
-  const r = await rpc('tools/call', params);
+  const r = await rpc('tools/call', params, timeoutMs);
   const t = r.content?.find((c) => c.type === 'text')?.text;
   if (r.isError) throw Error(t || '工具执行失败');
   if (r.structuredContent) return r.structuredContent;
