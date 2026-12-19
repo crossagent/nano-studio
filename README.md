@@ -1,53 +1,48 @@
-# nano-video-studio
+# Studio
 
-Nano Studio 通过[仓库内的 MCP App](platform/nano-mcp/README.md)提供制作和浏览入口；本机运行数据不进入 Git。
+Studio 是一个 MCP App。工作台由宿主加载原生 HTML、CSS 和 JavaScript。项目和流程由同一套 5 个工具管理。生产软件由人工或其他独立工具操作。流程里的工具名、文件格式和验收标准都是说明文字，不会触发程序执行。
 
-工程按资产与任务管理。`project/<项目名>/` 分别保存各创作项目的小说、资产和任务；当前项目为 `project/starcraft/`。`platform/` 和技能由各项目共享。影视创作由不同工种协作完成，不设置编号阶段或固定顺序。
+## 安装与打开
 
-## 目录结构
+在仓库根目录用 Python 3.12 执行以下命令。首次运行才需要复制配置。编辑 studio.local.json，填写本机真实的项目根目录，再注册 MCP。
 
-目录边界、定稿入库和第一幕试点见[目录与归档规则](DIRECTORY.md)。现有任务可从[工具索引](project/starcraft/tasks/README.md)查找。
+```powershell
+py -3.12 -m venv .venv
+.venv/Scripts/python.exe -m pip install -r requirements.txt
+Copy-Item studio.example.json studio.local.json
+codex mcp add studio -- "$PWD/.venv/Scripts/python.exe" "$PWD/mcp/server.py"
+```
 
-- `project/starcraft/novels/`：原著小说资源与参考文件。
-- `project/starcraft/assets/scripts/`：采用的故事大纲、梗概、分场大纲与电影文学剧本。
-- `project/starcraft/assets/settings/style/`：影视美术风格与视觉规范。
-- `project/starcraft/assets/settings/characters/`：核心角色设定集与设计图。
-- `project/starcraft/assets/settings/scenes/`：场景设定集、空间与光影基准。
-- `project/starcraft/assets/storyboards/`：逐镜分镜脚本、分镜图、Blender 3D 预演工程与视口渲染。
-- `project/starcraft/assets/clips/`：正式采用的动态与视频片段。
-- `project/starcraft/assets/audio/`：配音、配乐、音效素材。
-- `project/starcraft/assets/edits/`：采用的剪辑工程、时间线与交付导出。
-- `project/starcraft/tasks/`：按主工具组织的制作任务、专用脚本、工作流和候选结果。
-- `platform/`：共享软件接口、运行器和可复用工作流模板。
-- `.agents/skills/`：资产管理、任务管理及各专业工种技能库。
+调用 `studio_open()` 选择项目，或用 `studio_open(project="films/demo")` 直达。项目标识由根目录前缀和一级目录名组成。前缀用来区分同名目录。配置中的 default 只用于新建表单的初选，已有项目始终按自己的声明打开。根目录不得互相嵌套，须与工具仓库分开。可用 STUDIO_CONFIG 指定配置文件绝对路径。
 
-## 资产管理规范
+## 项目声明
 
-`project/starcraft/assets/` 是下游取用的正式资产库。每项资产只留当前定稿，采用结论须明确到具体文件及用途。
-每项资产均配有说明文档（同名 `.md` 或专用规格），记录用途、版本、来源任务及关联资产：
-- 角色设定保留视觉锚点、服装细节与色板 Hex；
-- 场景设定保留空间关系、摄影构图与光影基准；
-- 分镜记录镜号 ID、时长、景别、运动、画面及 3D Previs 调度。
+每个项目根目录只用一个 project.json。目录缺少声明、流程不存在或声明损坏时，控制台显示修复提示，其他项目可以正常打开。
 
-草稿、过程文件、候选导出和历史定稿留在任务档案。只有确定供后续流程使用的文件才复制入库。替换定稿时先确认旧版可从任务档案恢复，再更新正式资产和清单。
+```json
+{
+  "name": "demo",
+  "description": "短片镜头与声音制作",
+  "pipeline": "nano",
+  "enabled": []
+}
+```
 
-Git 保存目录 README、规格、任务档案和可共享工作流。生成的图像、视频、音频及制作工程保存在本机或独立存储。克隆仓库后，按资产说明恢复实际媒体。
+name 和 pipeline 必填。enabled 列出该流程启用的可选节点开关。sources 可按节点序号关联项目 Source 下的源文件。项目自己的其他字段不参与流程选择。
 
-## 任务执行规范
+## 流程与交付
 
-任务使用独立目录 `project/starcraft/tasks/<主工具>/<task-id>/`，例如 `project/starcraft/tasks/blender/<task-id>/`。纯文本创作归 `project/starcraft/tasks/writing/`。现有任务按[工具索引](project/starcraft/tasks/README.md)查找。
+- `pipelines/*.json` 与工具同仓。文件名与 id 一致。按 checkpoints 顺序展示，requires 只能引用前面的节点 id。已有任务保存了节点 id 和序号，勿在原流程中重排，结构变更时创建新流程。
+- `studio_list` 浏览项目与节点，`studio_project` 创建项目。创建时指定 template、prefix、name，可附 description 和 enabled。
+- `studio_task` 支持 create、prepare、submit、reject、approve、publish。项目内 Pipeline/任务ID/Source 保留可编辑源，Inputs 接收上游副本，Output/资产类型/ 存放交付，Evidence 放验收证据。可编辑源格式和艺术标准由人核验。
+- 提交时冻结文件到项目 Objects。退回后可重交。验收通过后单独发布，上游版本变化时须重新提取和验收。`studio_preview` 在工作台内预览任务所属的 PNG 或 JPEG，最大 5 MiB。
+- 旧素材目录仅供查阅，每个目录最多显示 30 项。历史制作数据库不会自动导入或标记为已发布。新版本按整个项目记录，各镜头可分别创建任务，依赖取上游节点最新发布版本。
 
-- `task.md`：任务目标、要求、主工具及辅助工具、输入资产路径及版本、验收标准与依赖。
-- `workflow.md`：本任务的执行步骤、工具、参数或预演方案。
-- `log.md`：执行过程记录、重试日志、评审结论与资产去向。
-- `inputs/`：任务专用参考。
-- `work/`：工程文件、草稿与中间文件。
-- `output/`：生成结果与候选导出。
+## 验证
 
-## 专业工种协同
+```powershell
+.venv/Scripts/python.exe -m unittest discover -s tests
+.venv/Scripts/python.exe tests/test_ui.py
+```
 
-故事创作、编剧、美术风格、角色设计、场景设计、分镜（含 3D 预演）作为核心工种，均可独立接单、并行工作并双向迭代。
-
-## CapCut 桌面剪辑
-
-使用本机 CapCut 国际版和 `capcut_local` stdio MCP 操作本地草稿，不使用 CapCut Web 或云端草稿。服务代码及上游说明位于 `platform/capcut-local/`；本机草稿目录为 `D:/CapCut Drafts`。调用前确认草稿版本和锁定状态，先备份，关闭目标草稿后再写入，并在桌面版重新打开验证。文字等素材可能需要已有草稿模板；MCP 的本地列表可用不代表所有剪辑和导出能力已验证。
+浏览器测试需要 Node、Playwright、Chrome 和编译好的 MCP Apps Host。设置 STUDIO_HOST_DIST 指向含 index.html 和 sandbox.html 的目录，可用 PLAYWRIGHT_MODULE 和 CHROME_PATH 指定本机安装位置。测试临时启用同一 MCP 服务的 HTTP 传输，所有写入限于临时项目。

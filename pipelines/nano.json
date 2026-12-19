@@ -1,0 +1,348 @@
+{
+  "id": "nano",
+  "version": 1,
+  "checkpoints": [
+    {
+      "id": "outline",
+      "group": "writing",
+      "title": "故事大纲",
+      "goal": "剧情节拍、人物目标",
+      "inputs": "项目参考资料",
+      "requires": [],
+      "editable": "MD",
+      "tools": [
+        "文本编辑器"
+      ],
+      "checks": [
+        "人物目标",
+        "节拍",
+        "本场收束／转折"
+      ],
+      "exports": [
+        "故事大纲 · MD"
+      ],
+      "assets": "assets/story/"
+    },
+    {
+      "id": "text_board",
+      "group": "writing",
+      "title": "文字分镜",
+      "goal": "镜号与时长核对、画面／声音与剪接核对",
+      "inputs": "故事大纲",
+      "requires": [
+        "outline"
+      ],
+      "editable": "MD",
+      "tools": [
+        "文本编辑器"
+      ],
+      "checks": [
+        "镜号",
+        "时码",
+        "画面",
+        "声音与剪接"
+      ],
+      "exports": [
+        "文字分镜 · MD"
+      ],
+      "assets": "assets/storyboards/"
+    },
+    {
+      "id": "script",
+      "group": "writing",
+      "title": "剧本",
+      "goal": "文学剧本、对白修订",
+      "inputs": "故事大纲",
+      "requires": [
+        "outline"
+      ],
+      "editable": "MD",
+      "tools": [
+        "文本编辑器"
+      ],
+      "checks": [
+        "场景标头",
+        "动作",
+        "对白"
+      ],
+      "exports": [
+        "剧本 · MD"
+      ],
+      "assets": "assets/scripts/"
+    },
+    {
+      "id": "character",
+      "group": "art",
+      "title": "角色设定",
+      "goal": "造型轮廓、服装与色板",
+      "inputs": "剧本",
+      "requires": [
+        "script"
+      ],
+      "editable": "PSD",
+      "tools": [
+        "图像编辑器"
+      ],
+      "checks": [
+        "视觉锚点",
+        "服装道具",
+        "色板"
+      ],
+      "exports": [
+        "角色设定 · PNG"
+      ],
+      "assets": "assets/settings/characters/"
+    },
+    {
+      "id": "environment",
+      "group": "art",
+      "title": "场景设定",
+      "goal": "空间布局、光照气氛",
+      "inputs": "剧本",
+      "requires": [
+        "script"
+      ],
+      "editable": "PSD",
+      "tools": [
+        "图像编辑器"
+      ],
+      "checks": [
+        "空间",
+        "构图",
+        "光线"
+      ],
+      "exports": [
+        "场景设定 · PNG"
+      ],
+      "assets": "assets/settings/scenes/"
+    },
+    {
+      "id": "style",
+      "group": "art",
+      "title": "风格与美术",
+      "goal": "色彩脚本、质感与用光",
+      "inputs": "项目参考资料",
+      "requires": [],
+      "editable": "PSD",
+      "tools": [
+        "图像编辑器"
+      ],
+      "checks": [
+        "形状",
+        "色板",
+        "限制"
+      ],
+      "exports": [
+        "风格与美术 · PNG"
+      ],
+      "assets": "assets/settings/style/"
+    },
+    {
+      "id": "board",
+      "group": "planning",
+      "title": "分镜图",
+      "goal": "构图草图、节奏分镜",
+      "inputs": "文字分镜",
+      "requires": [
+        "text_board"
+      ],
+      "editable": "PSD",
+      "tools": [
+        "图像编辑器"
+      ],
+      "checks": [
+        "镜号",
+        "景别与机位",
+        "动作及运镜"
+      ],
+      "exports": [
+        "分镜图 · PNG"
+      ],
+      "assets": "assets/storyboards/"
+    },
+    {
+      "id": "previs",
+      "group": "planning",
+      "title": "白模预演",
+      "goal": "白模机位、动作节奏",
+      "inputs": "分镜图",
+      "requires": [
+        "board"
+      ],
+      "editable": "BLEND",
+      "tools": [
+        "Blender"
+      ],
+      "checks": [
+        "镜号",
+        "调度",
+        "工程依赖"
+      ],
+      "exports": [
+        "白模预演 · MP4"
+      ],
+      "assets": "assets/storyboards/"
+    },
+    {
+      "id": "key",
+      "group": "planning",
+      "title": "关键帧",
+      "goal": "镜头锚点、光影细化",
+      "inputs": "分镜图",
+      "requires": [
+        "board"
+      ],
+      "editable": "PSD",
+      "tools": [
+        "图像编辑器"
+      ],
+      "checks": [
+        "帧位",
+        "主体",
+        "连续性"
+      ],
+      "exports": [
+        "关键帧 · PNG"
+      ],
+      "assets": "assets/storyboards/"
+    },
+    {
+      "id": "shot",
+      "group": "clips",
+      "title": "镜头视频",
+      "goal": "原片候选、连续性检查",
+      "inputs": "关键帧",
+      "requires": [
+        "key"
+      ],
+      "editable": "剪辑工程",
+      "tools": [
+        "CapCut"
+      ],
+      "checks": [
+        "镜号",
+        "格式",
+        "镜头意图"
+      ],
+      "exports": [
+        "镜头视频 · MP4"
+      ],
+      "assets": "assets/clips/"
+    },
+    {
+      "id": "voice",
+      "group": "sound",
+      "title": "配音与对白",
+      "goal": "对白试配、表演复核",
+      "inputs": "剧本",
+      "requires": [
+        "script"
+      ],
+      "editable": "音频工程",
+      "tools": [
+        "音频编辑器"
+      ],
+      "checks": [
+        "对白",
+        "情绪",
+        "入点与出点"
+      ],
+      "exports": [
+        "配音与对白 · WAV"
+      ],
+      "assets": "assets/audio/"
+    },
+    {
+      "id": "music",
+      "group": "sound",
+      "title": "配乐",
+      "goal": "动机草稿、配乐进出点",
+      "inputs": "项目参考资料",
+      "requires": [],
+      "editable": "音频工程",
+      "tools": [
+        "音频编辑器"
+      ],
+      "checks": [
+        "音乐时点",
+        "氛围",
+        "同步信息"
+      ],
+      "exports": [
+        "配乐 · WAV"
+      ],
+      "assets": "assets/audio/"
+    },
+    {
+      "id": "sfx",
+      "group": "sound",
+      "title": "音效",
+      "goal": "单点音效、环境音",
+      "inputs": "项目参考资料",
+      "requires": [],
+      "editable": "音频工程",
+      "tools": [
+        "音频编辑器"
+      ],
+      "checks": [
+        "发声事件",
+        "同步点",
+        "层次"
+      ],
+      "exports": [
+        "音效 · WAV"
+      ],
+      "assets": "assets/audio/"
+    },
+    {
+      "id": "edit",
+      "group": "post",
+      "title": "剪辑时间线",
+      "goal": "粗剪、连续性复核",
+      "inputs": "镜头视频",
+      "requires": [
+        "shot"
+      ],
+      "editable": "剪辑工程",
+      "tools": [
+        "CapCut"
+      ],
+      "checks": [
+        "剪点",
+        "拼接",
+        "混音"
+      ],
+      "exports": [
+        "剪辑时间线 · 时间线 / MP4"
+      ],
+      "assets": "assets/edits/"
+    },
+    {
+      "id": "final",
+      "group": "post",
+      "title": "成片与交付",
+      "goal": "质检、交付清单",
+      "inputs": "剪辑时间线",
+      "requires": [
+        "edit"
+      ],
+      "editable": "剪辑工程",
+      "tools": [
+        "CapCut"
+      ],
+      "checks": [
+        "目标规格",
+        "验收备注",
+        "交付内容"
+      ],
+      "exports": [
+        "成片与交付 · MP4"
+      ],
+      "assets": "assets/edits/"
+    }
+  ],
+  "library": [
+    "workfiles",
+    "sources"
+  ]
+}

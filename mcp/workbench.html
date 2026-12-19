@@ -1,0 +1,207 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10151d;color:#edf2fa;font:14px/1.65 "Segoe UI","Microsoft YaHei",sans-serif}main{overflow-wrap:anywhere;max-width:1220px;margin:auto;padding:22px}header,nav,.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}header{justify-content:space-between;margin-bottom:18px}strong{letter-spacing:.06em}h1,h2,h3,p{margin:0 0 10px}h1{font-size:24px}h2{font-size:19px}h3{font-size:14px;color:#a4b6cc}small,.muted{color:#a4b6cc}small{letter-spacing:.07em}section,article{padding:18px;border:1px solid #303d50;background:#192230;border-radius:12px;margin-bottom:12px;overflow-wrap:anywhere}article{background:#111a26;margin:10px 0 0}button,input,textarea,select{min-width:0;font:inherit;border:1px solid #394b60;border-radius:7px;padding:7px 12px;background:#202d3e;color:inherit;max-width:100%}button{cursor:pointer}button:hover,button[data-on=true]{border-color:#67decb;color:#76e8d4;background:#163934}button.primary{background:#71dfcc;color:#0f2527;font-weight:600}textarea{width:100%;resize:vertical;margin:8px 0}nav{margin-bottom:16px}.grid{display:grid;grid-template-columns:230px minmax(0,1fr);gap:16px}aside button{display:block;text-align:left;width:100%;margin-bottom:6px;padding:10px;background:transparent}aside small{display:block;padding-left:26px}b,.accent{color:#71dfcc}img{max-width:100%;max-height:480px;display:block;margin:10px auto}#status{position:sticky;top:0;background:#452e20;color:#ffe1bd;z-index:2}#status:not(:empty){padding:10px}details{margin:10px 0}summary{cursor:pointer;color:#9fd3f6}code{user-select:all;color:#aad9f7}button:disabled{opacity:.5}body[aria-busy=true] main{pointer-events:none;opacity:.7}
+@media(max-width:680px){main{padding:12px}.grid{grid-template-columns:1fr}aside{display:grid;grid-template-columns:1fr 1fr;gap:4px}aside button{font-size:12px;padding:6px;margin:0}aside small{padding:0}section{padding:13px}}
+</style><body><div id="status" role="status"></div><main id="body"></main><script>
+const B=document.getElementById('body'),S=document.getElementById('status');let id=0,db=null,busy=false;const pending=new Map();
+const origin=(()=>{try{return document.referrer?new URL(document.referrer).origin:'*'}catch{return '*'}})();
+function send(x){parent.postMessage({jsonrpc:'2.0',...x},origin==='null'?'*':origin)}
+function rpc(method,params){const k=++id;return new Promise((ok,no)=>{const timer=setTimeout(()=>{pending.delete(k);no(Error('工作台连接超时；请刷新确认任务状态，不要重复提交。'))},240000);pending.set(k,{ok,no,timer});send({id:k,method,params})})}
+window.addEventListener('message',e=>{if(e.source!==parent)return;const m=e.data||{};if(m.jsonrpc!=='2.0')return;const p=pending.get(m.id);if(!p)return;clearTimeout(p.timer);pending.delete(m.id);if(m.error)p.no(Error(m.error.message));else p.ok(m.result)});
+async function tool(name,args={}){
+ const params={name,arguments:args}
+ const r=await rpc('tools/call',params);const t=r.content?.find(c=>c.type==='text')?.text;if(r.isError)throw Error(t||'工具执行失败');if(r.structuredContent)return r.structuredContent;return JSON.parse(t)}
+function el(tag,txt,cls){const o=document.createElement(tag);if(txt!==undefined)o.textContent=txt;if(cls)o.className=cls;return o}
+function btn(t,f,cls){const b=el('button',t,cls);b.onclick=f;return b}
+let project='',step=1,edit=false,delivery=false,draft=''
+const add=(p,tag,t,c)=>{const n=el(tag,t,c);p.append(n);return n}
+function click(p,label,f,on=false,cls=''){
+ const b=btn(label,()=>run(f),cls);b.dataset.on=on;p.append(b);return b
+}
+async function run(f){
+ if(busy)return
+ busy=true;document.body.setAttribute('aria-busy','true');S.textContent=''
+ try{await f()}catch(e){S.textContent=e.message}finally{busy=false;document.body.removeAttribute('aria-busy')}
+}
+async function load(){
+ const selected=project
+ const next=await tool('studio_list',{project:selected})
+ if(selected===project){db=next;draw()}
+}
+function home(){
+ add(B,'h1','选择项目')
+ add(B,'p','按项目加载流程，任务和交付保存在各自目录。','muted')
+ click(B,'刷新项目列表',load)
+ for(const [key,message] of Object.entries(db.errors))add(B,'p',key+' · '+message,'muted')
+ for(const [name,info] of Object.entries(db.projects)){
+  const p=add(B,'section')
+  add(p,'h2',name)
+  add(p,'small',info.pipeline,'accent')
+  if(info.name!==name.split('/').pop())add(p,'p',info.name)
+  add(p,'p',info.description,'muted')
+  click(p,'打开工作台 →',async()=>{project=name;step=1;edit=delivery=false;draft='';await load()},false,'primary')
+ }
+ const p=add(B,'section');add(p,'h2','新建项目')
+ const row=add(p,'div',null,'row'),name=add(row,'input');name.placeholder='项目名称'
+ const intro=add(row,'input');intro.placeholder='项目简介'
+ const template=add(row,'select'),directory=add(row,'select'),choices=add(p,'div')
+ template.setAttribute('aria-label','流程')
+ directory.setAttribute('aria-label','项目根目录')
+ for(const key of db.pipelines) add(template,'option',key).value=key
+ for(const [prefix,root] of Object.entries(db.roots))add(directory,'option',root.path).value=prefix
+ template.onchange=()=>{
+  choices.replaceChildren()
+  for(const [key,text] of Object.entries(db.options[template.value]||{})){
+   const label=add(choices,'label'),box=add(label,'input')
+   box.type='checkbox';box.value=key;label.append(' '+text)
+  }
+ }
+ directory.onchange=()=>{template.value=db.roots[directory.value].default;template.onchange()}
+ directory.onchange()
+ click(p,'创建项目',async()=>{
+  await tool('studio_project',{name:name.value.trim(),description:intro.value.trim(),prefix:directory.value,template:template.value,
+   enabled:Array.from(choices.querySelectorAll('input:checked'),b=>b.value)})
+  await load()
+ })
+}
+function draw(){
+ B.replaceChildren()
+ const h=add(B,'header');add(h,'strong','◈  Studio')
+ if(!project)return home()
+ click(h,'← 切换项目',()=>{project='';return load()})
+ add(B,'h1',project)
+ add(B,'p',db.description,'muted')
+ add(B,'small',db.pipeline+' · '+db.directory,'muted')
+ const bar=add(B,'nav')
+ click(bar,'工作台',()=>{delivery=false;draw()},!delivery)
+ click(bar,'交付结果',()=>{delivery=true;draw()},delivery)
+ if(!delivery){
+  add(bar,'span','　')
+  click(bar,'浏览',()=>{edit=false;draw()},!edit)
+  click(bar,'编辑',()=>{edit=true;draw()},edit)
+ }
+ click(bar,'刷新数据',load)
+ if(db.library){
+  const library=add(B,'details')
+  add(library,'summary','项目文件 · 未核验')
+  add(library,'p','每个目录最多展示 30 项。原有文件不会自动发布。')
+  for(const [dir,files] of Object.entries(db.library)){
+   const folder=add(library,'details');add(folder,'summary',dir)
+   for(const file of files.slice(0,30))add(folder,'div',file,'muted')
+  }
+ }
+ const entries=Object.entries(db.sources||{}).filter(([,files])=>files.length)
+ if(entries.length){
+  const files=add(B,'section')
+  const list=add(files,'details')
+  list.open=step===1&&!delivery
+  add(list,'summary','项目源文件 · '+entries.flatMap(([,paths])=>paths).length+' 个已关联文件（未发布）')
+  add(list,'p','文件位于 '+db.directory+'/。选择关卡查看对应工具和验收标准。','muted')
+  for(const [n,paths] of entries){
+   const row=add(list,'article')
+   click(row,'第 '+n+' 关 · '+db.checkpoints[n-1].title+' →',()=>{
+    if(step!==+n)draft=''
+    step=+n;delivery=false;draw()
+   })
+   for(const path of paths){
+    const item=add(row,'details')
+    add(item,'summary',path.split('/').pop())
+    add(item,'code',db.directory+'/'+path)
+   }
+  }
+  if(delivery&&!db.tasks.some(t=>t.state==='已发布'))list.open=true
+ }
+ if(delivery)return assets()
+ const grid=add(B,'div',null,'grid'),rail=add(grid,'aside'),content=add(grid,'div')
+ db.checkpoints.forEach(({title},i)=>{
+  const n=String(i+1)
+  const rows=db.tasks.filter(t=>t.step==n)
+  const b=click(rail,n.padStart(2,'0')+'  '+title,()=>{step=+n;draft='';draw()},step==n)
+  add(b,'small',rows[0]?.state||(db.sources?.[n]?.length?'已有源文件 · 待核验':'未开始'))
+ })
+ const {title,goal,inputs:input,tools,checks:proof,exports:output}=db.checkpoints[step-1]
+ const n=String(step)
+ const p=add(content,'section')
+ add(p,'small',(edit?'EDITOR':'CHECKPOINT')+'  /  '+n.padStart(2,'0'),'accent')
+ add(p,'h1',title);add(p,'p',goal,'accent')
+ if(db.sources?.[n]?.length){
+  add(p,'h3','已有源文件 · 尚未发布')
+  for(const path of db.sources[n])add(p,'div',db.directory+'/'+path,'muted')
+ }
+ for(const [label,value] of [['上游输入',input],['可编辑文件',db.checkpoints[step-1].editable],['修改工具与返工路径',tools],['验收标准与验证方式',proof],['通过后发布',output]]){
+  add(p,'h3',label);add(p,'p',Array.isArray(value)?value.join('、'):value)
+  if(label==='上游输入')refs(p,db.inputs[step-1])
+ }
+ const q=add(content,'section');add(q,'h2','任务与当前产物')
+ if(edit){
+  const a=add(q,'textarea');a.placeholder='描述要修改的内容和预期验证结果';a.value=draft;a.oninput=()=>draft=a.value
+  click(q,'发起人工任务',()=>change('create'),false,'primary')
+  if(Object.values(db.inputs[step-1]).includes(null))add(q,'p','上游尚未发布。可记录任务，发布后可在任务中提取输入。','muted')
+ }else click(q,'进入节点编辑',()=>{edit=true;draw()})
+ const rows=db.tasks.filter(t=>t.step===step)
+ if(!rows.length)add(q,'p','当前节点暂无人工任务。','muted')
+ for(const t of rows){
+  const card=add(q,'article')
+  add(card,'b',t.state+(t.version?' · v'+t.version:'')+'  /  '+t.id)
+  add(card,'p',t.issue);refs(card,t.inputs)
+  add(card,'small','当前可编辑源');add(card,'div',t.source.join(' · ')||'尚未放入源文件')
+  add(card,'code',db.directory+'/Pipeline/'+t.id+'/')
+  if(edit)add(card,'p','源文件放入 Source，交付文件放入 Output/资产类型/，验收截图放入 Evidence。提交时冻结当前文件。','muted')
+  for(const a of t.files)file(card,t,a)
+  if(edit){
+   const buttons=add(card,'div',null,'row')
+   if(Object.keys(db.inputs[step-1]).length&&['制作中','已退回'].includes(t.state))
+    click(buttons,'提取最新发布输入到 Inputs',()=>change('prepare',t.id)).disabled=Object.values(db.inputs[step-1]).includes(null)
+   for(const [action,label] of ({制作中:[['submit','提交验收']],已退回:[['submit','重新提交']],待验收:[['approve','通过验收'],['reject','退回']],已通过:[['publish','发布交付结果'],['reject','退回']]}[t.state]||[]))
+    click(buttons,label,()=>change(action,t.id))
+  }
+ }
+}
+function refs(p,map){
+ for(const [n,id] of Object.entries(map)){
+  const t=db.tasks.find(t=>t.id===id)
+  const d=add(p,'details');add(d,'summary','第 '+n+' 关 · '+(t?'v'+t.version+' · '+id:'未发布'))
+  if(t)for(const a of t.files.filter(x=>x.path.startsWith('Output/')))file(d,t,a)
+ }
+}
+async function change(action,task_id=''){
+ await tool('studio_task',{project,step,action,issue:draft,task_id})
+ if(action==='create')draft=''
+ await load()
+}
+function file(p,t,a){
+ const d=add(p,'details');add(d,'summary',a.path)
+ add(d,'code',db.directory+'/Objects/'+a.key)
+ if(/\.(png|jpe?g)$/i.test(a.path))click(d,'查看图片',async()=>{
+  const r=await tool('studio_preview',{project,task_id:t.id,key:a.key})
+  ;(d.querySelector('img')||add(d,'img')).src=r.image
+ })
+}
+function assets(){
+ const groups=new Map()
+ for(const t of db.tasks.filter(t=>t.state==='已发布'))for(const a of t.files){
+  if(!a.path.startsWith('Output/'))continue
+  if(!groups.has(a.key))groups.set(a.key,{a,t,uses:[]})
+  groups.get(a.key).uses.push('第 '+t.step+' 关 v'+t.version)
+ }
+ if(!groups.size)add(B,'section','暂无已发布版本。任务通过验收后，在节点编辑器中发布。')
+ const kinds=new Map()
+ for(const {a,t,uses} of groups.values()){
+  if(!kinds.has(a.kind)){const s=add(B,'section');add(s,'h2',a.kind);kinds.set(a.kind,s)}
+  const s=kinds.get(a.kind);file(s,t,a);add(s,'small',uses.join(' · '))
+ }
+}
+window.addEventListener('message',e=>{
+ if(e.source!==parent||e.data?.method!=='ui/notifications/tool-input')return
+ const target=e.data.params?.arguments?.project
+ if(typeof target==='string'&&target&&target!==project){
+  project=target;step=1;edit=delivery=false;draft=''
+  load().catch(e=>{S.textContent=e.message})
+ }
+})
+rpc('ui/initialize',{appInfo:{name:'Studio',version:'0.1.0'},appCapabilities:{},protocolVersion:'2026-01-26'}).then(async()=>{send({method:'ui/notifications/initialized',params:{}});await load()
+ new ResizeObserver(()=>{
+  const height=Math.ceil(B.getBoundingClientRect().height+S.offsetHeight)
+  send({method:'ui/notifications/size-changed',params:{height}})
+ }).observe(B)
+}).catch(e=>{S.textContent=e.message});</script></html>
