@@ -12,11 +12,14 @@ def configuration():
     roots = {}
     tool_dirs = tuple(BASE / name for name in TOOL_DIR_NAMES)
     for item in jread(file)["roots"]:
-        prefix, path = item["prefix"], safe(Path(item["path"]))
-        if not path.is_absolute() or not re.fullmatch(r"(?:[\w-]+/)?", prefix):
-            raise ValueError("根目录必须是绝对路径，前缀为空或名称加斜杠")
+        # Project IDs are bare folder names; roots are keyed by path so
+        # several roots can share the empty prefix. The legacy prefix
+        # field is accepted in config but no longer prefixes IDs.
+        path = safe(Path(item["path"]))
+        if not path.is_absolute():
+            raise ValueError("根目录必须是绝对路径")
         if (
-            prefix in roots
+            path.as_posix() in roots
             or path == BASE
             or BASE.is_relative_to(path)
             or any(
@@ -25,7 +28,7 @@ def configuration():
             or any(path.is_relative_to(d) or d.is_relative_to(path) for d in tool_dirs)
         ):
             raise ValueError("项目根目录不得重复、嵌套或与工具目录重叠")
-        roots[prefix] = path, item["default"]
+        roots[path.as_posix()] = path, item["default"]
     if not roots:
         raise ValueError("请配置项目根目录")
     return roots
@@ -35,7 +38,7 @@ ROOTS = configuration()
 
 
 def projects():
-    for prefix, (base, default) in ROOTS.items():
+    for base, default in ROOTS.values():
         if safe(base).is_dir():
             for p in sorted(base.iterdir(), key=lambda x: x.name.casefold()):
                 if (
@@ -44,7 +47,7 @@ def projects():
                     and not p.is_symlink()
                     and p.resolve() == p.absolute()
                 ):
-                    yield prefix + p.name, p, default
+                    yield p.name, p, default
 
 
 def root(name):
@@ -57,13 +60,17 @@ def root(name):
 def create_folder(name, prefix, config):
     if not re.fullmatch(r"[\w-]{1,48}", name) or Path(name).is_reserved():
         raise ValueError("名称限 1–48 个文字、数字、下划线或短横线")
-    if prefix not in ROOTS:
+    # prefix now carries the root path (legacy callers may pass "").
+    key = prefix if prefix in ROOTS else next(iter(ROOTS)) if not prefix else None
+    if key is None:
         raise ValueError("未配置该根目录")
-    p = safe(ROOTS[prefix][0] / name)
+    if any(name == key2 for key2, _, _ in projects()):
+        raise ValueError("已有同名项目")
+    p = safe(ROOTS[key][0] / name)
     p.mkdir(parents=True)
     try:
         jwrite(p / "project.json", config)
     except Exception:
         p.rmdir()
         raise
-    return {"project": prefix + name}
+    return {"project": name}

@@ -37,6 +37,9 @@ def catalog(project=""):
         except (ValueError, KeyError, TypeError, OSError):
             errors[f.name] = "流程定义无效"
     for key, p, _ in projects():
+        if key in entries:
+            errors[key] = "两个根目录下有同名项目，请改名"
+            continue
         try:
             data = manifest(p)
             definition(p)
