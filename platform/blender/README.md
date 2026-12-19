@@ -28,7 +28,7 @@
 
 ## 二、平台统一调用方式
 
-在 PowerShell 终端中调用 `platform/blender/run.ps1`：
+新任务由 [Studio MCP App](../../docs/studio-design.md) 通过执行机配置启动 Blender，按任务登记输出。平台入口 `run.ps1` 可在 PowerShell 终端中独立排查：
 
 ```powershell
 # 1. 运行任务专有 Python 脚本（默认无头后台执行）

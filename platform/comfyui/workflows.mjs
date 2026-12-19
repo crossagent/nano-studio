@@ -17,7 +17,7 @@ export async function resolveAssets(value, upload) {
   if (Array.isArray(value)) return Promise.all(value.map(v => resolveAssets(v, upload)));
   if (value && typeof value === 'object') {
     if (Object.hasOwn(value, 'asset')) {
-      if (Object.keys(value).length !== 1 || typeof value.asset !== 'string') throw new Error('资产引用应为 {"asset":"project/starcraft/assets/..."}');
+      if (Object.keys(value).length !== 1 || typeof value.asset !== 'string') throw new Error('资产引用应为 {"asset":"project/<项目>/assets/..."}');
       const file = path.resolve(root, value.asset);
       const relative = path.relative(await fs.realpath(path.join(projectRoot, 'assets')), await fs.realpath(file));
       if (relative.startsWith('..') || path.isAbsolute(relative)) throw new Error('只能引用 assets 内的资产');

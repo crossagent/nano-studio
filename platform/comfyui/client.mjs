@@ -5,10 +5,13 @@ import { fileURLToPath } from 'node:url';
 import { bindParameters, resolveAssets } from './workflows.mjs';
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-export const projectRoot = path.join(root, 'project', 'starcraft');
+const projectName = process.env.STUDIO_PROJECT || 'starcraft';
+if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(projectName)) throw new Error('无效项目名');
+export const projectRoot = path.join(root, 'project', projectName);
 const tasksRoot = path.join(projectRoot, 'tasks');
 const comfyTasks = path.join(tasksRoot, 'comfyui');
 const base = (process.env.COMFYUI_URL || 'http://127.0.0.1:8188').replace(/\/$/, '');
+const managed = process.env.STUDIO_COMFYUI_MANAGED === '1';
 export async function request(route, options = {}) {
   const response = await fetch(base + route, { ...options, signal: AbortSignal.timeout(30000) });
   if (!response.ok) throw new Error(`ComfyUI ${response.status}: ${await response.text()}`);
@@ -29,7 +32,8 @@ export function applyInputs(graph, overrides = {}) {
   return result;
 }
 function taskDirectory(id) {
-  if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(id)) throw new Error('无效任务 ID');
+  const pattern = managed ? /^[a-z0-9]+(?:-[a-z0-9]+)*$/ : /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/;
+  if (typeof id !== 'string' || !pattern.test(id)) throw new Error('无效任务 ID');
   return path.join(comfyTasks, id);
 }
 async function directoryExists(dir) {
@@ -67,7 +71,8 @@ export async function syncAssets() {
     }
   }
   await walk(path.join(projectRoot, 'assets'));
-  await save(path.join(root, 'platform/comfyui/assets.local.json'), index);
+  const indexName = projectName === 'starcraft' ? 'assets.local.json' : `assets.${projectName}.local.json`;
+  await save(path.join(root, 'platform', 'comfyui', indexName), index);
   return index;
 }
 export async function submit(manifestFile) {
@@ -84,9 +89,16 @@ export async function submit(manifestFile) {
     seen.add(job.task);
     return { job, dir, graph: applyInputs(bindParameters(workflow, definition, job.parameters), job.inputs) };
   });
-  // 批次全量预检；存在任务目录时拒绝重复提交。
+  // 批次全量预检；托管调用复用 CLI 创建的档案，直接调用兼容旧入口。
   for (const item of prepared) {
-    if (await directoryExists(item.dir) || await directoryExists(path.join(tasksRoot, item.job.task))) {
+    if (managed) {
+      if (!await directoryExists(path.join(item.dir, 'task.md'))) throw new Error(`CLI 任务不存在: ${item.job.task}`);
+      for (const name of ['execution.json', 'submission.json']) {
+        if (await directoryExists(path.join(item.dir, name))) {
+          throw new Error(`任务已有执行记录: ${item.job.task}；请核对现有提交并使用 collect`);
+        }
+      }
+    } else if (await directoryExists(item.dir) || await directoryExists(path.join(tasksRoot, item.job.task))) {
       throw new Error(`任务目录已存在: ${item.job.task}，请检查原执行记录`);
     }
   }
@@ -110,15 +122,21 @@ export async function submit(manifestFile) {
   const system = await (await request('/system_stats')).json();
   await fs.mkdir(comfyTasks, { recursive: true });
   for (const { job, dir, graph, assets } of prepared) {
-    await fs.mkdir(dir);
-    await fs.mkdir(path.join(dir, 'output'));
-    await fs.writeFile(path.join(dir, 'task.md'), `# ${job.task}\n\n- 平台：ComfyUI\n- 要求：${job.requirements || '见 workflow.json 与 inputs.json'}\n- 状态：planned\n- 验收：${job.acceptance || '待按任务要求评审'}\n`);
-    await fs.writeFile(path.join(dir, 'workflow.md'), '# 执行流程\n\n提交 workflow.json 到 POST /prompt，按 prompt_id 查询历史，下载输出到 output/，验收后再归入 assets。\n');
+    if (!managed) {
+      await fs.mkdir(dir);
+      await fs.mkdir(path.join(dir, 'output'));
+      await fs.writeFile(path.join(dir, 'task.md'), `# ${job.task}\n\n- 平台：ComfyUI\n- 要求：${job.requirements || '见 workflow.json 与 inputs.json'}\n- 状态：planned\n- 验收：${job.acceptance || '待按任务要求评审'}\n`);
+      await fs.writeFile(path.join(dir, 'workflow.md'), '# 执行流程\n\n提交 workflow.json 到 POST /prompt，按 prompt_id 查询历史，下载输出到 output/，验收后再归入 assets。\n');
+    }
+    const record = { endpoint: base, assets, definition, system };
+    if (managed) {
+      // 同一任务只保留一个提交意图；进程中断后仍能辨识状态未知的提交。
+      await fs.writeFile(path.join(dir, 'execution.json'), JSON.stringify(record, null, 2) + '\n', { flag: 'wx' });
+    }
     await save(path.join(dir, 'workflow.json'), graph);
     await save(path.join(dir, 'inputs.json'), job);
-    await save(path.join(dir, 'execution.json'), { endpoint: base, assets, definition, system });
-    // 先记录提交意图；连接断开时不要自动重试，避免重复占用 GPU。
-    await fs.writeFile(path.join(dir, 'log.md'), '# 执行记录\n\n准备提交；若缺少 prompt_id，请检查 ComfyUI 队列后再决定是否重建任务。\n');
+    if (!managed) await save(path.join(dir, 'execution.json'), record);
+    await fs.appendFile(path.join(dir, 'log.md'), `\n准备提交；若缺少 prompt_id，请检查 ComfyUI 队列后再决定是否重建任务。\n`);
     const response = await (await request('/prompt', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: graph }) })).json();
     await save(path.join(dir, 'submission.json'), response);
     if (!response.prompt_id) throw new Error(JSON.stringify(response));
@@ -129,7 +147,7 @@ export async function submit(manifestFile) {
 export async function collect(id) {
   const standardDir = taskDirectory(id);
   const legacyDir = path.join(tasksRoot, id);
-  const useLegacy = !(await directoryExists(standardDir)) && await directoryExists(legacyDir);
+  const useLegacy = !managed && !(await directoryExists(standardDir)) && await directoryExists(legacyDir);
   const dir = useLegacy ? legacyDir : standardDir;
   const execution = await json(path.join(dir, 'execution.json')).catch(error => {
     if (error.code === 'ENOENT') return {};

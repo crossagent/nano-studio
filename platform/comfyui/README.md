@@ -4,6 +4,8 @@
 
 ## 连接
 
+项目任务通过 [Studio MCP App](../../docs/studio-design.md) 提交和收集，`COMFYUI_URL` 在服务端 YAML 配置。任务 ID 对应显式指定的项目，服务复用已建档的任务并登记收集结果。以下平台命令可用于独立排查，直接执行时默认使用 `starcraft`。
+
 先通过现有 ComfyUI Desktop 或启动器启动实例。默认地址为 http://127.0.0.1:8188；若桌面版使用其他端口，在当前终端设置：
 
 ```powershell

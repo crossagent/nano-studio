@@ -1,19 +1,18 @@
 # nano-video-studio
 
-Nano Studio 通过[仓库内的 MCP App](platform/nano-mcp/README.md)提供制作和浏览入口；本机运行数据不进入 Git。
-
-工程按资产与任务管理。`project/<项目名>/` 分别保存各创作项目的小说、资产和任务；当前项目为 `project/starcraft/`。`platform/` 和技能由各项目共享。影视创作由不同工种协作完成，不设置编号阶段或固定顺序。
+工程按资产与任务管理。`project/<项目名>/` 分别保存各创作项目的小说、资产和任务；当前项目为 `project/starcraft/`。`platform/` 和技能由各项目共享。各工种依据实际输入和交付物协作。
 
 ## 目录结构
 
 目录边界、定稿入库和第一幕试点见[目录与归档规则](DIRECTORY.md)。现有任务可从[工具索引](project/starcraft/tasks/README.md)查找。
 
 - `project/starcraft/novels/`：原著小说资源与参考文件。
-- `project/starcraft/assets/scripts/`：采用的故事大纲、梗概、分场大纲与电影文学剧本。
+- `project/starcraft/assets/story/`：采用的小说正文、故事梗概、大纲和人物弧线。
+- `project/starcraft/assets/scripts/`：采用的分场大纲与电影文学剧本。
 - `project/starcraft/assets/settings/style/`：影视美术风格与视觉规范。
 - `project/starcraft/assets/settings/characters/`：核心角色设定集与设计图。
 - `project/starcraft/assets/settings/scenes/`：场景设定集、空间与光影基准。
-- `project/starcraft/assets/storyboards/`：逐镜分镜脚本、分镜图、Blender 3D 预演工程与视口渲染。
+- `project/starcraft/assets/storyboards/`：供视频生成模型参考的镜头首帧和关键帧，以及配套镜头表与预演资料。
 - `project/starcraft/assets/clips/`：正式采用的动态与视频片段。
 - `project/starcraft/assets/audio/`：配音、配乐、音效素材。
 - `project/starcraft/assets/edits/`：采用的剪辑工程、时间线与交付导出。
@@ -21,13 +20,26 @@ Nano Studio 通过[仓库内的 MCP App](platform/nano-mcp/README.md)提供制�
 - `platform/`：共享软件接口、运行器和可复用工作流模板。
 - `.agents/skills/`：资产管理、任务管理及各专业工种技能库。
 
+## Studio MCP App
+
+`mcp/server.py` 是仓库内唯一的 MCP 服务与工作台入口，流程定义位于 `pipelines/`，设计说明见 [Studio 设计概念与执行边界](docs/studio-design.md)。复制 `studio.example.json` 为 `studio.local.json` 并配置本机项目根目录后，注册 MCP：
+
+```powershell
+py -3.12 -m venv .venv
+.venv/Scripts/python.exe -m pip install -r requirements.txt
+Copy-Item studio.example.json studio.local.json
+codex mcp add studio -- "$PWD/.venv/Scripts/python.exe" "$PWD/mcp/server.py"
+```
+
+在 Codex 中调用 `studio` → `studio_open` 打开项目工作台（留空显示项目列表，或传入项目标识直达）。不要启动已退役的独立网页或旧版 v1/v2 服务。
+
 ## 资产管理规范
 
 `project/starcraft/assets/` 是下游取用的正式资产库。每项资产只留当前定稿，采用结论须明确到具体文件及用途。
 每项资产均配有说明文档（同名 `.md` 或专用规格），记录用途、版本、来源任务及关联资产：
 - 角色设定保留视觉锚点、服装细节与色板 Hex；
 - 场景设定保留空间关系、摄影构图与光影基准；
-- 分镜记录镜号 ID、时长、景别、运动、画面及 3D Previs 调度。
+- 分镜参考帧记录镜头 ID、首帧或关键帧用途、对应时刻和引用资产，配套镜头表记录时长、景别和运动。
 
 草稿、过程文件、候选导出和历史定稿留在任务档案。只有确定供后续流程使用的文件才复制入库。替换定稿时先确认旧版可从任务档案恢复，再更新正式资产和清单。
 
@@ -48,6 +60,18 @@ Git 保存目录 README、规格、任务档案和可共享工作流。生成的
 
 故事创作、编剧、美术风格、角色设计、场景设计、分镜（含 3D 预演）作为核心工种，均可独立接单、并行工作并双向迭代。
 
+## 标准制作流程
+
+| 制作方式 | 交付物 | 下游用途 |
+| --- | --- | --- |
+| 文生图 | 角色、场景和美术风格设定 | 为分镜和视频生成提供统一的视觉参考。 |
+| 文生图 | 分镜参考帧 | 按镜头生成首帧或关键帧，交给视频生成模型。 |
+| 文生白模 | 白模视频 | 根据文字镜头需求搭建白模、设置动作和运镜，再渲染视频，供空间和运动审阅或下游参考。 |
+| 图生视频 | 剪辑片段 | 依据分镜参考帧生成独立镜头。工作流需要运动参考时引用白模视频。经采用的片段归入「镜头素材」。 |
+| 剪辑 | 剪辑成品 | 组接已采用的镜头素材和音轨，交付剪辑时间线、可恢复工程及成片。 |
+
 ## CapCut 桌面剪辑
 
 使用本机 CapCut 国际版和 `capcut_local` stdio MCP 操作本地草稿，不使用 CapCut Web 或云端草稿。服务代码及上游说明位于 `platform/capcut-local/`；本机草稿目录为 `D:/CapCut Drafts`。调用前确认草稿版本和锁定状态，先备份，关闭目标草稿后再写入，并在桌面版重新打开验证。文字等素材可能需要已有草稿模板；MCP 的本地列表可用不代表所有剪辑和导出能力已验证。
+
+迁移已发布素材、镜头输入和本机验收，参见 [镜头素材与审核](docs/mcp-shot-sources.md)。

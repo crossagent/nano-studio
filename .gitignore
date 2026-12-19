@@ -100,3 +100,8 @@ __pycache__/
 
 # Keep all project content only in local working directories.
 /project/
+
+# Local Studio environments and migrated legacy checkout
+/.codex-attachments/
+/.venv/
+/studio/

@@ -1,6 +1,6 @@
 # Nano Studio MCP
 
-`platform/nano-mcp/` is Nano Studio’s single maintained app source. It is an MCP App embedded in a host, with `制作` and `浏览`. It does not serve a standalone web workbench. `/` returns 404; `/health`, `/mcp`, and the pinned, same-service media range route are local protocol infrastructure, not a website. Business actions use `nano_artifact_manage` and `nano_artifact_edit`. Open, settings, and health checks are infrastructure.
+This directory is retained as a migration and maintenance reference for previous releases. Do not start its service for the new Studio. The only supported workbench entry is [the root Studio MCP App](../../README.md).
 
 ## Windows clean checkout
 

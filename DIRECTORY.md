@@ -8,17 +8,16 @@
 
 | 目录 | 存放内容 | 边界 |
 | --- | --- | --- |
-| `project/starcraft/novels/` | 原著和来源索引 | 改编剧本归 `project/starcraft/assets/scripts/`，单次任务的补充参考归任务的 `inputs/`。 |
-| `project/starcraft/assets/scripts/` | 采用的故事大纲、梗概、分场大纲和剧本 | 故事和剧本可各自交付，已作为剧本一部分使用的大纲可随剧本保存。 |
+| `project/starcraft/novels/` | 本地原著资料 | 由项目资料索引定位；不再通过旧独立网页 API 访问。 |
+| `project/starcraft/assets/story/` | 采用的小说正文、故事梗概、大纲和人物弧线 | 可作为分场大纲和剧本的输入。 |
+| `project/starcraft/assets/scripts/` | 采用的分场大纲和剧本 | 已作为剧本组成部分的大纲可随剧本保存。 |
 | `project/starcraft/assets/settings/{style,characters,scenes}/` | 采用的风格规范、角色设定、场景设定及其配图 | 项目文档和脚本统一引用 `project/starcraft/assets/settings/`。 |
-| `project/starcraft/assets/storyboards/` | 采用的分镜脚本、分镜图和 Blender 预演工程及交付视频 | 同一分镜版本应能找到镜头表、工程和必要依赖。 |
+| `project/starcraft/assets/storyboards/` | 供视频生成模型参考的已采用首帧和关键帧，以及配套镜头表与预演资料 | 参考帧对应镜头 ID、帧用途和来源版本。配套工程记录必要依赖。 |
 | `project/starcraft/assets/clips/` | 供剪辑采用的独立镜头片段 | 一个镜头交付物对应一份当前定稿。 |
 | `project/starcraft/assets/audio/` | 采用的对白、配音、配乐、音效及音轨 | 记录来源、版本、用途和必要的同步信息。 |
 | `project/starcraft/assets/edits/` | 采用的剪辑时间线、可迁移工程和交付导出 | 记录时间线对应的正式镜头、音频版本和剪点。 |
 | `project/starcraft/tasks/` | 要求、工作流、日志、单次脚本、过程文件、候选与历史结果 | 统一用 `project/starcraft/tasks/<主工具>/<task-id>/`。从[工具索引](project/starcraft/tasks/README.md)查找。 |
 | `platform/` | Blender、ComfyUI、CapCut 等平台的共享接口、可复用模板和测试 | 共享模板可包含默认参数。单次运行的实际图、覆盖参数、执行记录随来源任务保存。 |
-| `platform/nano-mcp/` | Nano Studio 的唯一受控 MCP App 源码和安装模板 | 嵌入宿主使用；不在仓库维护独立网站。 |
-| `local/`（不进入 Git） | 本机配置、依赖环境、数据库、临时生成物及运行凭据 | 不存维护源码；旧安装保留作本机备份，生产资产仍按项目归档。 |
 | `.agents/skills/` | 可复用的制作方法、格式和验收规则 | 某一次任务的要求、提示词、决策和结果写入其任务档案。 |
 
 ## 二、任务档案
@@ -38,6 +37,8 @@
 
 任务状态继续用 `planned`、`running`、`review`、`completed`、`failed`、`cancelled`。执行结束并收到输出后记入日志，等待验收时状态用 `review`。达到任务的验收标准后可记 `completed`。结果是否采用、采用哪一个版本、是否已复制入库和对应路径，另行记录。完成一次对比测试也可结案，其结果可以全部留在任务里。
 
+服务新建任务时在 `task.json` 记录交付领域，在 `artifacts.json` 记录已登记产物。小说正文、故事梗概和大纲用 `story` 发布至 `assets/story/`，分场大纲和剧本用 `script` 发布至 `assets/scripts/`。
+
 保留平台实际返回的执行记录。任务需要跨机器交接时，将重要的镜头表、候选清单和输入版本记录写在受版本管理的任务文档或结构化清单中。
 
 ## 三、镜头编号、文件名和版本
@@ -54,9 +55,11 @@
 3. 按实际软件核验入库文件能打开、工程能找到依赖、清单与文件一致。媒体放在独立存储时，补记恢复位置和校验信息。
 4. 本机 CapCut 草稿继续由桌面应用管理，例如 `D:/CapCut Drafts`。任务保留草稿名称或 ID、素材映射、剪点、目标参数和候选导出。采用剪辑版本后，将经验证可恢复的工程备份或可交换时间线、素材清单及核验后的导出归 `project/starcraft/assets/edits/<剪辑-id>/`。把源媒体关联到对应的正式镜头或音频，验证重连后可打开，并注明已核验的功能。
 
+通过服务登记和发布产物。新定稿包使用领域目录下的稳定资产 ID，加上 `manifest.json` 和规格说明。替换产生的旧定稿包保存在本次任务的 `work/asset-history/`。交付物在 Studio MCP App 中登记与审核。
+
 ## 五、Git 与本机文件
 
-Git 保存说明、索引、任务档案、团队维护的脚本、平台代码和可共享模板。生成媒体及制作工程保存在本机或独立存储，由版本清单记录相对路径、版本、恢复位置和校验值。普通 Git 克隆可取得 `project/starcraft/assets/` 中的规格和目录说明。正式媒体的独立备份位置仍待确定。
+Git 保存说明、索引、任务档案、团队维护的脚本、平台代码和可共享模板。生成媒体及制作工程保存在本机或独立存储，由版本清单记录相对路径、版本、恢复位置和校验值。工具仓库不包含 project/；项目源、任务与交付结果由各项目本地 Git 独立管理。正式媒体的独立备份位置仍待确定。
 
 候选大文件留在工作机器，跨机接力或需要复验时在任务清单中标出需同步的文件。生成缓存、下载依赖、浏览器配置、登录状态、密钥和本机配置留在本地。CapCut 接入代码目前作为独立检出目录管理，主仓保存[接入说明](platform/README.md#capcut-桌面版)。
 
