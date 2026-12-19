@@ -83,7 +83,7 @@ flowchart LR
 | 概念 | 职责 | 存放位置或标识 |
 |---|---|---|
 | Type Registry · 类型注册表 | 按类型 ID 定义源文件和产物的业务规则 | [contracts/](../contracts/) |
-| Project · 项目 | 隔离一个制作对象的源文件、任务、证据与版本。MetaHuman 中一个项目对应一个人，Nano 中可以对应一部影片 | 项目根目录下的一级目录，以根目录前缀和目录名区分同名项目 |
+| Project · 项目 | 隔离一个制作对象的源文件、任务、证据与版本。MetaHuman 中一个项目对应一个人，Video 中可以对应一部影片 | 配置根目录下的一级目录；目录名就是项目 ID，所有根目录之间不得同名 |
 | Pipeline · 流程 | 定义可复用的制作顺序、依赖和可选环节 | [pipelines](../pipelines) 下的 JSON 文件，使用稳定的流程 ID |
 | Checkpoint · 关卡 | 在一类错误还容易定位和返工时独立验收，明确下游可以依赖什么（零 UI 字段） | 流程内唯一的节点 ID，通过 `editable` 与 `exports` 引用强类型 ID |
 | Task · 任务 | 记录为完成该关而进行的一次具体工作 | 项目内的任务 ID、上游版本、工作源、候选和状态 |
@@ -157,7 +157,7 @@ flowchart LR
 | ⑧ 连续表演验收 (`mh8`) | `level_sequence_source` | `sequence_bundle` | `set` → `file_bundle_preview` |
 | ⑨ Packaging (`mh9`) | `ue_project` | `packaged_build` | `set` → `file_bundle_preview` |
 
-### [Nano 影视制作](../pipelines/nano.json)
+### [Video 影视制作](../pipelines/video.json)
 
 故事大纲（`markdown_source` → `markdown_doc`）分别供文字分镜和剧本使用；角色/场景/风格/分镜图/关键帧复用 `image_source` → `image_single`；白模预演复用 `blender_scene` → `video_clip`；配音/配乐/音效复用 `audio_project` → `audio_track`；镜头视频/剪辑时间线/成片复用 `timeline_edit` → `video_clip` / `timeline_bundle`。依赖以流程文件为准，不能从页面顺序推断输入。
 

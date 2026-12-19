@@ -12,7 +12,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp"))
 with tempfile.TemporaryDirectory() as td:
     cfg = Path(td) / "config.json"
-    cfg.write_text(json.dumps({"roots": [{"prefix": "", "path": td, "default": "metahuman"}]}))
+    cfg.write_text(json.dumps({"roots": [{"path": td, "default": "metahuman"}]}))
     with patch.dict(os.environ, STUDIO_CONFIG=str(cfg)):
         from core import pipeline as p
         from core import project
@@ -48,9 +48,12 @@ class PipelineTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name)
+        other = tempfile.TemporaryDirectory()
+        self.addCleanup(other.cleanup)
+        self.other = Path(other.name)
         roots = {
-            "": (self.base, "metahuman"),
-            "alt/": (self.base.parent / (self.base.name + "-alt"), "nano"),
+            self.base.as_posix(): (self.base, "metahuman"),
+            self.other.as_posix(): (self.other, "video"),
         }
         patcher = patch.dict(project.ROOTS, roots, clear=True)
         patcher.start()
@@ -58,8 +61,11 @@ class PipelineTest(unittest.TestCase):
         reviewer = patch.object(policy, "review_policy", return_value="auto")
         reviewer.start()
         self.addCleanup(reviewer.stop)
-        p.create("甲", "metahuman")
-        p.create("乙", "metahuman", enabled=["packaging"])
+        self.create_project("甲", "metahuman")
+        self.create_project("乙", "metahuman", enabled=["packaging"])
+
+    def create_project(self, name, template, root_key=None, **kwargs):
+        return p.create(name, template, self.base.as_posix() if root_key is None else root_key, **kwargs)
 
     def candidate(self, step=1):
         task = p.change("甲", step, "create", "核对轮廓")
@@ -236,7 +242,7 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(len(p.view("甲")["checkpoints"]), 8)
         self.assertEqual(len(p.view("乙")["checkpoints"]), 9)
         for name in ("../x", "", "a/b", "x:y"):
-            self.assertRaises(ValueError, p.create, name, "nano")
+            self.assertRaises(ValueError, self.create_project, name, "video")
         i, d = self.candidate(2)
         self.assertRaises(ValueError, p.change, "乙", 2, "submit", task_id=i)
         self.assertRaises(ValueError, p.change, "甲", 2, "submit", task_id=i)
@@ -296,7 +302,7 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(p.change("甲", 2, "submit", task_id=child)["state"], "待验收")
 
     def test_shot_identity_and_ordered_assembly(self):
-        p.create("film", "nano")
+        self.create_project("film", "video")
         scope = dict(act="act01", scene="scene01", shot_table="script", shot_table_version="v001")
         s030, s040 = (dict(scope, shot=x) for x in ("030", "040"))
         _, nodes, _ = p.definition(p.root("film"))
@@ -358,7 +364,7 @@ class PipelineTest(unittest.TestCase):
             action(edit, "publish")
 
     def test_legacy_adopted_text_is_read_only_and_not_guessed(self):
-        p.create("starcraft", "nano")
+        self.create_project("starcraft", "video")
         root = p.root("starcraft")
         path = root / "assets/storyboards/act-01-storyboard-script.md"
         path.parent.mkdir(parents=True)
@@ -399,12 +405,23 @@ class PipelineTest(unittest.TestCase):
             p.preview("starcraft", a["id"], a["sha256"])
 
     def test_independent_template_and_root(self):
-        p.create("视频", "nano")
+        self.create_project("视频", "video", self.other.as_posix())
+        self.assertEqual(p.root("视频"), self.other / "视频")
         self.assertEqual(len(p.view("视频")["checkpoints"]), 15)
-        self.assertEqual(p.catalog()["projects"]["视频"]["pipeline"], "nano")
-        self.assertRaises(ValueError, p.create, "错误", "nano", enabled=["packaging"])
+        self.assertEqual(p.catalog()["projects"]["视频"]["pipeline"], "video")
+        self.assertRaises(ValueError, self.create_project, "错误", "video", enabled=["packaging"])
         self.assertRaises(ValueError, p.root, "alt/../甲")
-        self.assertRaises(ValueError, p.create, "错误", "nano", "bad/")
+        self.assertRaises(ValueError, p.create, "错误", "video", "bad/")
+
+    def test_root_config_rejects_obsolete_fields_and_flows(self):
+        path = self.base / "test-config.json"
+        with patch.dict(os.environ, STUDIO_CONFIG=str(path)):
+            for spec in ({"prefix":"", "default":"video"}, {"default":"nano"}):
+                path.write_text(json.dumps({"roots":[{"path":self.other.as_posix(), **spec}]}))
+                with self.assertRaises(ValueError):
+                    project.configuration()
+            path.write_text(json.dumps({"roots":[{"path":self.other.as_posix(),"default":"video"}]}))
+            self.assertEqual(set(project.configuration()), {self.other.as_posix()})
 
     def test_tampering(self):
         i, d = self.candidate()
@@ -418,13 +435,13 @@ class PipelineTest(unittest.TestCase):
         self.assertRaises(ValueError, p.view, "甲")
 
     def test_new_pipeline(self):
-        spec = p.specification("nano")
+        spec = p.specification("video")
         spec.update(id="third", checkpoints=spec["checkpoints"][:1])
         directory = self.base / "specs"
         directory.mkdir()
         with patch.object(workflow, "DEFINITIONS", directory):
             p.jwrite(directory / "third.json", spec)
-            p.create("demo", "third")
+            self.create_project("demo", "third")
             self.assertEqual(p.view("demo")["pipeline"], "third")
             spec["checkpoints"][0]["requires"] = ["unknown"]
             p.jwrite(directory / "third.json", spec)
@@ -445,7 +462,7 @@ class PipelineTest(unittest.TestCase):
         # Reject checkpoint viewOverrides / UI fields and unknown type references
         directory = self.base / "bad_specs"
         directory.mkdir()
-        base_spec = p.specification("nano")
+        base_spec = p.specification("video")
         with patch.object(workflow, "DEFINITIONS", directory):
             bad_ui = json.loads(json.dumps(base_spec))
             bad_ui["id"] = "bad_ui"
@@ -486,7 +503,7 @@ class PipelineTest(unittest.TestCase):
         from core import contracts
         from ui import bindings
 
-        p.create("film", "nano")
+        self.create_project("film", "video")
         task = p.change("film", 1, "create", "outline")
         folder = p.root("film") / "Pipeline" / task["id"]
         (folder / "Output" / "markdown_doc").mkdir()
@@ -596,7 +613,7 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(submitted["state"], "待验收")
 
         # Undeclared asset_kind in stage_output should fail
-        p.create("film_check", "nano")
+        self.create_project("film_check", "video")
         t_nano = p.change("film_check", 1, "create", "校验 single 形态")
         scratch = self.base / "scratch_files"
         scratch.mkdir()

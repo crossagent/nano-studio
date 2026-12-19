@@ -46,12 +46,12 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result.isError, result.content)
         return json.loads(result.content[0].text)
 
-    async def exercise(self, directory, scratch, name, prefix, template, enabled, size):
-        key = prefix + name
+    async def exercise(self, directory, scratch, name, template, enabled, size):
+        key = name
         created = await self.call(
             'studio_project_init',
             name=name,
-            prefix=prefix,
+            root=directory.as_posix(),
             template=template,
             enabled=enabled,
             description=key,
@@ -193,14 +193,15 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp).resolve()
             first, second, scratch, exported = base / 'a', base / 'b', base / 'scratch', base / 'export'
-            scratch.mkdir()
+            for folder in (first, second, scratch):
+                folder.mkdir()
             config = base / 'roots.json'
             config.write_text(
                 json.dumps(
                     {
                         'review_policy': {'default': 'auto'}, 'roots': [
-                            dict(prefix='', path=str(first), default='metahuman'),
-                            dict(prefix='alt/', path=str(second), default='nano'),
+                            dict(path=str(first), default='metahuman'),
+                            dict(path=str(second), default='video'),
                         ]
                     }
                 ),
@@ -239,9 +240,9 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 self.assertIn('image_pair_compare', resource.contents[0].text)
                 self.assertNotIn('/* STUDIO_APP */', resource.contents[0].text)
 
-                film = await self.exercise(first, scratch, 'demo', '', 'nano', [], 15)
-                await self.exercise(second, scratch, 'demo', 'alt/', 'metahuman', ['packaging'], 9)
-                await self.exercise(first, scratch, 'normal', '', 'metahuman', [], 8)
+                film = await self.exercise(first, scratch, 'demo', 'video', [], 15)
+                await self.exercise(second, scratch, 'optional', 'metahuman', ['packaging'], 9)
+                await self.exercise(first, scratch, 'normal', 'metahuman', [], 8)
 
                 export_res = await self.call('studio_artifact_export', project='demo', target_dir=str(exported), step=1)
                 self.assertEqual(export_res['count'], 1)
@@ -250,7 +251,7 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 foreign = next(t for t in film if t['step'] == 1)
                 wrong = await session.call_tool(
                     'studio_artifact_preview',
-                    {'project': 'alt/demo', 'task_id': foreign['id'], 'key': foreign['files'][0]['key']},
+                    {'project': 'optional', 'task_id': foreign['id'], 'key': foreign['files'][0]['key']},
                 )
                 self.assertTrue(wrong.isError)
                 self.assertIn('文件不属于此任务', wrong.content[0].text)
@@ -258,9 +259,31 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 (first / 'broken').mkdir()
                 (first / 'broken' / 'project.json').write_text('{', encoding='utf8')
                 home = await self.call('studio_project_list')
-                self.assertEqual(set(home['projects']), {'normal', 'demo', 'alt/demo'})
+                self.assertEqual(set(home['projects']), {'normal', 'demo', 'optional'})
                 self.assertIn('broken', home['errors'])
                 self.assertIn('types', home)
+                self.assertEqual(set(home["pipelines"]), {"metahuman", "video"})
+                self.assertEqual((await self.call("studio_project_get", project="demo"))["pipeline"],"video")
+                old_project = await self.session.call_tool("studio_project_get", {"project":"nano/demo"})
+                self.assertTrue(old_project.isError)
+                old_flow = await self.session.call_tool("studio_project_init", {
+                    "name":"obsolete", "template":"nano", "root":first.as_posix(),
+                })
+                self.assertTrue(old_flow.isError)
+                old_root = await self.session.call_tool("studio_project_init", {
+                    "name":"obsolete", "template":"video", "prefix":"nano/",
+                })
+                self.assertTrue(old_root.isError)
+                self.assertFalse((first/"obsolete").exists())
+                self.assertFalse((second/"obsolete").exists())
+                duplicate = second/"DEMO"
+                duplicate.mkdir()
+                (duplicate/"project.json").write_text(json.dumps({"name":"DEMO","pipeline":"video"}))
+                ambiguous = await self.call("studio_project_list")
+                self.assertNotIn("demo", ambiguous["projects"])
+                self.assertNotIn("DEMO", ambiguous["projects"])
+                self.assertIn("同名",ambiguous["errors"]["demo"])
+                self.assertTrue((await self.session.call_tool("studio_project_get",{"project":"demo"})).isError)
 
 
 if __name__ == '__main__':

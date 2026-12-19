@@ -1,5 +1,6 @@
 """Project commands and query projections. No MCP or HTML dependencies."""
 
+from collections import Counter
 from datetime import datetime, timezone
 
 from legacy_assets import adopted
@@ -36,8 +37,10 @@ def catalog(project=""):
             valid_nodes.extend(spec["checkpoints"])
         except (ValueError, KeyError, TypeError, OSError):
             errors[f.name] = "流程定义无效"
-    for key, p, _ in projects():
-        if key in entries:
+    discovered = list(projects())
+    counts = Counter(key.casefold() for key, _, _ in discovered)
+    for key, p, _ in discovered:
+        if counts[key.casefold()] > 1:
             errors[key] = "两个根目录下有同名项目，请改名"
             continue
         try:
@@ -52,16 +55,16 @@ def catalog(project=""):
         pipelines=list(templates),
         options=templates,
         types=type_registry(valid_nodes),
-        roots={prefix: dict(path=path.as_posix(), default=d) for prefix, (path, d) in ROOTS.items()},
+        roots={key: dict(path=path.as_posix(), default=d) for key, (path, d) in ROOTS.items()},
     )
 
 
-def create(name, template, prefix="", enabled=(), description=""):
+def create(name, template, root_key, enabled=(), description=""):
     with LOCK:
         graph(specification(template), enabled)
         return create_folder(
             name,
-            prefix,
+            root_key,
             dict(name=name, description=description, pipeline=template, enabled=list(enabled)),
         )
 

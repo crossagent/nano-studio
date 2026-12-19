@@ -33,7 +33,10 @@ def options(spec):
 def specification(name):
     if name == "types" or not re.fullmatch("[a-z][a-z0-9_-]*", name):
         raise ValueError("未知流程")
-    spec = jread(DEFINITIONS / (name + ".json"))
+    path = DEFINITIONS / (name + ".json")
+    if not path.is_file():
+        raise ValueError("未知流程")
+    spec = jread(path)
     if spec["id"] != name or spec["version"] != 1:
         raise ValueError("流程版本或标识不匹配")
     index = {}

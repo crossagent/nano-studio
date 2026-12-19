@@ -19,7 +19,7 @@ TaskId = Annotated[str, Field(pattern=r"^T-[0-9a-f]{16}$")]
 AttemptId = Annotated[str, Field(pattern=r"^H-[0-9a-f]{32}$")]
 ReferenceId = Annotated[str, Field(pattern=r"^R-[A-Za-z0-9_-]{1,64}$")]
 FrozenObjectKey = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
-ProjectId = Annotated[str, Field(min_length=1, max_length=128)]
+ProjectId = Annotated[str, Field(min_length=1, max_length=128, pattern=r"^[^/\\]+$")]
 CandidatePath = Annotated[str, Field(min_length=10, max_length=512)]
 FileCount = Annotated[int, Field(ge=1, strict=True)]
 Shape = Literal["single", "pair", "set"]
@@ -95,12 +95,7 @@ class ExecutionAnchor(Record):
     @field_validator("project")
     @classmethod
     def project_is_catalog_id(cls, value):
-        parts = value.split("/")
-        if not (
-            len(parts) == 1 and _portable_segment(parts[0])
-            or len(parts) == 2 and re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", parts[0])
-            and _portable_segment(parts[0]) and _portable_segment(parts[1])
-        ):
+        if not _portable_segment(value):
             raise ValueError("project 必须是已有项目 ID，不是路径或 URL")
         return value
 

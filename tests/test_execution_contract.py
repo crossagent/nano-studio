@@ -96,7 +96,7 @@ class ExternalExecutionContractTest(unittest.TestCase):
         self.assertEqual(self.ctx.task,before)
         with self.assertRaises(ValueError):
             validate_receipt(result(),persisted.model_dump(),self.ctx)
-        values = {"project":"其他项目","task_id":"T-"+"2"*16,"pipeline":"nano","checkpoint":"mh2",
+        values = {"project":"其他项目","task_id":"T-"+"2"*16,"pipeline":"video","checkpoint":"mh2",
                   "service_id":"other","capability":"image_editing","attempt_id":"H-"+"9"*32}
         for key, value in values.items():
             with self.subTest(field=key):
@@ -108,12 +108,12 @@ class ExternalExecutionContractTest(unittest.TestCase):
                     validate_receipt({**result(),"anchor":changed},persisted,self.ctx)
 
     def test_logical_project_ids_are_not_host_paths(self):
-        for project in ("nano/starcraft","video/角色"):
+        for project in ("starcraft","角色"):
             data = {**request(),"anchor":{**anchor(),"project":project}}
             self.assertEqual(validate_handoff(data,replace(self.ctx,project=project)).anchor.project,project)
             with self.assertRaises(ValueError):
                 validate_handoff(data,self.ctx)
-        for project in ("../other","D:/private","https://example.invalid/x","CON","nano/../bad","a/b/c"):
+        for project in ("../other","D:/private","https://example.invalid/x","CON","nano/../bad","a/b/c","nano/starcraft","video/角色"):
             with self.subTest(project=project), self.assertRaises(ValueError):
                 WIRE.validate_python({**request(),"anchor":{**anchor(),"project":project}})
 

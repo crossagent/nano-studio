@@ -32,10 +32,10 @@ def main():
     with tempfile.TemporaryDirectory(prefix="studio-ui-") as td:
         root = Path(td).resolve()
         roots = []
-        for prefix, folder, template in [("", "people", "metahuman"), ("nano/", "films", "nano")]:
+        for folder, template in [("people", "metahuman"), ("films", "video")]:
             path = root / folder
             path.mkdir()
-            roots.append(dict(prefix=prefix, path=str(path), default=template))
+            roots.append(dict(path=str(path), default=template))
         fixture = root / "people" / "ui-fixture"
         fixture.mkdir()
         manifest = dict(name=fixture.name, description="Existing", pipeline="metahuman", enabled=[])

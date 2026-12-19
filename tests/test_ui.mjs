@@ -89,12 +89,13 @@ const open = async name => {
     await project(name).getByRole("button", {name: /打开工作台/}).click();
     await app.getByRole("navigation",{name:"项目导航"}).waitFor();
 };
-const create = async (name, template, prefix, optional = false) => {
+const create = async (name, template, folder, optional = false) => {
     await app.getByPlaceholder("项目名称").fill(name);
-    const description = "独立测试 " + prefix + name;
+    const description = "独立测试 " + name;
+    const directory = join(root, folder, name);
     await app.getByPlaceholder(/项目简介/).fill(description);
-    await app.getByLabel("项目根目录").selectOption(prefix);
-    assert.equal(await app.getByLabel("流程").inputValue(), prefix ? "nano" : "metahuman");
+    await app.getByLabel("项目根目录").selectOption(join(root, folder).replaceAll("\\", "/"));
+    assert.equal(await app.getByLabel("流程").inputValue(), folder === "films" ? "video" : "metahuman");
     await app.getByLabel("流程").selectOption(template);
     if (optional) {
         const box = app.getByRole("checkbox");
@@ -102,8 +103,7 @@ const create = async (name, template, prefix, optional = false) => {
         assert(await box.isChecked());
     }
     await click("创建项目");
-    await see(prefix + name);
-    const directory = join(root, prefix ? "films" : "people", name);
+    await see(name);
     const metadata = JSON.parse(await readFile(join(directory, "project.json"), "utf8"));
     assert.equal(metadata.description, description);
     assert.equal(metadata.name, name);
@@ -171,14 +171,14 @@ try {
     await page.getByRole("button", {name: "Call Tool"}).click();
     await see("ui-fixture");
     assert.equal(await button("打开工作台 →").count(), 1, "Fixture must be isolated");
-    await create("Demo","metahuman","");
-    await create("Demo","nano","nano/");
-    await create("Optional","metahuman","nano/",true);
-    await open("nano/Optional");
+    await create("Demo","metahuman","people");
+    await create("Film","video","films");
+    await create("Optional","metahuman","films",true);
+    await open("Optional");
     await initialMain();
     assert.equal(await app.getByLabel("制作阶段",{exact:true}).locator("option").count(),10);
     await click("切换项目");
-    const nano=join(root,"films","Demo");
+    const nano=join(root,"films","Film");
     const refFolder=join(nano,"References");
     await mkdir(refFolder);
     await writeFile(join(refFolder,"brief.txt"),"Fixture brief for Studio");
@@ -199,7 +199,7 @@ try {
       items.push({id:"R-video",title:"Preview video",path:"References/clip.mp4"});
     }
     await writeFile(join(refFolder,"index.json"),JSON.stringify({version:1,items}));
-    await open("nano/Demo");
+    await open("Film");
     await initialMain();
     assert.equal(await app.getByLabel("制作阶段",{exact:true}).locator("option").count(),16);
     slowThumbnails = 5000;
@@ -231,7 +231,7 @@ try {
     await until(()=>activePreviews===0);
     assert.equal(await app.locator(".card-preview-ready").count(),0,"late previews never land in another project");
     slowThumbnails = 400;
-    await click("切换项目"); await open("nano/Demo"); await click("参考");
+    await click("切换项目"); await open("Film"); await click("参考");
     await click("画廊");
     const modelCard=app.locator("article").filter({has:app.getByText("Preview model",{exact:true})});
     const modelButton=modelCard.getByRole("button",{name:"打开参考"});

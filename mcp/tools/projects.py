@@ -44,9 +44,9 @@ def register(app):
     def studio_project_init(
         name: str,
         template: str,
-        prefix: str = "",
+        root: str,
         enabled: list[str] | None = None,
         description: str = "",
     ) -> dict:
-        """按流程模板在白名单根目录下初始化新项目并写入 project.json。"""
-        return projects.create(name, template, prefix, enabled or [], description)
+        """按流程模板在项目目录清单的 roots 键指定的根目录下新建项目，项目 ID 等于目录名。"""
+        return projects.create(name, template, root, enabled or [], description)

@@ -50,6 +50,7 @@
         "project": {
           "maxLength": 128,
           "minLength": 1,
+          "pattern": "^[^/\\\\]+$",
           "title": "Project",
           "type": "string"
         },

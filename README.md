@@ -4,21 +4,7 @@
 
 ## 目录结构
 
-目录边界、定稿入库和第一幕试点见[目录与归档规则](DIRECTORY.md)。现有任务可从[工具索引](project/starcraft/tasks/README.md)查找。
-
-- `project/starcraft/novels/`：原著小说资源与参考文件。
-- `project/starcraft/assets/story/`：采用的小说正文、故事梗概、大纲和人物弧线。
-- `project/starcraft/assets/scripts/`：采用的分场大纲与电影文学剧本。
-- `project/starcraft/assets/settings/style/`：影视美术风格与视觉规范。
-- `project/starcraft/assets/settings/characters/`：核心角色设定集与设计图。
-- `project/starcraft/assets/settings/scenes/`：场景设定集、空间与光影基准。
-- `project/starcraft/assets/storyboards/`：供视频生成模型参考的镜头首帧和关键帧，以及配套镜头表与预演资料。
-- `project/starcraft/assets/clips/`：正式采用的动态与视频片段。
-- `project/starcraft/assets/audio/`：配音、配乐、音效素材。
-- `project/starcraft/assets/edits/`：采用的剪辑工程、时间线与交付导出。
-- `project/starcraft/tasks/`：按主工具组织的制作任务、专用脚本、工作流和候选结果。
-- `platform/`：共享软件接口、运行器和可复用工作流模板。
-- `.agents/skills/`：资产管理、任务管理及各专业工种技能库。
+`pipelines/` 定义 `video`（影视）和 `metahuman`（角色制作），`contracts/` 定义可编辑源与交付类型，`platform/` 提供共享工具。项目根目录由本机配置；项目 ID 就是该目录下的项目文件夹名，例如 `starcraft`。Studio 管理项目中的 `References/`、`Pipeline/` 和 `Objects/`。旧项目的已采用文件按原清单只读查阅，不把旧目录或名称当成新建任务的规范。详见[目录与归档规则](DIRECTORY.md)。
 
 ## Studio MCP App
 
@@ -38,28 +24,9 @@ Studio 通过 Streamable HTTP 独立运行。Codex 只需注册一次 URL。更�
 
 在 Codex 中调用 `studio` → `studio_workbench_open` 打开项目工作台（留空显示项目列表，或传入项目标识直达）。不要启动已退役的独立网页或旧版 v1/v2 服务。
 
-## 资产管理规范
+## 项目创建、任务与发布
 
-`project/starcraft/assets/` 是下游取用的正式资产库。每项资产只留当前定稿，采用结论须明确到具体文件及用途。
-每项资产均配有说明文档（同名 `.md` 或专用规格），记录用途、版本、来源任务及关联资产：
-- 角色设定保留视觉锚点、服装细节与色板 Hex；
-- 场景设定保留空间关系、摄影构图与光影基准；
-- 分镜参考帧记录镜头 ID、首帧或关键帧用途、对应时刻和引用资产，配套镜头表记录时长、景别和运动。
-
-草稿、过程文件、候选导出和历史定稿留在任务档案。只有确定供后续流程使用的文件才复制入库。替换定稿时先确认旧版可从任务档案恢复，再更新正式资产和清单。
-
-Git 保存目录 README、规格、任务档案和可共享工作流。生成的图像、视频、音频及制作工程保存在本机或独立存储。克隆仓库后，按资产说明恢复实际媒体。
-
-## 任务执行规范
-
-任务使用独立目录 `project/starcraft/tasks/<主工具>/<task-id>/`，例如 `project/starcraft/tasks/blender/<task-id>/`。纯文本创作归 `project/starcraft/tasks/writing/`。现有任务按[工具索引](project/starcraft/tasks/README.md)查找。
-
-- `task.md`：任务目标、要求、主工具及辅助工具、输入资产路径及版本、验收标准与依赖。
-- `workflow.md`：本任务的执行步骤、工具、参数或预演方案。
-- `log.md`：执行过程记录、重试日志、评审结论与资产去向。
-- `inputs/`：任务专用参考。
-- `work/`：工程文件、草稿与中间文件。
-- `output/`：生成结果与候选导出。
+根目录配置项只包含 `path`、`default`（对应 `pipelines/` 中的流程 ID）。各根目录之间的项目目录名须唯一；旧目录前缀不是项目 ID 的一部分。通过 MCP App 工作台创建项目或给 `studio_project_init` 的 `root` 传入项目目录清单提供的根目录键。新任务在工作台创建，候选文件、验收证据和发布快照按[正式目录规则](DIRECTORY.md)登记；工具仓库不提交本机项目媒体。
 
 ## 专业工种协同
 

@@ -79,7 +79,9 @@ class BoundaryTests(unittest.TestCase):
         from core.tasks.transitions import SUBMITTED, available_actions
         from core.workflow.definition import specification
 
-        self.assertEqual(specification("nano")["id"], "nano")
+        self.assertEqual(specification("video")["id"], "video")
+        with self.assertRaises(ValueError):
+            specification("nano")
         actions = available_actions(dict(state=SUBMITTED), "local_operator", False)
         self.assertTrue(all(a["localOnly"] for a in actions))
 

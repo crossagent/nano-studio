@@ -16,7 +16,7 @@
 
 | 版本化记录 | 内容 |
 |---|---|
-| `external_handoff` | `schema_version: 1`。`anchor` 含本次尝试的稳定 ID、目录登记项目 ID（如 Tripo、nano/starcraft，而非文件路径）、流程、关卡、现有任务、所选服务与能力。记录 prompt、本次明确选用的冻结输入、以及要返回的产物类型、形态、整项或分段、数量。 |
+| `external_handoff` | `schema_version: 1`。`anchor` 含本次尝试的稳定 ID、目录登记项目 ID（如 Tripo、starcraft，等于文件夹名且不是路径）、流程、关卡、现有任务、所选服务与能力。记录 prompt、本次明确选用的冻结输入、以及要返回的产物类型、形态、整项或分段、数量。 |
 | `external_result` | `schema_version: 1`。原样引用同一个 anchor；`completed / failed / cancelled` 只说明**这次尝试**的结果。成功必须列候选文件；失败或取消不能列候选，可附说明。 |
 
 - 冻结引用用参考 ID + 项目对象键；冻结上游产物用发布来源任务 ID + 产物类型 + 项目对象键。对象键沿用既有快照定位，不另造文件、版本或副本。请求和结果均不接受任意本机路径、URL 或源文件字节；文本提示、说明也不要复制宿主路径、密钥或原始素材。

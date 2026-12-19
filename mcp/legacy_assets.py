@@ -131,7 +131,7 @@ def marker_source(project,entry):
 
 def adopted(project,manifest):
     """Only operator-mapped published resources. Never manufacture new task state."""
-    if manifest.get('pipeline')!='nano':
+    if manifest.get('pipeline')!='video':
         return []
     cfg=mounts(manifest)
     results=[]

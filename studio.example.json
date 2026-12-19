@@ -1,6 +1,6 @@
 {
   "roots": [
-    {"prefix": "", "path": "D:/Projects", "default": "metahuman"},
-    {"prefix": "films/", "path": "D:/Films", "default": "nano"}
+    {"path": "D:/Projects", "default": "metahuman"},
+    {"path": "D:/Films", "default": "video"}
   ]
 }
