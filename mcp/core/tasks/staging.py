@@ -8,12 +8,19 @@ from core.editors.sources import validate_source
 from core.files import jwrite
 from core.project import root
 from core.resources import stage_file
+from core.tasks.inline_text import stage_text
 from core.tasks.store import LOCK, locate_task, mutation_lock, utc_now
 from core.tasks.transitions import editable
 from core.workflow.definition import definition
 
 
-def _stage_into_task(project, task_id, subdir, source_path, target_name="", *, validator=None):
+def _stage_into_task(project, task_id, subdir, source_path, target_name="", *, validator=None, content=None, expected_sha256=None):
+    if (source_path is None) == (content is None):
+        raise ValueError("Supply exactly one of content or source_path")
+    if content is not None and not target_name:
+        raise ValueError("Inline content requires target_name")
+    if expected_sha256 is not None and content is None:
+        raise ValueError("expected_sha256 is only supported with content")
     p = root(project)
     with LOCK, mutation_lock(p):
         spec, nodes, _ = definition(p)
@@ -23,9 +30,14 @@ def _stage_into_task(project, task_id, subdir, source_path, target_name="", *, v
         if validator is not None:
             node = nodes[t["step"] - 1]
             validator(node, type_registry([node]))
-        dest, sha256, size = stage_file(source_path, d / subdir, target_name=target_name)
-        t["updated_at"] = utc_now()
-        jwrite(d / "task.json", t)
+        changed = True
+        if content is None:
+            dest, sha256, size = stage_file(source_path, d / subdir, target_name=target_name)
+        else:
+            dest, sha256, size, changed = stage_text(d / subdir, target_name, content, expected_sha256)
+        if changed:
+            t["updated_at"] = utc_now()
+            jwrite(d / "task.json", t)
         return dict(
             project=project,
             task_id=task_id,
@@ -36,11 +48,12 @@ def _stage_into_task(project, task_id, subdir, source_path, target_name="", *, v
         )
 
 
-def register_source(project, task_id, source_path, target_name=""):
+def register_source(project, task_id, source_path=None, target_name="", *, content=None, expected_sha256=None):
     def check(node, registry):
         validate_source(node, registry, target_name or Path(source_path).name)
 
-    return _stage_into_task(project, task_id, "Source", source_path, target_name, validator=check)
+    return _stage_into_task(project, task_id, "Source", source_path, target_name, validator=check,
+                            content=content, expected_sha256=expected_sha256)
 
 
 def link_native_source(project, task_id, member_path, workspace=""):
@@ -65,14 +78,16 @@ def link_native_source(project, task_id, member_path, workspace=""):
         return {"project":project, "task_id":task_id, "source_member":item}
 
 
-def stage_output(project, task_id, asset_kind, source_path, target_name=""):
+def stage_output(project, task_id, asset_kind, source_path=None, target_name="", *, content=None, expected_sha256=None):
     def check(node, registry):
         validate_output(node, registry, asset_kind, target_name or Path(source_path).name)
 
     return _stage_into_task(
-        project, task_id, Path("Output") / asset_kind, source_path, target_name, validator=check
+        project, task_id, Path("Output") / asset_kind, source_path, target_name, validator=check,
+        content=content, expected_sha256=expected_sha256,
     )
 
 
-def attach_evidence(project, task_id, source_path, target_name=""):
-    return _stage_into_task(project, task_id, "Evidence", source_path, target_name)
+def attach_evidence(project, task_id, source_path=None, target_name="", *, content=None, expected_sha256=None):
+    return _stage_into_task(project, task_id, "Evidence", source_path, target_name,
+                            content=content, expected_sha256=expected_sha256)

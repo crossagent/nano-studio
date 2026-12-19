@@ -11,11 +11,18 @@ def register(app):
     def studio_task_register_source(
         project: str,
         task_id: str,
-        source_path: str,
+        source_path: str | None = None,
         target_name: str = "",
+        content: str | None = None,
+        expected_sha256: str | None = None,
     ) -> dict:
-        """按关卡 editableTypes 扩展名契约，将本机可编辑源文件拷贝登记到任务的 Source/ 目录。"""
-        return staging.register_source(project, task_id, source_path, target_name)
+        """按关卡 editableTypes 扩展名契约，将本机可编辑源文件拷贝登记到任务的 Source/ 目录。
+
+        Remote text: pass content and target_name (.md/.txt, 256 KiB UTF-8) instead of source_path.
+        Revisions of existing text require expected_sha256. Staging does not submit or publish.
+        """
+        return staging.register_source(project, task_id, source_path, target_name,
+                                      content=content, expected_sha256=expected_sha256)
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RW, structured_output=False)
     def studio_task_link_native_source(project: str, task_id: str, member_path: str, workspace: str = "") -> dict:
@@ -27,21 +34,35 @@ def register(app):
         project: str,
         task_id: str,
         asset_kind: str,
-        source_path: str,
+        source_path: str | None = None,
         target_name: str = "",
+        content: str | None = None,
+        expected_sha256: str | None = None,
     ) -> dict:
-        """按关卡声明的 artifactTypes ID 与扩展名契约，将候选交付文件拷贝放入任务的 Output/<asset_kind>/ 目录。"""
-        return staging.stage_output(project, task_id, asset_kind, source_path, target_name)
+        """按关卡声明的 artifactTypes ID 与扩展名契约，将候选交付文件拷贝放入任务的 Output/<asset_kind>/ 目录。
+
+        Remote text: pass content and target_name (.md/.txt, 256 KiB UTF-8) instead of source_path.
+        Revisions of existing text require expected_sha256. Staging does not submit or publish.
+        """
+        return staging.stage_output(project, task_id, asset_kind, source_path, target_name,
+                                      content=content, expected_sha256=expected_sha256)
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RW, structured_output=False)
     def studio_task_attach_evidence(
         project: str,
         task_id: str,
-        source_path: str,
+        source_path: str | None = None,
         target_name: str = "",
+        content: str | None = None,
+        expected_sha256: str | None = None,
     ) -> dict:
-        """将验收截图、录屏或检查报告拷贝放入任务的 Evidence/ 目录。"""
-        return staging.attach_evidence(project, task_id, source_path, target_name)
+        """将验收截图、录屏或检查报告拷贝放入任务的 Evidence/ 目录。
+
+        Remote text: pass content and target_name (.md/.txt, 256 KiB UTF-8) instead of source_path.
+        Revisions of existing text require expected_sha256. Staging does not submit or publish.
+        """
+        return staging.attach_evidence(project, task_id, source_path, target_name,
+                                      content=content, expected_sha256=expected_sha256)
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RW, structured_output=False)
     def studio_artifact_export(
