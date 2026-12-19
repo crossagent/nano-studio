@@ -8,8 +8,10 @@ $url="http://127.0.0.1:$port/mcp"
 function Get-StudioListener {
     $listener=Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue
     if (!$listener) { return }
-    $owner=Get-CimInstance Win32_Process -Filter "ProcessId=$($listener.OwningProcess)"
-    if ($listener.LocalAddress -ne '127.0.0.1' -or $owner.Name -ne 'python.exe' -or
+    $owners=@($listener.OwningProcess | Sort-Object -Unique)
+    if ($owners.Count -ne 1) { throw "Multiple processes own port $port" }
+    $owner=Get-CimInstance Win32_Process -Filter "ProcessId=$($owners[0])"
+    if ($owner.Name -ne 'python.exe' -or
         !$owner.CommandLine.EndsWith('"' + $server + '"')) {
         throw "Port $port belongs to another process"
     }
@@ -33,4 +35,8 @@ if (!$current -and $Action -in 'start','restart') {
     }
     if (!$current) { throw 'Studio startup timed out' }
 }
-if ($current) { "Studio $url PID $($current.Id)" } else { 'Studio stopped' }
+if ($current) {
+    Get-NetTCPConnection -LocalPort $port -State Listen -OwningProcess $current.Id | ForEach-Object {
+        "Studio http://$($_.LocalAddress):$port/mcp PID $($current.Id)"
+    }
+} else { 'Studio stopped' }

@@ -34,4 +34,5 @@ def workbench() -> str:
 register_all(app)
 
 if __name__ == "__main__":
-    app.run(transport="streamable-http")
+    from network import serve
+    serve(app)
