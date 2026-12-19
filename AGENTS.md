@@ -10,4 +10,4 @@
 
 目录路径和定稿入库按 README.md 与 DIRECTORY.md 执行。任务放在 project/<项目名>/tasks/<主工具>/<task-id>/，按 project/<项目名>/tasks/README.md 查找。project/<项目名>/assets/ 中每项资产只保留供后续流程使用的当前定稿，历史版本保留在任务档案。
 
-仓库的唯一工作台入口是根目录下的 `studio` MCP App（`mcp/server.py`）。打开制作、浏览或审核页面时调用 `studio.studio_open`，不打开独立网页、不启动旧版 Web/HTTP 或 v1/v2 服务。若 MCP App 侧栏入口未显示，说明当前宿主状态，不得回退到旧网页。
+仓库的唯一工作台入口是根目录下的 `studio` MCP App（`mcp/server.py`）。打开制作、浏览或审核页面时调用 `studio.studio_workbench_open`，不打开独立网页、不启动旧版 Web/HTTP 或 v1/v2 服务。若 MCP App 侧栏入口未显示，说明当前宿主状态，不得回退到旧网页。

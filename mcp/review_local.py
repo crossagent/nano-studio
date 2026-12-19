@@ -2,7 +2,7 @@
 import argparse
 import json
 import sys
-import pipeline
+from core import pipeline
 
 
 def main():

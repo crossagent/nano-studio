@@ -6,8 +6,8 @@ import hashlib
 from datetime import datetime, timezone
 from contextlib import contextmanager
 from pathlib import Path
-from project import BASE, ROOTS, create_folder, jread, jwrite, projects, root, safe, review_policy
-from resources import freeze, verify, image
+from core.project import TOOL_DIR_NAMES, BASE, ROOTS, create_folder, jread, jwrite, projects, root, safe, review_policy
+from core.resources import copy_atomic, stage_file, freeze, verify, image
 from legacy_assets import adopted, preview_adopted, adopted_bytes
 
 LOCK = threading.RLock()
@@ -325,7 +325,7 @@ def mutation_lock(p):
 REVIEW_ACTIONS = {'approve','publish','reject'}
 
 
-def change(project, step, action, issue='', task_id='', scope=None, shot_inputs=None, *, local_review_note=None):
+def change(project, step, action, issue='', task_id='', scope=None, shot_inputs=None, *, note='', local_review_note=None):
     p = root(project)
     spec, nodes, deps = definition(p)
     name = spec['id']
@@ -401,9 +401,11 @@ def change(project, step, action, issue='', task_id='', scope=None, shot_inputs=
             else:
                 raise ValueError('任务状态已变化，请刷新')
         if action in REVIEW_ACTIONS:
+            if action != 'publish':
+                t['review_note'] = (local_review_note if is_local else note).strip()
             t.setdefault('reviews',[]).append(dict(action=action,
                 mode='local_operator' if is_local else 'automation',
-                note=local_review_note.strip() if is_local else '',
+                note=local_review_note.strip() if is_local else note.strip(),
                 utc=datetime.now(timezone.utc).isoformat(timespec='seconds')))
         jwrite(d / 'task.json', t)
         return t
@@ -418,3 +420,131 @@ def preview(project, task_id, key):
     if not any(t['id']==task_id and any(a['key']==key for a in t['files']) for t in tasks(p,*definition(p)[:2])):
         raise ValueError('文件不属于此任务')
     return image(p,key)
+
+
+def _utc_now():
+    return datetime.now(timezone.utc).isoformat(timespec='seconds')
+
+
+def _locate_task(p, spec, nodes, task_id, step=None):
+    rows = tasks(p, spec, nodes)
+    t = next(
+        (r for r in rows if r['id'] == task_id and (step is None or r['step'] == step)),
+        None,
+    )
+    if not t:
+        raise ValueError('未找到本节点任务')
+    return rows, t, safe(p / 'Pipeline' / task_id)
+
+
+def _stage_into_task(project, task_id, subdir, source_path, target_name=''):
+    p = root(project)
+    with LOCK, mutation_lock(p):
+        spec, nodes, _ = definition(p)
+        _, t, d = _locate_task(p, spec, nodes, task_id)
+        if t['state'] not in ('制作中', '已退回'):
+            raise ValueError('仅「制作中」或「已退回」状态的任务允许登记文件')
+        dest, sha256, size = stage_file(source_path, d / subdir, target_name=target_name)
+        t['updated_at'] = _utc_now()
+        jwrite(d / 'task.json', t)
+        return dict(
+            project=project,
+            task_id=task_id,
+            path=dest.relative_to(d).as_posix(),
+            absolute_path=dest.as_posix(),
+            sha256=sha256,
+            size=size,
+        )
+
+
+def register_source(project, task_id, source_path, target_name=''):
+    return _stage_into_task(project, task_id, 'Source', source_path, target_name)
+
+
+def stage_output(project, task_id, asset_kind, source_path, target_name=''):
+    if not isinstance(asset_kind, str) or not re.fullmatch(r'[\w-]{1,48}', asset_kind):
+        raise ValueError('asset_kind 限 1–48 个文字、数字、下划线或短横线')
+    return _stage_into_task(project, task_id, Path('Output') / asset_kind, source_path, target_name)
+
+
+def attach_evidence(project, task_id, source_path, target_name=''):
+    return _stage_into_task(project, task_id, 'Evidence', source_path, target_name)
+
+
+def export_artifact(project, target_dir, step=0, task_id='', asset_kind=''):
+    p = root(project)
+    target = Path(target_dir)
+    if not target.is_absolute():
+        raise ValueError('target_dir 必须是本机绝对路径')
+    target = safe(target)
+    tool_dirs = tuple(BASE / name for name in TOOL_DIR_NAMES)
+    if (
+        target == BASE
+        or BASE.is_relative_to(target)
+        or any(target.is_relative_to(d) or d.is_relative_to(target) for d in tool_dirs)
+        or target.is_relative_to(p / 'Objects')
+        or target.is_relative_to(p / 'Pipeline')
+    ):
+        raise ValueError('导出目录不得与工具目录或项目内部 Objects/Pipeline 重叠')
+
+    with LOCK, mutation_lock(p):
+        spec, nodes, _ = definition(p)
+        rows = [t for t in tasks(p, spec, nodes) if t['state'] == '已发布']
+        if task_id:
+            selected = [t for t in rows if t['id'] == task_id]
+            if not selected:
+                raise ValueError('未找到该已发布任务')
+        elif step > 0:
+            if not 1 <= step <= len(nodes):
+                raise ValueError('节点不可用')
+            step_rows = [t for t in rows if t['step'] == step]
+            selected = [max(step_rows, key=lambda t: t['version'])] if step_rows else []
+        else:
+            latest = {}
+            for t in rows:
+                s = t['step']
+                if s not in latest or t['version'] > latest[s]['version']:
+                    latest[s] = t
+            selected = [latest[s] for s in sorted(latest)]
+
+        if not selected:
+            raise ValueError('当前没有可导出的已发布资产')
+
+        exported = []
+        for t in selected:
+            for item in t['files']:
+                rel = Path(item['path'])
+                if rel.parts[0] != 'Output' or '..' in rel.parts:
+                    continue
+                if asset_kind and item['kind'] != asset_kind:
+                    continue
+                src = verify(p, item['key'])
+                dest = safe(target / f"{t['checkpoint']}-v{t['version']}" / rel.relative_to('Output'))
+                sha256, size = copy_atomic(src, dest)
+                exported.append(
+                    dict(
+                        task_id=t['id'],
+                        step=t['step'],
+                        checkpoint=t['checkpoint'],
+                        version=t['version'],
+                        kind=item['kind'],
+                        source_path=item['path'],
+                        exported_path=dest.as_posix(),
+                        sha256=sha256,
+                        size=size,
+                    )
+                )
+
+        if not exported:
+            raise ValueError('没有匹配条件的已发布交付文件')
+
+        manifest_out = dict(
+            project=project,
+            pipeline=spec['id'],
+            exported_at=_utc_now(),
+            target_dir=target.as_posix(),
+            count=len(exported),
+            files=exported,
+        )
+        jwrite(target / 'export-manifest.json', manifest_out)
+        return manifest_out

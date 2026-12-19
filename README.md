@@ -31,7 +31,7 @@ Copy-Item studio.example.json studio.local.json
 codex mcp add studio -- "$PWD/.venv/Scripts/python.exe" "$PWD/mcp/server.py"
 ```
 
-在 Codex 中调用 `studio` → `studio_open` 打开项目工作台（留空显示项目列表，或传入项目标识直达）。不要启动已退役的独立网页或旧版 v1/v2 服务。
+在 Codex 中调用 `studio` → `studio_workbench_open` 打开项目工作台（留空显示项目列表，或传入项目标识直达）。不要启动已退役的独立网页或旧版 v1/v2 服务。
 
 ## 资产管理规范
 

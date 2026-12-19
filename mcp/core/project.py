@@ -5,13 +5,23 @@ from pathlib import Path
 import re
 import uuid
 
-BASE = Path(__file__).resolve().parents[1]
+BASE = Path(__file__).resolve().parents[2]
+TOOL_DIR_NAMES = ('mcp', 'pipelines', 'tests', 'docs', 'platform', '.git', '.venv', '.agents')
 
 
 def safe(path):
+    path = Path(path)
     if path.resolve() != path.absolute() or path.is_symlink() or '..' in path.parts:
         raise ValueError('不支持链接或越界路径')
     return path
+
+
+def safe_filename(name):
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError('文件名不能为空')
+    if '/' in name or '\\' in name or name in ('.', '..') or Path(name).is_reserved():
+        raise ValueError('文件名包含非法路径字符或保留名')
+    return name.strip()
 
 
 def jread(path):
@@ -19,7 +29,7 @@ def jread(path):
 
 
 def jwrite(path, value):
-    safe(path)
+    path = safe(path)
     tmp = path.with_suffix('.' + uuid.uuid4().hex)
     try:
         with tmp.open('x', encoding='utf8') as stream:
@@ -30,9 +40,9 @@ def jwrite(path, value):
 
 
 def configuration():
-    file = Path(os.getenv('STUDIO_CONFIG', BASE/'studio.local.json')).absolute()
+    file = Path(os.getenv('STUDIO_CONFIG', BASE / 'studio.local.json')).absolute()
     roots = {}
-    tool_dirs = tuple(BASE / name for name in ('mcp', 'pipelines', 'tests', 'docs', 'platform', '.git', '.venv', '.agents'))
+    tool_dirs = tuple(BASE / name for name in TOOL_DIR_NAMES)
     for item in jread(file)['roots']:
         prefix, path = item['prefix'], safe(Path(item['path']))
         if not path.is_absolute() or not re.fullmatch(r'(?:[\w-]+/)?', prefix):
@@ -54,7 +64,7 @@ ROOTS = configuration()
 def projects():
     for prefix, (base, default) in ROOTS.items():
         if safe(base).is_dir():
-            for p in sorted(base.iterdir(), key=lambda x:x.name.casefold()):
+            for p in sorted(base.iterdir(), key=lambda x: x.name.casefold()):
                 if (not p.name.startswith('.') and p.is_dir() and not p.is_symlink()
                         and p.resolve() == p.absolute()):
                     yield prefix + p.name, p, default
@@ -75,7 +85,7 @@ def create_folder(name, prefix, config):
     p = safe(ROOTS[prefix][0] / name)
     p.mkdir(parents=True)
     try:
-        jwrite(p/'project.json', config)
+        jwrite(p / 'project.json', config)
     except Exception:
         p.rmdir()
         raise

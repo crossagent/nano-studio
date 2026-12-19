@@ -104,7 +104,7 @@ const task = async (issue, scope = {}) => {
 };
 try {
     await page.goto(hostUrl+"/index.html");
-    await page.locator("select").nth(1).selectOption("studio_open");
+    await page.locator("select").nth(1).selectOption("studio_workbench_open");
     await page.getByRole("button", {name: "Call Tool"}).click();
     await see("ui-fixture");
     assert.equal(await button("打开工作台 →").count(), 1, "Fixture must be isolated");

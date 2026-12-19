@@ -12,8 +12,8 @@ with tempfile.TemporaryDirectory() as td:
     cfg = Path(td)/'config.json'
     cfg.write_text(json.dumps({'roots':[{'prefix':'','path':td,'default':'metahuman'}]}))
     with patch.dict(os.environ,STUDIO_CONFIG=str(cfg)):
-        import pipeline as p
-        import project
+        from core import pipeline as p
+        from core import project
 
 
 

@@ -25,13 +25,13 @@ async function run(f){
 }
 async function load(){
  const selected=project
- const next=await tool('studio_list',{project:selected})
- if(selected)registry=await tool('studio_services').catch(()=>null)
+ const next=selected?await tool('studio_project_get',{project:selected}):await tool('studio_project_list')
+ if(selected)registry=await tool('studio_service_list').catch(()=>null)
  if(selected===project){db=next;draw()}
 }
 let registry,terminalFilter=''
 async function managePage(page,action='list',key='',data={}){
- registry=await tool('studio_services',{action,key,data})
+ registry=action==='list'?await tool('studio_service_list'):await tool('studio_service_manage',{action,key,data})
 
  showServices(page)
 }
@@ -134,7 +134,7 @@ function showServices(page){
    add(d,'pre',JSON.stringify(v.schema,null,2)).style.whiteSpace='pre-wrap'
    const result=add(card,'p',undefined,'accent')
    if(v.bound)click(card,id==='home-blender'?'检查连接':'执行只读操作',async()=>{
-    const r=await tool('studio_dispatch',{key:id,inputs:{},probe:true})
+    const r=await tool('studio_service_dispatch',{key:id,inputs:{},probe:true})
     result.textContent=r.version||r.tools?.join(' · ')||(r.connected?'已连接':'当前离线')
    }).disabled=!v.enabled
    click(card,v.enabled?'停用':'启用',()=>managePage(page,v.enabled?'disable':'enable',id))
@@ -177,7 +177,7 @@ function editorBindings(p){
   }
   select.value=key||'unbound'
   click(actions,'保存绑定',async()=>{
-   registry=await tool('studio_services',{action:'bind',key:select.value,data:{slot}})
+   registry=await tool('studio_service_bind',{slot,service_key:select.value})
    draw()
   })
   add(actions,'small','同一流程的项目共用该绑定')
@@ -215,7 +215,7 @@ function home(){
  directory.onchange=()=>{template.value=db.roots[directory.value].default;template.onchange()}
  directory.onchange()
  click(p,'创建项目',async()=>{
-  await tool('studio_project',{name:name.value.trim(),description:intro.value.trim(),prefix:directory.value,template:template.value,
+  await tool('studio_project_init',{name:name.value.trim(),description:intro.value.trim(),prefix:directory.value,template:template.value,
    enabled:Array.from(choices.querySelectorAll('input:checked'),b=>b.value)})
   await load()
  })
@@ -358,15 +358,18 @@ function refs(p,map){
  }
 }
 async function change(action,task_id='',extra={}){
- await tool('studio_task',{project,step,action,issue:draft,task_id,...extra})
- if(action==='create')draft=''
+ if(action==='create'){await tool('studio_task_create',{project,step,issue:draft,...extra});draft=''}
+ else if(action==='prepare')await tool('studio_task_pull_inputs',{project,step,task_id})
+ else if(action==='submit')await tool('studio_task_submit',{project,step,task_id})
+ else if(action==='approve'||action==='reject')await tool('studio_task_review',{project,step,task_id,decision:action})
+ else if(action==='publish')await tool('studio_task_publish',{project,step,task_id})
  await load()
 }
 function file(p,t,a){
  const d=add(p,'details');add(d,'summary',a.path)
  add(d,'code',db.directory+'/Objects/'+a.key)
  if(/\.(png|jpe?g)$/i.test(a.path))click(d,'查看图片',async()=>{
-  const r=await tool('studio_preview',{project,task_id:t.id,key:a.key})
+  const r=await tool('studio_artifact_preview',{project,task_id:t.id,key:a.key})
   ;(d.querySelector('img')||add(d,'img')).src=r.image
  })
 }
@@ -377,7 +380,7 @@ function adoptedCard(p,a){
  if(a.scope?.shot)add(card,'small',a.scope.shot)
  const label=a.kind==='video'?'播放已发布白模':a.kind==='image'?'查看图像':'阅读表与镜头文字'
  click(card,label,async()=>{
-  const r=await tool('studio_preview',{project,task_id:a.id,key:a.sha256})
+  const r=await tool('studio_artifact_preview',{project,task_id:a.id,key:a.sha256})
   if(r.text!==undefined){
    const text=card.querySelector('pre')||add(card,'pre');text.style.whiteSpace='pre-wrap';text.textContent=r.text
   }else if(r.image){
