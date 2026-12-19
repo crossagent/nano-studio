@@ -67,6 +67,40 @@ class PipelineTest(unittest.TestCase):
         (d / "Evidence" / "proof.png").write_bytes(PNG_BYTES)
         return task["id"], d
 
+    def test_reference_failures_do_not_hide_task_history(self):
+        from core.references import selected
+        i,d=self.candidate()
+        project=p.root("甲")
+        refs=project/"References"; refs.mkdir()
+        idx=refs/"index.json"
+        p.jwrite(idx,{"version":1,"items":[{"id":"R-photo","title":"Missing","path":"References/missing.png"}]})
+        self.assertFalse(p.view("甲")["references"][0]["available"])
+        self.assertEqual(p.view("甲")["tasks"][0]["id"],i)
+        with self.assertRaises(ValueError):
+            selected(project,["R-photo"])
+        p.jwrite(idx,{"version":1,"items":[{"id":"R-file","title":"Bad","path":"References/../project.json"}]})
+        self.assertIn("reference_error",p.view("甲"))
+        self.assertEqual(p.view("甲")["tasks"][0]["id"],i)
+        with self.assertRaises(ValueError):
+            selected(project,["R-file"])
+
+    def test_native_source_members_are_per_task_not_folder_fallback(self):
+        from core.tasks.staging import link_native_source
+        a,_=self.candidate(4)
+        b,_=self.candidate(4)
+        project=p.root("甲")
+        ue=project/"Source"/"Unreal"; ue.mkdir(parents=True)
+        (ue/"Demo.uproject").write_text("{}")
+        (ue/"Head.uasset").write_bytes(b"original binary fixture")
+        member="Source/Unreal/Head.uasset"
+        link_native_source("甲",a,member,"Source/Unreal/Demo.uproject")
+        tasks={t["id"]:t for t in p.view("甲")["tasks"]}
+        self.assertEqual(tasks[a]["source"],[member])
+        self.assertFalse(tasks[b]["source"])
+        self.assertFalse((project/"Pipeline"/a/"Source"/"Head.uasset").exists())
+        with self.assertRaises(ValueError):
+            link_native_source("甲",b,"Source/../project.json")
+
     def test_folder_discovery(self):
         folder = self.base / "直接创建"
         folder.mkdir()

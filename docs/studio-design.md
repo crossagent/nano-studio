@@ -153,3 +153,20 @@ node --test tests/test_components.mjs
 ```
 
 前端开发示例和组件参数见 [UI 维护指南](../mcp/ui/README.md)。`tests/test_ui.py` 是另行配置官方 Host 后运行的浏览器回归，不包含在上述单元测试里。
+
+
+### 项目参考资料、输入快照与任务源
+
+项目工作台仅根据 Task 状态展示进度。查阅分为「参考」「产物」：登记参考不代表已使用、验收或发布。Editor 只显示当前 Task 归属的源文件。未迁移的 project.json.sources 被忽略，不充当 Reference、进度或可编辑源。Nano 既有带凭据的已发布媒体采纳路径不属于本机制。
+
+项目操作员先在 References/ 内放置资料，在 References/index.json 明确登记：
+
+```json
+{"version":1,"items":[{"id":"R-front","title":"人物正面","path":"References/photos/front.png","origin":"拍摄资料","category":"人物","description":"正面中性表情"}]}
+```
+
+Task 创建时可显式提供 reference_ids。每份选中的原件在当时冻结到本项目 Objects 并复制到本任务 Inputs/References/<id>/。task.json.reference_inputs 记录来源、原路径、不可变对象键、任务内输入路径。原件后续修改不会污染旧任务。参考输入不能替代关卡要求的上游已发布 Artifact。大文件仍能选择和核验；内嵌预览仅限支持的类型与大小。
+
+对于不能搬散的 UE 包，可由迁移程序在具体 Task 显式登记 source_members，每项为 {path,workspace?}。path 是完整原生工程中、项目 Source/ 下的相对文件，workspace 是其可选 .uproject。仍只有该 Task 的 Editor 展示这些成员，同一原生工程可被多个任务使用；发布只包括 Output 的冻结文件，不发布可编辑源。孤立原生包不是独立可运行的 UE 工程。没有可靠依赖或验收记录的任务保留待补齐状态。
+
+任务编辑工具 `studio_task_link_native_source` 可把既有工程成员关联到本任务而不移动任何文件；未登记的项目文件不会自动出现。项目参考失联时仅标为不可用，不影响历史任务浏览；资料已选入任务后，参考原文件删除或更名也不影响已冻结任务输入。

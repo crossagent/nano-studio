@@ -4,6 +4,7 @@ import uuid
 
 from legacy_assets import adopted
 
+from core import references
 from core.files import jwrite, safe
 from core.project import root
 from core.resources import verify
@@ -25,6 +26,7 @@ def change(
     scope=None,
     shot_inputs=None,
     *,
+    reference_ids=None,
     note="",
     local_review_note=None,
 ):
@@ -56,10 +58,16 @@ def change(
             if shot_inputs is not None:
                 t["shot_inputs"] = shot_inputs
             t["inputs"] = scoped_inputs(rows, step, deps, nodes, t, sources)
+            pins = references.pin(p, references.selected(p, reference_ids if reference_ids is not None else []))
             d = safe(p / "Pipeline" / task_id)
             for folder in ("Source", "Output", "Evidence"):
                 (d / folder).mkdir(parents=True)
+            if pins:
+                references.extract(p,d,pins,create=True)
+                t["reference_inputs"] = pins
         else:
+            if reference_ids is not None:
+                raise ValueError("参考输入在创建任务时固定")
             t = next((r for r in rows if r["id"] == task_id and r["step"] == step), None)
             if not t:
                 raise ValueError("未找到本节点任务")
@@ -81,12 +89,13 @@ def change(
                     verify(p, item["key"])
 
             if action == "prepare":
-                if not refs or not all(refs.values()):
+                if (not refs and not t.get("reference_inputs")) or not all(refs.values()):
                     raise ValueError("请先发布对应范围的上游产物")
+                references.extract(p, d, t.get("reference_inputs", []), create=True)
                 input_files(p, d, rows, refs, sources, copy=True)
                 t.update(inputs=refs, prepared_inputs=refs, files=[])
             elif action == "submit":
-                t["files"] = submit(p, d, nodes[step - 1])
+                t["files"] = submit(p, d, nodes[step - 1], t)
             elif action == "publish":
                 t["version"] = 1 + sum(
                     r["step"] == step and r["state"] == transitions.PUBLISHED for r in rows

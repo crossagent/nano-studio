@@ -6,6 +6,7 @@ let project = '',
   step = 1,
   edit = false,
   delivery = false,
+  referenceTab = false,
   draft = '';
 async function load() {
   const selected = project;
@@ -50,7 +51,7 @@ function draw() {
   );
   click(
     bar,
-    '交付结果',
+    '查阅',
     () => {
       delivery = true;
       draw();
@@ -78,45 +79,12 @@ function draw() {
       edit,
     );
   }
+  if (delivery) {
+    click(bar, '参考', () => { referenceTab = true; draw(); }, referenceTab);
+    click(bar, '产物', () => { referenceTab = false; draw(); }, !referenceTab);
+  }
   click(bar, '刷新数据', load);
-  if (db.library) {
-    const library = add(B, 'details');
-    add(library, 'summary', '项目文件 · 未核验');
-    add(library, 'p', '每个目录最多展示 30 项。原有文件不会自动发布。');
-    for (const [dir, files] of Object.entries(db.library)) {
-      const folder = add(library, 'details');
-      add(folder, 'summary', dir);
-      for (const file of files.slice(0, 30)) add(folder, 'div', file, 'muted');
-    }
-  }
-  const entries = Object.entries(db.sources || {}).filter(([, files]) => files.length);
-  if (entries.length) {
-    const files = add(B, 'section');
-    const list = add(files, 'details');
-    list.open = step === 1 && !delivery;
-    add(
-      list,
-      'summary',
-      '项目源文件 · ' + entries.flatMap(([, paths]) => paths).length + ' 个已关联文件（未发布）',
-    );
-    add(list, 'p', '文件位于 ' + db.directory + '/。选择关卡查看对应工具和验收标准。', 'muted');
-    for (const [n, paths] of entries) {
-      const row = add(list, 'article');
-      click(row, '第 ' + n + ' 关 · ' + db.checkpoints[n - 1].title + ' →', () => {
-        if (step !== +n) draft = '';
-        step = +n;
-        delivery = false;
-        draw();
-      });
-      for (const path of paths) {
-        const item = add(row, 'details');
-        add(item, 'summary', path.split('/').pop());
-        add(item, 'code', db.directory + '/' + path);
-      }
-    }
-    if (delivery && !db.tasks.some((t) => t.published)) list.open = true;
-  }
-  if (delivery) return assets();
+  if (delivery) return referenceTab ? referenceGallery() : assets();
   const grid = add(B, 'div', null, 'grid'),
     rail = add(grid, 'aside'),
     content = add(grid, 'div');
@@ -133,7 +101,7 @@ function draw() {
       },
       step == n,
     );
-    add(b, 'small', rows[0]?.state || (db.sources?.[n]?.length ? '已有源文件 · 待核验' : '未开始'));
+    add(b, 'small', rows[0]?.state || '未开始');
   });
   const node = db.checkpoints[step - 1];
   const {
@@ -153,16 +121,12 @@ function draw() {
   add(p, 'p', goal, 'accent');
   if (scopeMode === 'table')
     for (const a of db.adoptedSources || []) if (!a.kind || a.kind === 'text') adoptedCard(p, a);
-  if (db.sources?.[n]?.length) {
-    add(p, 'h3', '已有源文件 · 尚未发布');
-    for (const path of db.sources[n]) add(p, 'div', db.directory + '/' + path, 'muted');
-  }
   add(p, 'h3', '上游输入');
   add(p, 'p', input);
   if (!scopeMode) refs(p, db.inputs[step - 1]);
   add(p, 'h3', '可编辑源与 Editor 视图');
 
-  renderEditableSection(p, node, rows, db.sources?.[n] || []);
+  renderEditableSection(p, node, rows);
   add(p, 'h3', '返工说明');
   add(p, 'p', tools.join('、'));
   add(p, 'h3', '验收标准与验证方式');
@@ -190,7 +154,7 @@ window.addEventListener('message', (e) => {
   if (typeof target === 'string' && target && target !== project) {
     project = target;
     step = 1;
-    edit = delivery = false;
+    referenceTab = edit = delivery = false;
     draft = '';
     load().catch((e) => {
       S.textContent = e.message;

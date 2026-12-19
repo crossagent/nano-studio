@@ -2,6 +2,8 @@
 
 from legacy_assets import adopted
 
+from core import references
+from core.editors.members import members
 from core.contracts import type_registry
 from core.files import safe
 from core.project import ROOTS, create_folder, projects, root
@@ -83,6 +85,7 @@ def view(project):
                 for i, node in enumerate(nodes)
             ],
             "adoptedSources": sources,
+            "references": [],
             "shotChoices": [
                 {"id": t["id"], "scope": t["scope"], "version": t["version"]}
                 for t in rows
@@ -92,11 +95,27 @@ def view(project):
                 and latest(rows, t["step"], t["scope"]) == t["id"]
             ],
         }
+        try:
+            result["references"] = references.catalog(p)
+        except (ValueError, OSError, TypeError) as exc:
+            result["reference_error"] = str(exc)
         for t in rows:
             d = p / "Pipeline" / t["id"]
             t["source"] = [
                 str(safe(f).relative_to(d)) for f in safe(d / "Source").rglob("*") if f.is_file()
             ]
+            try:
+                t["source"].extend(r["path"] for r, _ in members(p, t))
+            except (ValueError, OSError) as exc:
+                t["source_error"] = str(exc)
+            if t["state"] != PUBLISHED:
+                t["working_files"] = {
+                    folder: [
+                        safe(f).relative_to(d).as_posix() for f in sorted(safe(d / folder).rglob("*"))
+                        if f.is_file()
+                    ]
+                    for folder in ("Output", "Evidence")
+                }
             try:
                 t["current_inputs"] = scoped_inputs(rows, t["step"], deps, nodes, t, sources)
                 require_fresh_history(rows, t["current_inputs"], deps, nodes, sources)
@@ -107,16 +126,6 @@ def view(project):
                 t, result["reviewPolicy"], nodes[t["step"] - 1].get("scope")
             )
             t["published"] = t["state"] == PUBLISHED
-        if "sources" in info:
-            result["sources"] = {
-                n: [
-                    f
-                    for f in files
-                    if (p / f).resolve().is_relative_to(p / "Source") and safe(p / f).is_file()
-                ]
-                for n, files in info["sources"].items()
-                if n in {str(i + 1) for i in range(len(nodes))}
-            }
         if spec.get("library") or any(n.get("assets") for n in nodes):
             result["library"] = {}
             for directory in sorted(

@@ -56,6 +56,8 @@ def verify_extracted(dest, digest):
 
 
 def checked_inputs(p, taskdir, rows, refs, task, adopted_sources):
+    from core.references import extract
+    extract(p,taskdir,task.get("reference_inputs", []))
     if not all(refs.values()) or task["inputs"] != refs:
         raise ValueError("上游未发布或版本已更新，请核对并提取对应范围的最新输入")
     if refs:

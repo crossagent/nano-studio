@@ -30,7 +30,7 @@ function renderEditorShell(container, ctx, metaTags) {
   }
 }
 
-function renderEditableSection(container, checkpoint, rows, legacySources) {
+function renderEditableSection(container, checkpoint, rows) {
   const types = editableTypes();
   const selector = rows.length > 1 ? add(container, 'select') : null;
   const body = add(container, 'div');
@@ -41,7 +41,7 @@ function renderEditableSection(container, checkpoint, rows, legacySources) {
   }
   function show(task) {
     body.replaceChildren();
-    const paths = task ? task.source : legacySources;
+    const paths = task?.source || [];
     if (task) add(body, 'small', '任务 ' + task.id);
     for (const typeId of checkpoint.editable) {
       const typeDef = types[typeId];

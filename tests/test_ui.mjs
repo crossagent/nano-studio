@@ -118,12 +118,23 @@ try {
     await see("双版三视图");
     assert.equal(await app.locator("aside button").count(), 8);
     await click("← 切换项目");
+    const refFolder=join(root,"films","Demo","References");
+    await mkdir(refFolder);
+    await writeFile(join(refFolder,"brief.txt"),"Fixture brief for Studio");
+    await writeFile(join(refFolder,"index.json"),JSON.stringify({version:1,items:[{id:"R-brief",title:"Fixture reference",path:"References/brief.txt"}]}));
     await open("nano/Demo");
+    await click("查阅");
+    await click("参考");
+    await see("Fixture reference");
+    await click("预览参考");
+    await see("Fixture brief for Studio");
+    await click("工作台");
     await see("故事大纲");
     assert.equal(await app.locator("aside button").count(), 15);
     console.log("PASS sole project.json, metadata, project switch and independent pipeline binding");
 
     await click("编辑");
+    await app.getByLabel("Fixture reference").check();
     await task("UI review");
     await click("提交验收");
     assert.match(await app.locator("#status").innerText(), /证据|交付/);
@@ -131,6 +142,7 @@ try {
     const ids = (await readdir(pipeline)).filter(id => id.startsWith("T-"));
     assert.equal(ids.length, 1);
     const folder = join(pipeline, ids[0]);
+    assert.equal(await readFile(join(folder,"Inputs","References","R-brief","brief.txt"),"utf8"),"Fixture brief for Studio");
     await mkdir(join(folder, "Output", "markdown_doc"));
     await writeFile(join(folder, "Output", "markdown_doc", "outline.md"), "v1");
     await writeFile(join(folder, "Source", "editable.md"), "source");
@@ -145,13 +157,15 @@ try {
     await app.locator("img").waitFor();
     await app.locator("img").evaluate(img => img.decode());
     await click("通过验收");
-    await click("交付结果");
+    await click("查阅");
+    await click("产物");
     await app.getByText(/暂无已发布版本/).waitFor();
     await click("工作台");
     await click("发布交付结果");
     assert.equal(await app.locator("#status").innerText(), "");
     await app.locator("article b").filter({hasText:"已发布"}).waitFor();
-    await click("交付结果");
+    await click("查阅");
+    await click("产物");
     await see("Output/markdown_doc/outline.md");
     console.log("PASS evidence gate, rejection, resubmission, image preview, approval and separate publish");
 
@@ -163,7 +177,8 @@ try {
     assert.equal(await readFile(join(pipeline, downstream, "Inputs", ids[0], "markdown_doc", "outline.md"), "utf8"), "v2");
     await click("← 切换项目");
     await open("Demo");
-    await click("交付结果");
+    await click("查阅");
+    await click("产物");
     await app.getByText(/暂无已发布版本/).waitFor();
     // Resize only the outer host frame. The app runs its own mobile styles.
     await page.addStyleTag({content: "iframe {width: 390px !important;max-width: 390px !important}"});

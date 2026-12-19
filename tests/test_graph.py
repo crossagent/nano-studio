@@ -18,6 +18,8 @@ PNG_BYTES = b'\x89PNG\r\n\x1a\n'
 EXPECTED_TOOLS = {
     'studio_workbench_open',
     'studio_project_list',
+    'studio_reference_preview',
+    'studio_task_link_native_source',
     'studio_project_get',
     'studio_project_init',
     'studio_task_create',
@@ -59,7 +61,19 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
         manifest = json.loads((folder / 'project.json').read_text(encoding='utf8'))
         self.assertEqual(manifest['pipeline'], template)
         self.assertEqual(manifest['enabled'], enabled)
+        refdir=folder/'References'
+        refdir.mkdir()
+        (refdir/'brief.txt').write_bytes(b'original')
+        (refdir/'index.json').write_text(json.dumps({'version':1,'items':[{
+            'id':'R-brief','title':'Original brief','path':'References/brief.txt'}]}),encoding='utf8')
+        manifest['sources']={'1':['Source/ghost.txt']}
+        (folder/'project.json').write_text(json.dumps(manifest),encoding='utf8')
         view = await self.call('studio_workbench_open', project=key)
+        self.assertNotIn('sources',view)
+        self.assertEqual([r['id'] for r in view['references']],['R-brief'])
+        self.assertEqual((await self.call('studio_reference_preview',project=key,reference_id='R-brief'))['text'],'original')
+        invalid=await self.session.call_tool('studio_task_create',{'project':key,'step':1,'issue':'invalid','reference_ids':['R-missing']})
+        self.assertTrue(invalid.isError)
         self.assertEqual(view['description'], key)
         self.assertEqual(Path(view['directory']), folder)
         self.assertNotIn('steps', view)
@@ -83,12 +97,28 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 'studio_task_create',
                 project=key,
                 step=step,
-                issue=node['title'], **extra,
+                issue=node['title'], reference_ids=['R-brief'] if step==1 else [], **extra,
             )
             self.assertEqual(task['checkpoint'], node['id'])
             required = {published[ref] for ref in node['requires']}
             self.assertEqual(set(task['inputs'].values()), required)
             work = folder / 'Pipeline' / task['id']
+            if step == 1:
+                pin,=task['reference_inputs']
+                self.assertEqual((work/pin['input_path']).read_bytes(), b'original')
+                (refdir/'brief.txt').write_bytes(b'new reference')
+                self.assertEqual((folder/'Objects'/pin['key']).read_bytes(),b'original')
+                (work/pin['input_path']).unlink()
+                await self.call('studio_task_pull_inputs',project=key,step=step,task_id=task['id'])
+                self.assertEqual((work/pin['input_path']).read_bytes(),b'original')
+                await self.call('studio_task_pull_inputs',project=key,step=step,task_id=task['id'])
+                (work/pin['input_path']).write_bytes(b'damaged')
+                denied = await self.session.call_tool('studio_task_pull_inputs',{'project':key,'step':step,'task_id':task['id']})
+                self.assertTrue(denied.isError)
+                bad=await self.session.call_tool('studio_task_submit',{'project':key,'step':step,'task_id':task['id']})
+                self.assertTrue(bad.isError)
+                self.assertIn('输入副本',bad.content[0].text)
+                (work/pin['input_path']).write_bytes(b'original')
             if required:
                 await self.call(
                     'studio_task_pull_inputs',

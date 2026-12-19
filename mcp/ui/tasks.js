@@ -6,6 +6,7 @@ function renderTasks(content, rows, scopeMode, outputIds) {
     a.placeholder = '描述要修改的内容和预期验证结果';
     a.value = draft;
     a.oninput = () => (draft = a.value);
+    const selectedRefs = referenceChoices(q);
     const scopeFields = {},
       known = db.adoptedSources?.[0]?.scope || {};
     let selectedShots;
@@ -46,6 +47,7 @@ function renderTasks(content, rows, scopeMode, outputIds) {
       '发起人工任务',
       () =>
         change('create', '', {
+          reference_ids: selectedRefs(),
           ...(Object.keys(scopeFields).length
             ? {
                 scope: Object.fromEntries(
@@ -73,8 +75,11 @@ function renderTasks(content, rows, scopeMode, outputIds) {
     add(card, 'b', t.state + (t.version ? ' · v' + t.version : '') + '  /  ' + t.id);
     add(card, 'p', t.issue);
     refs(card, t.inputs);
+    for (const r of t.reference_inputs || []) add(card, "small", "参考输入："+r.title+" · "+r.input_path);
+    for (const r of t.source_members || []) if (r.workspace) add(card,"small","原生编辑工程："+r.workspace);
     if (t.scope) add(card, 'small', Object.values(t.scope).join(' / '));
     if (t.input_blocker) add(card, 'p', t.input_blocker, 'muted');
+    if (t.source_error) add(card, 'p', '原生可编辑源不可用：'+t.source_error, 'muted');
     add(card, 'small', '当前可编辑源');
     add(card, 'div', t.source.join(' · ') || '尚未放入源文件');
     add(card, 'code', db.directory + '/Pipeline/' + t.id + '/');
@@ -87,6 +92,13 @@ function renderTasks(content, rows, scopeMode, outputIds) {
           '/，验收证据放入 Evidence。提交时按类型形状校验并冻结。',
         'muted',
       );
+    if (t.reconstruction || t.migration || t.provenance?.kind === "historical_reconstruction")
+      add(card, 'small', '历史工程补录，不代表已验收或发布');
+    if (t.working_files) {
+      for (const [folder,label] of [['Output','候选交付'],['Evidence','验收依据']]) {
+        for (const name of t.working_files[folder] || []) add(card,'div',label+'：'+name,'muted');
+      }
+    }
     renderTaskFiles(card, t);
 
     if (edit) renderActions(card, t, project, { add, click, change });

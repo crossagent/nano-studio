@@ -8,7 +8,7 @@ from core.resources import freeze
 from core.review import policy
 
 
-def submit(p, d, node):
+def submit(p, d, node, task=None):
     registry = type_registry([node])
     candidates = []
     for folder in ("Source", "Output", "Evidence"):
@@ -21,6 +21,10 @@ def submit(p, d, node):
             candidates.append(
                 (dict(path=rel.as_posix(), kind=rel.parts[1] if folder == "Output" else folder), f)
             )
+
+    from core.editors.members import members
+    for r, source in members(p,task or {}):
+        candidates.append(({"path":r["path"],"kind":"Source", "project_member":True},source))
 
     files = [meta for meta, _ in candidates]
     for item in files:

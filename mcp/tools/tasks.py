@@ -15,10 +15,11 @@ def register(app):
         issue: str,
         scope: dict[str, str] | None = None,
         shot_inputs: list[str] | None = None,
+        reference_ids: list[str] | None = None,
     ) -> dict:
         """在指定关卡新建任务，初始化 Source/Output/Evidence 工作目录并锁定当前上游版本。"""
         return lifecycle.change(
-            project, step, "create", issue=issue, scope=scope, shot_inputs=shot_inputs
+            project, step, "create", issue=issue, scope=scope, shot_inputs=shot_inputs, reference_ids=reference_ids
         )
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RW_IDEMPOTENT, structured_output=False)

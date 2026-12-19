@@ -15,7 +15,7 @@ function home() {
       async () => {
         project = name;
         step = 1;
-        edit = delivery = false;
+        referenceTab = edit = delivery = false;
         draft = '';
         await load();
       },

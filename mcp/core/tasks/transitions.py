@@ -42,9 +42,11 @@ def available_actions(task, mode, scoped):
         disabled = False
         if action == "prepare":
             refs = task.get("current_inputs")
-            if not refs:
+            if not refs and not task.get("reference_inputs"):
                 continue
-            disabled = not all(refs.values())
+            disabled = not all((refs or {}).values()) or bool(task.get("input_blocker"))
+            if not refs:
+                label = "核对并提取已选参考输入"
             if scoped:
                 label = "提取对应范围的发布输入到 Inputs"
         if action == "submit" and task["state"] == RETURNED:

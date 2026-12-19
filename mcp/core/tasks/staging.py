@@ -43,6 +43,28 @@ def register_source(project, task_id, source_path, target_name=""):
     return _stage_into_task(project, task_id, "Source", source_path, target_name, validator=check)
 
 
+def link_native_source(project, task_id, member_path, workspace=""):
+    """Explicit task-owned membership; no copies of native UE packages."""
+    from core.editors.members import members
+    p = root(project)
+    with LOCK, mutation_lock(p):
+        spec, nodes, _ = definition(p)
+        _, task, d = locate_task(p, spec, nodes, task_id)
+        if not editable(task):
+            raise ValueError("仅制作中或已退回的任务可以登记源文件")
+        node = nodes[task["step"] - 1]
+        validate_source(node, type_registry([node]), member_path)
+        item = {"path": member_path, **({"workspace": workspace} if workspace else {})}
+        entries = task.get("source_members", [])
+        if item not in entries:
+            entries = [*entries, item]
+        candidate = {**task, "source_members": entries}
+        members(p, candidate)
+        candidate["updated_at"] = utc_now()
+        jwrite(d / "task.json", candidate)
+        return {"project":project, "task_id":task_id, "source_member":item}
+
+
 def stage_output(project, task_id, asset_kind, source_path, target_name=""):
     def check(node, registry):
         validate_output(node, registry, asset_kind, target_name or Path(source_path).name)

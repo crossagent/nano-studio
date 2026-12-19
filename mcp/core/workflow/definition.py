@@ -75,6 +75,7 @@ def graph(spec, enabled):
 
 
 def manifest(p):
+    """Workflow identity only. Unknown metadata never establishes task source ownership."""
     data = jread(p / "project.json")
     if not isinstance(data, dict) or not all(
         isinstance(data.get(k), str) and data[k].strip() for k in ("name", "pipeline")
