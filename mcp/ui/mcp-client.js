@@ -47,9 +47,11 @@ async function change(action, task_id = '', extra = {}) {
     draft = '';
   } else if (action === 'prepare') await tool('studio_task_pull_inputs', { project, step, task_id });
   else if (action === 'submit') await tool('studio_task_submit', { project, step, task_id });
+  else if (action === 'validate_pass' || action === 'validate_fail')
+    await tool('studio_task_validate', { project, step, task_id, decision: action.slice(9), ...extra });
   else if (action === 'approve' || action === 'reject')
     await tool('studio_task_review', { project, step, task_id, decision: action, ...extra });
-  else if (action === 'publish') await tool('studio_task_publish', { project, step, task_id });
+  else if (action === 'publish') await tool('studio_task_publish', { project, step, task_id, ...extra });
   else throw Error('不支持的任务操作 ' + action);
   await load();
 }

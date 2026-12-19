@@ -98,7 +98,10 @@ function renderEditorView({ id }) {
   add(contract,'h3','工具说明');
   add(contract,'p',node.tools.join('、'));
   add(contract,'h3','验收标准与证据方式');
-  add(contract,'p',node.checks.join('、'));
+  add(contract,'strong','Validation 标准');
+  const criteria = add(contract,'ol');
+  for (const text of node.checks) add(criteria,'li',text);
+  add(contract,'p','最终验收：' + (node.finalReviewer === 'human' ? '本机人工' : 'Agent'));
   add(contract,'h3','交付契约');
   const badges = add(contract,'div',undefined,'row');
   for (const key of node.exports) add(badges,'span',artifactTypes()[key]?.label || key,'badge');

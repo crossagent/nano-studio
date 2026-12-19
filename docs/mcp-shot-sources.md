@@ -63,4 +63,4 @@
 
 可选动作 `approve`、`reject`、`publish`。终端会列项目、任务、范围、上游和冻结文件；写核验意见，并照提示输入动作和完整任务 ID。提交和发布是两步。只有写任务状态/记录，不替换原项目资产。若显示项目正在修改，先刷新并重试；若进程确已退出仍被阻塞，由维护者查清无其他工作再处理残留锁。该方式限制 MCP 的入口，不是通用身份认证；应由有权操作该本机项目的人运行。
 
-**仅隔离验证**：若已明确允许某一测试项目做自动状态流转，在其测试用 `STUDIO_CONFIG` 中设 `"review_policy": {"projects": {"fixture/example": "auto"}}`。键使用实际带前缀的项目 ID。不要把自动审核配置带进正式项目。用 `python -B -m unittest discover -s tests` 验证；浏览器回归见 `tests/test_ui.py`，使用 Chrome 和官方测试宿主，不要求重启 Codex。
+逐关卡核验与最终验收见 [Studio 设计](studio-design.md#checkpoint-审查边界)。隔离集成测试运行 tests/test_graph.py；浏览器回归见 tests/test_ui.py。

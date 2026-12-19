@@ -1,27 +1,15 @@
-"""Approval authority, evidence and audit requirements. Never trust client action lists."""
+"""Checkpoint quality gate and audit; the task lifecycle owns all transitions."""
 
-import os
+import hashlib
+import json
+import uuid
 from datetime import datetime, timezone
-from pathlib import Path
 
-from core.files import BASE, jread
+from core.resources import verify
 
+VALIDATE = frozenset({"validate_pass", "validate_fail"})
 ACTIONS = frozenset({"approve", "publish", "reject"})
-
-
-def review_policy(name):
-    """Policy is local operator configuration, not a task or MCP argument."""
-    try:
-        cfg = jread(Path(os.getenv("STUDIO_CONFIG", BASE / "studio.local.json")).absolute())
-        section = cfg.get("review_policy", {})
-        selected = section.get("projects", {}).get(name, section.get("default", "local_operator"))
-        return "auto" if selected == "auto" else "local_operator"
-    except (OSError, TypeError, ValueError, AttributeError):
-        return "local_operator"
-
-
-# Add 'reject' here to require a reason for API rejections. Console notes are always required.
-REQUIRE_NOTE = frozenset()
+REVIEWERS = frozenset({"agent", "human"})
 
 
 def validate_evidence(files):
@@ -29,25 +17,114 @@ def validate_evidence(files):
         raise ValueError("请放入验收证据")
 
 
-def describe(action, mode):
-    if action not in ACTIONS:
-        return {}
-    local = mode != "auto"
-    return {"localOnly": local, "requiresNote": local or action in REQUIRE_NOTE}
+def new_submission(task, node, *, legacy=False):
+    snapshot = dict(
+        criteria=[dict(id=f"C{i}", text=text) for i, text in enumerate(node["checks"], 1)],
+        finalReviewer=node["finalReviewer"],
+        files=[dict(item) for item in task["files"]],
+    )
+    if legacy:
+        payload = json.dumps([task["id"], snapshot], sort_keys=True, ensure_ascii=False).encode("utf8")
+        snapshot["id"] = "legacy-" + hashlib.sha256(payload).hexdigest()
+        snapshot["provenance"] = "legacy_submission"
+    else:
+        snapshot["id"] = uuid.uuid4().hex
+    return snapshot
 
 
-def authorize(project, action, note, local_note):
-    if local_note is not None:
-        if action not in ACTIONS or not 1 <= len(local_note.strip()) <= 1000:
-            raise ValueError("本机审核须填写 1–1000 字说明")
-    elif action in ACTIONS:
-        rule = describe(action, review_policy(project))
-        if rule["localOnly"]:
-            raise ValueError(
-                "本项目只允许本机人工审核。请由操作员在终端确认；MCP/API 不可通过、退回或发布。"
-            )
-        if rule["requiresNote"] and not note.strip():
-            raise ValueError("须填写审核说明")
+def candidate(task, node):
+    # No fabricated validation for older submissions. The first explicit result pins
+    # today's criteria to the already-frozen candidate and records legacy provenance.
+    return task.get("submission") or new_submission(task, node, legacy=True)
+
+
+def describe(action, reviewer):
+    if action in VALIDATE:
+        return {"localOnly": False, "requiresNote": True}
+    if action in ACTIONS:
+        return {"localOnly": reviewer == "human" and action != "publish", "requiresNote": action != "publish"}
+    return {}
+
+
+def effective_reviewer(submission, node):
+    # A rules edit must not open an in-flight candidate to a broader authority.
+    return "human" if "human" in (submission["finalReviewer"], node["finalReviewer"]) else "agent"
+
+
+def authorize(action, reviewer, note, local_note):
+    if local_note is not None and action not in ACTIONS:
+        raise ValueError("本机最终验收不代替 Validation")
+    if action in {"approve", "reject"} and reviewer == "human" and local_note is None:
+        raise ValueError("本关卡只允许本机人工最终验收与发布")
+    if action in VALIDATE or action in {"approve", "reject"} or local_note is not None:
+        reason = local_note if local_note is not None else note
+        if not isinstance(reason, str) or not 1 <= len(reason.strip()) <= 1000:
+            raise ValueError("须填写 1–1000 字说明")
+
+
+def matching_pass(task, submission):
+    result = task.get("validation") or {}
+    return (
+        result.get("outcome") == "pass"
+        and result.get("submissionId") == submission["id"]
+        and submission["files"] == task["files"]
+    )
+
+
+def final_approval(task, submission, reviewer):
+    return any(
+        event.get("action") == "approve" and event.get("submissionId") == submission["id"]
+        and (reviewer == "agent" or event.get("mode") == "local_operator")
+        for event in task.get("reviews", [])
+    )
+
+
+def check_candidate(p, task, submission):
+    if task["files"] != submission["files"]:
+        raise ValueError("冻结文件与提交记录不一致")
+    validate_evidence(submission["files"])
+    verified = {}
+    for item in submission["files"]:
+        if item["key"] not in verified:
+            verified[item["key"]] = verify(p, item["key"])
+    return verified
+
+
+def validate(p, task, submission, expected, action, note, results):
+    if expected != submission["id"]:
+        raise ValueError("提交已变化，请刷新后重新检查")
+    if matching_pass(task, submission) and action == "validate_pass":
+        raise ValueError("本次提交已通过 Validation")
+    verified = check_candidate(p, task, submission)
+    evidence = {item["path"]: item["key"] for item in submission["files"] if item["path"].startswith("Evidence/")}
+    ids = [entry["id"] for entry in submission["criteria"]]
+    if not isinstance(results, dict) or set(results) != set(ids):
+        raise ValueError("须逐条提交冻结标准的核验结果")
+    checked = {}
+    for criterion in ids:
+        item = results[criterion]
+        if not isinstance(item, dict) or set(item) != {"outcome", "reason", "evidence"}:
+            raise ValueError("每条标准须填写结果、理由、证据")
+        outcome, reason, paths = item["outcome"], item["reason"], item["evidence"]
+        if outcome not in ("pass", "fail") or not isinstance(reason, str) or not 1 <= len(reason.strip()) <= 1000:
+            raise ValueError("核验结果无效或缺少理由")
+        if not isinstance(paths, list) or not paths or not all(isinstance(path, str) and path in evidence for path in paths):
+            raise ValueError("核验只能引用本次冻结提交的 Evidence 文件")
+        for path in paths:
+            if not verified[evidence[path]].stat().st_size:
+                raise ValueError("核验证据不能为空")
+        checked[criterion] = dict(outcome=outcome, reason=reason.strip(), evidence=[dict(path=path, key=evidence[path]) for path in dict.fromkeys(paths)])
+    passed = all(result["outcome"] == "pass" for result in checked.values())
+    if passed != (action == "validate_pass"):
+        raise ValueError("核验总结论与逐条结果不一致")
+    task["submission"] = submission
+    result = dict(submissionId=submission["id"], outcome="pass" if passed else "fail", note=note.strip(), results=checked, utc=utc())
+    task["validation"] = result
+    task.setdefault("validation_history", []).append(result)
+
+
+def utc():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 def record(task, action, note, local_note):
@@ -58,10 +135,6 @@ def record(task, action, note, local_note):
     if action != "publish":
         task["review_note"] = reason
     task.setdefault("reviews", []).append(
-        dict(
-            action=action,
-            mode="local_operator" if local else "automation",
-            note=reason,
-            utc=datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        )
+        dict(action=action, mode="local_operator" if local else "automation",
+             note=reason, submissionId=(task.get("submission") or {}).get("id"), utc=utc())
     )

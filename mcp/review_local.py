@@ -35,6 +35,8 @@ def main():
                     "scope": task.get("scope"),
                     "inputs": task["inputs"],
                     "files": task["files"],
+                    "validation": task.get("validation"),
+                    "submission": task.get("submission"),
                     "requested_action": args.action,
                 },
                 ensure_ascii=False,
@@ -45,8 +47,10 @@ def main():
         confirmed = args.action + " " + args.task_id
         if input('输入 "' + confirmed + '" 确认本次决定：').strip() != confirmed:
             parser.exit(2, "未确认，没有改动。\n")
+        submission = task.get("submission") or task.get("candidateValidation")
         changed = lifecycle.change(
-            args.project, args.step, args.action, task_id=args.task_id, local_review_note=note
+            args.project, args.step, args.action, task_id=args.task_id, local_review_note=note,
+            submission_id=submission["id"] if submission else None,
         )
         print(changed["state"])
     except (OSError, ValueError, EOFError) as e:

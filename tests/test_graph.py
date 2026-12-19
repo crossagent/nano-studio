@@ -3,6 +3,9 @@ import json
 from pathlib import Path
 import multiprocessing
 import socket
+import os
+import subprocess
+import sys
 import asyncio
 from test_ui import start_server
 import tempfile
@@ -27,6 +30,7 @@ EXPECTED_TOOLS = {
     'studio_task_pull_inputs',
     'studio_task_submit',
     'studio_task_review',
+    'studio_task_validate',
     'studio_task_publish',
     'studio_task_register_source',
     'studio_task_stage_output',
@@ -45,6 +49,18 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
         result = await self.session.call_tool(tool, args)
         self.assertFalse(result.isError, result.content)
         return json.loads(result.content[0].text)
+
+    async def refused(self, tool, **args):
+        response = await self.session.call_tool(tool, args)
+        self.assertTrue(response.isError, response.content)
+
+    def local_review(self, project, step, task_id, action):
+        # Exercise the actual local authority in this disposable project without a TTY.
+        subprocess.run([sys.executable, "-c",
+                        "import sys; from core.tasks.lifecycle import change; "
+                        "p,s,t,a=sys.argv[1:]; change(p,int(s),a,task_id=t,local_review_note='fixture local decision')",
+                        project, str(step), task_id, action],
+                       cwd=BASE / 'mcp', env={**os.environ, 'STUDIO_CONFIG': str(self.config)}, check=True)
 
     async def exercise(self, directory, scratch, name, template, enabled, size):
         key = name
@@ -169,17 +185,42 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
 
             submitted = await self.call('studio_task_submit', project=key, step=step, task_id=task['id'])
             self.assertEqual(submitted['state'], '待验收')
-            approved = await self.call(
-                'studio_task_review',
-                project=key,
-                step=step,
-                task_id=task['id'],
-                decision='approve',
-                note='ok',
-            )
-            self.assertEqual(approved['state'], '已通过')
-            self.assertEqual(approved['review_note'], 'ok')
-            result = await self.call('studio_task_publish', project=key, step=step, task_id=task['id'])
+            ident = dict(project=key, step=step, task_id=task['id'])
+            approve = dict(decision='approve', note='ok', **ident)
+            await self.refused('studio_task_review', **approve)
+            await self.refused('studio_task_publish', **ident)
+            submission = submitted['submission']
+            def validation(snapshot, outcome='pass'):
+                return dict(submission_id=snapshot['id'], decision=outcome, note='fixture checks',
+                            results={c['id']: dict(outcome=outcome, reason='fixture evidence examined',
+                                                  evidence=['Evidence/review.txt']) for c in snapshot['criteria']}, **ident)
+            if step == 1:
+                wrong = validation(submission)
+                next(iter(wrong['results'].values()))['evidence'] = ['Output/fake.png']
+                await self.refused('studio_task_validate', **wrong)
+                wrong = validation(submission); wrong['results'].pop(next(iter(wrong['results'])))
+                await self.refused('studio_task_validate', **wrong)
+                returned = await self.call('studio_task_validate', **validation(submission,'fail'))
+                self.assertEqual(returned['state'],'已退回')
+                await self.refused('studio_task_review', **approve)
+                retried = await self.call('studio_task_submit', **ident)
+                self.assertNotIn('validation', retried)
+                self.assertNotEqual(retried['submission']['id'], submission['id'])
+                await self.refused('studio_task_validate', **validation(submission))
+                submission = retried['submission']
+            validated = await self.call('studio_task_validate', **validation(submission))
+            self.assertEqual(validated['state'],'待验收')
+            self.assertEqual(validated['validation']['submissionId'], submission['id'])
+            await self.refused('studio_task_publish', **ident)
+            if node['finalReviewer'] == 'human':
+                await self.refused('studio_task_review', **approve)
+                self.local_review(key,step,task['id'],'approve')
+                result = await self.call('studio_task_publish', submission_id=submission['id'], **ident)
+            else:
+                approved = await self.call('studio_task_review', **approve)
+                self.assertEqual(approved['state'], '已通过')
+                self.assertEqual(approved['review_note'], 'ok')
+                result = await self.call('studio_task_publish', **ident)
             self.assertEqual(result['state'], '已发布')
             self.assertEqual(result['version'], 1)
             published[node['id']] = task['id']
@@ -195,7 +236,7 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
             first, second, scratch, exported = base / 'a', base / 'b', base / 'scratch', base / 'export'
             for folder in (first, second, scratch):
                 folder.mkdir()
-            config = base / 'roots.json'
+            config = self.config = base / 'roots.json'
             config.write_text(
                 json.dumps(
                     {

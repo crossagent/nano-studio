@@ -4,10 +4,12 @@ import re
 
 from core.contracts import validate_references
 from core.files import BASE, jread
+from core.review.policy import REVIEWERS
 
 DEFINITIONS = BASE / "pipelines"
 CHECKPOINT_FIELDS = {
     "checks",
+    "finalReviewer",
     "group",
     "editable",
     "requires",
@@ -62,6 +64,8 @@ def specification(name):
         for k in ("tools", "checks"):
             if not isinstance(n[k], list) or not n[k] or not all(isinstance(x, str) and x for x in n[k]):
                 raise ValueError("工具与验收须为非空文本列表")
+        if n.get("finalReviewer") not in REVIEWERS or len(set(n["checks"])) != len(n["checks"]):
+            raise ValueError("逐关卡核验标准须互异，最终验收职责须为 agent 或 human")
         index[n["id"]] = n
     validate_references(spec["checkpoints"])
     return spec

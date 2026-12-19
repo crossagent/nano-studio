@@ -7,7 +7,6 @@ from legacy_assets import adopted
 from core import references
 from core.files import jwrite, safe
 from core.project import root
-from core.resources import verify
 from core.review import policy
 from core.tasks import transitions
 from core.tasks.inputs import checked_inputs, input_files
@@ -29,6 +28,8 @@ def change(
     reference_ids=None,
     note="",
     local_review_note=None,
+    submission_id=None,
+    validation_results=None,
 ):
     p = root(project)
     spec, nodes, deps = definition(p)
@@ -36,7 +37,6 @@ def change(
     if not 1 <= step <= len(nodes):
         raise ValueError("节点不可用")
 
-    policy.authorize(project, action, note, local_review_note)
     with LOCK, mutation_lock(p):
         rows = tasks(p, spec, nodes)
         sources = adopted(p, manifest(p)) if any(n.get("scope") for n in nodes) else ()
@@ -73,20 +73,34 @@ def change(
                 raise ValueError("未找到本节点任务")
             d = safe(p / "Pipeline" / task_id)
             next_state = transitions.target(t["state"], action)
+            node = nodes[step - 1]
+            if action in policy.ACTIONS | policy.VALIDATE:
+                candidate = policy.candidate(t, node)
+                reviewer = policy.effective_reviewer(candidate, node)
+                if action in policy.ACTIONS and submission_id is not None and submission_id != candidate["id"]:
+                    raise ValueError("提交已变化，请刷新后重新检查")
+                policy.authorize(action, reviewer, note, local_review_note)
+                if (action in {"approve", "publish"} or (action == "reject" and t["state"] == transitions.SUBMITTED)) and not policy.matching_pass(t, candidate):
+                    raise ValueError("本次冻结提交必须先通过 Validation")
+                if action == "publish" and not policy.final_approval(t, candidate, reviewer):
+                    raise ValueError("缺少本次提交的有效最终验收")
+                if action == "approve" and not any(
+                    item["path"].startswith("Evidence/") for item in candidate["files"]
+                ):
+                    raise ValueError("缺少冻结验收证据")
             if scope is not None:
                 raise ValueError("已有任务范围不可修改；请另建任务")
             if shot_inputs is not None:
                 if action != "prepare" or nodes[step - 1].get("scope") != "assembly":
                     raise ValueError("镜头输入列表只能在创建或提取剪辑输入时修改")
                 t["shot_inputs"] = shot_inputs
-            if action in ("prepare", "submit", "approve", "publish"):
+            if action in {"prepare", "submit", "approve", "publish"} | policy.VALIDATE:
                 refs = scoped_inputs(rows, step, deps, nodes, t, sources)
                 require_fresh_history(rows, refs, deps, nodes, sources)
-            if action in ("submit", "approve", "publish"):
+            if action in {"submit", "approve", "publish"} | policy.VALIDATE:
                 checked_inputs(p, d, rows, refs, t, sources)
             if action in ("approve", "publish"):
-                for item in t["files"]:
-                    verify(p, item["key"])
+                policy.check_candidate(p, t, candidate)
 
             if action == "prepare":
                 if (not refs and not t.get("reference_inputs")) or not all(refs.values()):
@@ -95,7 +109,13 @@ def change(
                 input_files(p, d, rows, refs, sources, copy=True)
                 t.update(inputs=refs, prepared_inputs=refs, files=[])
             elif action == "submit":
-                t["files"] = submit(p, d, nodes[step - 1], t)
+                t["files"] = submit(p, d, node, t)
+                if "submission" in t:
+                    t.setdefault("submission_history", []).append(t["submission"])
+                t["submission"] = policy.new_submission(t, node)
+                t.pop("validation", None)
+            elif action in policy.VALIDATE:
+                policy.validate(p, t, candidate, submission_id, action, note, validation_results)
             elif action == "publish":
                 t["version"] = 1 + sum(
                     r["step"] == step and r["state"] == transitions.PUBLISHED for r in rows

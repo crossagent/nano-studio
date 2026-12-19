@@ -4,6 +4,7 @@
   "checkpoints": [
     {
       "id": "mh1",
+      "finalReviewer": "agent",
       "title": "双版三视图",
       "goal": "锁定同一人物的视觉基准",
       "inputs": "一张本人照片，未拍到的侧后方标为推定",
@@ -23,6 +24,7 @@
     },
     {
       "id": "mh2",
+      "finalReviewer": "agent",
       "title": "无毛发 3D 头模",
       "goal": "还原三维结构和本人底肤",
       "inputs": "① 无毛发三视图，带毛发版留给⑥",
@@ -45,6 +47,7 @@
     },
     {
       "id": "mh3",
+      "finalReviewer": "agent",
       "title": "Blender 尺寸与对位",
       "goal": "分离空间偏差与局部形状差",
       "inputs": "② 原头模与贴图、指定 MetaHuman 参考头",
@@ -66,6 +69,7 @@
     },
     {
       "id": "mh4",
+      "finalReviewer": "agent",
       "title": "UE 中立脸贴合",
       "goal": "验证标准拓扑下的身份",
       "inputs": "③ 交接网格、② 原模对照",
@@ -88,6 +92,7 @@
     },
     {
       "id": "mh5",
+      "finalReviewer": "agent",
       "title": "面部绑定与表情校正",
       "goal": "确认面部变形自然、可复位",
       "inputs": "④ 中立脸，先不挂睫毛",
@@ -109,6 +114,7 @@
     },
     {
       "id": "mh6",
+      "finalReviewer": "agent",
       "title": "皮肤、妆容与毛发",
       "goal": "让妆发独立切换并共用绑定",
       "inputs": "⑤ 绑定角色、② 本人肤色、① 带毛发三视图",
@@ -135,6 +141,7 @@
     },
     {
       "id": "mh7",
+      "finalReviewer": "agent",
       "title": "UE Assembly",
       "goal": "确认组装后的角色与依赖完整",
       "inputs": "⑤ 绑定角色、⑥ 两套外观和毛发配置",
@@ -157,6 +164,7 @@
     },
     {
       "id": "mh8",
+      "finalReviewer": "human",
       "title": "连续表演验收",
       "goal": "确认角色可跨动作复用",
       "inputs": "⑦ 组装角色、带声台词与不同动作素材",
@@ -178,6 +186,7 @@
     },
     {
       "id": "mh9",
+      "finalReviewer": "agent",
       "title": "Packaging",
       "goal": "仅独立程序交付时验证目标平台",
       "inputs": "⑦ 角色、⑧ 表演与目标平台工程",

@@ -12,7 +12,7 @@ from core.files import safe
 from core.project import ROOTS, create_folder, projects, root
 from core.review import policy
 from core.tasks.store import LOCK, tasks
-from core.tasks.transitions import PUBLISHED, available_actions
+from core.tasks.transitions import PUBLISHED, SUBMITTED, available_actions
 from core.workflow import definition as workflow
 from core.workflow.definition import definition, graph, manifest, options, specification
 from core.workflow.dependencies import (
@@ -111,7 +111,6 @@ def view(project):
             "types": registry,
             "directory": p.as_posix(),
             "tasks": rows,
-            "reviewPolicy": policy.review_policy(project),
             "inputs": [
                 inputs(rows, i + 1, deps) if not node.get("scope") else {str(n): None for n in deps[i]}
                 for i, node in enumerate(nodes)
@@ -157,9 +156,10 @@ def view(project):
             except ValueError as e:
                 t["input_blocker"] = str(e)
                 t["current_inputs"] = {}
-            t["availableActions"] = available_actions(
-                t, result["reviewPolicy"], nodes[t["step"] - 1].get("scope")
-            )
+            node = nodes[t["step"] - 1]
+            t["availableActions"] = available_actions(t, node)
+            if t["state"] == SUBMITTED:
+                t["candidateValidation"] = policy.candidate(t, node)
             t["published"] = t["state"] == PUBLISHED
             t["record_updated_utc"] = _record_mtime_utc(safe(d / "task.json"))
             t["published_utc"] = _published_utc(t)

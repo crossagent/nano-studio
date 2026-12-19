@@ -281,6 +281,19 @@ try {
     assert(await refBox.isChecked());
     await task("UI review");
     await app.locator('[data-view="editor"]').waitFor();
+    const validateAndApprove = async (outcome="pass") => {
+      assert.equal(await button("通过最终验收").count(),0);
+      await app.getByLabel("Validation 总结").fill("Checked the frozen fixture");
+      for (let i=1;i<=await app.getByLabel(/^C\d+ 结果$/).count();i++) {
+        await app.getByLabel("C"+i+" 结果").selectOption(outcome);
+        await app.getByLabel("C"+i+" 理由").fill("Verified");
+        await app.getByLabel("C"+i+" 冻结证据").selectOption("Evidence/check.png");
+      }
+      if(outcome === "fail") return click("核验失败并退回");
+      await click("核验通过");
+      await app.getByLabel("通过最终验收说明").fill("Approved fixture");
+      await click("通过最终验收");
+    };
     await click("提交验收");
     assert.match(await app.locator("#status").innerText(), /证据|交付/);
     const folder = await folderFor(nano,"UI review");
@@ -294,13 +307,13 @@ try {
     await buildOutput(folder,"markdown_doc",{"outline.md":"v1"},img);
     await writeFile(join(folder,"Source","editable.md"),"source");
     await click("提交验收");
-    await click("退回");
+    await validateAndApprove("fail");
     await writeFile(join(folder,"Output","markdown_doc","outline.md"),"v2");
     await click("重新提交");
-    await app.getByText("Evidence/check.png", {exact: true}).click();
+    await app.locator("summary").getByText("Evidence/check.png", {exact: true}).click();
     await click("查看图片");
     await app.locator("img").evaluate(img=>img.decode());
-    await click("通过验收");
+    await validateAndApprove();
     await click("产物");
     await app.getByText(/暂无已发布版本/).waitFor();
     await click("任务");
@@ -335,7 +348,7 @@ try {
     const people=join(root,"people","Demo");
     await newTask(1,"Isolated image pair");
     await buildOutput(await folderFor(people,"Isolated image pair"),"turnaround_pair",{"bald.png":img,"hair.png":img},img);
-    await click("提交验收");await click("通过验收");await click("发布交付结果");
+    await click("提交验收");await validateAndApprove();await click("发布交付结果");
     await click("产物"); await card("双版三视图对照").click();
     const image=app.locator(".artifact-zoom-surface img"); await image.evaluate(i=>i.decode());
     const size=()=>image.evaluate(i=>i.getBoundingClientRect().width);
@@ -357,7 +370,7 @@ try {
     const bytes=glbFixture();
     await click("提取最新发布输入到 Inputs");
     await buildOutput(await folderFor(people,"Isolated static GLB"),"mesh_bundle",{"head.glb":bytes,"manifest.obj":"v 0 0 0"},img);
-    await click("提交验收"); await click("通过验收");
+    await click("提交验收"); await validateAndApprove();
     await click("产物");
     assert.equal(await card("3D 网格与贴图包").count(),0);
     await click("任务");await taskOpen("Isolated static GLB").click();await click("发布交付结果");

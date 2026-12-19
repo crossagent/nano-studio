@@ -90,7 +90,12 @@ class RemoteTextTest(unittest.IsolatedAsyncioTestCase):
                     await rpc("submit", fail=True, step=1, **ident)  # Separate evidence is still mandatory.
                     ev = {**ident, "target_name":"review.md", "content":"Compared candidate and source bytes."}
                     await rpc("attach_evidence", **ev)
-                    await rpc("submit", step=1, **ident)
+                    submission = (await rpc("submit", step=1, **ident))["submission"]
+                    await rpc("validate", step=1, submission_id=submission["id"],
+                              decision="pass", note="checked", results={
+                                  c["id"]: dict(outcome="pass", reason="fixture", evidence=["Evidence/review.md"])
+                                  for c in submission["criteria"]
+                              }, **ident)
                     for fn, fields in [("register_source",src), ("stage_output",out), ("attach_evidence",ev)]:
                         await rpc(fn, fail=True, **fields)
                     await rpc("review", step=1, decision="approve", note="isolated fixture", **ident)

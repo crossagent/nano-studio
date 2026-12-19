@@ -82,8 +82,10 @@ class BoundaryTests(unittest.TestCase):
         self.assertEqual(specification("video")["id"], "video")
         with self.assertRaises(ValueError):
             specification("nano")
-        actions = available_actions(dict(state=SUBMITTED), "local_operator", False)
-        self.assertTrue(all(a["localOnly"] for a in actions))
+        actions = available_actions(dict(state=SUBMITTED, id="T-test", files=[]),
+                                    dict(finalReviewer="human", checks=["observable"]))
+        self.assertEqual({a["id"]: a["localOnly"] for a in actions},
+                         {"validate_pass": False, "validate_fail": False})
 
     def test_set_bounds_need_no_workflow_or_ui(self):
         registry = {

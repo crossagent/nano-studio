@@ -11,14 +11,16 @@ PUBLISHED = "已发布"
 TRANSITIONS = {
     DRAFT: {"prepare": DRAFT, "submit": SUBMITTED},
     RETURNED: {"prepare": DRAFT, "submit": SUBMITTED},
-    SUBMITTED: {"approve": APPROVED, "reject": RETURNED},
+    SUBMITTED: {"validate_pass": SUBMITTED, "validate_fail": RETURNED, "approve": APPROVED, "reject": RETURNED},
     APPROVED: {"publish": PUBLISHED, "reject": RETURNED},
     PUBLISHED: {},
 }
 LABELS = {
     "prepare": "提取最新发布输入到 Inputs",
     "submit": "提交验收",
-    "approve": "通过验收",
+    "validate_pass": "核验通过",
+    "validate_fail": "核验失败并退回",
+    "approve": "通过最终验收",
     "reject": "退回",
     "publish": "发布交付结果",
 }
@@ -35,11 +37,25 @@ def target(state, action):
         raise ValueError("任务状态已变化，请刷新") from None
 
 
-def available_actions(task, mode, scoped):
+def available_actions(task, node):
     actions = []
     for action in TRANSITIONS.get(task["state"], {}):
         label = LABELS[action]
         disabled = False
+        if action in policy.ACTIONS | policy.VALIDATE:
+            submission = policy.candidate(task, node)
+            mode = policy.effective_reviewer(submission, node)
+            passed = policy.matching_pass(task, submission)
+            if action == "validate_pass" and passed:
+                continue
+            if (action in {"approve", "publish"} or (action == "reject" and task["state"] == SUBMITTED)) and not passed:
+                continue
+            if action == "publish" and not policy.final_approval(task, submission, mode):
+                continue
+            if action == "reject" and task["state"] == APPROVED and not passed:
+                label = "退回历史验收并重新提交"
+        else:
+            mode = node["finalReviewer"]
         if action == "prepare":
             refs = task.get("current_inputs")
             if not refs and not task.get("reference_inputs"):
@@ -47,7 +63,7 @@ def available_actions(task, mode, scoped):
             disabled = not all((refs or {}).values()) or bool(task.get("input_blocker"))
             if not refs:
                 label = "核对并提取已选参考输入"
-            if scoped:
+            if node.get("scope"):
                 label = "提取对应范围的发布输入到 Inputs"
         if action == "submit" and task["state"] == RETURNED:
             label = "重新提交"

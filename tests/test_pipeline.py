@@ -58,9 +58,6 @@ class PipelineTest(unittest.TestCase):
         patcher = patch.dict(project.ROOTS, roots, clear=True)
         patcher.start()
         self.addCleanup(patcher.stop)
-        reviewer = patch.object(policy, "review_policy", return_value="auto")
-        reviewer.start()
-        self.addCleanup(reviewer.stop)
         self.create_project("甲", "metahuman")
         self.create_project("乙", "metahuman", enabled=["packaging"])
 
@@ -121,23 +118,69 @@ class PipelineTest(unittest.TestCase):
         self.assertIn("改名", p.catalog()["projects"])
         self.assertRaises(ValueError, p.view, folder.name)
 
+    def _validation(self, project, step, task_id, outcome="pass"):
+        row = next(row for row in p.view(project)["tasks"] if row["id"] == task_id)
+        candidate = row["candidateValidation"]
+        evidence = next(f["path"] for f in candidate["files"] if f["path"].startswith("Evidence/"))
+        return p.change(project, step, "validate_" + outcome, task_id=task_id,
+                        note="fixture", submission_id=candidate["id"],
+                        validation_results={c["id"]:dict(outcome=outcome, reason="fixture", evidence=[evidence])
+                                            for c in candidate["criteria"]})
+
+    def _transition(self, project, step, action, *, task_id, **kwargs):
+        if action == "approve":
+            self._validation(project, step, task_id)
+        if action in {"approve", "reject"}:
+            kwargs.setdefault("note", "fixture decision")
+        return p.change(project, step, action, task_id=task_id, **kwargs)
+
+    def test_legacy_and_template_drift(self):
+        i, folder = self.candidate()
+        submitted = p.change("甲", 1, "submit", task_id=i)
+        old_criteria = submitted["submission"]["criteria"]
+        spec = workflow.specification("metahuman")
+        spec["checkpoints"][0]["checks"] = ["new criterion"]
+        with patch.object(workflow, "specification", return_value=spec):
+            view = p.view("甲")
+            self.assertEqual(view["checkpoints"][0]["checks"], ["new criterion"])
+            self.assertEqual(view["tasks"][0]["candidateValidation"]["criteria"], old_criteria)
+            result = self._validation("甲", 1, i, "fail")
+            self.assertEqual(result["state"], "已退回")
+            retry = p.change("甲", 1, "submit", task_id=i)
+            self.assertEqual(retry["submission"]["criteria"], [dict(id="C1", text="new criterion")])
+            self.assertEqual(retry["validation_history"][0]["submissionId"], submitted["submission"]["id"])
+            self.assertEqual(retry["submission_history"][0], submitted["submission"])
+
+        legacy = {k: v for k,v in retry.items() if k not in {"submission","submission_history","validation","validation_history"}}
+        p.jwrite(folder / "task.json", {**legacy, "state":"已发布", "version":1})
+        before = (folder / "task.json").read_bytes()
+        self.assertEqual(p.view("甲")["tasks"][0]["state"], "已发布")
+        self.assertEqual(before,(folder / "task.json").read_bytes())
+        p.jwrite(folder / "task.json", {**legacy,"state":"已通过"})
+        with self.assertRaisesRegex(ValueError, "必须先通过 Validation"):
+            p.change("甲", 1, "publish", task_id=i)
+        p.jwrite(folder / "task.json", legacy)
+        legacy_result = self._validation("甲", 1, i)
+        self.assertRegex(legacy_result["validation"]["submissionId"],r"^legacy-[0-9a-f]{64}$")
+        self.assertEqual(legacy_result["submission"]["provenance"],"legacy_submission")
+        self.assertEqual(legacy_result["files"], legacy["files"])
+
     def test_production_review_gate_rejects_api(self):
         i, d = self.candidate()
         p.change("甲", 1, "submit", task_id=i)
-        with patch.object(policy, "review_policy", return_value="local_operator"):
+        with patch.object(policy, "effective_reviewer", return_value="human"):
+            self._validation("甲", 1, i)
             old = (d / "task.json").read_bytes()
-            with self.assertRaisesRegex(ValueError, "MCP/API"):
+            with self.assertRaisesRegex(ValueError, "只允许本机"):
                 p.change("甲", 1, "approve", task_id=i)
-            with self.assertRaisesRegex(ValueError, "MCP/API"):
+            with self.assertRaisesRegex(ValueError, "只允许本机"):
                 p.change("甲", 1, "reject", task_id=i)
             self.assertEqual((d / "task.json").read_bytes(), old)
             with self.assertRaisesRegex(ValueError, "说明"):
                 p.change("甲", 1, "approve", task_id=i, local_review_note="")
             approved = p.change("甲", 1, "approve", task_id=i, local_review_note="检查证据")
             self.assertEqual(approved["reviews"][-1]["mode"], "local_operator")
-            with self.assertRaisesRegex(ValueError, "MCP/API"):
-                p.change("甲", 1, "publish", task_id=i)
-            published = p.change("甲", 1, "publish", task_id=i, local_review_note="确认为可用版本")
+            published = p.change("甲", 1, "publish", task_id=i)
             self.assertEqual(published["state"], "已发布")
             self.assertFalse((p.root("甲") / ".studio-task-write.lock").exists())
 
@@ -146,7 +189,7 @@ class PipelineTest(unittest.TestCase):
 
         upstream, _ = self.candidate(1)
         for action in ("submit", "approve", "publish"):
-            p.change("甲", 1, action, task_id=upstream)
+            self._transition("甲", 1, action, task_id=upstream)
 
         task, folder = self.candidate(2)
         p.change("甲", 2, "prepare", task_id=task)
@@ -163,7 +206,7 @@ class PipelineTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "已发布"):
             preview("甲", task, key)
         for action in ("approve", "publish"):
-            p.change("甲", 2, action, task_id=task)
+            self._transition("甲", 2, action, task_id=task)
         target.write_bytes(b"draft overwrite")
         self.assertEqual(base64.b64decode(preview("甲", task, key)["model"]), original)
         with self.assertRaises(ValueError):
@@ -187,7 +230,7 @@ class PipelineTest(unittest.TestCase):
 
         upstream, _ = self.candidate()
         for action in ("submit", "approve", "publish"):
-            p.change("甲", 1, action, task_id=upstream)
+            self._transition("甲", 1, action, task_id=upstream)
         task, folder = self.candidate(2)
         p.change("甲", 2, "prepare", task_id=task)
         item = folder / "Output" / "mesh_bundle" / "geometry.glb"
@@ -201,7 +244,7 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(preview("乙", "task", task), {})
         self.assertEqual(preview("甲", "task", "../geometry.glb"), {})
         for action in ("submit", "approve"):
-            p.change("甲", 2, action, task_id=task)
+            self._transition("甲", 2, action, task_id=task)
         self.assertEqual(preview("甲", "artifact", task, "mesh_bundle"), {})
         p.change("甲", 2, "publish", task_id=task)
         item.write_bytes(b"mutable workfile no longer a model")
@@ -227,7 +270,7 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(before["tasks"][0]["record_updated_utc"],"2000-01-02T00:00:00+00:00")
         self.assertIsNone(before["tasks"][0]["published_utc"])
         for action in ("submit","approve","publish"):
-            p.change("甲",1,action,task_id=task_id)
+            self._transition("甲",1,action,task_id=task_id)
         audited = json.loads((folder / "task.json").read_text(encoding="utf-8"))
         date = next(event["utc"] for event in audited["reviews"] if event["action"]=="publish")
         os.utime(folder / "task.json", (946771200, 946771200))
@@ -252,11 +295,11 @@ class PipelineTest(unittest.TestCase):
         i, d = self.candidate()
 
         def act(action):
-            return p.change("甲", 1, action, task_id=i)
+            return self._transition("甲", 1, action, task_id=i)
 
         self.assertRaises(ValueError, act, "publish")
         act("submit")
-        act("reject")
+        self._validation("甲", 1, i, "fail")
         t = act("submit")
         key = next(a["key"] for a in t["files"] if a["path"].startswith("Evidence/"))
         self.assertIn("image/png", p.preview("甲", i, key)["image"])
@@ -273,7 +316,7 @@ class PipelineTest(unittest.TestCase):
             (folder / "Inputs" / i / "turnaround_pair" / "item_1.png").read_bytes(), PNG_BYTES
         )
         self.assertEqual(p.change("甲", 2, "submit", task_id=child)["inputs"]["1"], i)
-        p.change("甲", 2, "approve", task_id=child)
+        self._transition("甲", 2, "approve", task_id=child)
         i, _ = self.candidate()
         act("submit")
         act("approve")
@@ -286,7 +329,7 @@ class PipelineTest(unittest.TestCase):
     def test_cannot_submit_without_intact_extracted_inputs(self):
         upstream, _ = self.candidate()
         for action in ("submit", "approve", "publish"):
-            p.change("甲", 1, action, task_id=upstream)
+            self._transition("甲", 1, action, task_id=upstream)
         child, folder = self.candidate(2)
         with self.assertRaisesRegex(ValueError, "实际提取"):
             p.change("甲", 2, "submit", task_id=child)
@@ -316,7 +359,7 @@ class PipelineTest(unittest.TestCase):
             return t
 
         def action(t, name, **kw):
-            return p.change("film", t["step"], name, task_id=t["id"], **kw)
+            return self._transition("film", t["step"], name, task_id=t["id"], **kw)
 
         def release(step, **kw):
             t = draft(step, **kw)
@@ -568,15 +611,15 @@ class PipelineTest(unittest.TestCase):
 
         self.assertEqual(set(actions()), {"submit"})
         p.change("甲", 1, "submit", task_id=i)
-        with patch.object(policy, "review_policy", return_value="local_operator"):
-            self.assertTrue(all(a["localOnly"] for a in actions().values()))
-        with patch.object(policy, "REQUIRE_NOTE", {"reject"}):
-            self.assertEqual(set(actions()), {"approve", "reject"})
-            self.assertTrue(actions()["reject"]["requiresNote"])
-            self.assertFalse(actions()["approve"]["requiresNote"])
-            with self.assertRaisesRegex(ValueError, "审核说明"):
-                p.change("甲", 1, "reject", task_id=i)
-            p.change("甲", 1, "reject", task_id=i, note="revise")
+        self.assertEqual(set(actions()), {"validate_pass", "validate_fail"})
+        with patch.object(policy, "effective_reviewer", return_value="human"):
+            self.assertFalse(actions()["validate_pass"]["localOnly"])
+        self._validation("甲", 1, i)
+        self.assertEqual(set(actions()), {"validate_fail", "approve", "reject"})
+        self.assertTrue(actions()["approve"]["requiresNote"])
+        with self.assertRaisesRegex(ValueError, "说明"):
+            p.change("甲", 1, "reject", task_id=i)
+        p.change("甲", 1, "reject", task_id=i, note="revise")
         self.assertEqual(set(actions()), {"submit"})
         self.assertNotIn("availableActions", json.loads((d / "task.json").read_text(encoding="utf8")))
 
