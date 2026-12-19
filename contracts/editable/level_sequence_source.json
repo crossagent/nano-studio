@@ -1,0 +1,15 @@
+{
+  "label": "Level Sequence 表演工程",
+  "extensions": [
+    ".uasset",
+    ".fbx",
+    ".wav",
+    ".mp4"
+  ],
+  "serviceSlots": [
+    {
+      "id": "retarget",
+      "title": "表演解算与调序"
+    }
+  ]
+}

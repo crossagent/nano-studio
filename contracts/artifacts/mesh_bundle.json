@@ -1,0 +1,14 @@
+{
+  "label": "3D 网格与贴图包",
+  "shape": "set",
+  "minFiles": 1,
+  "extensions": [
+    ".obj",
+    ".fbx",
+    ".glb",
+    ".blend",
+    ".png",
+    ".tga",
+    ".exr"
+  ]
+}

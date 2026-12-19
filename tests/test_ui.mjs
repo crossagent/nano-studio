@@ -131,14 +131,14 @@ try {
     const ids = (await readdir(pipeline)).filter(id => id.startsWith("T-"));
     assert.equal(ids.length, 1);
     const folder = join(pipeline, ids[0]);
-    await mkdir(join(folder, "Output", "Story"));
-    await writeFile(join(folder, "Output", "Story", "outline.md"), "v1");
+    await mkdir(join(folder, "Output", "markdown_doc"));
+    await writeFile(join(folder, "Output", "markdown_doc", "outline.md"), "v1");
     await writeFile(join(folder, "Source", "editable.md"), "source");
     await writeFile(join(folder, "Evidence", "check.png"), Buffer.from(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2NgYGBgAAAABQABXvMqOgAAAABJRU5ErkJggg==", "base64"));
     await click("提交验收");
     await click("退回");
-    await writeFile(join(folder, "Output", "Story", "outline.md"), "v2");
+    await writeFile(join(folder, "Output", "markdown_doc", "outline.md"), "v2");
     await click("重新提交");
     await app.getByText("Evidence/check.png", {exact: true}).click();
     await click("查看图片");
@@ -152,7 +152,7 @@ try {
     assert.equal(await app.locator("#status").innerText(), "");
     await app.locator("article b").filter({hasText:"已发布"}).waitFor();
     await click("交付结果");
-    await see("Output/Story/outline.md");
+    await see("Output/markdown_doc/outline.md");
     console.log("PASS evidence gate, rejection, resubmission, image preview, approval and separate publish");
 
     await click("工作台");
@@ -160,7 +160,7 @@ try {
     await task("UI downstream", {"幕":"act01","场":"scene01","镜表 ID":"fixture","镜表版本":"v001"});
     await click("提取对应范围的发布输入到 Inputs");
     const downstream = (await readdir(pipeline)).find(id => id.startsWith("T-") && id !== ids[0]);
-    assert.equal(await readFile(join(pipeline, downstream, "Inputs", ids[0], "Story", "outline.md"), "utf8"), "v2");
+    assert.equal(await readFile(join(pipeline, downstream, "Inputs", ids[0], "markdown_doc", "outline.md"), "utf8"), "v2");
     await click("← 切换项目");
     await open("Demo");
     await click("交付结果");

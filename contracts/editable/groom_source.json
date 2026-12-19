@@ -1,0 +1,16 @@
+{
+  "label": "毛发 Groom 工程",
+  "extensions": [
+    ".abc",
+    ".uasset",
+    ".blend",
+    ".ma",
+    ".mb"
+  ],
+  "serviceSlots": [
+    {
+      "id": "groom",
+      "title": "毛发编辑"
+    }
+  ]
+}

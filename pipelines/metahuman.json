@@ -8,7 +8,9 @@
       "goal": "锁定同一人物的视觉基准",
       "inputs": "一张本人照片，未拍到的侧后方标为推定",
       "requires": [],
-      "editable": "PNG / PSD",
+      "editable": [
+        "image_source"
+      ],
       "tools": [
         "图像生成与编辑工具基于同一张脸改两版，避免分别生成五官"
       ],
@@ -16,7 +18,7 @@
         "并排和叠图对齐眼线、鼻底、下巴、头顶。表情和比例一致，只切毛发。无毛发版去头发、眉毛毛丝和睫毛，保留眉弓、眼睑、双眼皮"
       ],
       "exports": [
-        "无毛发、带毛发各一套正面、90° 侧面、背面，共六张参考图"
+        "turnaround_pair"
       ]
     },
     {
@@ -27,7 +29,10 @@
       "requires": [
         "mh1"
       ],
-      "editable": "BLEND / OBJ + 贴图",
+      "editable": [
+        "blender_scene",
+        "texture_source"
+      ],
       "tools": [
         "大形错误回 3D 生成服务，局部网格用 Blender，肤色用贴图工具修"
       ],
@@ -35,7 +40,7 @@
         "Blender 分看灰模、贴图、UV。正侧背轮廓吻合，眼口与上下睑缘清楚，无眉睫凸边、明显接缝或写死的毛发和直播妆"
       ],
       "exports": [
-        "一个无毛发头模，含 Mesh、UV 和可用的本人皮肤贴图"
+        "mesh_bundle"
       ]
     },
     {
@@ -46,7 +51,9 @@
       "requires": [
         "mh2"
       ],
-      "editable": "BLEND",
+      "editable": [
+        "blender_scene"
+      ],
       "tools": [
         "Blender 调整比例、旋转、平移，局部形状差单独记录"
       ],
@@ -54,7 +61,7 @@
         "同场景同尺度正交叠图，量测头顶、下巴、眼线、鼻尖、耳位，核对单位、朝向和位置"
       ],
       "exports": [
-        "可编辑的对位 Blender 工程与 UE 交接网格，保留②原模和贴图"
+        "mesh_bundle"
       ]
     },
     {
@@ -66,7 +73,9 @@
         "mh3",
         "mh2"
       ],
-      "editable": "UE 工程",
+      "editable": [
+        "ue_project"
+      ],
       "tools": [
         "Creator 用 From Custom Mesh 贴合，调关键点和轮廓线，确认原模缺陷后再退回 Blender"
       ],
@@ -74,7 +83,7 @@
         "MetaHuman Creator 对照原模和中立脸轮廓，检查眼角、上下睑缘、嘴唇和下颌，排除输入缺陷"
       ],
       "exports": [
-        "未绑定的标准拓扑 MetaHuman Character"
+        "ue_asset_bundle"
       ]
     },
     {
@@ -85,7 +94,9 @@
       "requires": [
         "mh4"
       ],
-      "editable": "UE 工程",
+      "editable": [
+        "ue_project"
+      ],
       "tools": [
         "Creator Auto-Rig 初绑，Maya Expression Editor 修表情形状，确认权重问题才改权重，不默认重新云绑定"
       ],
@@ -93,7 +104,7 @@
         "UE Control Rig 与 Sequencer 正面、斜侧近景慢放。单眼和双眼慢眨、半闭、全闭、复位，再看抬眉、张嘴、闭唇及眼睑跟随"
       ],
       "exports": [
-        "已绑定的 MetaHuman Character，需独立维护时另交完整头部 DNA"
+        "ue_asset_bundle"
       ]
     },
     {
@@ -106,7 +117,11 @@
         "mh2",
         "mh1"
       ],
-      "editable": "Groom / UE 工程",
+      "editable": [
+        "ue_project",
+        "texture_source",
+        "groom_source"
+      ],
       "tools": [
         "Blender 转到 MetaHuman 脸部 UV，Substance Painter 修底肤、眼线和遮罩，Creator 调妆选毛发，自制毛发改曲线源"
       ],
@@ -114,7 +129,8 @@
         "Blender 与 Creator 查转贴图，固定灯光比较两套妆，对照发际线、鬓角、后脑和睫毛位置，⑦复验烘焙"
       ],
       "exports": [
-        "共用头模、绑定和底肤的无妆与直播妆外观，可切换毛发配置，实际独立的 Groom 才单列"
+        "look_pair",
+        "groom_bundle"
       ]
     },
     {
@@ -126,7 +142,9 @@
         "mh5",
         "mh6"
       ],
-      "editable": "UE 工程",
+      "editable": [
+        "ue_project"
+      ],
       "tools": [
         "从对应源修好后重新 Assembly，仅组件引用或挂接错时改 Blueprint 或 Groom Binding"
       ],
@@ -134,7 +152,7 @@
         "UE Cine、LOD0 在真实关卡 Play In Editor，固定妆容只切毛发，输出双版三视图和闭眼特写检查睫毛穿插。重开蓝图用 Reference Viewer 核对依赖"
       ],
       "exports": [
-        "可入关卡的 Blueprint 和实际引用的 Skeletal Mesh、Texture2D、Material Instance、Groom、Binding 等，两套外观贴图组合共享项只存一次"
+        "ue_asset_bundle"
       ]
     },
     {
@@ -145,7 +163,9 @@
       "requires": [
         "mh7"
       ],
-      "editable": "Level Sequence",
+      "editable": [
+        "level_sequence_source"
+      ],
       "tools": [
         "Sequencer 或 Control Rig 调时序，MetaHuman Animator 重解，多段同一表情异常退回⑤"
       ],
@@ -153,7 +173,7 @@
         "Sequencer 带声常速看整句普通话，检查口型、眨眼和表情协同，再慢放逐帧复核，换一段动作复验"
       ],
       "exports": [
-        "可播放的身体与面部动画、可编辑的 Sequencer 时间线，按实际独立资产分列"
+        "sequence_bundle"
       ]
     },
     {
@@ -165,7 +185,9 @@
         "mh7",
         "mh8"
       ],
-      "editable": "UE 工程",
+      "editable": [
+        "ue_project"
+      ],
       "tools": [
         "UE Packaging 调整打包配置，资产问题回源修复后重组装和打包"
       ],
@@ -173,7 +195,7 @@
         "离开编辑器在目标平台启动程序，复验角色、贴图、毛发和动画"
       ],
       "exports": [
-        "目标平台可独立运行的程序包"
+        "packaged_build"
       ],
       "optional": "packaging",
       "optionLabel": "独立程序交付（含 Packaging）"

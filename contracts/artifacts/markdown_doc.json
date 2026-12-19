@@ -1,0 +1,8 @@
+{
+  "label": "Markdown 文稿",
+  "shape": "single",
+  "extensions": [
+    ".md",
+    ".txt"
+  ]
+}

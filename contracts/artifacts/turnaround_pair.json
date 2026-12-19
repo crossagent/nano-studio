@@ -1,0 +1,10 @@
+{
+  "label": "双版三视图对照",
+  "shape": "pair",
+  "extensions": [
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".webp"
+  ]
+}

@@ -1,0 +1,97 @@
+"""Coordinate task changes. Domain checks live with their owning modules."""
+
+import uuid
+
+from legacy_assets import adopted
+
+from core.files import jwrite, safe
+from core.project import root
+from core.resources import verify
+from core.review import policy
+from core.tasks import transitions
+from core.tasks.inputs import checked_inputs, input_files
+from core.tasks.store import LOCK, mutation_lock, tasks
+from core.tasks.submission import submit
+from core.workflow.definition import definition, manifest
+from core.workflow.dependencies import require_fresh_history, scoped_inputs
+
+
+def change(
+    project,
+    step,
+    action,
+    issue="",
+    task_id="",
+    scope=None,
+    shot_inputs=None,
+    *,
+    note="",
+    local_review_note=None,
+):
+    p = root(project)
+    spec, nodes, deps = definition(p)
+    name = spec["id"]
+    if not 1 <= step <= len(nodes):
+        raise ValueError("节点不可用")
+
+    policy.authorize(project, action, note, local_review_note)
+    with LOCK, mutation_lock(p):
+        rows = tasks(p, spec, nodes)
+        sources = adopted(p, manifest(p)) if any(n.get("scope") for n in nodes) else ()
+        if action == "create":
+            if not 1 <= len(issue.strip()) <= 2000:
+                raise ValueError("请填写 1–2000 字任务说明")
+            task_id = "T-" + uuid.uuid4().hex[:16]
+            t = dict(
+                id=task_id,
+                checkpoint=nodes[step - 1]["id"],
+                pipeline=name,
+                step=step,
+                issue=issue.strip(),
+                state=transitions.DRAFT,
+                files=[],
+            )
+            if scope is not None:
+                t["scope"] = scope
+            if shot_inputs is not None:
+                t["shot_inputs"] = shot_inputs
+            t["inputs"] = scoped_inputs(rows, step, deps, nodes, t, sources)
+            d = safe(p / "Pipeline" / task_id)
+            for folder in ("Source", "Output", "Evidence"):
+                (d / folder).mkdir(parents=True)
+        else:
+            t = next((r for r in rows if r["id"] == task_id and r["step"] == step), None)
+            if not t:
+                raise ValueError("未找到本节点任务")
+            d = safe(p / "Pipeline" / task_id)
+            next_state = transitions.target(t["state"], action)
+            if scope is not None:
+                raise ValueError("已有任务范围不可修改；请另建任务")
+            if shot_inputs is not None:
+                if action != "prepare" or nodes[step - 1].get("scope") != "assembly":
+                    raise ValueError("镜头输入列表只能在创建或提取剪辑输入时修改")
+                t["shot_inputs"] = shot_inputs
+            if action in ("prepare", "submit", "approve", "publish"):
+                refs = scoped_inputs(rows, step, deps, nodes, t, sources)
+                require_fresh_history(rows, refs, deps, nodes, sources)
+            if action in ("submit", "approve", "publish"):
+                checked_inputs(p, d, rows, refs, t, sources)
+            if action in ("approve", "publish"):
+                for item in t["files"]:
+                    verify(p, item["key"])
+
+            if action == "prepare":
+                if not refs or not all(refs.values()):
+                    raise ValueError("请先发布对应范围的上游产物")
+                input_files(p, d, rows, refs, sources, copy=True)
+                t.update(inputs=refs, prepared_inputs=refs, files=[])
+            elif action == "submit":
+                t["files"] = submit(p, d, nodes[step - 1])
+            elif action == "publish":
+                t["version"] = 1 + sum(
+                    r["step"] == step and r["state"] == transitions.PUBLISHED for r in rows
+                )
+            t["state"] = next_state
+            policy.record(t, action, note, local_review_note)
+        jwrite(d / "task.json", t)
+        return t

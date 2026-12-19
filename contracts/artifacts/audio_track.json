@@ -1,0 +1,9 @@
+{
+  "label": "音频成品",
+  "shape": "single",
+  "extensions": [
+    ".wav",
+    ".flac",
+    ".mp3"
+  ]
+}

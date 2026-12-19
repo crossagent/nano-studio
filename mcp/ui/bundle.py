@@ -1,0 +1,61 @@
+"""Assemble trusted local components into one offline MCP App resource."""
+
+import json
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).parent
+SHELL = (
+    "dom",
+    "mcp-client",
+    "services",
+    "home",
+    "assets",
+    "tasks",
+    "components/editable",
+    "components/artifacts",
+    "main",
+)
+
+
+def _read(path):
+    return path.read_text(encoding="utf-8")
+
+
+def _registry(folder, styles):
+    entries = []
+    for path in sorted((ROOT / folder).glob("*/render.js")):
+        name = path.parent.name
+        if not re.fullmatch("[a-z][a-z0-9_]*", name):
+            raise ValueError(f"Invalid component name: {name}")
+        css = path.with_name("style.css")
+        if css.is_file():
+            styles.append(_read(css))
+        # Each renderer has a private lexical scope, outside the application shell.
+        entries.append(f"{json.dumps(name)}: (() => {{\n{_read(path)}\nreturn render\n}})()")
+    return "Object.freeze({__proto__:null,\n" + ",\n".join(entries) + "\n})"
+
+
+def workbench_html():
+    styles = [_read(ROOT / "base.css")]
+    editors = _registry("editors", styles)
+    views = _registry("views", styles)
+    actions = _read(ROOT / "components/actions.js")
+    shell = "\n".join(_read(ROOT / (name + ".js")) for name in SHELL)
+    script = (
+        '"use strict";\n'
+        "(function(EDITOR_VIEWS, ARTIFACT_VIEWS, renderActions){\n"
+        + shell
+        + "\n})(\n"
+        + editors
+        + ",\n"
+        + views
+        + ",\n"
+        + actions
+        + "\n);"
+    )
+    return (
+        _read(ROOT / "workbench.html")
+        .replace("/* STUDIO_STYLES */", "\n".join(styles))
+        .replace("/* STUDIO_APP */", script)
+    )

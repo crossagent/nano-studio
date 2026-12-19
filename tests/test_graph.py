@@ -10,6 +10,7 @@ from mcp.client.stdio import stdio_client
 
 
 BASE = Path(__file__).resolve().parents[1]
+PNG_BYTES = b'\x89PNG\r\n\x1a\n'
 
 EXPECTED_TOOLS = {
     'studio_workbench_open',
@@ -59,15 +60,22 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(view['description'], key)
         self.assertEqual(Path(view['directory']), folder)
         self.assertNotIn('steps', view)
+        self.assertIn('types', view)
         self.assertEqual(len(view['checkpoints']), size)
         self.assertEqual(view['tasks'], [])
+        editable_types = view['types']['editableTypes']
+        artifact_types = view['types']['artifactTypes']
+        for item in editable_types.values():
+            self.assertIn('editorView', item)
+        for item in artifact_types.values():
+            self.assertIn('artifactView', item)
         published = {}
         for step, node in enumerate(view['checkpoints'], 1):
             scope = dict(act='act01', scene='scene01', shot_table='script', shot_table_version='v001')
             mode = node.get('scope')
-            extra = {'scope':scope} if mode == 'table' else (
-                {'scope':dict(scope,shot='010')} if mode == 'shot' else
-                {'shot_inputs':[published['shot']]} if mode == 'assembly' else {})
+            extra = {'scope': scope} if mode == 'table' else (
+                {'scope': dict(scope, shot='010')} if mode == 'shot' else
+                {'shot_inputs': [published['shot']]} if mode == 'assembly' else {})
             task = await self.call(
                 'studio_task_create',
                 project=key,
@@ -85,31 +93,38 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                     step=step,
                     task_id=task['id'],
                 )
-                copied = {f.read_text(encoding='utf8') for f in (work / 'Inputs').rglob('item.txt')}
-                self.assertEqual(copied, required)
+                copied_dirs = {p.name for p in (work / 'Inputs').iterdir() if p.is_dir()}
+                self.assertEqual(copied_dirs, required)
 
-            src_file = scratch / f'{task["id"]}-src.txt'
-            out_file = scratch / f'{task["id"]}-out.txt'
-            ev_file = scratch / f'{task["id"]}-ev.txt'
-            src_file.write_text('editable-' + task['id'], encoding='utf8')
-            out_file.write_text(task['id'], encoding='utf8')
-            ev_file.write_text(key, encoding='utf8')
-
+            src_ext = editable_types[node['editable'][0]]['extensions'][0]
+            src_file = scratch / f'{task["id"]}-src{src_ext}'
+            src_file.write_bytes(PNG_BYTES if src_ext == '.png' else ('editable-' + task['id']).encode('utf8'))
             await self.call(
                 'studio_task_register_source',
                 project=key,
                 task_id=task['id'],
                 source_path=str(src_file),
-                target_name='work.txt',
+                target_name='work' + src_ext,
             )
-            await self.call(
-                'studio_task_stage_output',
-                project=key,
-                task_id=task['id'],
-                asset_kind='text',
-                source_path=str(out_file),
-                target_name='item.txt',
-            )
+
+            for art_id in node['exports']:
+                art_cfg = artifact_types[art_id]
+                art_ext = art_cfg['extensions'][0] if art_cfg.get('extensions') else '.bin'
+                count = 2 if art_cfg['shape'] == 'pair' else 1
+                for idx in range(count):
+                    out_file = scratch / f'{task["id"]}-{art_id}-{idx + 1}{art_ext}'
+                    out_file.write_bytes(PNG_BYTES if art_ext == '.png' else f'{task["id"]}-{idx + 1}'.encode('utf8'))
+                    await self.call(
+                        'studio_task_stage_output',
+                        project=key,
+                        task_id=task['id'],
+                        asset_kind=art_id,
+                        source_path=str(out_file),
+                        target_name=f'item_{idx + 1}{art_ext}',
+                    )
+
+            ev_file = scratch / f'{task["id"]}-ev.txt'
+            ev_file.write_text(key, encoding='utf8')
             await self.call(
                 'studio_task_attach_evidence',
                 project=key,
@@ -136,6 +151,7 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
             published[node['id']] = task['id']
 
         final = await self.call('studio_project_get', project=key)
+        self.assertIn('types', final)
         self.assertEqual({t['id'] for t in final['tasks']}, set(published.values()))
         return final['tasks']
 
@@ -159,6 +175,7 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
             params = StdioServerParameters(
                 command=sys.executable,
                 args=['-B', str(BASE / 'mcp' / 'server.py')],
+                cwd=str(base),
                 env={'STUDIO_CONFIG': str(config)},
             )
             async with stdio_client(params) as (rd, wr), ClientSession(rd, wr) as session:
@@ -168,6 +185,10 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual({t.name for t in tools.tools}, EXPECTED_TOOLS)
                 resources = await session.list_resources()
                 self.assertEqual([str(r.uri) for r in resources.resources], ['ui://studio/workbench.html'])
+
+                resource = await session.read_resource(resources.resources[0].uri)
+                self.assertIn('image_pair_compare', resource.contents[0].text)
+                self.assertNotIn('/* STUDIO_APP */', resource.contents[0].text)
 
                 film = await self.exercise(first, scratch, 'demo', '', 'nano', [], 15)
                 await self.exercise(second, scratch, 'demo', 'alt/', 'metahuman', ['packaging'], 9)
@@ -190,6 +211,7 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 home = await self.call('studio_project_list')
                 self.assertEqual(set(home['projects']), {'normal', 'demo', 'alt/demo'})
                 self.assertIn('broken', home['errors'])
+                self.assertIn('types', home)
 
 
 if __name__ == '__main__':

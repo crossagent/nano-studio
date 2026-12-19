@@ -1,0 +1,141 @@
+"""Project commands and query projections. No MCP or HTML dependencies."""
+
+from legacy_assets import adopted
+
+from core.contracts import type_registry
+from core.files import safe
+from core.project import ROOTS, create_folder, projects, root
+from core.review import policy
+from core.tasks.store import LOCK, tasks
+from core.tasks.transitions import PUBLISHED, available_actions
+from core.workflow import definition as workflow
+from core.workflow.definition import definition, graph, manifest, options, specification
+from core.workflow.dependencies import (
+    inputs,
+    latest,
+    require_fresh_history,
+    scoped_inputs,
+)
+
+
+def catalog(project=""):
+    if project:
+        return view(project)
+    templates, errors, entries = {}, {}, {}
+    valid_nodes = []
+    for f in sorted(workflow.DEFINITIONS.glob("*.json")):
+        if f.name == "types.json":
+            continue
+        try:
+            spec = specification(f.stem)
+            templates[f.stem] = options(spec)
+            valid_nodes.extend(spec["checkpoints"])
+        except (ValueError, KeyError, TypeError, OSError):
+            errors[f.name] = "流程定义无效"
+    for key, p, _ in projects():
+        try:
+            data = manifest(p)
+            definition(p)
+            entries[key] = {k: data.get(k, "") for k in ("name", "description", "pipeline")}
+        except (ValueError, KeyError, TypeError, OSError):
+            errors[key] = "请检查 project.json 和对应的流程定义"
+    return dict(
+        projects=entries,
+        errors=errors,
+        pipelines=list(templates),
+        options=templates,
+        types=type_registry(valid_nodes),
+        roots={prefix: dict(path=path.as_posix(), default=d) for prefix, (path, d) in ROOTS.items()},
+    )
+
+
+def create(name, template, prefix="", enabled=(), description=""):
+    with LOCK:
+        graph(specification(template), enabled)
+        return create_folder(
+            name,
+            prefix,
+            dict(name=name, description=description, pipeline=template, enabled=list(enabled)),
+        )
+
+
+def view(project):
+    p = root(project)
+    with LOCK:
+        spec, nodes, deps = definition(p)
+        registry = type_registry(nodes)
+        name = spec["id"]
+        rows = tasks(p, spec, nodes)
+        info = manifest(p)
+        sources = adopted(p, info)
+        result = {
+            "project": project,
+            "name": info["name"],
+            "description": info.get("description", ""),
+            "pipeline": name,
+            "checkpoints": nodes,
+            "types": registry,
+            "directory": p.as_posix(),
+            "tasks": rows,
+            "reviewPolicy": policy.review_policy(project),
+            "inputs": [
+                inputs(rows, i + 1, deps) if not node.get("scope") else {str(n): None for n in deps[i]}
+                for i, node in enumerate(nodes)
+            ],
+            "adoptedSources": sources,
+            "shotChoices": [
+                {"id": t["id"], "scope": t["scope"], "version": t["version"]}
+                for t in rows
+                if nodes[t["step"] - 1].get("scope") == "shot"
+                and t.get("scope")
+                and t["state"] == PUBLISHED
+                and latest(rows, t["step"], t["scope"]) == t["id"]
+            ],
+        }
+        for t in rows:
+            d = p / "Pipeline" / t["id"]
+            t["source"] = [
+                str(safe(f).relative_to(d)) for f in safe(d / "Source").rglob("*") if f.is_file()
+            ]
+            try:
+                t["current_inputs"] = scoped_inputs(rows, t["step"], deps, nodes, t, sources)
+                require_fresh_history(rows, t["current_inputs"], deps, nodes, sources)
+            except ValueError as e:
+                t["input_blocker"] = str(e)
+                t["current_inputs"] = {}
+            t["availableActions"] = available_actions(
+                t, result["reviewPolicy"], nodes[t["step"] - 1].get("scope")
+            )
+            t["published"] = t["state"] == PUBLISHED
+        if "sources" in info:
+            result["sources"] = {
+                n: [
+                    f
+                    for f in files
+                    if (p / f).resolve().is_relative_to(p / "Source") and safe(p / f).is_file()
+                ]
+                for n, files in info["sources"].items()
+                if n in {str(i + 1) for i in range(len(nodes))}
+            }
+        if spec.get("library") or any(n.get("assets") for n in nodes):
+            result["library"] = {}
+            for directory in sorted(
+                {n["assets"] for n in nodes if n.get("assets")} | set(spec.get("library", []))
+            ):
+                folder = safe(p / directory)
+                if not folder.is_relative_to(p) or ".." in folder.parts:
+                    raise ValueError("资源目录越界")
+                if folder.is_dir():
+                    from itertools import islice
+
+                    result["library"][directory] = list(
+                        islice(
+                            (
+                                f.relative_to(p).as_posix()
+                                for f in folder.rglob("*")
+                                if f.is_file() and f.resolve() == f.absolute()
+                            ),
+                            31,
+                        )
+                    )
+        return result

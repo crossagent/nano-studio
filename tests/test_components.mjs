@@ -1,0 +1,194 @@
+// Component fixtures run in Node without an MCP host or an application global.
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import test from 'node:test';
+import vm from 'node:vm';
+
+const ui = new URL('../mcp/ui/', import.meta.url);
+const load = (path, entry = 'render') =>
+  vm.runInNewContext(readFileSync(new URL(path, ui), 'utf8') + '\n' + entry, {});
+function element(tag) {
+  return {
+    tag,
+    children: [],
+    style: {},
+    dataset: {},
+    value: '',
+    append(n) {
+      this.children.push(n);
+    },
+    replaceChildren() {
+      this.children = [];
+    },
+    setAttribute(k, v) {
+      this[k] = v;
+    },
+    removeAttribute(k) {
+      delete this[k];
+    },
+  };
+}
+function add(parent, tag, textContent, className) {
+  const n = Object.assign(element(tag), { textContent, className });
+  parent.append(n);
+  return n;
+}
+function click(parent, label, onclick) {
+  return Object.assign(add(parent, 'button', label), { onclick });
+}
+function all(n) {
+  return [n, ...n.children.flatMap(all)];
+}
+const byLabel = (container, text) => all(container).find((n) => n.textContent === text);
+
+for (const folder of ['editors', 'views']) {
+  const directory = new URL(folder + '/', ui);
+  for (const item of readdirSync(directory, { withFileTypes: true }).filter((entry) =>
+    entry.isDirectory(),
+  )) {
+    test(folder + '/' + item.name + ' works without application globals', () => {
+      const render = load(folder + '/' + item.name + '/render.js');
+      const container = element('section');
+      render(
+        container,
+        { typeId: 'demo', label: 'Fixture', shape: 'single', files: [], props: {}, sources: [] },
+        { add, click, shell: (tags) => add(container, 'article', tags.join(' ')) },
+      );
+      assert.ok(container.children.length);
+    });
+  }
+}
+
+test('image_pair_compare loads two previews and switches to a working opacity slider', async () => {
+  const render = load('views/image_pair_compare/render.js');
+  const container = element('section');
+  const files = [{ path: 'a.png' }, { path: 'b.png' }];
+  render(
+    container,
+    { typeId: 'example', label: 'Example', shape: 'pair', files, props: { labels: ['A', 'B'] } },
+    {
+      add,
+      click,
+      file: (p, f) => add(p, 'details', f.path),
+      preview: async (f) => ({ image: 'preview:' + f.path }),
+    },
+  );
+  await byLabel(container, '加载双图对比').onclick();
+  assert.deepEqual(
+    all(container)
+      .filter((n) => n.tag === 'img')
+      .map((n) => n.alt),
+    ['A', 'B'],
+  );
+  byLabel(container, '叠图对比').onclick();
+  const slider = all(container).find((n) => n.type === 'range');
+  slider.value = '75';
+  slider.oninput();
+  assert.equal(all(container).find((n) => n.className === 'top').style.opacity, '0.75');
+});
+
+test('review panel uses server actions even for an unfamiliar state', () => {
+  const render = load('components/actions.js', 'renderActions');
+  const card = element('article');
+  const calls = [];
+  render(
+    card,
+    {
+      id: 'T-demo',
+      step: 1,
+      state: 'future',
+      availableActions: [
+        { id: 'reject', label: '退回', requiresNote: true },
+        { id: 'approve', label: '通过', localOnly: true },
+      ],
+    },
+    'film',
+    { add, click, change: (...params) => calls.push(params) },
+  );
+  assert.equal(all(card).filter((n) => n.tag === 'button').length, 1);
+  assert.match(all(card).find((n) => n.tag === 'code').textContent, /approve$/);
+  assert.throws(() => byLabel(card, '退回').onclick(), /说明/);
+  all(card).find((n) => n.tag === 'input').value = ' revise ';
+  byLabel(card, '退回').onclick();
+  assert.equal(calls[0][2].note, 'revise');
+});
+
+// The optional assembled resource is provided by the Python integration test.
+if (process.argv.includes('--bundle')) {
+  test('app opens a project, isolates task sources and falls back on a missing view', async () => {
+    const script = readFileSync(0, 'utf8').split('<script>')[1].split('</script>')[0];
+    const body = element('main'),
+      status = element('div');
+    const listeners = [];
+    const tasks = ['first', 'second'].map((id) => ({
+      id,
+      step: 1,
+      issue: id,
+      state: 'fixture',
+      source: [id + '.txt'],
+      inputs: {},
+      files: [{ kind: 'doc', key: id, path: 'Output/doc/' + id + '.txt' }],
+      availableActions: [{ id: 'submit', label: '提交验收' }],
+    }));
+    const db = {
+      pipeline: 'fixture',
+      directory: 'demo',
+      inputs: [{}],
+      tasks,
+      checkpoints: [
+        { id: 'write', title: 'Write', editable: ['text'], exports: ['doc'], tools: [], checks: [] },
+      ],
+      types: {
+        editableTypes: { text: { label: 'Text', extensions: ['.txt'], editorView: 'text_editor' } },
+        artifactTypes: { doc: { label: 'Fixture', shape: 'single', artifactView: 'future_view' } },
+      },
+    };
+    const parent = {
+      postMessage(m) {
+        if (!m.id) return;
+        const data =
+          m.params.name === 'studio_project_list'
+            ? {
+                projects: { film: { name: 'film' } },
+                roots: { '': { default: 'fixture' } },
+                pipelines: ['fixture'],
+                options: { fixture: {} },
+                errors: {},
+              }
+            : m.params.name === 'studio_project_get'
+              ? db
+              : {};
+        const result = { structuredContent: data };
+        queueMicrotask(() =>
+          listeners.forEach((f) => f({ source: parent, data: { jsonrpc: '2.0', id: m.id, result } })),
+        );
+      },
+    };
+    vm.runInNewContext(script, {
+      setTimeout,
+      clearTimeout,
+      parent,
+      document: {
+        createElement: element,
+        getElementById: (id) => (id === 'body' ? body : status),
+        body,
+      },
+      window: { addEventListener: (_, fn) => listeners.push(fn) },
+      ResizeObserver: class {
+        observe() {}
+      },
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(status.textContent || '', '');
+    await byLabel(body, '打开工作台 →').onclick();
+    assert.equal(status.textContent || '', '');
+    assert.ok(byLabel(body, 'Output/doc/first.txt'));
+    const sel = all(body).find((n) => n['aria-label'] === '选择编辑源所属任务');
+    sel.value = 'second';
+    sel.onchange();
+    assert.ok(byLabel(body, '任务 second'));
+    await byLabel(body, '编辑').onclick();
+    assert.equal(status.textContent || '', '');
+    assert.ok(byLabel(body, '提交验收'));
+  });
+}

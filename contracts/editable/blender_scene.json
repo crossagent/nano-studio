@@ -1,0 +1,19 @@
+{
+  "label": "Blender 3D 工程",
+  "extensions": [
+    ".blend",
+    ".obj",
+    ".fbx",
+    ".glb"
+  ],
+  "serviceSlots": [
+    {
+      "id": "generate_3d",
+      "title": "3D 生成"
+    },
+    {
+      "id": "blender",
+      "title": "Blender 编辑"
+    }
+  ]
+}

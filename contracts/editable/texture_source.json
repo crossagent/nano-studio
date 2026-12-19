@@ -1,0 +1,16 @@
+{
+  "label": "贴图与材质工程",
+  "extensions": [
+    ".spp",
+    ".psd",
+    ".png",
+    ".tga",
+    ".exr"
+  ],
+  "serviceSlots": [
+    {
+      "id": "texture",
+      "title": "贴图编辑"
+    }
+  ]
+}

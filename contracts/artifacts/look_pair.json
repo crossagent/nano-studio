@@ -1,0 +1,10 @@
+{
+  "label": "双妆外观对照",
+  "shape": "pair",
+  "extensions": [
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".webp"
+  ]
+}

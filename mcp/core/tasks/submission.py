@@ -1,0 +1,33 @@
+"""Gather candidates once. Validate all contracts before the first snapshot."""
+
+from core.artifacts.validation import validate_outputs
+from core.contracts import type_registry
+from core.editors.sources import validate_source
+from core.files import safe
+from core.resources import freeze
+from core.review import policy
+
+
+def submit(p, d, node):
+    registry = type_registry([node])
+    candidates = []
+    for folder in ("Source", "Output", "Evidence"):
+        for f in sorted(safe(d / folder).rglob("*")):
+            if not f.is_file():
+                continue
+            rel = f.relative_to(d)
+            if folder == "Output" and len(rel.parts) < 3:
+                raise ValueError("请按 Output/资产类型/文件 放置交付物")
+            candidates.append(
+                (dict(path=rel.as_posix(), kind=rel.parts[1] if folder == "Output" else folder), f)
+            )
+
+    files = [meta for meta, _ in candidates]
+    for item in files:
+        if item["kind"] == "Source":
+            validate_source(node, registry, item["path"])
+    if not any(item["path"].startswith("Output/") for item in files):
+        raise ValueError("请放入交付文件和验收证据")
+    validate_outputs(node, files, registry)
+    policy.validate_evidence(files)
+    return [dict(meta, key=freeze(p, safe(f))) for meta, f in candidates]

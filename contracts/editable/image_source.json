@@ -1,0 +1,20 @@
+{
+  "label": "分层图像工程",
+  "extensions": [
+    ".psd",
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".webp"
+  ],
+  "serviceSlots": [
+    {
+      "id": "generate",
+      "title": "图像生成"
+    },
+    {
+      "id": "edit",
+      "title": "图像编辑"
+    }
+  ]
+}

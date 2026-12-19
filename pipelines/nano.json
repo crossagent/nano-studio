@@ -9,7 +9,9 @@
       "goal": "剧情节拍、人物目标",
       "inputs": "项目参考资料",
       "requires": [],
-      "editable": "MD",
+      "editable": [
+        "markdown_source"
+      ],
       "tools": [
         "文本编辑器"
       ],
@@ -19,7 +21,7 @@
         "本场收束／转折"
       ],
       "exports": [
-        "故事大纲 · MD"
+        "markdown_doc"
       ],
       "assets": "assets/story/"
     },
@@ -33,7 +35,9 @@
       "requires": [
         "outline"
       ],
-      "editable": "MD",
+      "editable": [
+        "markdown_source"
+      ],
       "tools": [
         "文本编辑器"
       ],
@@ -44,7 +48,7 @@
         "声音与剪接"
       ],
       "exports": [
-        "文字分镜 · MD"
+        "markdown_doc"
       ],
       "assets": "assets/storyboards/"
     },
@@ -57,7 +61,9 @@
       "requires": [
         "outline"
       ],
-      "editable": "MD",
+      "editable": [
+        "markdown_source"
+      ],
       "tools": [
         "文本编辑器"
       ],
@@ -67,7 +73,7 @@
         "对白"
       ],
       "exports": [
-        "剧本 · MD"
+        "markdown_doc"
       ],
       "assets": "assets/scripts/"
     },
@@ -80,7 +86,9 @@
       "requires": [
         "script"
       ],
-      "editable": "PSD",
+      "editable": [
+        "image_source"
+      ],
       "tools": [
         "图像编辑器"
       ],
@@ -90,7 +98,7 @@
         "色板"
       ],
       "exports": [
-        "角色设定 · PNG"
+        "image_single"
       ],
       "assets": "assets/settings/characters/"
     },
@@ -103,7 +111,9 @@
       "requires": [
         "script"
       ],
-      "editable": "PSD",
+      "editable": [
+        "image_source"
+      ],
       "tools": [
         "图像编辑器"
       ],
@@ -113,7 +123,7 @@
         "光线"
       ],
       "exports": [
-        "场景设定 · PNG"
+        "image_single"
       ],
       "assets": "assets/settings/scenes/"
     },
@@ -124,7 +134,9 @@
       "goal": "色彩脚本、质感与用光",
       "inputs": "项目参考资料",
       "requires": [],
-      "editable": "PSD",
+      "editable": [
+        "image_source"
+      ],
       "tools": [
         "图像编辑器"
       ],
@@ -134,7 +146,7 @@
         "限制"
       ],
       "exports": [
-        "风格与美术 · PNG"
+        "image_single"
       ],
       "assets": "assets/settings/style/"
     },
@@ -148,7 +160,9 @@
       "requires": [
         "text_board"
       ],
-      "editable": "PSD",
+      "editable": [
+        "image_source"
+      ],
       "tools": [
         "图像编辑器"
       ],
@@ -158,7 +172,7 @@
         "动作及运镜"
       ],
       "exports": [
-        "分镜图 · PNG"
+        "image_single"
       ],
       "assets": "assets/storyboards/"
     },
@@ -172,7 +186,9 @@
       "requires": [
         "board"
       ],
-      "editable": "BLEND",
+      "editable": [
+        "blender_scene"
+      ],
       "tools": [
         "Blender"
       ],
@@ -182,7 +198,7 @@
         "工程依赖"
       ],
       "exports": [
-        "白模预演 · MP4"
+        "video_clip"
       ],
       "assets": "assets/storyboards/"
     },
@@ -196,7 +212,9 @@
       "requires": [
         "board"
       ],
-      "editable": "PSD",
+      "editable": [
+        "image_source"
+      ],
       "tools": [
         "图像编辑器"
       ],
@@ -206,7 +224,7 @@
         "连续性"
       ],
       "exports": [
-        "关键帧 · PNG"
+        "image_single"
       ],
       "assets": "assets/storyboards/"
     },
@@ -221,7 +239,9 @@
         "previs",
         "key"
       ],
-      "editable": "剪辑工程",
+      "editable": [
+        "timeline_edit"
+      ],
       "tools": [
         "CapCut"
       ],
@@ -231,7 +251,7 @@
         "镜头意图"
       ],
       "exports": [
-        "镜头视频 · MP4"
+        "video_clip"
       ],
       "assets": "assets/clips/"
     },
@@ -244,7 +264,9 @@
       "requires": [
         "script"
       ],
-      "editable": "音频工程",
+      "editable": [
+        "audio_project"
+      ],
       "tools": [
         "音频编辑器"
       ],
@@ -254,7 +276,7 @@
         "入点与出点"
       ],
       "exports": [
-        "配音与对白 · WAV"
+        "audio_track"
       ],
       "assets": "assets/audio/"
     },
@@ -265,7 +287,9 @@
       "goal": "动机草稿、配乐进出点",
       "inputs": "项目参考资料",
       "requires": [],
-      "editable": "音频工程",
+      "editable": [
+        "audio_project"
+      ],
       "tools": [
         "音频编辑器"
       ],
@@ -275,7 +299,7 @@
         "同步信息"
       ],
       "exports": [
-        "配乐 · WAV"
+        "audio_track"
       ],
       "assets": "assets/audio/"
     },
@@ -286,7 +310,9 @@
       "goal": "单点音效、环境音",
       "inputs": "项目参考资料",
       "requires": [],
-      "editable": "音频工程",
+      "editable": [
+        "audio_project"
+      ],
       "tools": [
         "音频编辑器"
       ],
@@ -296,7 +322,7 @@
         "层次"
       ],
       "exports": [
-        "音效 · WAV"
+        "audio_track"
       ],
       "assets": "assets/audio/"
     },
@@ -310,7 +336,9 @@
       "requires": [
         "shot"
       ],
-      "editable": "剪辑工程",
+      "editable": [
+        "timeline_edit"
+      ],
       "tools": [
         "CapCut"
       ],
@@ -320,7 +348,7 @@
         "混音"
       ],
       "exports": [
-        "剪辑时间线 · 时间线 / MP4"
+        "timeline_bundle"
       ],
       "assets": "assets/edits/"
     },
@@ -333,7 +361,9 @@
       "requires": [
         "edit"
       ],
-      "editable": "剪辑工程",
+      "editable": [
+        "timeline_edit"
+      ],
       "tools": [
         "CapCut"
       ],
@@ -343,7 +373,7 @@
         "交付内容"
       ],
       "exports": [
-        "成片与交付 · MP4"
+        "video_clip"
       ],
       "assets": "assets/edits/"
     }

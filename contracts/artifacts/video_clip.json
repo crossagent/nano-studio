@@ -1,0 +1,9 @@
+{
+  "label": "视频成片",
+  "shape": "single",
+  "extensions": [
+    ".mp4",
+    ".mov",
+    ".webm"
+  ]
+}

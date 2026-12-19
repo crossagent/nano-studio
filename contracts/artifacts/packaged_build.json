@@ -1,0 +1,6 @@
+{
+  "label": "目标平台独立程序包",
+  "shape": "set",
+  "minFiles": 1,
+  "extensions": []
+}

@@ -4,7 +4,7 @@ import json
 import os
 from pathlib import Path
 
-from core.project import BASE, jread
+from core.files import BASE, jread
 
 
 def _parse_response(resp):

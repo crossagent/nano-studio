@@ -1,19 +1,25 @@
 # Studio 设计概念与执行边界
 
-Studio 把「要交付什么」和「由谁、在哪里执行」分开管理。制作人员在项目里选择关卡，按照验收标准判断产物。维护人员在设置里管理可调用的服务，给关卡里的每一项修改操作选择执行方式。
+Studio 把「要交付什么」和「由谁、在哪里执行」分开管理，用稳定的类型 ID 连接可独立维护的流程、编辑器、产物与视图。制作人员在项目里选择关卡，按照强类型产物契约与验收标准判断交付；维护人员在设置里管理可调用的服务，给可编辑类型声明的服务槽绑定执行方式。
 
 ## 一张图看懂两个方向
 
 ```mermaid
 flowchart LR
+  TR[contracts 业务契约] -->|定义| ET[EditableType 可编辑源类型]
+  TR -->|定义| AT[ArtifactType 交付产物类型]
   P[Project 项目] -->|选择| L[Pipeline 流程]
-  L --> C[Checkpoint 关卡]
-  C -->|定义| E[修改服务中的操作项]
-  E -->|按绑定选择| S[Service 制作服务]
+  L --> C[Checkpoint 关卡 · 零 UI 字段]
+  C -->|引用 ID| ET
+  C -->|引用 ID| AT
+  ET -.->|UI 按 ID 选择| EV[EditorView 白名单组件]
+  ET -->|声明| SL[serviceSlots 服务槽]
+  SL -->|按绑定选择| S[Service 制作服务]
   S -->|运行于| T[Terminal 终端]
   S -->|按需引用| K[Credential 凭证]
   K -->|属于| T
-  S -->|声明| I[接口与输入 Schema]
+  AT -->|定义形状与校验| SH[single / pair / set]
+  AT -.->|UI 按 ID 选择| AV[ArtifactView 白名单组件]
   C -->|发起| J[Task 任务]
   J --> W[工作源与候选产物]
   W --> R{人工验收}
@@ -23,17 +29,41 @@ flowchart LR
   D -->|按依赖提取| N[下游关卡]
 ```
 
-上半部分回答一次操作由哪个服务执行。下半部分回答一次修改怎样成为可信交付。服务执行成功后，任务仍需提交、验收和发布。
+## 1. 按修改目的查找模块
 
-## 1. 项目和生产流程
+**改双图对比时，只打开 [双图组件](../mcp/ui/views/image_pair_compare/) 和 [组件测试](../tests/test_components.mjs)。** 本地执行 `node --test --test-name-pattern=image_pair_compare tests/test_components.mjs` 即可验证并排、叠图和透明度滑块。组件不需要项目目录、服务管理器或 MCP 连接。
+
+| 需求 | 修改入口 | 该模块拥有的决定 |
+|---|---|---|
+| 增加关卡或调整依赖 | [pipelines/](../pipelines/) | 关卡引用的类型 ID、上游、验收说明、可选项 |
+| 改上游选择、镜号和剪辑顺序 | [workflow/dependencies.py](../mcp/core/workflow/dependencies.py) | 从已发布任务中解析输入版本 |
+| 修改单个源类型 | [contracts/editable/](../contracts/editable/) | 源文件扩展名和服务槽。通用规则在 [sources.py](../mcp/core/editors/sources.py) |
+| 修改单个交付要求 | [contracts/artifacts/](../contracts/artifacts/) | 文件数量和扩展名。通用形状规则在 [validation.py](../mcp/core/artifacts/validation.py) |
+| 修改现有 Editor 或 View | [editors/](../mcp/ui/editors/) 或 [views/](../mcp/ui/views/) 下对应目录 | 组件私有的 render.js 和可选 style.css |
+| 为类型换展示组件或调整展示选项 | [Editor 绑定](../mcp/ui/editors/bindings.json)、[View 绑定](../mcp/ui/views/bindings.json) | 一个类型只选一个默认组件，多个类型可以复用同一个组件 |
+| 修改审核证据、权限、意见要求 | [review/policy.py](../mcp/core/review/policy.py) | 审核授权、说明、证据与审计记录 |
+| 修改任务状态及允许的操作 | [tasks/transitions.py](../mcp/core/tasks/transitions.py) | 合法流转和可用操作。执行编排在 [lifecycle.py](../mcp/core/tasks/lifecycle.py) |
+| 修改存储实现 | [files.py](../mcp/core/files.py)、[resources.py](../mcp/core/resources.py) | 路径、原子写入、哈希、快照 |
+| 修改服务管理器对接或 MCP 参数 | [service_client.py](../mcp/core/service_client.py)、[tools/](../mcp/tools/) | 传输、工具签名与参数适配 |
+
+### 模块间的约定
+
+- 类型文件名去掉 `.json` 后就是类型 ID。流程用 `editable` 和 `exports` 引用类型，禁止关卡覆盖 UI。源和产物均使用小写扩展名。产物的空扩展名列表允许任意后缀。
+- 工作流和任务执行只读取业务契约。项目读取接口通过 [bindings.py](../mcp/ui/bindings.py) 给返回副本增加展示信息，维持 `types.editableTypes` 与 `types.artifactTypes` 的结构。工作台按类型 ID 查找数据，不依赖注册表顺序。无效绑定降级为普通文件列表或通用编辑器。
+- [审核面板](../mcp/ui/components/actions.js) 读取每个任务的 `availableActions`。每项包含 `id`、`label`、`disabled`，审核操作另有 `localOnly` 和 `requiresNote`。例如要强制 API 退回时填写理由，只需将 `reject` 加入审核策略的 `REQUIRE_NOTE`。前端据此展示输入框，后端独立校验。任务文件中不保存这些运行时权限。
+- 新模块直接引用职责所属模块。`core/pipeline.py` 仅为旧脚本保留常用导入。业务层不能引用工作台、工具、MCP SDK 或兼容入口。
+- 改变接口语义时要单独考虑存量任务。例如更改节点 ID、类型 ID 或将六张图改为两张图，需要迁移或采用新的流程版本。当前实现不会改写旧任务。
+
+## 2. 项目和生产流程
 
 | 概念 | 职责 | 存放位置或标识 |
 |---|---|---|
+| Type Registry · 类型注册表 | 按类型 ID 定义源文件和产物的业务规则 | [contracts/](../contracts/) |
 | Project · 项目 | 隔离一个制作对象的源文件、任务、证据与版本。MetaHuman 中一个项目对应一个人，Nano 中可以对应一部影片 | 项目根目录下的一级目录，以根目录前缀和目录名区分同名项目 |
 | Pipeline · 流程 | 定义可复用的制作顺序、依赖和可选环节 | [pipelines](../pipelines) 下的 JSON 文件，使用稳定的流程 ID |
-| Checkpoint · 关卡 | 在一类错误还容易定位和返工时独立验收，明确下游可以依赖什么 | 流程内唯一的节点 ID。序号用于展示 |
+| Checkpoint · 关卡 | 在一类错误还容易定位和返工时独立验收，明确下游可以依赖什么（零 UI 字段） | 流程内唯一的节点 ID，通过 `editable` 与 `exports` 引用强类型 ID |
 | Task · 任务 | 记录为完成该关而进行的一次具体工作 | 项目内的任务 ID、上游版本、工作源、候选和状态 |
-| Asset · 资产 | 可供制作或下游引用的具体文件及其版本 | 交付清单记录类型、来源和内容标识，共享内容可复用 |
+| Asset · 资产 | 可供制作或下游引用的具体文件及其版本 | 交付清单记录强类型 ID、来源和内容标识，共享内容可复用 |
 | Evidence · 验收证据 | 说明产物在何种条件下通过了哪些检查 | 截图、对照图、录屏、测量报告等 |
 
 **目录负责发现，项目声明负责选择流程。** 在独立 Studio 中，扫描配置根目录即可发现项目，无需另建项目登记表。项目目录中的 `project.json` 用 `pipeline` 选择流程，`enabled` 启用可选节点。声明不完整时应显示修复提示。目录中已有文件不代表履行过验收和发布手续。
@@ -44,77 +74,38 @@ flowchart LR
 |---|---|
 | 节点目的 | 这一步消除什么不确定性？失败时应回到哪一关？ |
 | 上游输入 | 使用哪些已发布版本？哪些照片、参考头或台词由外部提供？ |
-| 可编辑文件 | 退回后用哪个原始工程继续修改？ |
-| 修改服务 | 这一关有哪些不同的操作？各自绑定哪个服务？没有执行器时怎样人工返工？ |
-| 验收标准与验证方式 | 用哪个工具、在什么机位或条件下检查，留下什么证据？ |
-| 通过后发布 | 哪些独立产物可以交给下游，哪些只是检查用的画面？ |
+| 可编辑源类型 (`editable`) | 退回后使用哪些 `editableTypes` 继续修改？对应哪些服务槽？ |
+| 返工说明 (`tools`) | 没有自动化执行器时怎样人工返工？ |
+| 验收标准与验证方式 (`checks`) | 用哪个工具、在什么机位或条件下检查，留下什么证据？ |
+| 通过后发布 (`exports`) | 交付哪些 `artifactTypes`（`single` / `pair` / `set`）供下游依赖？ |
 
 `checkpoints` 决定页面顺序，`requires` 引用直接上游 ID，允许跨关依赖。变更流程时保留已有节点的 ID 和序号。需要改变历史任务语义时，新建流程版本并制定迁移方案。
 
-## 2. 服务、终端、凭证与 Server
+## 3. 服务、终端、凭证与 Server
 
 设置默认进入 **服务**，另外两个分页是 **终端** 和 **凭证**。这些配置由同一部署下的项目共享。
 
 | 概念 | 含义 | 示例 |
 |---|---|---|
-| Service · 服务 | 能力明确、拥有独立输入 Schema、绑定具体终端的制作单元 | Home Blender 提供抬高上眼睑操作 |
+| Service · 服务 | 能力明确、拥有独立输入 Schema、绑定具体终端的制作单元 | 某终端提供的 Blender 编辑或图像生成服务 |
 | Terminal · 终端 | 实际运行制作软件或承载服务的环境，分本机、远端。本机以服务管理器所在电脑为准 | 笔记本打开网页，工作站负责运行 Blender |
 | Credential · 凭证 | 特定终端上的授权引用，供该终端的服务按需选用 | 只记录环境变量名，密钥留在执行环境 |
 | Server · 服务端进程 | 接收请求、暴露工具、校验参数或转发调用的运行进程 | Studio MCP Server、服务管理器、远端执行进程 |
-| Adapter · 执行适配器 | 把服务的操作和输入转换成执行端允许的调用，返回状态或结果 | 固定的 Blender 编辑操作、只读版本检查 |
-
-一个 Server 可以提供多个服务。一个终端可以有多项服务。相同软件在不同终端上运行时，用不同服务实例表示，各自维护连接状态、能力和凭证。浏览器所在设备与执行终端可以不同。
-
-| 接口 | 服务需要明确的内容 | 示例 |
-|---|---|---|
-| API | 已配置的服务地址、请求方法、请求结构和返回含义 | 读取 ComfyUI 运行版本 |
-| MCP | 目标 Server、工具名、输入 Schema 和结果解释 | 调用 `studio_live_begin` 发起一次受限编辑 |
-| CLI | 执行终端、受控程序、固定参数规则和退出状态 | 执行 Blender 版本查询 |
-
-API、MCP、CLI 描述制作服务的调用接口。stdio、Streamable HTTP 描述 MCP 的传输方式。网页入口负责展示工作台，可以与底层 MCP 地址分离。
+| Adapter · 执行适配器 | 把服务的操作和输入转换成执行端允许的调用，返回状态或结果 | 受控 DCC 编辑操作、只读版本检查 |
 
 ### 绑定的粒度
 
-在 **工作台 → 编辑 → 修改服务** 中，给具体操作选服务。绑定键由流程 ID、关卡 ID、修改项 ID 组成。一个操作当前选择一个服务，同一流程的项目共享该选择。不同操作可以独立更换服务。项目文件和任务记录始终按项目隔离。
+服务槽由 `editableTypes` 声明，在具体关卡展开为 `<pipeline>/<checkpoint_id>/<slot_id>`。在 **工作台 → 编辑 → 可编辑源与 Editor 视图** 中，可为每个服务槽选择已注册的服务或解绑。同一流程的项目共享该绑定，项目文件和任务记录始终按项目隔离。
 
-以第②关为例，三个修改项共同服务于一个无毛发头模。
+**已定义、已绑定、已接入、当前在线分别判断。** 保存服务定义不会安装执行器。连通性检查成功只说明检查操作可用。派发前应验证服务启用状态、操作兼容性、输入 Schema 和目标会话。停用、解绑或离线时保留人工路径，不应静默切换到其他终端。
 
-| 修改项 | 服务选择示例 | 实际能力和限制 |
-|---|---|---|
-| 3D 生成 | 未绑定 | 大形问题走人工生成与回传 |
-| Blender | Home Blender | 当前仅 Tripo 上眼睑调整，执行前还需要正确的 Blender 会话 |
-| 贴图编辑 | 未绑定 | 肤色、接缝等问题人工修复 |
-
-以下是这项 Blender 服务的**概念示例**，便于区分定义和绑定。不要将示例当作完整部署配置导入。
-
-```json
-{
-  "binding": {"metahuman/mh2/blender": "home-blender"},
-  "service": {
-    "id": "home-blender",
-    "terminal": "home",
-    "protocol": "MCP",
-    "operation": "studio_live_begin",
-    "capability": "抬高上眼睑",
-    "schema": {
-      "type": "object",
-      "properties": {"project": {"const": "Tripo"}},
-      "required": ["project"],
-      "additionalProperties": false
-    }
-  }
-}
-```
-
-**已定义、已绑定、已接入、当前在线分别判断。** 保存服务定义不会安装执行器。连通性检查成功只说明检查操作可用。派发前应验证服务启用状态、操作兼容性、项目范围、输入 Schema 和目标会话。停用、解绑或离线时保留人工路径，不应静默切换到其他终端。只读查询不能替代制作操作。
-
-## 3. 一次修改怎样成为交付
+## 4. 一次修改怎样成为交付
 
 1. 在关卡创建任务，记录要改什么和预期验证结果。首关使用原始参考，后续任务记录上游发布版本。
-2. 提取输入，按需调用修改服务或人工制作。保留可继续修改的工程。
-3. 检查工具结果。以 Blender 为例，回传图用于判断这次局部修改，保存工作源仅代表接受这次编辑。
-4. 提交整关候选。冻结交付文件和证据，按该关标准人工验收。退回后修改再提交。
-5. 通过后单独发布。直接上游在制作期间更新时，核对新版本并重新验收。历史发布保留原有引用。
+2. 提取输入，按需调用服务槽或人工制作。通过 `studio_task_register_source` 登记符合 `editableTypes` 扩展名契约的可编辑源。
+3. 导出候选交付物，通过 `studio_task_stage_output` 放入 `Output/<artifact_type_id>/`（校验类型 ID 与扩展名）。
+4. 提交整关候选（`studio_task_submit`）。后端按 `artifactTypes` 校验所有声明的产物形状（`single` 恰好 1 个、`pair` 恰好 2 个、`set` 满足最小/最大数量）与扩展名，确认 `Evidence/` 非空后按 SHA-256 冻结到 `Objects/`，进入人工验收。
+5. 通过后单独发布（`studio_task_publish`）。直接上游在制作期间更新时，核对新版本并重新验收。历史发布保留原有引用。
 6. 下游提取已发布产物。后续对工作源的修改不应改变已经发布的内容。
 
 | 项目内路径 | 作用 |
@@ -122,37 +113,43 @@ API、MCP、CLI 描述制作服务的调用接口。stdio、Streamable HTTP 描�
 | `Source/` | 历史可编辑工程，可按项目声明关联到关卡 |
 | `Pipeline/<任务ID>/Inputs/` | 从上游已发布版本取回的工作副本 |
 | `Pipeline/<任务ID>/Source/` | 当前任务可编辑文件 |
-| `Pipeline/<任务ID>/Output/<资产类型>/` | 候选交付文件 |
+| `Pipeline/<任务ID>/Output/<artifact_type_id>/` | 按强类型 ID 分目录存放的候选交付文件 |
 | `Pipeline/<任务ID>/Evidence/` | 验收材料 |
 | `Objects/` | 按内容标识保存的项目内快照 |
 
-**工作台按制作过程组织，交付结果按实际资产类型组织。** 浏览模式核对来源、证据与状态，编辑模式允许发起任务和修改绑定。交付结果只列正式发布的产物，共享资产只列一次，并保留各处引用。历史文件可以在工作台查看，不自动补发版本。
-
-## 4. 两条流程如何复用这套设计
+## 5. 两条流程如何复用这套设计
 
 ### [MetaHuman 数字人](../pipelines/metahuman.json)
 
-| 关卡 | 要验证的边界 | 通过后交付 |
-|---|---|---|
-| ① 双版三视图 | 同一身份、表情和比例，只切毛发。照片未覆盖部分标为推定 | 无毛发、带毛发各正侧背三张图 |
-| ② 无毛发 3D 头模 | 形体、睑缘、UV 和本人底肤可用，直播妆不写死 | 一个含 Mesh、UV 和皮肤贴图的头模 |
-| ③ Blender 尺寸与对位 | 区分空间偏差与局部形状差异 | Blender 工程与 UE 交接网格 |
-| ④ UE 中立脸贴合 | 标准拓扑下保留身份 | 未绑定的 MetaHuman Character |
-| ⑤ 面部绑定与表情校正 | 不挂睫毛验证眨眼、闭唇和复位 | 已绑定角色，按需独立维护 DNA |
-| ⑥ 皮肤、妆容与毛发 | 使用②底肤和①造型参考，共用⑤绑定 | 无妆与直播妆外观、可切换毛发配置 |
-| ⑦ UE Assembly | 实际关卡检查依赖和睫毛穿插，双版三视图用于验收 | Blueprint 和实际引用的网格、贴图、材质、Groom 等 |
-| ⑧ 连续表演验收 | 带声整句正常播放，换动作复验 | 身体与面部动画、可编辑时间线 |
-| ⑨ Packaging | 仅独立程序交付启用，脱离编辑器复验 | 目标平台程序包 |
-
-若连续表演中只有一段眨眼时序异常，在⑧调整。多段动作重复出现同一眼睑形变，回⑤检查。只有装回睫毛才穿插，回⑥或⑦检查。这样可以把问题送回能修正它的关卡。
+| 关卡 | 可编辑源类型 (`editable`) | 交付产物类型 (`exports`) | 形状与视图 |
+|---|---|---|---|
+| ① 双版三视图 (`mh1`) | `image_source` | `turnaround_pair` | `pair` → `image_pair_compare` |
+| ② 无毛发 3D 头模 (`mh2`) | `blender_scene`, `texture_source` | `mesh_bundle` | `set` → `file_bundle_preview` |
+| ③ Blender 尺寸与对位 (`mh3`) | `blender_scene` | `mesh_bundle` | `set` → `file_bundle_preview` |
+| ④ UE 中立脸贴合 (`mh4`) | `ue_project` | `ue_asset_bundle` | `set` → `file_bundle_preview` |
+| ⑤ 面部绑定与表情校正 (`mh5`) | `ue_project` | `ue_asset_bundle` | `set` → `file_bundle_preview` |
+| ⑥ 皮肤、妆容与毛发 (`mh6`) | `ue_project`, `texture_source`, `groom_source` | `look_pair`, `groom_bundle` | `pair` → `image_pair_compare`, `set` → `file_bundle_preview` |
+| ⑦ UE Assembly (`mh7`) | `ue_project` | `ue_asset_bundle` | `set` → `file_bundle_preview` |
+| ⑧ 连续表演验收 (`mh8`) | `level_sequence_source` | `sequence_bundle` | `set` → `file_bundle_preview` |
+| ⑨ Packaging (`mh9`) | `ue_project` | `packaged_build` | `set` → `file_bundle_preview` |
 
 ### [Nano 影视制作](../pipelines/nano.json)
 
-故事大纲分别供文字分镜和剧本使用。分镜图可同时供白模预演和关键帧使用。文字编辑器、图像编辑器、Blender 和剪辑软件都可以按修改项绑定不同终端上的服务。依赖以流程文件为准，不能从页面顺序推断输入。
+故事大纲（`markdown_source` → `markdown_doc`）分别供文字分镜和剧本使用；角色/场景/风格/分镜图/关键帧复用 `image_source` → `image_single`；白模预演复用 `blender_scene` → `video_clip`；配音/配乐/音效复用 `audio_project` → `audio_track`；镜头视频/剪辑时间线/成片复用 `timeline_edit` → `video_clip` / `timeline_bundle`。依赖以流程文件为准，不能从页面顺序推断输入。
 
-## 5. 实现范围与维护
+## 6. 验证修改
 
-- 本仓库的基础 MCP 提供项目、关卡、任务、预览和发布能力。流程文件中的 `tools` 是返工说明。描述文字不会直接作为命令执行。
-- 服务管理属于可选扩展。当前工作站部署由服务管理器提供 `editors` 修改项、服务定义与绑定，接入版 Studio 通过 `studio_services` 和 `studio_dispatch` 调用。基础版本单独检出不包含完整的工作站执行环境。
-- 当前可实际执行的制作示例是受限的 Home Blender 编辑。Blender CLI、ComfyUI API 和 Nano MCP 的只读检查分别验证版本或可见工具。远端定义、凭证引用和输入 Schema 不会自动提供远端执行能力。
-- 新增制作能力时，依次定义修改项、选择执行终端、实现受控适配器、声明 Schema、绑定服务。分别验证正常回传、参数错误、离线、停用、解绑和跨项目隔离，再用真实候选走一次验收发布流程。
+在仓库根目录运行。Python 测试使用临时项目。安装 Node.js 后，测试还会执行组装后的 MCP App，使用模拟宿主核对交互。
+
+```powershell
+# 仅测前端组件，不需要 Python
+node --test tests/test_components.mjs
+
+# 仅测模块边界与工作台组装，不需要本机项目配置
+.venv/Scripts/python.exe -B -m unittest discover -s tests -p test_boundaries.py -v
+
+# 全量测试，含 stdio MCP 工具、资源读取和两条流程
+.venv/Scripts/python.exe -B -m unittest discover -s tests -v
+```
+
+前端开发示例和组件参数见 [UI 维护指南](../mcp/ui/README.md)。`tests/test_ui.py` 是另行配置官方 Host 后运行的浏览器回归，不包含在上述单元测试里。

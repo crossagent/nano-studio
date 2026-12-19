@@ -1,0 +1,15 @@
+{
+  "label": "Unreal Engine 工程",
+  "extensions": [
+    ".uproject",
+    ".uasset",
+    ".umap",
+    ".dna"
+  ],
+  "serviceSlots": [
+    {
+      "id": "engine_action",
+      "title": "引擎自动化操作"
+    }
+  ]
+}

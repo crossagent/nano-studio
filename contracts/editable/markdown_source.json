@@ -1,0 +1,17 @@
+{
+  "label": "Markdown 文稿",
+  "extensions": [
+    ".md",
+    ".txt"
+  ],
+  "serviceSlots": [
+    {
+      "id": "generate",
+      "title": "文稿生成"
+    },
+    {
+      "id": "revise",
+      "title": "文稿修订"
+    }
+  ]
+}

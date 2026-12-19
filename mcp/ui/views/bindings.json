@@ -1,0 +1,82 @@
+{
+  "markdown_doc": {
+    "artifactView": "markdown_preview",
+    "viewProps": {
+      "format": "markdown"
+    }
+  },
+  "image_single": {
+    "artifactView": "image_preview",
+    "viewProps": {}
+  },
+  "turnaround_pair": {
+    "artifactView": "image_pair_compare",
+    "viewProps": {
+      "labels": [
+        "无毛发三视图",
+        "带毛发三视图"
+      ],
+      "modes": [
+        "side-by-side",
+        "overlay"
+      ]
+    }
+  },
+  "look_pair": {
+    "artifactView": "image_pair_compare",
+    "viewProps": {
+      "labels": [
+        "无妆外观",
+        "直播妆外观"
+      ],
+      "modes": [
+        "side-by-side",
+        "overlay"
+      ]
+    }
+  },
+  "video_clip": {
+    "artifactView": "video_preview",
+    "viewProps": {}
+  },
+  "audio_track": {
+    "artifactView": "audio_preview",
+    "viewProps": {}
+  },
+  "mesh_bundle": {
+    "artifactView": "file_bundle_preview",
+    "viewProps": {
+      "category": "3D Mesh & Textures"
+    }
+  },
+  "timeline_bundle": {
+    "artifactView": "file_bundle_preview",
+    "viewProps": {
+      "category": "Timeline & Preview"
+    }
+  },
+  "ue_asset_bundle": {
+    "artifactView": "file_bundle_preview",
+    "viewProps": {
+      "category": "Unreal Engine Assets"
+    }
+  },
+  "groom_bundle": {
+    "artifactView": "file_bundle_preview",
+    "viewProps": {
+      "category": "Groom & Hair"
+    }
+  },
+  "sequence_bundle": {
+    "artifactView": "file_bundle_preview",
+    "viewProps": {
+      "category": "Animation & Sequencer"
+    }
+  },
+  "packaged_build": {
+    "artifactView": "file_bundle_preview",
+    "viewProps": {
+      "category": "Packaged Build"
+    }
+  }
+}

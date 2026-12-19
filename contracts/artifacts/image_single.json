@@ -1,0 +1,10 @@
+{
+  "label": "单张图像",
+  "shape": "single",
+  "extensions": [
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".webp"
+  ]
+}

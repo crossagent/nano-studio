@@ -1,0 +1,20 @@
+{
+  "label": "视频剪辑工程",
+  "extensions": [
+    ".draft",
+    ".fcpxml",
+    ".edl",
+    ".xml",
+    ".mp4"
+  ],
+  "serviceSlots": [
+    {
+      "id": "generate_video",
+      "title": "视频生成"
+    },
+    {
+      "id": "edit_timeline",
+      "title": "时间线剪辑"
+    }
+  ]
+}
