@@ -176,7 +176,7 @@ try {
     await create("Optional","metahuman","nano/",true);
     await open("nano/Optional");
     await initialMain();
-    assert.equal(await app.getByLabel("筛选关卡").locator("option").count(),10);
+    assert.equal(await app.getByLabel("制作阶段",{exact:true}).locator("option").count(),10);
     await click("切换项目");
     const nano=join(root,"films","Demo");
     const refFolder=join(nano,"References");
@@ -201,7 +201,7 @@ try {
     await writeFile(join(refFolder,"index.json"),JSON.stringify({version:1,items}));
     await open("nano/Demo");
     await initialMain();
-    assert.equal(await app.getByLabel("筛选关卡").locator("option").count(),16);
+    assert.equal(await app.getByLabel("制作阶段",{exact:true}).locator("option").count(),16);
     slowThumbnails = 5000;
     const galleryStart=performance.now();
     await click("参考");
@@ -304,7 +304,7 @@ try {
     await click("产物");
     await app.getByText(/暂无已发布版本/).waitFor();
     await click("任务");
-    assert.deepEqual(await headings("任务"),["名称","任务 ID","关卡","任务记录更新","状态","操作"]);
+    assert.deepEqual(await headings("任务"),["任务 ID","任务名称","任务记录更新","状态","操作"]);
     const taskRow=table("任务").getByRole("row").filter({has:app.getByText("UI review",{exact:true})});
     assert.match(await taskRow.locator("td[data-column=id] code").textContent(),/^T-[0-9a-f]{16}$/);
     assert.match(await taskRow.locator("td[data-column=updated] time").getAttribute("datetime"),/\+00:00$/);
@@ -379,10 +379,27 @@ try {
     assert.equal(await app.getByText(downloadFallback,{exact:true}).count(),0);
     console.log("PASS genuinely published isolated GLB raster, orbit, zoom, reset and native fallback");
 
-    if (process.env.STUDIO_LIST_SCREENSHOT) {
-      await click("任务");
-      await app.getByRole("table",{name:"任务列表",exact:true}).screenshot({path:process.env.STUDIO_LIST_SCREENSHOT});
-    }
+    await click("任务");
+    assert.deepEqual(await headings("任务"),["任务 ID","任务名称","任务记录更新","状态","操作"]);
+    assert.equal(await table("任务").locator("[data-column=checkpoint]").count(),0);
+    const stageFilter=app.getByLabel("制作阶段",{exact:true});
+    assert.equal(await stageFilter.inputValue(),"");
+    const taskRequestCount=()=>thumbnailRequests.filter(item=>item.category==="task").length;
+    const listPreviewBefore=taskRequestCount();
+    const taskNames=()=>table("任务").locator("tbody td[data-column=title]").allTextContents();
+    assert.equal((await taskNames()).length,2);
+    await stageFilter.selectOption("1");
+    assert.deepEqual(await taskNames(),["Isolated image pair"]);
+    await stageFilter.selectOption("2");
+    assert.deepEqual(await taskNames(),["Isolated static GLB"]);
+    await stageFilter.selectOption("");
+    assert.equal((await taskNames()).length,2);
+    assert.equal(taskRequestCount(),listPreviewBefore);
+    const titleWidth=await table("任务").locator("th[data-column=title]").evaluate(th=>th.offsetWidth/th.closest("table").offsetWidth);
+    assert(titleWidth>.36,"freed stage width is allocated to task names");
+    if (process.env.STUDIO_LIST_SCREENSHOT)
+      await table("任务").screenshot({path:process.env.STUDIO_LIST_SCREENSHOT});
+    console.log("PASS stage works only as a task filter, task width is reallocated, List requests no media");
     // Resize only the outer Host; its child workspace supplies its own mobile styles.
     await page.addStyleTag({content:"iframe {width:390px!important;max-width:390px!important}"});
     await click("任务");

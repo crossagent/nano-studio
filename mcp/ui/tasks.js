@@ -2,9 +2,11 @@ function renderTaskCollection() {
   add(B, 'h1', '任务');
   if (db.description) add(B, 'p', db.description, 'muted');
   const filters = add(B, 'div', undefined, 'row gallery-controls');
+  const stageLabel = add(filters, 'label', '制作阶段');
+  stageLabel.htmlFor = 'task-stage-filter';
   const cp = add(filters, 'select');
-  cp.setAttribute('aria-label', '筛选关卡');
-  add(cp,'option','全部关卡').value = '';
+  cp.id = 'task-stage-filter';
+  add(cp,'option','全部制作阶段').value = '';
   db.checkpoints.forEach(({title}, i) => { add(cp,'option',`${i+1} · ${title}`).value = i + 1; });
   cp.value = taskFilterProject === project ? taskFilter : '';
   const mode = renderCollectionMode(filters,'task');
@@ -23,15 +25,13 @@ function renderTaskCollection() {
     const rows = db.tasks.filter((t) => !cp.value || String(t.step) === cp.value);
     if (mode === 'list') {
       return renderCollectionTable(grid,'任务列表',[
-        {key:'title',label:'名称',sort:true},
         {key:'id',label:'任务 ID',type:'id',sort:true},
-        {key:'checkpoint',label:'关卡',sort:true},
+        {key:'title',label:'任务名称',sort:true},
         {key:'updated',label:'任务记录更新',hint:'任务记录文件的修改时间，按此设备时区显示；不是制作时间。',type:'date',sort:true},
         {key:'state',label:'状态',type:'state',sort:true},
         {key:'action',label:'操作',type:'action'},
       ],rows.map(t=>({
         title:t.issue || t.id,id:t.id,
-        checkpoint:t.step + ' · ' + (db.checkpoints[t.step - 1]?.title || ''),
         updated:t.record_updated_utc,state:t.state,actionLabel:'打开任务',
         open:()=>{detail={id:t.id};draw();},
       })),'当前范围没有任务。');

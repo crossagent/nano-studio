@@ -250,6 +250,7 @@ body[aria-busy='true'] main {
 .collection-table th,.collection-table td { padding:8px 10px; border-bottom:1px solid #303d50; vertical-align:middle; }
 .collection-table th { color:#b4c8dc; font-size:12px; white-space:nowrap; }
 .collection-table th[data-column=title] { min-width:130px; width:29%; }
+[data-collection=task] .collection-table th[data-column=title] { width:43%; }
 .collection-table th[data-column=id] { min-width:152px; }
 .collection-table th[data-column=updated],.collection-table th[data-column=published] { min-width:140px; }
 .collection-table tr:hover td { background:#192638; }
