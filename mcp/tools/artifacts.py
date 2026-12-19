@@ -15,14 +15,16 @@ def register(app):
         target_name: str = "",
         content: str | None = None,
         expected_sha256: str | None = None,
+        content_base64: str | None = None,
     ) -> dict:
         """按关卡 editableTypes 扩展名契约，将本机可编辑源文件拷贝登记到任务的 Source/ 目录。
 
         Remote text: pass content and target_name (.md/.txt, 256 KiB UTF-8) instead of source_path.
-        Revisions of existing text require expected_sha256. Staging does not submit or publish.
+        Remote images: pass content_base64 and target_name (.png/.jpg/.jpeg/.webp, max 2.75 MiB and 16 MP).
+        Revisions of existing inline files require expected_sha256. Staging does not submit or publish.
         """
         return staging.register_source(project, task_id, source_path, target_name,
-                                      content=content, expected_sha256=expected_sha256)
+                                      content=content, expected_sha256=expected_sha256, content_base64=content_base64)
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RW, structured_output=False)
     def studio_task_link_native_source(project: str, task_id: str, member_path: str, workspace: str = "") -> dict:
@@ -38,14 +40,16 @@ def register(app):
         target_name: str = "",
         content: str | None = None,
         expected_sha256: str | None = None,
+        content_base64: str | None = None,
     ) -> dict:
         """按关卡声明的 artifactTypes ID 与扩展名契约，将候选交付文件拷贝放入任务的 Output/<asset_kind>/ 目录。
 
         Remote text: pass content and target_name (.md/.txt, 256 KiB UTF-8) instead of source_path.
-        Revisions of existing text require expected_sha256. Staging does not submit or publish.
+        Remote images: pass content_base64 and target_name (.png/.jpg/.jpeg/.webp, max 2.75 MiB and 16 MP).
+        Revisions of existing inline files require expected_sha256. Staging does not submit or publish.
         """
         return staging.stage_output(project, task_id, asset_kind, source_path, target_name,
-                                      content=content, expected_sha256=expected_sha256)
+                                      content=content, expected_sha256=expected_sha256, content_base64=content_base64)
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RW, structured_output=False)
     def studio_task_attach_evidence(
@@ -55,14 +59,16 @@ def register(app):
         target_name: str = "",
         content: str | None = None,
         expected_sha256: str | None = None,
+        content_base64: str | None = None,
     ) -> dict:
         """将验收截图、录屏或检查报告拷贝放入任务的 Evidence/ 目录。
 
         Remote text: pass content and target_name (.md/.txt, 256 KiB UTF-8) instead of source_path.
-        Revisions of existing text require expected_sha256. Staging does not submit or publish.
+        Remote images: pass content_base64 and target_name (.png/.jpg/.jpeg/.webp, max 2.75 MiB and 16 MP).
+        Revisions of existing inline files require expected_sha256. Staging does not submit or publish.
         """
         return staging.attach_evidence(project, task_id, source_path, target_name,
-                                      content=content, expected_sha256=expected_sha256)
+                                      content=content, expected_sha256=expected_sha256, content_base64=content_base64)
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RW, structured_output=False)
     def studio_artifact_export(
@@ -79,5 +85,5 @@ def register(app):
 
     @app.tool(meta=VISIBILITY_APP, annotations=RO, structured_output=False)
     def studio_artifact_preview(project: str, task_id: str, key: str) -> dict:
-        """工作台专用：按任务与 SHA-256 键预览 PNG/JPEG/WebP 图像（最大 5 MiB）、UTF-8 文稿（最大 1 MiB），或已发布的 GLB 2.0（最大 8 MiB）。"""
+        """工作台专用：按任务与 SHA-256 键预览 PNG/JPEG/WebP 图像（最大 2.75 MiB）、UTF-8 文稿（最大 1 MiB），或已发布的 GLB 2.0（最大 8 MiB）。"""
         return preview.preview(project, task_id, key)

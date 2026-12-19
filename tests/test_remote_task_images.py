@@ -1,0 +1,97 @@
+"""Remote text lifecycle exercised through a real local Streamable HTTP server."""
+import asyncio
+import base64
+from io import BytesIO
+from PIL import Image
+import hashlib
+import json
+import multiprocessing
+from pathlib import Path
+import socket
+import tempfile
+import unittest
+
+from mcp import ClientSession
+from mcp.client.streamable_http import streamable_http_client
+from test_ui import start_server
+
+
+class RemoteImageTest(unittest.IsolatedAsyncioTestCase):
+    async def test_character_remote_images(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            project = root / "films" / "smoke"
+            project.mkdir(parents=True)
+            (project / "project.json").write_text(json.dumps(dict(name="smoke", pipeline="metahuman", enabled=[])))
+            cfg = root / "config.json"
+            cfg.write_text(json.dumps(dict(roots=[dict(path=str(project.parent), default="metahuman")],
+                                           review_policy={"default": "auto"})), encoding="utf8")
+            with socket.socket() as sock:
+                sock.bind(("127.0.0.1", 0))
+                port = sock.getsockname()[1]
+            server = Path(__file__).resolve().parents[1] / "mcp" / "server.py"
+            proc = multiprocessing.get_context("spawn").Process(target=start_server, args=(server, cfg, port, 0))
+            proc.start()
+            try:
+                for _ in range(300):
+                    self.assertTrue(proc.is_alive())
+                    try:
+                        _, writer = await asyncio.open_connection("127.0.0.1", port)
+                    except OSError:
+                        await asyncio.sleep(.05)
+                        continue
+                    writer.close()
+                    await writer.wait_closed()
+                    break
+                else:
+                    self.fail("HTTP server did not start")
+                url = f"http://127.0.0.1:{port}/mcp"
+                async with streamable_http_client(url) as (rd, wr, _), ClientSession(rd, wr) as session:
+                    await session.initialize()
+
+                    async def rpc(tool, *, fail=False, **args):
+                        result = await session.call_tool("studio_task_" + tool, {"project": "smoke", **args})
+                        self.assertEqual(bool(result.isError), fail, (tool,str(result.content)[:500]))
+                        return None if fail else json.loads(result.content[0].text)
+
+                    def make(format, color):
+                        f = BytesIO()
+                        Image.new("RGB",(4,4),color).save(f,format=format)
+                        return f.getvalue()
+
+                    a = make("PNG","red")
+                    b = make("JPEG","blue")
+                    c = make("WEBP","green")
+                    enc = lambda v: base64.b64encode(v).decode("ascii")
+                    task = await rpc("create",step=1,issue="isolated reference drawing")
+                    ident = {"task_id":task["id"]}
+                    wd = project / "Pipeline" / task["id"]
+                    args = {**ident,"target_name":"front.png","content_base64":enc(a)}
+                    for change in ({"target_name":"../front.png"}, {"target_name":"front.mp4"},
+                                   {"content":"text"}, {"content_base64":"data:image/png;base64,"+enc(a)},
+                                   {"content_base64":enc(b)}, {"content_base64":enc(a[:25])},
+                                   {"content_base64":"A"*3_900_000}):
+                        await rpc("register_source",fail=True,**{**args,**change})
+                    self.assertFalse(list((wd/"Source").iterdir()))
+                    first = await rpc("register_source",**args)
+                    self.assertEqual(first["sha256"],hashlib.sha256(a).hexdigest())
+                    self.assertEqual((wd/first["path"]).read_bytes(),a)
+                    self.assertEqual(await rpc("register_source",**args),first)
+                    await rpc("register_source",fail=True,**{**args,"content_base64":enc(make("PNG","black"))})
+                    await rpc("stage_output",fail=True,asset_kind="markdown_doc",**args)
+                    await rpc("stage_output",asset_kind="turnaround_pair",**args)
+                    second = await rpc("stage_output",asset_kind="turnaround_pair",**{**args,"target_name":"side.jpg","content_base64":enc(b)})
+                    self.assertEqual((wd/second["path"]).read_bytes(),b)
+                    await rpc("attach_evidence",**{**args,"target_name":"checks.webp","content_base64":enc(c)})
+                    await rpc("submit",step=1,**ident)
+                    await rpc("stage_output",fail=True,asset_kind="turnaround_pair",**args)
+                    preview = await session.call_tool("studio_artifact_preview",{"project":"smoke",**ident,"key":second["sha256"]})
+                    self.assertFalse(preview.isError,preview.content)
+                    self.assertIn(enc(b),preview.content[0].text)
+            finally:
+                proc.terminate()
+                proc.join(10)
+
+
+if __name__ == "__main__":
+    unittest.main()
