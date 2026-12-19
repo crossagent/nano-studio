@@ -1,6 +1,8 @@
+import base64
 import hashlib
 import json
 import os
+import struct
 import sys
 import tempfile
 import unittest
@@ -132,6 +134,34 @@ class PipelineTest(unittest.TestCase):
             published = p.change("甲", 1, "publish", task_id=i, local_review_note="确认为可用版本")
             self.assertEqual(published["state"], "已发布")
             self.assertFalse((p.root("甲") / ".studio-task-write.lock").exists())
+
+    def test_glb_preview_requires_published_output_snapshot(self):
+        from core.artifacts.preview import preview
+
+        upstream, _ = self.candidate(1)
+        for action in ("submit", "approve", "publish"):
+            p.change("甲", 1, action, task_id=upstream)
+
+        task, folder = self.candidate(2)
+        p.change("甲", 2, "prepare", task_id=task)
+        # Core transport validates only the GLB envelope, not WebGL content.
+        original = struct.pack("<4sII", b"glTF", 2, 28) + b"0123456789abcdef"
+        target = folder / "Output" / "mesh_bundle" / "model.glb"
+        target.write_bytes(original)
+        key = hashlib.sha256(original).hexdigest()
+        source = folder / "Source" / "extra.blend"
+        source.write_bytes(b"editable")
+        with self.assertRaises(ValueError):
+            preview("甲", task, key)
+        p.change("甲", 2, "submit", task_id=task)
+        with self.assertRaisesRegex(ValueError, "已发布"):
+            preview("甲", task, key)
+        for action in ("approve", "publish"):
+            p.change("甲", 2, action, task_id=task)
+        target.write_bytes(b"draft overwrite")
+        self.assertEqual(base64.b64decode(preview("甲", task, key)["model"]), original)
+        with self.assertRaises(ValueError):
+            preview("乙", task, key)
 
     def test_scope(self):
         self.assertEqual(len(p.view("甲")["checkpoints"]), 8)

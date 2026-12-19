@@ -10,11 +10,11 @@
 |---|---|---|
 | data | typeId、label、shape、files、props | typeId、label、taskId、sources、props |
 | helpers | add、click、file、preview | add、click、shell |
-| 空状态 | files 为空时可以显示占位说明 | 无当前任务时 taskId 可为空，sources 可能来自项目历史源文件 |
+| 空状态 | files 为空时可以显示占位说明 | 任务源文件始终来自当前 Task；创建前不读取任何源文件 |
 
 - `add(parent, tag, text, className)` 创建并返回 DOM 节点，文字通过 textContent 写入。
 - `click(parent, label, callback)` 创建按钮，外壳处理忙碌状态和错误。
-- `file(parent, item)` 展示一个交付文件。`await preview(item)` 请求当前任务已冻结的图像或文稿，结果包含 image 或 text。
+- `file(parent, item)` 展示一个交付文件。`await preview(item)` 请求当前任务已冻结的图像或文稿，结果包含 image 或 text；已发布的 GLB 可返回 model。
 - `shell(tags)` 绘制标准编辑器外框、当前类型匹配的源文件、空状态和服务槽。组件只提供额外标签。
 
 ## 新建一个视图
@@ -40,3 +40,11 @@ function render(container, { label, files }, { add, file }) {
 ```powershell
 node --test --test-name-pattern=image_pair_compare tests/test_components.mjs
 ```
+
+## 工作台导航与交付阅读器
+
+项目只有「参考｜任务｜产物」三项，默认直接列出任务，关卡是筛选项。任务卡打开同一任务的详情及现有 Editor；正式发布产物卡打开只读阅读器，不跳到任务编辑。可按文件切换，图片支持缩放、适应与全屏。
+
+静态 GLB 阅读器仅读取已发布 Output 的原冻结快照，无 CDN 或外部资源请求。它只检查静态内嵌三角几何、节点变换、固定中性光照；不渲染贴图、动画、骨骼或压缩扩展。在线上限 8 MiB、15 万三角面；不能预览的仍可查阅交付元数据。在现有发布/导出流程中查询原文件，不通过网页编辑。
+
+支持文件下载的 MCP 宿主通过协商的 `ui/download-file` 接收 PNG/JPEG/WebP 与 GLB 的原始冻结字节。不支持该能力的宿主明确提示使用现有本机导出；工作台不会改写宿主沙箱或尝试降级绕过限制。

@@ -42,7 +42,8 @@ async function tool(name, args = {}) {
 }
 async function change(action, task_id = '', extra = {}) {
   if (action === 'create') {
-    await tool('studio_task_create', { project, step, issue: draft, ...extra });
+    const created = await tool('studio_task_create', { project, step, issue: draft, ...extra });
+    if (created.id) detail = { id: created.id };
     draft = '';
   } else if (action === 'prepare') await tool('studio_task_pull_inputs', { project, step, task_id });
   else if (action === 'submit') await tool('studio_task_submit', { project, step, task_id });
@@ -51,4 +52,18 @@ async function change(action, task_id = '', extra = {}) {
   else if (action === 'publish') await tool('studio_task_publish', { project, step, task_id });
   else throw Error('不支持的任务操作 ' + action);
   await load();
+}
+
+
+let hostCapabilities = {};
+async function downloadArtifact(name, content) {
+  const [mimeType, bytes] = content.model
+    ? ['model/gltf-binary',content.model]
+    : (/^data:([^;]+);base64,([A-Za-z0-9+/=]+)$/.exec(content.image || '') || []).slice(1);
+  if (!mimeType || !bytes || !Object.hasOwn(hostCapabilities,'downloadFile'))
+    throw Error('当前宿主不支持下载，请使用 Studio 本机产物导出。');
+  const reply = await rpc('ui/download-file',{contents:[{
+    uri:'artifact://studio/'+encodeURIComponent(name), mimeType, blob:bytes,
+  }]});
+  if (reply?.isError) throw Error('宿主没有完成下载，请重试或使用 Studio 本机产物导出。');
 }

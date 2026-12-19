@@ -72,7 +72,7 @@ const see = text => app.getByText(text, {exact: true}).first().waitFor();
 const project = name => app.locator("section").filter({has: app.getByRole("heading", {name, exact: true})});
 const open = async name => {
     await project(name).getByRole("button", {name: /打开工作台/}).click();
-    await app.locator("aside").waitFor();
+    await app.getByRole("navigation",{name:"项目导航"}).waitFor();
 };
 const create = async (name, template, prefix, optional = false) => {
     await app.getByPlaceholder("项目名称").fill(name);
@@ -102,106 +102,180 @@ const task = async (issue, scope = {}) => {
     await click("发起人工任务");
     await see(issue);
 };
+
+function glbFixture(){
+  const pts=[-.9,-.7,.5,.8,-.7,.5,.1,.9,.45,.25,-.1,-.9];
+  const faces=[0,1,2,0,3,1,1,3,2,2,3,0];
+  const bin=Buffer.alloc(72);
+  pts.forEach((x,i)=>bin.writeFloatLE(x,4*i));
+  faces.forEach((x,i)=>bin.writeUInt16LE(x,48+2*i));
+  const mesh={asset:{version:"2.0"},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0,translation:[1,0,0]}],
+    meshes:[{primitives:[{attributes:{POSITION:0},indices:1}]}],buffers:[{byteLength:bin.length}],
+    bufferViews:[{buffer:0,byteLength:48},{buffer:0,byteOffset:48,byteLength:24}],
+    accessors:[{bufferView:0,count:4,componentType:5126,type:"VEC3"},{bufferView:1,count:12,componentType:5123,type:"SCALAR"}]};
+  let json=Buffer.from(JSON.stringify(mesh));
+  if(json.length%4)json=Buffer.concat([json,Buffer.alloc(4-json.length%4,32)]);
+  const header=Buffer.alloc(20), bh=Buffer.alloc(8);
+  header.write("glTF");header.writeUInt32LE(2,4);
+  header.writeUInt32LE(28+json.length+bin.length,8);
+  header.writeUInt32LE(json.length,12);header.write("JSON",16);
+  bh.writeUInt32LE(bin.length);bh.writeUInt32LE(0x004e4942,4);
+  return Buffer.concat([header,json,bh,bin]);
+}
+const initialMain = async()=>{
+  const nav=app.getByRole("navigation",{name:"项目导航"});
+  assert.deepEqual(await nav.getByRole("button").allTextContents(),["参考","任务","产物"]);
+  assert.equal(await nav.locator("[aria-current='page']").textContent(),"任务");
+  assert.equal(await app.locator("aside").count(),0);
+};
+const folderFor=async(p,issue)=>{
+  const d=join(p,"Pipeline");
+  for(const id of (await readdir(d)).filter(id=>id.startsWith("T-"))){
+    const f=join(d,id),record=JSON.parse(await readFile(join(f,"task.json"),"utf8"));
+    if(record.issue===issue)return f;
+  }
+  throw Error("Missing task "+issue);
+};
+const buildOutput=async(folder,kind,files,img)=>{
+  await mkdir(join(folder,"Output",kind),{recursive:true});
+  for(const [name,b] of Object.entries(files))await writeFile(join(folder,"Output",kind,name),b);
+  await writeFile(join(folder,"Evidence","check.png"),img);
+};
+const newTask=async(step,issue,scope={})=>{
+  await click("＋ 新建任务");
+  if(step!==1)await app.getByLabel("新建任务关卡").selectOption(String(step));
+  await task(issue,scope);
+};
+const card=(title)=>app.locator("button.gallery-card").filter({has:app.getByText(title,{exact:true})});
 try {
     await page.goto(hostUrl+"/index.html");
     await page.locator("select").nth(1).selectOption("studio_workbench_open");
     await page.getByRole("button", {name: "Call Tool"}).click();
     await see("ui-fixture");
     assert.equal(await button("打开工作台 →").count(), 1, "Fixture must be isolated");
-    await create("Demo", "metahuman", "");
-    await create("Demo", "nano", "nano/");
-    await create("Optional", "metahuman", "nano/", true);
+    await create("Demo","metahuman","");
+    await create("Demo","nano","nano/");
+    await create("Optional","metahuman","nano/",true);
     await open("nano/Optional");
-    assert.equal(await app.locator("aside button").count(), 9);
-    await click("← 切换项目");
-    await open("Demo");
-    await see("双版三视图");
-    assert.equal(await app.locator("aside button").count(), 8);
-    await click("← 切换项目");
-    const refFolder=join(root,"films","Demo","References");
+    await initialMain();
+    assert.equal(await app.getByLabel("筛选关卡").locator("option").count(),10);
+    await click("切换项目");
+    const nano=join(root,"films","Demo");
+    const refFolder=join(nano,"References");
     await mkdir(refFolder);
     await writeFile(join(refFolder,"brief.txt"),"Fixture brief for Studio");
     await writeFile(join(refFolder,"index.json"),JSON.stringify({version:1,items:[{id:"R-brief",title:"Fixture reference",path:"References/brief.txt"}]}));
     await open("nano/Demo");
-    await click("查阅");
+    await initialMain();
+    assert.equal(await app.getByLabel("筛选关卡").locator("option").count(),16);
     await click("参考");
     await see("Fixture reference");
-    await click("预览参考");
-    await see("Fixture brief for Studio");
-    await click("工作台");
-    await see("故事大纲");
-    assert.equal(await app.locator("aside button").count(), 15);
-    console.log("PASS sole project.json, metadata, project switch and independent pipeline binding");
-
-    await click("编辑");
-    await app.getByLabel("Fixture reference").check();
+    await click("预览参考"); await see("Fixture brief for Studio");
+    await click("任务");
+    await click("＋ 新建任务");
+    const refBox=app.getByLabel("Fixture reference");
+    await refBox.press("Space");
+    assert(await refBox.isChecked());
     await task("UI review");
     await click("提交验收");
     assert.match(await app.locator("#status").innerText(), /证据|交付/);
-    const pipeline = join(root, "films", "Demo", "Pipeline");
-    const ids = (await readdir(pipeline)).filter(id => id.startsWith("T-"));
-    assert.equal(ids.length, 1);
-    const folder = join(pipeline, ids[0]);
+    const folder = await folderFor(nano,"UI review");
     assert.equal(await readFile(join(folder,"Inputs","References","R-brief","brief.txt"),"utf8"),"Fixture brief for Studio");
-    await mkdir(join(folder, "Output", "markdown_doc"));
-    await writeFile(join(folder, "Output", "markdown_doc", "outline.md"), "v1");
-    await writeFile(join(folder, "Source", "editable.md"), "source");
-    await writeFile(join(folder, "Evidence", "check.png"), Buffer.from(
-        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2NgYGBgAAAABQABXvMqOgAAAABJRU5ErkJggg==", "base64"));
+    const img64=await page.evaluate(()=>{
+      const c=document.createElement("canvas");c.width=480;c.height=360;
+      const ctx=c.getContext("2d");ctx.fillStyle="#3377bb";ctx.fillRect(20,10,430,330);
+      ctx.fillStyle="#f8ac32";ctx.fillRect(100,70,90,150);return c.toDataURL().split(",")[1];
+    });
+    const img=Buffer.from(img64,"base64");
+    await buildOutput(folder,"markdown_doc",{"outline.md":"v1"},img);
+    await writeFile(join(folder,"Source","editable.md"),"source");
     await click("提交验收");
     await click("退回");
-    await writeFile(join(folder, "Output", "markdown_doc", "outline.md"), "v2");
+    await writeFile(join(folder,"Output","markdown_doc","outline.md"),"v2");
     await click("重新提交");
     await app.getByText("Evidence/check.png", {exact: true}).click();
     await click("查看图片");
-    await app.locator("img").waitFor();
-    await app.locator("img").evaluate(img => img.decode());
+    await app.locator("img").evaluate(img=>img.decode());
     await click("通过验收");
-    await click("查阅");
     await click("产物");
     await app.getByText(/暂无已发布版本/).waitFor();
-    await click("工作台");
+    await click("任务");
+    await card("UI review").click();
     await click("发布交付结果");
-    assert.equal(await app.locator("#status").innerText(), "");
-    await app.locator("article b").filter({hasText:"已发布"}).waitFor();
-    await click("查阅");
     await click("产物");
-    await see("Output/markdown_doc/outline.md");
-    console.log("PASS evidence gate, rejection, resubmission, image preview, approval and separate publish");
+    await app.locator("button.gallery-card").filter({hasText:"UI review"}).click();
+    assert.equal(await button("提交验收").count(),0);
+    await click("阅读文稿"); await see("v2");
+    await click("← 返回产物");
+    console.log("PASS flat default navigation, references, scoped task actions, freeze, review, publish and independent Artifact reader");
 
-    await click("工作台");
-    await app.locator("aside button").nth(1).click();
-    await task("UI downstream", {"幕":"act01","场":"scene01","镜表 ID":"fixture","镜表版本":"v001"});
+    await click("任务");
+    await newTask(2,"UI downstream",{"幕":"act01","场":"scene01","镜表 ID":"fixture","镜表版本":"v001"});
     await click("提取对应范围的发布输入到 Inputs");
-    const downstream = (await readdir(pipeline)).find(id => id.startsWith("T-") && id !== ids[0]);
-    assert.equal(await readFile(join(pipeline, downstream, "Inputs", ids[0], "markdown_doc", "outline.md"), "utf8"), "v2");
-    await click("← 切换项目");
-    await open("Demo");
-    await click("查阅");
+    const downstream=await folderFor(nano,"UI downstream");
+    assert.equal(await readFile(join(downstream,"Inputs",folder.split(/[\\/]/).pop(),"markdown_doc","outline.md"),"utf8"),"v2");
+    await click("切换项目"); await open("Demo");
+    await initialMain();
+    const people=join(root,"people","Demo");
+    await newTask(1,"Isolated image pair");
+    await buildOutput(await folderFor(people,"Isolated image pair"),"turnaround_pair",{"bald.png":img,"hair.png":img},img);
+    await click("提交验收");await click("通过验收");await click("发布交付结果");
+    await click("产物"); await card("双版三视图对照").click();
+    const image=app.locator(".artifact-zoom-surface img"); await image.evaluate(i=>i.decode());
+    const size=()=>image.evaluate(i=>i.getBoundingClientRect().width);
+    const fit=await size(); await click("放大"); assert(await size()>fit);
+    await click("适应窗口"); assert.equal(await size(),fit);
+    await click("全屏"); await button("退出全屏").waitFor(); await click("退出全屏");
+    const downloadFallback="当前宿主不支持下载，请使用 Studio 本机产物导出。";
+    await see(downloadFallback);
+    assert.equal(await button("下载原文件").count(),0);
+    assert.equal(await image.getAttribute("src"),"data:image/png;base64,"+img64);
+    await app.getByLabel("选择交付文件").selectOption("1");
+    await image.evaluate(i=>i.decode());
+    assert.equal(await image.getAttribute("alt"),"hair.png");
+    await see("对照此交付物的两张图");
+    console.log("PASS isolated published paired artifact image chooser, zoom, fit, fullscreen exact preview and honest download fallback");
+
+    await click("任务");
+    await newTask(2,"Isolated static GLB");
+    const bytes=glbFixture();
+    await click("提取最新发布输入到 Inputs");
+    await buildOutput(await folderFor(people,"Isolated static GLB"),"mesh_bundle",{"head.glb":bytes,"manifest.obj":"v 0 0 0"},img);
+    await click("提交验收"); await click("通过验收");
     await click("产物");
-    await app.getByText(/暂无已发布版本/).waitFor();
-    // Resize only the outer host frame. The app runs its own mobile styles.
-    await page.addStyleTag({content: "iframe {width: 390px !important;max-width: 390px !important}"});
-    await click("← 切换项目");
-    const checkWidth = async () => {
-        const [width, content] = await app.locator("html").evaluate(
-            el => [el.clientWidth, el.scrollWidth]);
-        assert(width <= 390 && width > 0, "host frame resized to side panel");
-        assert(content <= width + 1, "horizontal overflow: " + content + "px in " + width + "px");
-    };
-    await checkWidth();
-    await open("nano/Demo");
-    await click("编辑");
-    await see("UI review");
-    await checkWidth();
-    console.log("PASS 390px side panel and published task after reopening");
-    assert.deepEqual(errors, []);
-    console.log("PASS downstream input extraction and project isolation in Chrome", browser.version());
-} catch (e) {
+    assert.equal(await card("3D 网格与贴图包").count(),0);
+    await click("任务");await card("Isolated static GLB").click();await click("发布交付结果");
+    await click("产物");await card("3D 网格与贴图包").click();
+    const canvas=app.locator("canvas");
+    await button("重置视角").waitFor();
+    const img0=await canvas.screenshot();
+    await canvas.press("ArrowRight");
+    const img1=await canvas.screenshot();
+    assert(!img0.equals(img1),"orbit must repaint the geometry");
+    await click("放大模型");
+    const img2=await canvas.screenshot();
+    assert(!img1.equals(img2),"zoom must repaint the geometry");
+    await click("重置视角");
+    assert(img0.equals(await canvas.screenshot()),"reset restores initial geometry view");
+    await see(downloadFallback);
+    await app.getByLabel("选择交付文件").selectOption("1");
+    await see("此文件需用原生工具打开，Studio 不提供交互预览。");
+    assert.equal(await app.getByText(downloadFallback,{exact:true}).count(),0);
+    console.log("PASS genuinely published isolated GLB raster, orbit, zoom, reset and native fallback");
+
+    // Resize only the outer Host; its child workspace supplies its own mobile styles.
+    await page.addStyleTag({content:"iframe {width:390px!important;max-width:390px!important}"});
+    await click("任务");
+    const [width,content]=await app.locator("html").evaluate(el=>[el.clientWidth,el.scrollWidth]);
+    assert(width<=390&&width>0);
+    assert(content<=width+1,"horizontal overflow: "+content+" in "+width);
+    await initialMain();
+    assert.deepEqual(errors,[]);
+    console.log("PASS 390px official Host and project isolation in Chrome", browser.version());
+} catch(e) {
     console.error(errors);
-    for (const frame of page.frames()) {
-        console.error(frame.url(), (await frame.locator("body").innerText({timeout: 1000}).catch(() => "")).slice(-450));
-    }
+    for(const frame of page.frames())
+      console.error(frame.url(),(await frame.locator("body").innerText({timeout:1000}).catch(()=> "")).slice(-900));
     throw e;
 } finally {
     hostServer.close();

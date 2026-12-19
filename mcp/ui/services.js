@@ -26,7 +26,7 @@ function renderServiceSlotRow(container, slotKey, slotTitle) {
       });
     }
   }
-  if (!edit || !registry?.services) return;
+  if (!registry?.services) return;
   const actions = add(row, 'div', null, 'row');
   actions.style.marginTop = '10px';
   const select = add(actions, 'select');

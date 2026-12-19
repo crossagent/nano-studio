@@ -12,13 +12,7 @@ function home() {
     click(
       p,
       '打开工作台 →',
-      async () => {
-        project = name;
-        step = 1;
-        referenceTab = edit = delivery = false;
-        draft = '';
-        await load();
-      },
+      () => selectProject(name),
       false,
       'primary',
     );

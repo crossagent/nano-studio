@@ -58,5 +58,5 @@ def register(app):
 
     @app.tool(meta=VISIBILITY_APP, annotations=RO, structured_output=False)
     def studio_artifact_preview(project: str, task_id: str, key: str) -> dict:
-        """工作台专用：按任务与 SHA-256 键预览 PNG/JPEG/WebP 图像（最大 5 MiB）或 UTF-8 文稿（最大 1 MiB）。"""
+        """工作台专用：按任务与 SHA-256 键预览 PNG/JPEG/WebP 图像（最大 5 MiB）、UTF-8 文稿（最大 1 MiB），或已发布的 GLB 2.0（最大 8 MiB）。"""
         return preview.preview(project, task_id, key)

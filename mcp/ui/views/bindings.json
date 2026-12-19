@@ -44,7 +44,7 @@
     "viewProps": {}
   },
   "mesh_bundle": {
-    "artifactView": "file_bundle_preview",
+    "artifactView": "static_glb",
     "viewProps": {
       "category": "3D Mesh & Textures"
     }

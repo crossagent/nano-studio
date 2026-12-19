@@ -1,0 +1,4 @@
+.static-model-stage canvas { display:block; width:100%; height:min(64vh,560px); min-height:230px;
+  background:#0e141f; border:1px solid #303d50; border-radius:8px; touch-action:none; cursor:grab; }
+.static-model-stage canvas:active { cursor:grabbing; }
+.static-model-stage .row { margin-bottom:8px; }

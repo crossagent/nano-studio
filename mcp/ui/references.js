@@ -4,8 +4,9 @@ function referenceGallery() {
   const refs=db.references || [];
   if (db.reference_error) add(section,"p","参考目录无法读取："+db.reference_error,"muted");
   else if (!refs.length) add(section,'p','尚未登记参考资料。参考与任务交付分开管理。','muted');
+  const gallery=add(section,'div',undefined,'studio-gallery');
   for (const r of refs) {
-    const card=add(section,'article');
+    const card=add(gallery,'article');
     add(card,'strong',r.title); add(card,'small',[r.category,r.extension,r.id].filter(Boolean).join(' · '));
     if (r.description) add(card,'p',r.description);
     if (r.origin) add(card,'p','来源：'+r.origin);

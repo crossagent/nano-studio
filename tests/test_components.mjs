@@ -182,13 +182,40 @@ if (process.argv.includes('--bundle')) {
     assert.equal(status.textContent || '', '');
     await byLabel(body, '打开工作台 →').onclick();
     assert.equal(status.textContent || '', '');
+    const nav = all(body).find((n) => n['aria-label'] === '项目导航');
+    assert.deepEqual(nav.children.map((n) => n.textContent), ['参考','任务','产物']);
+    assert.equal(byLabel(nav, '任务')['aria-current'], 'page');
+    const openTask = id => all(body).find((n) => n.className === 'gallery-card' && byLabel(n,id)).onclick();
+    await openTask('first');
     assert.ok(byLabel(body, 'Output/doc/first.txt'));
-    const sel = all(body).find((n) => n['aria-label'] === '选择编辑源所属任务');
-    sel.value = 'second';
-    sel.onchange();
+    assert.ok(!byLabel(body, 'Output/doc/second.txt'));
+    await byLabel(body, '← 返回任务').onclick();
+    await openTask('second');
     assert.ok(byLabel(body, '任务 second'));
-    await byLabel(body, '编辑').onclick();
+    assert.ok(!byLabel(body, 'Output/doc/first.txt'));
     assert.equal(status.textContent || '', '');
     assert.ok(byLabel(body, '提交验收'));
   });
 }
+
+
+test('download uses exact embedded bytes only when the host advertises support', async () => {
+  const calls = [];
+  const api = vm.runInNewContext(
+    readFileSync(new URL('mcp-client.js', ui), 'utf8') +
+    '\nrpc = mock; ({downloadArtifact, grant: () => {hostCapabilities={downloadFile:{}};}})',
+    { mock:(method,params)=>{calls.push({method,params});return {};},
+      document:{referrer:''}, window:{addEventListener(){}} },
+  );
+  await assert.rejects(api.downloadArtifact('image.png',{image:'data:image/png;base64,AQID'}),/当前宿主不支持下载/);
+  assert.equal(calls.length,0);
+  api.grant();
+  await api.downloadArtifact('head.glb',{model:'AQIDBA=='});
+  await api.downloadArtifact('face image.png',{image:'data:image/png;base64,AAEC'});
+  const payload = JSON.parse(JSON.stringify(calls));
+  assert.deepEqual(payload,[{method:'ui/download-file',params:{contents:[{
+    uri:'artifact://studio/head.glb',mimeType:'model/gltf-binary',blob:'AQIDBA==',
+  }]}},{method:'ui/download-file',params:{contents:[{
+    uri:'artifact://studio/face%20image.png',mimeType:'image/png',blob:'AAEC',
+  }]}}]);
+});
