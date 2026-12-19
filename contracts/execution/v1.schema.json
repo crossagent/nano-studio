@@ -1,0 +1,424 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:studio:execution:v1",
+  "$defs": {
+    "CandidateOutput": {
+      "additionalProperties": false,
+      "properties": {
+        "artifact_type": {
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+          "title": "Artifact Type",
+          "type": "string"
+        },
+        "task_path": {
+          "maxLength": 512,
+          "minLength": 10,
+          "title": "Task Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "artifact_type",
+        "task_path"
+      ],
+      "title": "CandidateOutput",
+      "type": "object"
+    },
+    "DirectExecution": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "const": "direct",
+          "title": "Mode",
+          "type": "string"
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "title": "DirectExecution",
+      "type": "object"
+    },
+    "ExecutionAnchor": {
+      "additionalProperties": false,
+      "properties": {
+        "attempt_id": {
+          "pattern": "^H-[0-9a-f]{32}$",
+          "title": "Attempt Id",
+          "type": "string"
+        },
+        "project": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Project",
+          "type": "string"
+        },
+        "task_id": {
+          "pattern": "^T-[0-9a-f]{16}$",
+          "title": "Task Id",
+          "type": "string"
+        },
+        "pipeline": {
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+          "title": "Pipeline",
+          "type": "string"
+        },
+        "checkpoint": {
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+          "title": "Checkpoint",
+          "type": "string"
+        },
+        "service_id": {
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+          "title": "Service Id",
+          "type": "string"
+        },
+        "capability": {
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+          "title": "Capability",
+          "type": "string"
+        }
+      },
+      "required": [
+        "attempt_id",
+        "project",
+        "task_id",
+        "pipeline",
+        "checkpoint",
+        "service_id",
+        "capability"
+      ],
+      "title": "ExecutionAnchor",
+      "type": "object"
+    },
+    "ExternalExecution": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "const": "external",
+          "title": "Mode",
+          "type": "string"
+        },
+        "executor": {
+          "const": "orchestrator",
+          "title": "Executor",
+          "type": "string"
+        }
+      },
+      "required": [
+        "mode",
+        "executor"
+      ],
+      "title": "ExternalExecution",
+      "type": "object"
+    },
+    "FrozenReference": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "reference",
+          "title": "Kind",
+          "type": "string"
+        },
+        "reference_id": {
+          "pattern": "^R-[A-Za-z0-9_-]{1,64}$",
+          "title": "Reference Id",
+          "type": "string"
+        },
+        "object_key": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Object Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "reference_id",
+        "object_key"
+      ],
+      "title": "FrozenReference",
+      "type": "object"
+    },
+    "FrozenUpstreamArtifact": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "upstream_artifact",
+          "title": "Kind",
+          "type": "string"
+        },
+        "producer_task_id": {
+          "pattern": "^T-[0-9a-f]{16}$",
+          "title": "Producer Task Id",
+          "type": "string"
+        },
+        "artifact_type": {
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+          "title": "Artifact Type",
+          "type": "string"
+        },
+        "object_key": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Object Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "producer_task_id",
+        "artifact_type",
+        "object_key"
+      ],
+      "title": "FrozenUpstreamArtifact",
+      "type": "object"
+    },
+    "Handoff": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "record_type": {
+          "const": "external_handoff",
+          "title": "Record Type",
+          "type": "string"
+        },
+        "anchor": {
+          "$ref": "#/$defs/ExecutionAnchor"
+        },
+        "prompt": {
+          "maxLength": 16000,
+          "minLength": 1,
+          "title": "Prompt",
+          "type": "string"
+        },
+        "inputs": {
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "reference": "#/$defs/FrozenReference",
+                "upstream_artifact": "#/$defs/FrozenUpstreamArtifact"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/FrozenReference"
+              },
+              {
+                "$ref": "#/$defs/FrozenUpstreamArtifact"
+              }
+            ]
+          },
+          "maxItems": 64,
+          "title": "Inputs",
+          "type": "array"
+        },
+        "required_outputs": {
+          "items": {
+            "$ref": "#/$defs/RequiredOutput"
+          },
+          "maxItems": 32,
+          "minItems": 1,
+          "title": "Required Outputs",
+          "type": "array"
+        }
+      },
+      "required": [
+        "schema_version",
+        "record_type",
+        "anchor",
+        "prompt",
+        "inputs",
+        "required_outputs"
+      ],
+      "title": "Handoff",
+      "type": "object"
+    },
+    "JsonValue": {},
+    "RequiredOutput": {
+      "additionalProperties": false,
+      "properties": {
+        "artifact_type": {
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+          "title": "Artifact Type",
+          "type": "string"
+        },
+        "shape": {
+          "enum": [
+            "single",
+            "pair",
+            "set"
+          ],
+          "title": "Shape",
+          "type": "string"
+        },
+        "coverage": {
+          "enum": [
+            "whole",
+            "part"
+          ],
+          "title": "Coverage",
+          "type": "string"
+        },
+        "min_files": {
+          "minimum": 1,
+          "title": "Min Files",
+          "type": "integer"
+        },
+        "max_files": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Max Files"
+        }
+      },
+      "required": [
+        "artifact_type",
+        "shape",
+        "coverage",
+        "min_files",
+        "max_files"
+      ],
+      "title": "RequiredOutput",
+      "type": "object"
+    },
+    "ResultReceipt": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "record_type": {
+          "const": "external_result",
+          "title": "Record Type",
+          "type": "string"
+        },
+        "anchor": {
+          "$ref": "#/$defs/ExecutionAnchor"
+        },
+        "outcome": {
+          "enum": [
+            "completed",
+            "failed",
+            "cancelled"
+          ],
+          "title": "Outcome",
+          "type": "string"
+        },
+        "candidates": {
+          "items": {
+            "$ref": "#/$defs/CandidateOutput"
+          },
+          "maxItems": 128,
+          "title": "Candidates",
+          "type": "array"
+        },
+        "detail": {
+          "default": "",
+          "maxLength": 2000,
+          "title": "Detail",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "record_type",
+        "anchor",
+        "outcome",
+        "candidates"
+      ],
+      "title": "ResultReceipt",
+      "type": "object"
+    },
+    "ServiceExecution": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "record_type": {
+          "const": "service_execution",
+          "title": "Record Type",
+          "type": "string"
+        },
+        "service_id": {
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+          "title": "Service Id",
+          "type": "string"
+        },
+        "capability": {
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+          "title": "Capability",
+          "type": "string"
+        },
+        "execution": {
+          "discriminator": {
+            "mapping": {
+              "direct": "#/$defs/DirectExecution",
+              "external": "#/$defs/ExternalExecution"
+            },
+            "propertyName": "mode"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/DirectExecution"
+            },
+            {
+              "$ref": "#/$defs/ExternalExecution"
+            }
+          ],
+          "title": "Execution"
+        },
+        "input_schema": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "title": "Input Schema",
+          "type": "object"
+        }
+      },
+      "required": [
+        "schema_version",
+        "record_type",
+        "service_id",
+        "capability",
+        "execution",
+        "input_schema"
+      ],
+      "title": "ServiceExecution",
+      "type": "object"
+    }
+  },
+  "discriminator": {
+    "mapping": {
+      "external_handoff": "#/$defs/Handoff",
+      "external_result": "#/$defs/ResultReceipt",
+      "service_execution": "#/$defs/ServiceExecution"
+    },
+    "propertyName": "record_type"
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/ServiceExecution"
+    },
+    {
+      "$ref": "#/$defs/Handoff"
+    },
+    {
+      "$ref": "#/$defs/ResultReceipt"
+    }
+  ]
+}
