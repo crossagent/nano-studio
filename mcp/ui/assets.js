@@ -78,16 +78,31 @@ function renderArtifactCollection() {
   add(B, 'h1', '产物');
   const entries = artifactEntries();
   const mode = renderCollectionMode(B,'artifact');
+  const grid = collectionBody(B,'artifact',mode);
+  const open = e => { detail={taskId:e.taskId,kind:e.kind};draw(); };
+  if (mode === 'list') {
+    return renderCollectionTable(grid,'产物列表',[
+      {key:'title',label:'名称',sort:true},
+      {key:'id',label:'产物标识',type:'id',sort:true},
+      {key:'kind',label:'类型',sort:true},
+      {key:'published',label:'发布时间',hint:'已记录的发布事件时间，按此设备时区显示。',type:'date',sort:true},
+      {key:'state',label:'状态',type:'state',sort:true},
+      {key:'action',label:'操作',type:'action'},
+    ],entries.map(e=>({
+      title:e.title,subtitle:e.t?.issue,
+      id:e.adopted ? e.taskId : e.taskId+' / '+e.kind,
+      kind:e.adopted ? ({image:'图像',video:'视频',text:'文稿'}[e.kind] || e.kind) : e.kind,
+      published:e.t?.published_utc,
+      state:e.adopted ? '已采用' : '已发布',
+      actionLabel:'打开产物',open:()=>open(e),
+    })),'暂无已发布版本。任务候选件不会出现在这里。');
+  }
   if (!entries.length) {
     add(B, 'p', '暂无已发布版本。任务候选件不会出现在这里。', 'muted');
     return;
   }
-  const grid = collectionBody(B,'artifact',mode);
   for (const e of entries) {
-    const b = click(grid, '', () => {
-      detail = {taskId:e.taskId,kind:e.kind};
-      draw();
-    }, false, 'gallery-card');
+    const b = click(grid, '', () => open(e), false, 'gallery-card');
     if (mode === 'gallery' && e.files.some(f=>previewablePath(f.path)))
       queueCardPreview(b,{category:'artifact',id:e.taskId,artifact_kind:e.kind});
     add(b, 'small', e.t ? '关卡 ' + e.t.step + ' · v' + e.t.version : '已采用正式成果');

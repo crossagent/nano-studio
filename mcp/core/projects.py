@@ -1,5 +1,7 @@
 """Project commands and query projections. No MCP or HTML dependencies."""
 
+from datetime import datetime, timezone
+
 from legacy_assets import adopted
 
 from core import references
@@ -61,6 +63,30 @@ def create(name, template, prefix="", enabled=(), description=""):
         )
 
 
+def _record_mtime_utc(path):
+    try:
+        return datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat(timespec="seconds")
+    except (OSError, OverflowError, ValueError):
+        return None
+
+
+def _published_utc(task):
+    if task.get("state") != PUBLISHED:
+        return None
+    reviews = task.get("reviews")
+    if not isinstance(reviews, list):
+        return None
+    for event in reversed(reviews):
+        if not isinstance(event, dict) or event.get("action") != "publish":
+            continue
+        try:
+            time = datetime.fromisoformat(event["utc"])
+            return time.astimezone(timezone.utc).isoformat(timespec="seconds") if time.tzinfo else None
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return None
+    return None
+
+
 def view(project):
     p = root(project)
     with LOCK:
@@ -97,6 +123,9 @@ def view(project):
         }
         try:
             result["references"] = references.catalog(p)
+            for reference in result["references"]:
+                path = references.contained_file(p, reference["path"], "References", require=False)
+                reference["file_modified_utc"] = _record_mtime_utc(path) if reference["available"] else None
         except (ValueError, OSError, TypeError) as exc:
             result["reference_error"] = str(exc)
         for t in rows:
@@ -126,6 +155,8 @@ def view(project):
                 t, result["reviewPolicy"], nodes[t["step"] - 1].get("scope")
             )
             t["published"] = t["state"] == PUBLISHED
+            t["record_updated_utc"] = _record_mtime_utc(safe(d / "task.json"))
+            t["published_utc"] = _published_utc(t)
         if spec.get("library") or any(n.get("assets") for n in nodes):
             result["library"] = {}
             for directory in sorted(

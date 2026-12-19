@@ -7,16 +7,29 @@ function renderReferenceCollection() {
     add(section, 'p', '尚未登记参考资料。参考与任务交付分开管理。', 'muted');
   const mode = renderCollectionMode(section, 'reference');
   const gallery = collectionBody(section, 'reference', mode);
+  const open = reference => { detail = {id:reference.id}; draw(); };
+  if (mode === 'list') {
+    return renderCollectionTable(gallery,'参考列表',[
+      {key:'title',label:'名称',sort:true},
+      {key:'id',label:'参考 ID',type:'id',sort:true},
+      {key:'format',label:'类型',sort:true},
+      {key:'origin',label:'来源'},
+      {key:'updated',label:'文件更新',hint:'登记的参考文件修改时间，按此设备时区显示。',type:'date',sort:true},
+      {key:'action',label:'操作',type:'action'},
+    ],refs.map(reference=>({
+      title:reference.title, id:reference.id, updated:reference.file_modified_utc,
+      subtitle:reference.available===false ? '文件不可用' : reference.category,
+      format:reference.extension?.slice(1).toUpperCase(),origin:reference.origin,
+      actionLabel:'打开参考',open:()=>open(reference),
+    })),'尚未登记参考资料。');
+  }
   for (const reference of refs) {
     const card = add(gallery, 'article');
     if (mode === 'gallery' && reference.available !== false && previewablePath(reference.path))
       queueCardPreview(card,{ category:'reference', id:reference.id });
     add(card, 'strong', reference.title);
     renderReferenceMetadata(card, reference);
-    click(card, '打开参考', () => {
-      detail = { id: reference.id };
-      draw();
-    });
+    click(card, '打开参考', () => open(reference));
   }
 }
 

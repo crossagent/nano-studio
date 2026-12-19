@@ -21,6 +21,21 @@ function renderTaskCollection() {
     for (const slot of grid.querySelectorAll?.('.card-preview') || []) removeCardPreview(slot);
     grid.replaceChildren();
     const rows = db.tasks.filter((t) => !cp.value || String(t.step) === cp.value);
+    if (mode === 'list') {
+      return renderCollectionTable(grid,'任务列表',[
+        {key:'title',label:'名称',sort:true},
+        {key:'id',label:'任务 ID',type:'id',sort:true},
+        {key:'checkpoint',label:'关卡',sort:true},
+        {key:'updated',label:'任务记录更新',hint:'任务记录文件的修改时间，按此设备时区显示；不是制作时间。',type:'date',sort:true},
+        {key:'state',label:'状态',type:'state',sort:true},
+        {key:'action',label:'操作',type:'action'},
+      ],rows.map(t=>({
+        title:t.issue || t.id,id:t.id,
+        checkpoint:t.step + ' · ' + (db.checkpoints[t.step - 1]?.title || ''),
+        updated:t.record_updated_utc,state:t.state,actionLabel:'打开任务',
+        open:()=>{detail={id:t.id};draw();},
+      })),'当前范围没有任务。');
+    }
     if (!rows.length) add(grid, 'p', '当前范围没有任务。', 'muted');
     for (const t of rows) {
       const b = click(grid, '', () => { detail = {id:t.id}; draw(); }, false, 'gallery-card');

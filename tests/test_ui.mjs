@@ -162,6 +162,9 @@ const newTask=async(step,issue,scope={})=>{
   await task(issue,scope);
 };
 const card=(title)=>app.locator("button.gallery-card").filter({has:app.getByText(title,{exact:true})});
+const taskOpen=title=>app.getByRole("button",{name:"打开任务："+title,exact:true});
+const table=(kind)=>app.getByRole("table",{name:kind+"列表",exact:true});
+const headings=(kind)=>table(kind).getByRole("columnheader").allTextContents();
 try {
     await page.goto(hostUrl+"/index.html");
     await page.locator("select").nth(1).selectOption("studio_workbench_open");
@@ -188,7 +191,8 @@ try {
     await writeFile(join(refFolder,"head.glb"),glbFixture());
     const items=[{id:"R-brief",title:"Fixture reference",path:"References/brief.txt"},
       {id:"R-photo", title:"Preview photograph",path:"References/large.png"},
-      {id:"R-model", title:"Preview model",path:"References/head.glb"}];
+      {id:"R-model", title:"Preview model",path:"References/head.glb"},
+      {id:"R-missing", title:"Unavailable source",path:"References/missing.png"}];
     if(process.env.STUDIO_PREVIEW_FFMPEG){
       execFileSync(process.env.STUDIO_PREVIEW_FFMPEG,["-nostdin","-v","error","-f","lavfi","-i",
         "color=c=green:s=320x180:d=0.300","-c:v","libx264","-pix_fmt","yuv420p",join(refFolder,"clip.mp4")]);
@@ -255,7 +259,16 @@ try {
     console.log("PASS collection no blocking thumbnails, 2-concurrency, List zero, mode persistence; shell "+Math.round(shellMs)+" ms, max data URI "+Math.max(...thumbs));
     slowThumbnails = 0;
     assert.equal(await app.locator('[data-collection="reference"] pre, [data-view="reference"]').count(),0);
-    await app.locator("article").filter({has:app.getByText("Fixture reference",{exact:true})}).getByRole("button",{name:"打开参考"}).press("Enter");
+    assert.deepEqual(await headings("参考"),["名称","参考 ID","类型","来源","文件更新","操作"]);
+    assert.equal(await table("参考").locator("td[data-column=id] code").first().textContent(),"R-brief");
+    assert.match(await table("参考").locator("td[data-column=updated] time").first().getAttribute("datetime"),/\+00:00$/);
+    await table("参考").getByRole("button",{name:"按参考 ID排序",exact:true}).click();
+    assert.equal(await table("参考").locator('th[data-column=id]').getAttribute("aria-sort"),"ascending");
+    const dateSort=table("参考").getByRole("button",{name:"按文件更新排序",exact:true});
+    const missingLast=()=>table("参考").locator("tbody tr:last-child td[data-column=id]").textContent();
+    await dateSort.click(); assert.equal(await missingLast(),"R-missing");
+    await dateSort.click(); assert.equal(await missingLast(),"R-missing");
+    await app.getByRole("button",{name:"打开参考：Fixture reference",exact:true}).press("Enter");
     await app.locator('[data-view="reference"]').waitFor();
     await see("Fixture brief for Studio");
     assert.equal(await app.locator('[data-collection="reference"], [data-view="editor"], [data-view="artifact"]').count(),0);
@@ -291,14 +304,25 @@ try {
     await click("产物");
     await app.getByText(/暂无已发布版本/).waitFor();
     await click("任务");
-    await card("UI review").click();
+    assert.deepEqual(await headings("任务"),["名称","任务 ID","关卡","任务记录更新","状态","操作"]);
+    const taskRow=table("任务").getByRole("row").filter({has:app.getByText("UI review",{exact:true})});
+    assert.match(await taskRow.locator("td[data-column=id] code").textContent(),/^T-[0-9a-f]{16}$/);
+    assert.match(await taskRow.locator("td[data-column=updated] time").getAttribute("datetime"),/\+00:00$/);
+    assert.equal(await taskRow.locator("td[data-column=state]").textContent(),"已通过");
+    await taskOpen("UI review").click();
     await click("发布交付结果");
     await click("产物");
-    await app.locator("button.gallery-card").filter({hasText:"UI review"}).click();
+    await click("列表");
+    assert.deepEqual(await headings("产物"),["名称","产物标识","类型","发布时间","状态","操作"]);
+    const artifactRow=table("产物").getByRole("row").filter({has:app.getByText("UI review",{exact:true})});
+    assert.match(await artifactRow.locator("td[data-column=id] code").textContent(),/^T-[0-9a-f]{16} \/ markdown_doc$/);
+    assert.match(await artifactRow.locator("td[data-column=published] time").getAttribute("datetime"),/\+00:00$/);
+    await artifactRow.getByRole("button",{name:/打开产物：/}).click();
     assert.equal(await button("提交验收").count(),0);
     await app.locator('[data-view="artifact"]').waitFor();
     await click("阅读文稿"); await see("v2");
     await click("← 返回产物");
+    await click("画廊");
     console.log("PASS flat default navigation, references, scoped task actions, freeze, review, publish and independent Artifact reader");
 
     await click("任务");
@@ -336,7 +360,7 @@ try {
     await click("提交验收"); await click("通过验收");
     await click("产物");
     assert.equal(await card("3D 网格与贴图包").count(),0);
-    await click("任务");await card("Isolated static GLB").click();await click("发布交付结果");
+    await click("任务");await taskOpen("Isolated static GLB").click();await click("发布交付结果");
     await click("产物");await card("3D 网格与贴图包").click();
     const canvas=app.locator("canvas");
     await button("重置视角").waitFor();
@@ -355,12 +379,18 @@ try {
     assert.equal(await app.getByText(downloadFallback,{exact:true}).count(),0);
     console.log("PASS genuinely published isolated GLB raster, orbit, zoom, reset and native fallback");
 
+    if (process.env.STUDIO_LIST_SCREENSHOT) {
+      await click("任务");
+      await app.getByRole("table",{name:"任务列表",exact:true}).screenshot({path:process.env.STUDIO_LIST_SCREENSHOT});
+    }
     // Resize only the outer Host; its child workspace supplies its own mobile styles.
     await page.addStyleTag({content:"iframe {width:390px!important;max-width:390px!important}"});
     await click("任务");
     const [width,content]=await app.locator("html").evaluate(el=>[el.clientWidth,el.scrollWidth]);
     assert(width<=390&&width>0);
     assert(content<=width+1,"horizontal overflow: "+content+" in "+width);
+    const tableWidths=await app.locator('[data-collection="task"]').evaluate(el=>[el.clientWidth,el.scrollWidth]);
+    assert(tableWidths[1]>tableWidths[0],"table, not page, holds the horizontal overflow");
     await initialMain();
     assert.deepEqual(errors,[]);
     console.log("PASS 390px official Host and project isolation in Chrome", browser.version());

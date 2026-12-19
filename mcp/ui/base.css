@@ -231,9 +231,6 @@ body[aria-busy='true'] main {
 .artifact-download:not(:empty) { margin:10px 0; }
 
 .collection-mode-controls { margin: 8px 0; }
-.studio-list { display:grid; gap:6px; }
-.studio-list .gallery-card { min-height:0; padding:8px 12px; flex-direction:row; align-items:center; flex-wrap:wrap; gap:8px; }
-.studio-list article { margin:0; padding:8px 12px; }
 .card-preview {
   display:block; width:100%; aspect-ratio:16/9; position:relative; overflow:hidden;
   background:#0d1520; border-radius:6px; margin-bottom:4px;
@@ -246,3 +243,20 @@ body[aria-busy='true'] main {
   position:absolute; bottom:3px; left:4px; padding:2px 4px; border-radius:3px;
   color:#e7edf7; background:#0d1520d9; letter-spacing:0;
 }
+
+/* A real table shares column widths. Scroll only the list on narrow hosts. */
+.studio-list { display:block; min-width:0; max-width:100%; overflow-x:auto; overscroll-behavior-x:contain; }
+.collection-table { width:100%; min-width:680px; border-collapse:collapse; text-align:left; }
+.collection-table th,.collection-table td { padding:8px 10px; border-bottom:1px solid #303d50; vertical-align:middle; }
+.collection-table th { color:#b4c8dc; font-size:12px; white-space:nowrap; }
+.collection-table th[data-column=title] { min-width:130px; width:29%; }
+.collection-table th[data-column=id] { min-width:152px; }
+.collection-table th[data-column=updated],.collection-table th[data-column=published] { min-width:140px; }
+.collection-table tr:hover td { background:#192638; }
+.collection-table code { white-space:normal; overflow-wrap:anywhere; user-select:all; }
+.collection-table code,.collection-table time { font-size:12px; font-variant-numeric:tabular-nums; }
+.collection-table time,.collection-table th[data-column=action],.list-open { white-space:nowrap; }
+.collection-table .list-subtitle { display:block; margin-top:3px; }
+.collection-sort { border:none; background:none; padding:2px 0; font:inherit; color:inherit; }
+[aria-sort=ascending] .collection-sort::after { content:' ↑'; }
+[aria-sort=descending] .collection-sort::after { content:' ↓'; }

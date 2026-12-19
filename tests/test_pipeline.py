@@ -204,6 +204,34 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(released["image"], draft["image"])
         self.assertEqual(preview("甲", "artifact", task, "image_single"), {})
 
+    def test_list_dates_keep_file_times_and_publication_audit_distinct(self):
+        task_id, folder = self.candidate()
+        rdir = p.root("甲") / "References"
+        rdir.mkdir()
+        p.jwrite(rdir / "index.json", {"version": 1, "items": [
+            {"id": "R-present", "title": "Existing", "path": "References/photo.png"},
+            {"id": "R-missing", "title": "Missing", "path": "References/missing.png"},
+        ]})
+        (rdir / "photo.png").write_bytes(PNG_BYTES)
+        os.utime(rdir / "photo.png", (946684800, 946684800))
+        os.utime(folder / "task.json", (946771200, 946771200))
+        before = p.view("甲")
+        self.assertEqual(before["references"][0]["file_modified_utc"], "2000-01-01T00:00:00+00:00")
+        self.assertIsNone(before["references"][1]["file_modified_utc"])
+        self.assertEqual(before["tasks"][0]["record_updated_utc"],"2000-01-02T00:00:00+00:00")
+        self.assertIsNone(before["tasks"][0]["published_utc"])
+        for action in ("submit","approve","publish"):
+            p.change("甲",1,action,task_id=task_id)
+        audited = json.loads((folder / "task.json").read_text(encoding="utf-8"))
+        date = next(event["utc"] for event in audited["reviews"] if event["action"]=="publish")
+        os.utime(folder / "task.json", (946771200, 946771200))
+        row = p.view("甲")["tasks"][0]
+        self.assertEqual(row["published_utc"],date)
+        self.assertNotEqual(row["published_utc"],row["record_updated_utc"])
+        audited["reviews"] = [event for event in audited["reviews"] if event["action"]!="publish"]
+        p.jwrite(folder / "task.json",audited)
+        self.assertIsNone(p.view("甲")["tasks"][0]["published_utc"])
+
     def test_scope(self):
         self.assertEqual(len(p.view("甲")["checkpoints"]), 8)
         self.assertEqual(len(p.view("乙")["checkpoints"]), 9)

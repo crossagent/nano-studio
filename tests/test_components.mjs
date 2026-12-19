@@ -135,6 +135,7 @@ if (process.argv.includes('--bundle')) {
       directory: 'demo',
       inputs: [{}],
       tasks,
+      adoptedSources: [{id:'adopted-fixture',title:'Imported work',kind:'image',path:'assets/photo.png',sha256:'a'}],
       checkpoints: [
         { id: 'write', title: 'Write', editable: ['text'], exports: ['doc'], tools: [], checks: [] },
       ],
@@ -185,7 +186,7 @@ if (process.argv.includes('--bundle')) {
     const nav = all(body).find((n) => n['aria-label'] === '项目导航');
     assert.deepEqual(nav.children.map((n) => n.textContent), ['参考','任务','产物']);
     assert.equal(byLabel(nav, '任务')['aria-current'], 'page');
-    const openTask = id => all(body).find((n) => n.className === 'gallery-card' && byLabel(n,id)).onclick();
+    const openTask = id => all(body).find((n) => n['aria-label'] === '打开任务：' + id).onclick();
     await openTask('first');
     assert.ok(byLabel(body, 'Output/doc/first.txt'));
     assert.ok(!byLabel(body, 'Output/doc/second.txt'));
@@ -195,6 +196,12 @@ if (process.argv.includes('--bundle')) {
     assert.ok(!byLabel(body, 'Output/doc/first.txt'));
     assert.equal(status.textContent || '', '');
     assert.ok(byLabel(body, '提交验收'));
+    await byLabel(body,'产物').onclick();
+    await byLabel(body,'列表').onclick();
+    const archiveRow=all(body).find(n=>n.tag==='tr' && byLabel(n,'adopted-fixture'));
+    assert.ok(archiveRow);
+    assert.equal(all(archiveRow).find(n=>n.tag==='td' && n.dataset.column==='published').children[0].textContent,'—');
+    assert.equal(all(archiveRow).filter(n=>n.tag==='time').length,0);
   });
 }
 
