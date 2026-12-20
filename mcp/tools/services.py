@@ -1,10 +1,6 @@
 """Global registry and project-local bindings."""
 import asyncio
-import hmac
-from ipaddress import ip_address
-import os
 from typing import Literal
-from mcp.server.fastmcp import Context
 
 from core import services
 from tools import RO, RW, RW_DESTRUCTIVE, VISIBILITY_BOTH
@@ -40,13 +36,7 @@ def register(app):
         return services.bind(project, slot, service_key)
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RW, structured_output=False)
-    async def studio_service_dispatch(ctx: Context, key: str, inputs: dict, project: str = "",
+    async def studio_service_dispatch(key: str, inputs: dict, project: str = "",
                                       probe: bool = False) -> dict:
         """按 project 和工具 key 执行静态绑定。外部 Agent 仅参与绑定。仅全局探测可省略 project。"""
-        request = ctx.request_context.request
-        trusted = bool(request and request.client and ip_address(request.client.host).is_loopback)
-        token = os.getenv("STUDIO_EXECUTION_TOKEN")
-        if token and request:
-            trusted |= hmac.compare_digest(request.headers.get("authorization", "").encode(),
-                                           f"Bearer {token}".encode())
-        return await asyncio.to_thread(services.dispatch, project, key, inputs, probe, trusted=trusted)
+        return await asyncio.to_thread(services.dispatch, project, key, inputs, probe)

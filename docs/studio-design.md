@@ -154,7 +154,7 @@ Codex、Muse 等 Agent 可在全局设置中注册，能力可填工具 ID 列�
 
 适配器使用 [社区 MCP](https://github.com/ahujasid/mcp-for-blender/tree/4cae3ff6fd797c89a04a954a27f837d7dbcebc78) 2.6.7。将该版本检出到本机，`studio.local.json` 的 `blenderMcp.source` 指向检出目录，`blenderMcp.executable` 指向 Blender 可执行文件。全局注册 `blender-mcp`，终端 `home`，接口 MCP，能力 `blender`，操作 `execute_blender_code`，输入为 `task_id` 和 `code` 两个字符串。探测会实际启动一个临时 Blender 进程检查版本。
 
-每次脚本在独立后台进程中运行，需自行 `import bpy`。将结果保存到注入的 `STUDIO_WORK` 目录，再通过返回的文件路径登记。脚本和结果保留在任务的 `Work/<运行ID>/` 中，不自动提交。后台模式由适配器轮询社区插件的主线程队列，插件端口只监听回环。社区安全模式已开启，仍应只向可信执行者授权。默认限本机执行 Python。远程执行需为 Studio 服务进程设置 `STUDIO_EXECUTION_TOKEN`，客户端通过加密通道携带同值的 Bearer 请求头。凭证不得写入任务、项目文件或脚本。
+每次脚本在独立后台进程中运行，需自行 `import bpy`。将结果保存到注入的 `STUDIO_WORK` 目录，再通过返回的文件路径登记。脚本和结果保留在任务的 `Work/<运行ID>/` 中，不自动提交。后台模式由适配器轮询社区插件的主线程队列，插件端口只监听回环。社区安全模式已开启，仍应只向可信执行者授权。Blender 执行沿用 Studio 的网络入口校验。允许本机回环和 studioListeners 中各监听地址对应的可信来源网段，包括物理局域网和 Tailscale。获准设备可在所有已绑定 Blender 的项目中执行脚本，无需额外令牌。请在网络层隔离访客设备。项目绑定、任务状态和工具能力检查仍然生效。
 
 **已定义、已绑定、已接入、当前在线分别判断。** 保存服务定义不会安装执行器。连通性检查成功只说明检查操作可用。派发前应验证服务启用状态、操作兼容性、输入 Schema 和目标会话。停用、解绑或离线时保留人工路径，不应静默切换到其他终端。
 

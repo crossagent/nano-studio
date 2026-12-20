@@ -94,6 +94,24 @@ class ProjectServices(unittest.TestCase):
         with self.assertRaises(ValueError):
             services.dispatch("alpha", "blender", {"task_id": t["id"]})
 
-    def test_blender_disallows_anonymous_remote_code(self):
-        with self.assertRaisesRegex(ValueError, "凭证"):
-            service_client.execute("blender-mcp", {"code": "print(1)"}, False, trusted=False)
+    def test_network_gate_uses_listener_and_peer(self):
+        import asyncio
+        from network import listeners, restrict
+        from unittest.mock import AsyncMock
+
+        routes = listeners({"studioListeners": {"192.168.8.153": "192.168.8.0/24",
+                                                 "100.65.64.62": "100.64.0.0/10"}})
+        for host, peer, allowed in [
+            ("127.0.0.1", "127.0.0.1", True),
+            ("192.168.8.153", "192.168.8.23", True),
+            ("100.65.64.62", "100.104.170.22", True),
+            ("192.168.8.153", "192.168.9.23", False),
+            ("100.65.64.62", "192.168.8.23", False),
+            ("192.168.9.1", "192.168.9.2", False),
+        ]:
+            app, send = AsyncMock(), AsyncMock()
+            scope = dict(type="http", server=(host, 14659), client=(peer, 1234))
+            asyncio.run(restrict(app, routes)(scope, None, send))
+            self.assertEqual(app.await_count, int(allowed))
+            if not allowed:
+                self.assertEqual(send.await_args_list[0].args[0]["status"], 403)

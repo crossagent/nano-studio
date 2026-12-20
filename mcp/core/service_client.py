@@ -77,11 +77,9 @@ def attach_adapters(units):
         }.items())
 
 
-def execute(key, args, probe, *, trusted, project_path=None):
+def execute(key, args, probe, *, project_path=None):
     if key != BLENDER_KEY:
         return call("studio_dispatch", dict(key=key, inputs=args, probe=probe))
-    if not probe and not trusted:
-        raise ValueError("Blender 脚本需要本机调用或配置并提供 Studio 执行凭证")
     settings = config_file().get("blenderMcp")
     if not settings:
         raise ValueError("未配置 Blender MCP 执行器")

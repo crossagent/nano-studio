@@ -100,14 +100,14 @@ def bind(project, slot, service_key):
             return describe(result, project, p)
 
 
-def dispatch(project, key, inputs, probe=False, *, trusted=False):
+def dispatch(project, key, inputs, probe=False):
     if not project:
         if not probe:
             raise ValueError("执行服务必须提供 project，key 使用项目工具 ID")
         unit = registry()["services"].get(key)
         if not unit or not unit["enabled"] or not unit["bound"]:
             raise ValueError("服务不存在、未接入或已停用")
-        return service_client.execute(key, {}, True, trusted=False)
+        return service_client.execute(key, {}, True)
 
     p = root(project)
     spec, nodes, _ = definition(p)
@@ -129,4 +129,4 @@ def dispatch(project, key, inputs, probe=False, *, trusted=False):
         task = find_task(p, spec, nodes, task_id) if isinstance(task_id, str) else None
         if not task or not editable(task) or key not in slots([nodes[task["step"] - 1]]):
             raise ValueError("任务不存在、不可编辑或未声明该工具")
-    return service_client.execute(service, args, probe, trusted=trusted, project_path=p)
+    return service_client.execute(service, args, probe, project_path=p)
