@@ -94,17 +94,29 @@ class ProjectServices(unittest.TestCase):
         with self.assertRaises(ValueError):
             services.dispatch("alpha", "blender", {"task_id": t["id"]})
 
+    def test_network_allowlist_defaults_and_invalid_entries(self):
+        from network import listeners
+        for entries in ({}, {"127.0.0.1": []}, {"192.168.8.153": []}):
+            routes = listeners({"studioListeners": entries})
+            self.assertEqual(list(routes), ["127.0.0.1"])
+            self.assertEqual(str(routes["127.0.0.1"][0]), "127.0.0.1/32")
+        for sources in (["0.0.0.0/0"], ["bad"], [None], None, ["192.168.8.1/24"]):
+            with self.assertRaises(ValueError):
+                listeners({"studioListeners": {"192.168.8.153": sources}})
+
     def test_network_gate_uses_listener_and_peer(self):
         import asyncio
         from network import listeners, restrict
         from unittest.mock import AsyncMock
 
         routes = listeners({"studioListeners": {"192.168.8.153": "192.168.8.0/24",
-                                                 "100.65.64.62": "100.64.0.0/10"}})
+                                                 "100.65.64.62": ["100.104.170.22", "100.90.1.0/24"]}})
         for host, peer, allowed in [
             ("127.0.0.1", "127.0.0.1", True),
             ("192.168.8.153", "192.168.8.23", True),
             ("100.65.64.62", "100.104.170.22", True),
+            ("100.65.64.62", "100.104.170.23", False),
+            ("100.65.64.62", "100.90.1.32", True),
             ("192.168.8.153", "192.168.9.23", False),
             ("100.65.64.62", "192.168.8.23", False),
             ("192.168.9.1", "192.168.9.2", False),

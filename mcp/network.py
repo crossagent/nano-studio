@@ -11,23 +11,36 @@ from core.files import BASE, jread
 
 
 def listeners(config):
-    routes = {"127.0.0.1": IPv4Network("127.0.0.0/8")}
-    private = [IPv4Network(cidr) for cidr in (
-        "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10"
-    )]
-    for host, cidr in config.get("studioListeners", {}).items():
-        network = IPv4Network(cidr)
-        if IPv4Address(host) not in network or not any(network.subnet_of(n) for n in private):
-            raise ValueError(f"Invalid Studio network: {host} / {network}")
-        routes[host] = network
+    local = "127.0.0.1"
+    routes = {local: (IPv4Network(local),)}
+    entries = config.get("studioListeners", {})
+    if not isinstance(entries, dict):
+        raise ValueError("studioListeners 必须是监听地址到来源白名单的映射")
+    for host, sources in entries.items():
+        address = IPv4Address(host)
+        if address.is_unspecified or address.is_multicast:
+            raise ValueError(f"请指定本机网卡地址：{host}")
+        # Accept existing single-CIDR configurations as well as lists.
+        if isinstance(sources, str):
+            sources = [sources]
+        if not isinstance(sources, list) or not all(isinstance(s, str) for s in sources):
+            raise ValueError(f"{host} 的来源白名单应为 IPv4 地址或 CIDR 数组")
+        networks = tuple(IPv4Network(s) for s in sources)
+        if any(n.prefixlen == 0 or n.is_multicast for n in networks):
+            raise ValueError(f"{host} 的白名单不能包含全网或组播网段")
+        if address.is_loopback and any(not n.is_loopback for n in networks):
+            raise ValueError("回环监听地址只能允许本机来源")
+        if networks:
+            routes[host] = tuple(dict.fromkeys(routes.get(host, ()) + networks))
     return routes
 
 
 def restrict(app, routes):
     async def guarded(scope, receive, send):
         if scope["type"] == "http":
-            network = routes.get(scope["server"][0])
-            if not network or IPv4Address(scope["client"][0]) not in network:
+            networks = routes.get(scope["server"][0], ())
+            client = IPv4Address(scope["client"][0])
+            if not any(client in network for network in networks):
                 await send({"type": "http.response.start", "status": 403, "headers": []})
                 await send({"type": "http.response.body", "body": b"Forbidden"})
                 return

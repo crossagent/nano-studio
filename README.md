@@ -26,7 +26,22 @@ codex mcp add studio --url http://127.0.0.1:14659/mcp
 
 Studio 通过 Streamable HTTP 独立运行。Codex 只需注册一次 URL。更新代码后执行 `./Studio.ps1 restart`，用 `./Studio.ps1 status` 查看监听，`./Studio.ps1 stop` 停止。电脑重启后需要再次 start。本机制作服务管理器使用独立的 14658 端口，由 studio.local.json 的 serviceManagerPort 指定。
 
-默认仅监听本机。要允许可信网络访问，在 `studio.local.json` 增加 `"studioListeners": {"192.168.1.10": "192.168.1.0/24", "100.100.10.20": "100.64.0.0/10"}`，按实际网卡地址调整，并配置相应的 Windows 入站规则。启动时所有指定地址均须可用。客户端使用 `codex mcp add studio --url http://<台式机地址>:14659/mcp`。服务按来源网段限制访问，没有单独用户认证，范围内设备可以调用写入工具。
+### 网络访问白名单
+
+在 `studio.local.json` 的 `studioListeners` 中维护白名单。左侧是台式机监听地址，右侧是允许从该入口连接的客户端 IPv4 地址或 CIDR 网段。默认包含 `127.0.0.1`，无需填写。省略此配置或设为 `{}` 时仅允许本机访问。
+
+```json
+{
+  "studioListeners": {
+    "192.168.1.10": ["192.168.1.0/24"],
+    "100.100.10.20": ["100.100.10.21", "100.100.10.22"]
+  }
+}
+```
+
+示例允许整个物理局域网和两台指定的 Tailscale 设备。按实际地址配置，删除某行或清空对应数组即可关闭该远程入口。兼容旧版单个字符串。修改后运行 `./Studio.ps1 restart`。启动时所有启用的监听地址均须可用，Windows 防火墙也需要允许对应入站连接。
+
+**白名单内的设备可以写入项目并运行 Blender 脚本。** 仅填写可信来源，避免将端口公开到互联网。客户端使用 `codex mcp add studio --url http://<台式机地址>:14659/mcp`。
 
 在 Codex 中调用 `studio` → `studio_workbench_open` 打开项目工作台（留空显示项目列表，或传入项目标识直达）。不要启动已退役的独立网页或旧版 v1/v2 服务。
 

@@ -2,5 +2,6 @@
   "roots": [
     {"path": "D:/Projects", "default": "metahuman"},
     {"path": "D:/Films", "default": "video"}
-  ]
+  ],
+  "studioListeners": {}
 }
