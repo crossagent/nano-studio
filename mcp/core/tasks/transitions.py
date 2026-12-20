@@ -16,7 +16,7 @@ TRANSITIONS = {
     PUBLISHED: {},
 }
 LABELS = {
-    "prepare": "提取最新发布输入到 Inputs",
+    "prepare": "提取并锁定发布输入到 Inputs",
     "submit": "提交验收",
     "validate_pass": "核验通过",
     "validate_fail": "核验失败并退回",
@@ -37,7 +37,7 @@ def target(state, action):
         raise ValueError("任务状态已变化，请刷新") from None
 
 
-def available_actions(task, node):
+def available_actions(task, node, *, state_only=False):
     actions = []
     for action in TRANSITIONS.get(task["state"], {}):
         label = LABELS[action]
@@ -57,14 +57,19 @@ def available_actions(task, node):
         else:
             mode = node["finalReviewer"]
         if action == "prepare":
-            refs = task.get("current_inputs")
-            if not refs and not task.get("reference_inputs"):
+            # The lightweight query describes transitions without resolving live upstream.
+            locked = task.get("prepared_inputs")
+            upstream = locked or (node.get("requires") if state_only else task.get("current_inputs"))
+            if not upstream and not task.get("reference_inputs"):
                 continue
-            disabled = not all((refs or {}).values()) or bool(task.get("input_blocker"))
-            if not refs:
+            if not state_only:
+                disabled = not all((upstream or {}).values()) or bool(task.get("input_blocker"))
+            if not upstream:
                 label = "核对并提取已选参考输入"
             if node.get("scope"):
                 label = "提取对应范围的发布输入到 Inputs"
+            if locked:
+                label = "核对或恢复已锁定的输入"
         if action == "submit" and task["state"] == RETURNED:
             label = "重新提交"
         actions.append(dict(id=action, label=label, disabled=disabled, **policy.describe(action, mode)))

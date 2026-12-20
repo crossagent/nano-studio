@@ -13,7 +13,7 @@ from core.tasks.inputs import checked_inputs, input_files
 from core.tasks.store import LOCK, mutation_lock, tasks
 from core.tasks.submission import submit
 from core.workflow.definition import definition, manifest
-from core.workflow.dependencies import require_fresh_history, scoped_inputs
+from core.workflow.dependencies import resolve_inputs, scoped_inputs
 
 
 def change(
@@ -93,17 +93,21 @@ def change(
             if shot_inputs is not None:
                 if action != "prepare" or nodes[step - 1].get("scope") != "assembly":
                     raise ValueError("镜头输入列表只能在创建或提取剪辑输入时修改")
+                if t.get("prepared_inputs") and shot_inputs != t.get("shot_inputs"):
+                    raise ValueError("本任务已锁定输入；更换剪辑输入请新建任务")
                 t["shot_inputs"] = shot_inputs
-            if action in {"prepare", "submit", "approve", "publish"} | policy.VALIDATE:
-                refs = scoped_inputs(rows, step, deps, nodes, t, sources)
-                require_fresh_history(rows, refs, deps, nodes, sources)
-            if action in {"submit", "approve", "publish"} | policy.VALIDATE:
+            if action == "prepare":
+                refs = resolve_inputs(rows, deps, nodes, t, sources)
+            elif action in {"submit", "approve", "publish"} | policy.VALIDATE:
+                refs = resolve_inputs(rows, deps, nodes, t, sources, require_prepared=True)
                 checked_inputs(p, d, rows, refs, t, sources)
             if action in ("approve", "publish"):
                 policy.check_candidate(p, t, candidate)
 
             if action == "prepare":
-                if (not refs and not t.get("reference_inputs")) or not all(refs.values()):
+                if not refs and not t.get("reference_inputs"):
+                    raise ValueError("本关没有配置上游，也未选择项目参考；无需提取输入")
+                if not all(refs.values()):
                     raise ValueError("请先发布对应范围的上游产物")
                 references.extract(p, d, t.get("reference_inputs", []), create=True)
                 input_files(p, d, rows, refs, sources, copy=True)

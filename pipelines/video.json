@@ -138,8 +138,10 @@
       "group": "art",
       "title": "风格与美术",
       "goal": "色彩脚本、质感与用光",
-      "inputs": "项目参考资料",
-      "requires": [],
+      "inputs": "已发布剧本，可补充项目参考资料",
+      "requires": [
+        "script"
+      ],
       "editable": [
         "image_source"
       ],
@@ -217,9 +219,10 @@
       "group": "planning",
       "title": "关键帧",
       "goal": "镜头锚点、光影细化",
-      "inputs": "分镜图",
+      "inputs": "同镜头分镜图与已发布风格设定",
       "requires": [
-        "board"
+        "board",
+        "style"
       ],
       "editable": [
         "image_source"

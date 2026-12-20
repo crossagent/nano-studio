@@ -3,9 +3,9 @@
 from typing import Literal
 from typing_extensions import TypedDict
 
-from core.tasks import lifecycle
+from core.tasks import lifecycle, query
 
-from tools import RW, RW_IDEMPOTENT, VISIBILITY_BOTH
+from tools import RO, RW, RW_IDEMPOTENT, VISIBILITY_BOTH
 
 
 class CriterionResult(TypedDict):
@@ -15,6 +15,11 @@ class CriterionResult(TypedDict):
 
 
 def register(app):
+    @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
+    def studio_task_get(project: str, task_id: str) -> dict:
+        """只读：按 ID 恢复一个任务的状态、输入与当前冻结提交，不读取媒体或全项目。操作提示不代替执行时的上游复核。"""
+        return query.get(project, task_id)
+
     @app.tool(meta=VISIBILITY_BOTH, annotations=RW, structured_output=False)
     def studio_task_create(
         project: str,
@@ -24,19 +29,19 @@ def register(app):
         shot_inputs: list[str] | None = None,
         reference_ids: list[str] | None = None,
     ) -> dict:
-        """在指定关卡新建任务，初始化 Source/Output/Evidence 工作目录并锁定当前上游版本。"""
+        """在指定关卡新建任务，初始化 Source/Output/Evidence 目录。创建时记录候选输入，首次提取时锁定上游版本。"""
         return lifecycle.change(
             project, step, "create", issue=issue, scope=scope, shot_inputs=shot_inputs, reference_ids=reference_ids
         )
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RW_IDEMPOTENT, structured_output=False)
     def studio_task_pull_inputs(project: str, step: int, task_id: str) -> dict:
-        """将上游节点最新已发布产物复制到当前任务的 Inputs/ 目录，并更新输入版本引用。"""
+        """首次提取锁定当前最新发布输入；以后只核对或恢复同一版本，不会换版。需要换版请新建任务。"""
         return lifecycle.change(project, step, "prepare", task_id=task_id)
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RW, structured_output=False)
     def studio_task_submit(project: str, step: int, task_id: str) -> dict:
-        """校验 Output/资产类型/ 与 Evidence/，按 SHA-256 冻结文件到 Objects/ 并进入待验收状态。冻结本关卡标准，须先执行 Validation。"""
+        """校验 Output/资产类型/ 与 Evidence/，按 SHA-256 冻结文件到 Objects/ 并进入待验收状态。直接使用返回的 submission.id 和 submission.criteria 做 Validation，不必再读项目。"""
         return lifecycle.change(project, step, "submit", task_id=task_id)
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RW, structured_output=False)

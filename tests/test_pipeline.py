@@ -291,6 +291,26 @@ class PipelineTest(unittest.TestCase):
         self.assertRaises(ValueError, p.change, "甲", 2, "submit", task_id=i)
         self.assertEqual(p.view("乙")["tasks"], [])
 
+    def test_focused_task_query_and_readonly_historical_style(self):
+        from core.tasks import query
+        self.create_project("audit", "video")
+        t = p.change("audit", 6, "create", "old style")
+        f = p.root("audit") / "Pipeline" / t["id"] / "task.json"
+        # Deliberately model an older published record without a submission ID.
+        t.update(state="已发布", inputs={}, version=1)
+        p.jwrite(f, t)
+        before = f.read_bytes(), f.stat().st_mtime_ns
+        with patch("core.tasks.store.tasks", side_effect=AssertionError), patch("core.projects.view", side_effect=AssertionError):
+            summary = query.get("audit", t["id"])
+            self.assertIsNone(summary["submission"])
+            self.assertEqual((summary["inputs"], summary["stateActions"]), ({}, []))
+            self.assertEqual(summary["requires"], ["script"])
+            self.assertNotIn("files", summary)
+            self.assertEqual((f.read_bytes(), f.stat().st_mtime_ns), before)
+        root_task = p.change("audit", 1, "create", "root")
+        with self.assertRaisesRegex(ValueError, "无需提取输入"):
+            p.change("audit", 1, "prepare", task_id=root_task["id"])
+
     def test_release(self):
         i, d = self.candidate()
 
@@ -322,7 +342,7 @@ class PipelineTest(unittest.TestCase):
         act("approve")
         self.assertEqual(act("publish")["version"], 2)
         self.assertEqual(p.view("甲")["inputs"][1]["1"], i)
-        self.assertRaises(ValueError, p.change, "甲", 2, "publish", task_id=child)
+        p.change("甲", 2, "publish", task_id=child)
         # mh1 pair PNGs + evidence share identical PNG_BYTES hash (1 object) + mh2 mesh_bundle obj (1 object) = 2 objects
         self.assertEqual(len(list((p.root("甲") / "Objects").iterdir())), 2)
 
@@ -331,7 +351,7 @@ class PipelineTest(unittest.TestCase):
         for action in ("submit", "approve", "publish"):
             self._transition("甲", 1, action, task_id=upstream)
         child, folder = self.candidate(2)
-        with self.assertRaisesRegex(ValueError, "实际提取"):
+        with self.assertRaisesRegex(ValueError, "已提取输入"):
             p.change("甲", 2, "submit", task_id=child)
         p.change("甲", 2, "prepare", task_id=child)
         f = folder / "Inputs" / upstream / "turnaround_pair" / "item_1.png"
@@ -382,7 +402,30 @@ class PipelineTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "对应范围"):
             action(draft(10, scope=s040), "prepare")
         release(8, scope=s040)
+        missing_style = draft(9, scope=s030)
+        self.assertEqual(missing_style["inputs"], {"7": board030["id"], "6": None})
+        with self.assertRaisesRegex(ValueError, "请先发布对应范围的上游产物"):
+            action(missing_style, "prepare")
+        style = draft(6)
+        with self.assertRaisesRegex(ValueError, "请先发布对应范围的上游产物"):
+            action(style, "prepare")
+        script = release(3)
+        with self.assertRaisesRegex(ValueError, "已提取输入"):
+            action(style, "submit")
+        action(style, "prepare")
+        pinned_script = script
+        script = release(3)
+        self.assertEqual(action(style, "prepare")["prepared_inputs"], {"3": pinned_script["id"]})
+        old = action(style, "submit")["submission"]
+        script = release(3)
+        action(style, "approve")
+        release(3)
+        style = action(style, "publish")
+        self.assertEqual(style["prepared_inputs"], {"3": pinned_script["id"]})
+        self.assertEqual(style["submission"]["id"], old["id"])
+        self.assertNotEqual(draft(6)["inputs"], style["prepared_inputs"])
         k030 = release(9, scope=s030)
+        self.assertEqual(k030["prepared_inputs"], {"7": board030["id"], "6": style["id"]})
         k040 = release(9, scope=s040)
         self.assertNotEqual(k030["id"], k040["id"])
         missing = draft(10, scope=dict(s030, shot="060"))
@@ -392,19 +435,32 @@ class PipelineTest(unittest.TestCase):
         action(draft040, "prepare")
         action(draft040, "submit")
         release(9, scope=s040)
-        with self.assertRaisesRegex(ValueError, "版本已更新"):
-            action(draft040, "approve")
+        action(draft040, "approve")
+        action(draft040, "publish")
         shot040 = release(10, scope=s040)
         with self.assertRaisesRegex(ValueError, "显式选择"):
             draft(14)
         edit = draft(14, shot_inputs=[shot040["id"], shot030["id"]])
         self.assertEqual(list(edit["inputs"].values()), [shot040["id"], shot030["id"]])
         action(edit, "prepare")
+        with self.assertRaisesRegex(ValueError, "已锁定输入"):
+            action(edit, "prepare", shot_inputs=[shot030["id"], shot040["id"]])
+        # Losing an indirect dependency is different from publishing a newer version.
+        style_file = p.root("film") / "Pipeline" / style["id"] / "task.json"
+        original = style_file.read_bytes()
+        try:
+            p.jwrite(style_file, {**style, "prepared_inputs": {}})
+            blocked = next(t for t in p.view("film")["tasks"] if t["id"] == edit["id"])
+            self.assertIn("input_blocker", blocked)
+            for operation in ("prepare", "submit"):
+                with self.assertRaisesRegex(ValueError, "已提取输入"):
+                    action(edit, operation)
+        finally:
+            style_file.write_bytes(original)
         action(edit, "submit")
         action(edit, "approve")
         release(10, scope=s030)
-        with self.assertRaisesRegex(ValueError, "已过期"):
-            action(edit, "publish")
+        self.assertEqual(action(edit, "publish")["state"], "已发布")
 
     def test_legacy_adopted_text_is_read_only_and_not_guessed(self):
         self.create_project("starcraft", "video")

@@ -15,12 +15,7 @@ from core.tasks.store import LOCK, tasks
 from core.tasks.transitions import PUBLISHED, SUBMITTED, available_actions
 from core.workflow import definition as workflow
 from core.workflow.definition import definition, graph, manifest, options, specification
-from core.workflow.dependencies import (
-    inputs,
-    latest,
-    require_fresh_history,
-    scoped_inputs,
-)
+from core.workflow.dependencies import inputs, latest, resolve_inputs
 
 
 def catalog(project=""):
@@ -152,8 +147,7 @@ def view(project):
                     for folder in ("Output", "Evidence")
                 }
             try:
-                t["current_inputs"] = scoped_inputs(rows, t["step"], deps, nodes, t, sources)
-                require_fresh_history(rows, t["current_inputs"], deps, nodes, sources)
+                t["current_inputs"] = resolve_inputs(rows, deps, nodes, t, sources)
             except ValueError as e:
                 t["input_blocker"] = str(e)
                 t["current_inputs"] = {}

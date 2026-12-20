@@ -27,6 +27,7 @@ EXPECTED_TOOLS = {
     'studio_project_get',
     'studio_project_init',
     'studio_task_create',
+    'studio_task_get',
     'studio_task_pull_inputs',
     'studio_task_submit',
     'studio_task_review',
@@ -117,6 +118,10 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 issue=node['title'], reference_ids=['R-brief'] if step==1 else [], **extra,
             )
             self.assertEqual(task['checkpoint'], node['id'])
+            summary = await self.call('studio_task_get', project=key, task_id=task['id'])
+            self.assertEqual(summary['inputs'], task['inputs'])
+            self.assertIsNone(summary['submission'])
+            self.assertNotIn('library', summary)
             required = {published[ref] for ref in node['requires']}
             self.assertEqual(set(task['inputs'].values()), required)
             work = folder / 'Pipeline' / task['id']
@@ -208,6 +213,10 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 self.assertNotEqual(retried['submission']['id'], submission['id'])
                 await self.refused('studio_task_validate', **validation(submission))
                 submission = retried['submission']
+            resumed = await self.call('studio_task_get', project=key, task_id=task['id'])
+            self.assertEqual(resumed['submission']['id'], submission['id'])
+            self.assertEqual(resumed['submission']['criteria'], submission['criteria'])
+            self.assertNotIn('files', resumed['submission'])
             validated = await self.call('studio_task_validate', **validation(submission))
             self.assertEqual(validated['state'],'待验收')
             self.assertEqual(validated['validation']['submissionId'], submission['id'])

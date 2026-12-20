@@ -103,7 +103,32 @@ def adopted_ref(row):
     return row["id"] + "@" + row["sha256"]
 
 
-def require_fresh_history(rows, refs, deps, nodes, adopted_sources, visited=None):
+def resolve_inputs(rows, deps, nodes, task, adopted_sources, *, require_prepared=False):
+    """Resolve once before extraction, then verify only the selected publication chain."""
+    step = task["step"]
+    if require_prepared or task.get("prepared_inputs"):
+        refs = pinned_inputs(rows, step, deps, nodes, task, adopted_sources)
+    else:
+        refs = scoped_inputs(rows, step, deps, nodes, task, adopted_sources)
+    require_pinned_history(rows, refs, deps, nodes, adopted_sources)
+    return refs
+
+
+def pinned_inputs(rows, step, deps, nodes, task, adopted_sources):
+    refs = task.get("prepared_inputs", {})
+    if not isinstance(refs, dict) or not all(isinstance(v, str) and v for v in refs.values()):
+        raise ValueError("已提取输入记录无效")
+    values = set(refs.values())
+    expected = scoped_inputs(
+        [r for r in rows if r["id"] in values], step, deps, nodes, task,
+        [a for a in adopted_sources if adopted_ref(a) in values],
+    )
+    if not all(expected.values()) or expected != refs or task["inputs"] != refs:
+        raise ValueError("缺少有效的已提取输入，请先提取并锁定对应范围的上游产物")
+    return refs
+
+
+def require_pinned_history(rows, refs, deps, nodes, adopted_sources, visited=None):
     visited = set() if visited is None else visited
     by_id = {t["id"]: t for t in rows if t["state"] == "已发布"}
     for ref in refs.values():
@@ -111,7 +136,5 @@ def require_fresh_history(rows, refs, deps, nodes, adopted_sources, visited=None
             continue
         visited.add(ref)
         task = by_id[ref]
-        expected = scoped_inputs(rows, task["step"], deps, nodes, task, adopted_sources)
-        if not all(expected.values()) or expected != task["inputs"]:
-            raise ValueError("上游发布的输入版本已过期；请从相同镜号重新出候选")
-        require_fresh_history(rows, expected, deps, nodes, adopted_sources, visited)
+        expected = pinned_inputs(rows, task["step"], deps, nodes, task, adopted_sources)
+        require_pinned_history(rows, expected, deps, nodes, adopted_sources, visited)
