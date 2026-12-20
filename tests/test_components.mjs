@@ -146,7 +146,7 @@ if (process.argv.includes('--bundle')) {
     };
     const bindings = {};
     const serviceView = {
-      project: 'film', bindings, terminals: {}, credentials: {},
+      project: 'film', bindings, endpoints: {}, credentials: {},
       slots: { generate_text: { title: '文稿生成', choices: ['writer'] } },
       services: { writer: { enabled: true, bound: true, name: 'Writer', provider: 'agent', capability: 'generate_text' } },
     };
@@ -246,4 +246,56 @@ test('download uses exact embedded bytes only when the host advertises support',
   }]}},{method:'ui/download-file',params:{contents:[{
     uri:'artifact://studio/face%20image.png',mimeType:'image/png',blob:'AAEC',
   }]}}]);
+});
+
+test('settings create an endpoint, inherit credentials and show only owner', async () => {
+  const B = element('main');
+  const registry = {
+    account: { id: 'owner', name: '管理员' },
+    credentials: { main: { name: 'Primary', kind: 'dpapi', configured: false } },
+    endpoints: {}, services: {},
+  };
+  const calls = [];
+  const render = vm.runInNewContext(readFileSync(new URL('services.js', ui), 'utf8') + '\nshowServices', {
+    B, registry, project: '', endpointFilter: '', click, load, resetCardPreviewQueue() {},
+    credentialEntry: () => {},
+    add(parent, ...args) {
+      const n = add(parent, ...args);
+      n.parentElement = parent;
+      n.scrollIntoView = () => {};
+      return n;
+    },
+    async tool(name, args) {
+      if (name === 'studio_service_manage') {
+        calls.push(args);
+        registry[args.action + 's'][args.key] = args.data;
+      }
+      return registry;
+    },
+  });
+  render('接入点');
+  byLabel(B, '＋ 新增接入点').onclick();
+  const fields = tag => all(B).filter(n => n.tag === tag);
+  const inputs = fields('input');
+  inputs[0].value = 'cloud';
+  inputs[1].value = 'Cloud';
+  inputs[2].value = 'https://example.org/v1';
+  fields('select')[1].value = 'main';
+  await byLabel(B, '保存').onclick();
+  assert.equal(calls[0].data.credential, 'main');
+  assert.equal(calls[0].data.kind, 'api');
+  byLabel(B, '查看服务（0）').onclick();
+  byLabel(B, '＋ 新增服务').onclick();
+  const service = fields('input');
+  for (const [i, v] of ['draw','Draw','generate_image','POST /images','model'].entries()) service[i].value = v;
+  await byLabel(B, '保存').onclick();
+  assert.equal(calls[1].data.endpoint, 'cloud');
+  assert.equal(calls[1].data.credential, '');
+  assert.ok(!('terminal' in calls[1].data));
+  render('凭证');
+  byLabel(B, '＋ 新增凭证').onclick();
+  assert.ok(byLabel(B, '环境变量名（仅填写变量名）').hidden);
+  render('账户');
+  assert.ok(byLabel(B, '管理员 · owner'));
+  assert.ok(!byLabel(B, '终端'));
 });

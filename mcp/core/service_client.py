@@ -65,16 +65,15 @@ BLENDER_KEY = "blender-mcp"
 BLENDER_LOCK = Lock()
 
 
-def attach_adapters(units):
+def attach_adapters(units, endpoints):
     # The legacy built-in is only valid for the project in its input schema.
-    if "home-blender" in units:
+    if "home-blender" in units and endpoints[units["home-blender"]["endpoint"]]["adapter"] == "manager":
         units["home-blender"]["tool"] = "blender"
     unit = units.get(BLENDER_KEY)
     if unit and config_file().get("blenderMcp"):
-        unit["bound"] = all(unit.get(k) == v for k, v in {
-            "protocol": "MCP", "operation": "execute_blender_code",
-            "terminal": "home", "capability": "blender",
-        }.items())
+        unit["bound"] = (endpoints[unit["endpoint"]]["adapter"] == "blender"
+                         and unit["operation"] == "execute_blender_code"
+                         and unit["capability"] == "blender")
 
 
 def execute(key, args, probe, *, project_path=None):

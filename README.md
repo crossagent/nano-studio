@@ -24,7 +24,20 @@ Copy-Item studio.example.json studio.local.json
 codex mcp add studio --url http://127.0.0.1:14659/mcp
 ```
 
-Studio 通过 Streamable HTTP 独立运行。Codex 只需注册一次 URL。更新代码后执行 `./Studio.ps1 restart`，用 `./Studio.ps1 status` 查看监听，`./Studio.ps1 stop` 停止。电脑重启后需要再次 start。本机制作服务管理器使用独立的 14658 端口，由 studio.local.json 的 serviceManagerPort 指定。
+Studio 通过 Streamable HTTP 独立运行。Codex 只需注册一次 URL。更新代码后执行 `./Studio.ps1 restart`，用 `./Studio.ps1 status` 查看监听，`./Studio.ps1 stop` 停止。电脑重启后需要再次 start。已有安装通过 `serviceManagerPort` 连接旧管理器（通常为 14658），用于首次导入及原有执行适配器。新安装可省略。
+
+### 管理接入点和 API Key
+
+工作台 → 设置 → 接入点。所有客户端共用一个管理员 `owner`。此版本不提供用户登录或权限隔离，请只允许可信管理员访问。
+
+1. 在“接入点”新增 HTTP API，填写服务商提供的 HTTPS Base URL，不含密钥、查询参数或登录信息。
+2. 在“凭证”新增 Windows 加密凭证，填写标识和名称。在凭证卡片选择“录入 API Key”，选择接入点、核对完整地址，在专用密码框粘贴并加密保存。更换密钥使用同一入口。此操作不会调用付费接口。
+3. 回到“接入点”编辑默认凭证，或在单个服务上指定覆盖凭证。一个凭证只授权一个 Base URL。修改地址后需要重新授权。
+4. 在“服务”中选择接入点，新增服务，填写工具 ID、操作（如 `POST /chat/completions`）、模型 ID 和输入 JSON Schema。默认 Schema 禁止附加字段，请按服务商的参数定义修改。在项目设置 → 制作服务中选择已接入的服务。
+
+表单要求支持 Web Crypto 的安全上下文和可信 MCP App 宿主。远端请使用经过身份验证的加密通道（例如 SSH 隧道连回 127.0.0.1）。直接通过局域网明文 HTTP 加载工作台无法防止页面或公钥遭替换。不要把密钥发到聊天、普通 MCP 工具、URL、命令参数或项目文件。
+
+可选的本机录入命令为 `.venv/Scripts/python.exe mcp/credential.py <凭证ID> <HTTPS地址>`，通过不回显的提示输入。环境变量型凭证通过同一命令在本机确认授权，变量须对 Studio 进程可见。
 
 ### 网络访问白名单
 

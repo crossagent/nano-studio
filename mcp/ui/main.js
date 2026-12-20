@@ -2,7 +2,7 @@ const B = document.getElementById('body'),
   S = document.getElementById('status');
 let db = null, busy = false;
 let project = '', step = 1, page = 'tasks', detail = null, draft = '';
-let registry, terminalFilter = '';
+let registry, endpointFilter = '';
 const editableTypes = () => db?.types?.editableTypes || {};
 const artifactTypes = () => db?.types?.artifactTypes || {};
 
@@ -37,7 +37,7 @@ function draw() {
   const h = add(B, 'header', undefined, 'studio-bar');
   if (!project) {
     add(h, 'strong', 'Studio');
-    click(h, '设置', () => { terminalFilter = ''; return managePage('服务'); });
+    click(h, '设置', () => { endpointFilter = ''; return managePage('服务'); });
     return home();
   }
   const left = add(h, 'div', undefined, 'studio-project');
@@ -52,7 +52,7 @@ function draw() {
   }
   const right = add(h, 'div', undefined, 'row studio-controls');
   click(right, '刷新', load);
-  click(right, '设置', () => { terminalFilter = ''; return managePage('制作服务'); });
+  click(right, '设置', () => { endpointFilter = ''; return managePage('制作服务'); });
   if (page === 'references') return detail ? renderReferenceView(detail) : renderReferenceCollection();
   if (page === 'artifacts') return detail ? renderArtifactView(detail) : renderArtifactCollection();
   if (detail?.create) return renderTaskCreateForm();

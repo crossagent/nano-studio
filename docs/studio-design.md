@@ -39,8 +39,10 @@ flowchart LR
   ET -.->|UI 按 ID 选择| EV[可编辑源白名单组件]
   ET -->|声明| SL[serviceSlots 服务槽]
   SL -->|project.json 的 services 静态绑定| S[Service 制作服务]
-  S -->|运行于| T[Terminal 终端]
-  S -->|按需引用| K[Credential 凭证]
+  S -->|归属| EP[Endpoint 接入点]
+  EP -->|默认| K[Credential 凭证]
+  S -->|可覆盖| K
+  AOwner[Account 管理员] -->|拥有| K
   K -->|属于| T
   AT -->|定义形状与校验| SH[single / pair / set]
   AT -.->|UI 按 ID 选择| AV[交付物白名单组件]
@@ -72,7 +74,7 @@ flowchart LR
 | 修改审核证据、权限、意见要求 | [review/policy.py](../mcp/core/review/policy.py) | 审核授权、说明、证据与审计记录 |
 | 修改任务状态及允许的操作 | [tasks/transitions.py](../mcp/core/tasks/transitions.py) | 合法流转和可用操作。执行编排在 [lifecycle.py](../mcp/core/tasks/lifecycle.py) |
 | 修改存储实现 | [files.py](../mcp/core/files.py)、[resources.py](../mcp/core/resources.py) | 路径、原子写入、哈希、快照 |
-| 修改项目绑定、服务管理器对接或 MCP 参数 | [services.py](../mcp/core/services.py)、[service_client.py](../mcp/core/service_client.py)、[tools/](../mcp/tools/) | 解析项目配置、传输、工具签名与参数适配 |
+| 修改项目绑定、接入点、凭证或 MCP 参数 | [services.py](../mcp/core/services.py)、[service_registry.py](../mcp/core/service_registry.py)、[service_vault.py](../mcp/core/service_vault.py)、[tools/](../mcp/tools/) | 解析项目配置、传输、工具签名与参数适配 |
 
 ### 模块间的约定
 
@@ -109,17 +111,24 @@ flowchart LR
 
 `checkpoints` 决定页面顺序，`requires` 引用直接上游 ID，允许跨关依赖。变更流程时保留已有节点的 ID 和序号。需要改变历史任务语义时，新建流程版本并制定迁移方案。
 
-## 3. 服务、终端、凭证与 Server
+## 3. 账户、凭证、接入点与服务
 
-项目列表的设置管理全局 **服务、终端、凭证**。项目内的设置默认进入 **制作服务**，其中的选择只写入当前项目。
+项目列表的设置管理全局注册表。项目内的“制作服务”只修改当前项目绑定。
 
-| 概念 | 含义 | 示例 |
-|---|---|---|
-| Service · 服务 | 能力明确、拥有独立输入 Schema、绑定具体终端的制作单元 | 某终端提供的 Blender 编辑或图像生成服务 |
-| Terminal · 终端 | 实际运行制作软件或承载服务的环境，分本机、远端。本机以服务管理器所在电脑为准 | 笔记本打开网页，工作站负责运行 Blender |
-| Credential · 凭证 | 特定终端上的授权引用，供该终端的服务按需选用 | 只记录环境变量名，密钥留在执行环境 |
-| Server · 服务端进程 | 接收请求、暴露工具、校验参数或转发调用的运行进程 | Studio MCP Server、服务管理器、远端执行进程 |
-| Adapter · 执行适配器 | 把服务的操作和输入转换成执行端允许的调用，返回状态或结果 | 受控 DCC 编辑操作、只读版本检查 |
+| 概念 | 保存内容 |
+|---|---|
+| Account · 账户 | 固定管理员 owner。所有允许访问 Studio 的客户端共用此身份，无注册、角色和登录流程 |
+| Credential · 凭证 | 管理员拥有的 Windows DPAPI 密文或环境变量引用，绑定授权的 HTTPS Base URL |
+| Endpoint · 接入点 | HTTP API、CLI、MCP Stdio、MCP HTTP 或外部 Agent，保存连接地址或程序路径、可选默认凭证 |
+| Service · 服务 | 所属接入点、工具能力、操作、输入 Schema、可选模型 ID、可选覆盖凭证、启用状态 |
+
+`studio_service_list` 返回 account、credentials、endpoints、services。统一管理入口 `studio_service_manage` 的 endpoint、credential、service 操作按 ID 新建或完整更新，remove_endpoint、remove_credential、remove_service 删除定义。启停作用于服务。存在引用时禁止删除。执行位置不参与项目绑定。
+
+注册表保存在配置文件同目录的同名 SQLite 文件（默认 `studio.local.db`），不入库。首次读取时按 `serviceManagerPort` 一次性导入原服务 ID 和凭证引用。原管理器离线时导入失败可重试。内置适配器保留原执行通道，旧管理器后续配置不再自动同步。新建 CLI、MCP 定义不自动执行任意命令。外部 Agent 仍只参与绑定。
+
+通用 HTTPS 适配器支持 Bearer 认证、JSON POST、可选固定 model 和 JSON 响应（最多 8 MiB），不跟随重定向。探测只连接 TLS，不校验密钥。流式、轮询、签名鉴权和媒体下载需专用适配器。
+
+工作台凭证页通过 app 可见的 `studio_credential_begin` 申请 120 秒一次性公钥，浏览器用 Web Crypto 加密，`studio_credential_save` 接收密文并校验凭证与地址后用 Windows 当前用户 DPAPI 保存。工具可见性不提供访问鉴权。可信宿主和加密传输是前提，白名单客户端均有管理员权限。同一 Windows 用户下的任意代码（包括 Blender 脚本）不在密钥隔离范围内。操作步骤见 [README](../README.md#管理接入点和-api-key)。
 
 ### Service 只服务于 Editable Source
 
@@ -127,7 +136,7 @@ flowchart LR
 
 | 层级 | 负责的内容 |
 |---|---|
-| Pipeline | 关卡通过 `editable` 引用可编辑源类型，通过 `exports` 引用交付类型。关卡不指定服务 ID 或执行终端。 |
+| Pipeline | 关卡通过 `editable` 引用可编辑源类型，通过 `exports` 引用交付类型。关卡不指定服务 ID 或接入点。 |
 | Editable Source | 在 `contracts/editable/` 声明源文件格式和所需工具能力。特殊制作需求通过新增或细分可编辑源类型表达。 |
 | Project | 在 `project.json` 中将工具能力 ID 静态绑定到服务 ID。同一能力在本项目各关卡复用。 |
 | Artifact | 在 `contracts/artifacts/` 声明导出文件的格式、数量和组合规则。禁止声明服务槽或绑定服务。 |
@@ -152,11 +161,11 @@ Codex、Muse 等 Agent 可在全局设置中注册，能力可填工具 ID 列�
 
 ### 本机 Blender MCP
 
-适配器使用 [社区 MCP](https://github.com/ahujasid/mcp-for-blender/tree/4cae3ff6fd797c89a04a954a27f837d7dbcebc78) 2.6.7。将该版本检出到本机，`studio.local.json` 的 `blenderMcp.source` 指向检出目录，`blenderMcp.executable` 指向 Blender 可执行文件。全局注册 `blender-mcp`，终端 `home`，接口 MCP，能力 `blender`，操作 `execute_blender_code`，输入为 `task_id` 和 `code` 两个字符串。探测会实际启动一个临时 Blender 进程检查版本。
+适配器使用 [社区 MCP](https://github.com/ahujasid/mcp-for-blender/tree/4cae3ff6fd797c89a04a954a27f837d7dbcebc78) 2.6.7。将该版本检出到本机，`studio.local.json` 的 `blenderMcp.source` 指向检出目录，`blenderMcp.executable` 指向 Blender 可执行文件。全局注册 `blender-mcp`，使用内置 Blender MCP 接入点，能力 `blender`，操作 `execute_blender_code`，输入为 `task_id` 和 `code` 两个字符串。探测会实际启动一个临时 Blender 进程检查版本。
 
 每次脚本在独立后台进程中运行，需自行 `import bpy`。将结果保存到注入的 `STUDIO_WORK` 目录，再通过返回的文件路径登记。脚本和结果保留在任务的 `Work/<运行ID>/` 中，不自动提交。后台模式由适配器轮询社区插件的主线程队列，插件端口只监听回环。社区安全模式已开启，仍应只向可信执行者授权。Blender 执行沿用 Studio 的网络入口校验。允许本机回环和 studioListeners 中各监听地址对应的可信来源网段，包括物理局域网和 Tailscale。获准设备可在所有已绑定 Blender 的项目中执行脚本，无需额外令牌。请在网络层隔离访客设备。项目绑定、任务状态和工具能力检查仍然生效。
 
-**已定义、已绑定、已接入、当前在线分别判断。** 保存服务定义不会安装执行器。连通性检查成功只说明检查操作可用。派发前应验证服务启用状态、操作兼容性、输入 Schema 和目标会话。停用、解绑或离线时保留人工路径，不应静默切换到其他终端。
+**已定义、已绑定、已接入、当前在线分别判断。** 保存服务定义不会安装执行器。连通性检查成功只说明检查操作可用。派发前应验证服务启用状态、操作兼容性、输入 Schema 和目标会话。停用、解绑或离线时保留人工路径，不应静默切换到其他服务。
 
 ## 4. 一次修改怎样成为交付
 

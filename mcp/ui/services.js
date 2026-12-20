@@ -40,9 +40,9 @@ function renderBoundServiceSlot(container, slotKey, slotTitle, settings = false)
   add(row, 'code', slotKey);
   if (unit) {
     add(row, 'b', unit.name + ' · ' + unit.capability);
-    const termName = registry?.terminals?.[unit.terminal]?.name || unit.terminal;
+    const endpointName = registry?.endpoints?.[unit.endpoint]?.name || unit.endpoint;
     if (unit.provider === 'agent') add(row, 'div', '外部 Agent · 项目绑定', 'muted');
-    else add(row, 'div', '执行终端 · ' + termName + ' / ' + unit.protocol + ' / ' + unit.operation, 'muted');
+    else add(row, 'div', '接入点 · ' + endpointName + ' / ' + unit.operation, 'muted');
     if (choices.includes(key) && unit.provider !== 'agent') {
       const probeOut = add(row, 'p', undefined, 'accent');
       click(row, '检查服务连接', async () => {
@@ -68,8 +68,8 @@ function renderBoundServiceSlot(container, slotKey, slotTitle, settings = false)
   }
   for (const sid of choices) {
     const s = registry.services[sid];
-    const termName = registry.terminals?.[s.terminal]?.name || s.terminal;
-    const opt = add(select, 'option', s.name + ' · ' + (s.provider === 'agent' ? '外部 Agent' : termName));
+    const endpointName = registry.endpoints?.[s.endpoint]?.name || s.endpoint;
+    const opt = add(select, 'option', s.name + ' · ' + (s.provider === 'agent' ? '外部 Agent' : endpointName));
     opt.value = sid;
     opt.disabled = !s.enabled;
   }
@@ -100,7 +100,7 @@ function showServices(page) {
   click(h, '← 返回' + (project ? '工作台' : '项目列表'), load);
   const nav = add(h, 'nav');
   if (project) click(nav, '制作服务', () => managePage('制作服务'), page === '制作服务');
-  for (const name of ['服务', '终端', '凭证']) click(nav, name, () => managePage(name), page === name);
+  for (const name of ['接入点', '服务', '凭证', '账户']) click(nav, name, () => managePage(name), page === name);
   if (page === '制作服务') {
     add(B, 'h1', project + ' · 制作服务');
     add(B, 'p', '绑定只对当前项目生效。所有关卡共用所选服务，离线时不会自动切换。', 'muted');
@@ -110,43 +110,34 @@ function showServices(page) {
       if (!Object.hasOwn(registry.slots, slot)) renderBoundServiceSlot(B, slot, '已移除工具', true);
     return;
   }
-  const settings = page === '终端',
-    cred = page === '凭证';
-  const { terminals, services, credentials } = registry;
-  const items = settings ? terminals : cred ? credentials : services;
-  const kind = settings ? 'terminal' : cred ? 'credential' : 'service';
-  const noun = settings ? '远端终端' : cred ? '凭证引用' : '服务';
+  const { endpoints, services, credentials, account } = registry;
   add(B, 'h1', '全局设置 · ' + page);
-  add(
-    B,
-    'p',
-    cred
-      ? '只保存环境变量名，密钥留在执行终端。凭证仅供同一终端的服务引用。'
-      : settings
-        ? '本机指运行 Studio 的电脑。远端终端用于归属服务，连接需要独立的执行适配器。'
-        : '每个服务归属一个终端，并定义调度能力、接口操作和输入 Schema。',
-    'muted',
-  );
+  if (page === '账户') {
+    add(B, 'h2', account.name + ' · ' + account.id);
+    add(B, 'p', '单管理员模式。所有获准访问 Studio 的客户端共享管理员权限。');
+    return;
+  }
+  const settings = page === '接入点', cred = page === '凭证', service = page === '服务';
+  const items = settings ? endpoints : cred ? credentials : services;
+  const kind = settings ? 'endpoint' : cred ? 'credential' : 'service';
+  const transports = {api:'HTTP API', cli:'CLI', mcp_stdio:'MCP Stdio', mcp_http:'MCP HTTP', agent:'外部 Agent'};
+  const labels = {...transports, mcp:'MCP', env:'环境变量', dpapi:'Windows 加密'};
+  add(B, 'p', cred
+    ? '先登记名称和来源，再用凭证卡片上的专用表单录入 API Key。不要把密钥填进名称或地址。'
+    : settings ? '一个接入点可供多个服务共用。只在接入点配置连接方式和默认凭证。'
+    : '服务按接入点分组。项目通过工具 ID 绑定服务，未接入执行器的定义不能直接调用。', 'muted');
   const bar = add(B, 'nav');
-  if (!settings) {
-    if (!terminals[terminalFilter]) terminalFilter = '';
-    for (const [id, t] of Object.entries({ '': { name: '全部终端' }, ...terminals }))
-      click(
-        bar,
-        t.name,
-        () => {
-          terminalFilter = id;
-          showServices(page);
-        },
-        terminalFilter === id,
-      );
+  if (service) {
+    if (!endpoints[endpointFilter]) endpointFilter = '';
+    for (const [id, t] of Object.entries({ '': { name: '全部接入点' }, ...endpoints }))
+      click(bar, t.name, () => { endpointFilter = id; showServices(page); }, endpointFilter === id);
   }
   const form = add(B, 'section');
   form.hidden = true;
   function editor(id = '', value = {}) {
     form.replaceChildren();
     form.hidden = false;
-    add(form, 'h2', (id ? '编辑' : '新增') + noun);
+    add(form, 'h2', (id ? '编辑' : '新增') + page);
     const fields = {};
     function field(k, title, options) {
       const label = add(form, 'label', title);
@@ -168,44 +159,42 @@ function showServices(page) {
       } else
         input.value =
           value[k] ??
-          (k === 'terminal' ? terminalFilter || 'home' : options ? Object.keys(options)[0] : '');
+          (options ? Object.keys(options)[0] : '');
     }
     field('key', '唯一标识 · 小写英文开头');
-    field('name', settings ? '终端名称或主机名' : '服务名称');
-    if (!settings) {
-      field(
-        'terminal',
-        '运行终端',
-        Object.fromEntries(Object.entries(terminals).map(([k, t]) => [k, t.name])),
-      );
-      if (cred) field('ref', '环境变量名 · 例如 STUDIO_API_KEY，请勿填写密钥值');
-      else {
-        field('credential', '凭证', { '': '无需凭证' });
-        function options() {
-          const list = fields.credential;
-          list.replaceChildren();
-          add(list, 'option', '无需凭证').value = '';
-          for (const [k, c] of Object.entries(credentials))
-            if (c.terminal === fields.terminal.value) add(list, 'option', c.name).value = k;
-          list.value =
-            credentials[value.credential]?.terminal === fields.terminal.value ? value.credential : '';
-        }
-        fields.terminal.onchange = options;
-        options();
-        field('protocol', '接口', { API: 'API', MCP: 'MCP', CLI: 'CLI', AGENT: '外部 Agent' });
-        field('capability', '工具 ID · 与项目制作服务中的 ID 一致');
-        field('operation', '操作名称 · 请勿填入密钥');
-        field('schema', '输入 JSON Schema');
-        if (value.provider === 'agent') fields.protocol.value = 'AGENT';
-        fields.protocol.onchange = () => {
-          const direct = fields.protocol.value === 'AGENT';
-          for (const k of ['operation', 'schema', 'credential']) fields[k].parentElement.hidden = direct;
-          if (direct && !fields.capability.value) fields.capability.value = '*';
-        };
-        fields.protocol.onchange();
-        add(form, 'p', '外部 Agent 可填多个工具 ID，用英文逗号分隔。* 表示所有工具。', 'muted');
-        add(form, 'p', '保存后仅创建服务定义，尚未绑定的操作不会执行。', 'muted');
-      }
+    field('name', page + '名称');
+    const choices = (entries) => Object.fromEntries(Object.entries(entries).map(([k,v]) => [k,v.name]));
+    if (cred) {
+      field('kind', '保存方式', {dpapi:labels.dpapi, env:labels.env});
+      field('ref', '环境变量名（仅填写变量名）');
+      fields.kind.onchange = () => fields.ref.parentElement.hidden = fields.kind.value !== 'env';
+      fields.kind.onchange();
+      if (id) add(form, 'p', '修改保存方式或变量名会清除旧凭证的授权和密文。', 'muted');
+    } else if (settings) {
+      field('kind', '接入方式', transports);
+      field('address', 'Base URL、MCP 地址或本机程序路径（不含密钥）');
+      field('credential', '默认凭证', {'':'无需凭证', ...choices(credentials)});
+      fields.kind.onchange = () => {
+        for (const k of ['address','credential']) fields[k].parentElement.hidden = fields.kind.value === 'agent';
+      };
+      fields.kind.onchange();
+      add(form, 'p', '支持 HTTPS Bearer + JSON POST。新增 CLI、MCP 等定义需另接执行适配器。', 'muted');
+    } else {
+      const available = Object.fromEntries(Object.entries(endpoints).filter(([,ep]) => !ep.adapter));
+      field('endpoint', '接入点', choices(available));
+      if (!id) fields.endpoint.value = available[endpointFilter] ? endpointFilter : Object.keys(available)[0] || '';
+      field('capability', '工具 ID · 与项目制作服务中的 ID 一致');
+      field('operation', '操作名称 · 例如 POST /chat/completions');
+      field('model', '模型 ID（可选）');
+      field('credential', '凭证', {'':'继承接入点', ...choices(credentials)});
+      field('schema', '输入 JSON Schema');
+      fields.endpoint.onchange = () => {
+        const agent = endpoints[fields.endpoint.value]?.kind === 'agent';
+        for (const k of ['operation','schema','credential','model']) fields[k].parentElement.hidden = agent;
+        if (agent && !fields.capability.value) fields.capability.value = '*';
+      };
+      fields.endpoint.onchange();
+      add(form, 'p', '外部 Agent 支持多个工具 ID，用英文逗号分隔。* 表示所有工具。', 'muted');
     }
     click(
       form,
@@ -215,19 +204,15 @@ function showServices(page) {
         const key = data.key;
         delete data.key;
         if (!id && Object.hasOwn(items, key)) throw Error('标识已存在');
-        if (!settings) {
-          if (!cred)
-            try {
-              data.schema = JSON.parse(data.schema);
-            } catch {
-              throw Error('请检查 Schema 的 JSON 格式');
-            }
-          terminalFilter = data.terminal;
+        if (cred && data.kind === 'dpapi') data.ref = '';
+        if (settings && data.kind === 'agent') data.address = data.credential = '';
+        if (service) {
+          if (!data.endpoint) throw Error('请先创建可用的接入点');
+          if (endpoints[data.endpoint].kind === 'agent') delete data.schema;
+          else try { data.schema = JSON.parse(data.schema); }
+          catch { throw Error('请检查 Schema 的 JSON 格式'); }
+          endpointFilter = data.endpoint;
         }
-        if (data.protocol === 'AGENT') Object.assign(data, {
-          protocol: 'MCP', operation: 'agent.provide', credential: '',
-          schema: { type: 'object', properties: {}, additionalProperties: false },
-        });
         await managePage(page, kind, key, data);
       },
       false,
@@ -236,44 +221,46 @@ function showServices(page) {
     click(form, '取消', () => (form.hidden = true));
     form.scrollIntoView({ block: 'nearest' });
   }
-  click(bar, '＋ 新增' + noun, () => editor(), false, 'primary');
+  if (service && !Object.values(endpoints).some(ep => !ep.adapter))
+    click(bar, '先添加接入点', () => showServices('接入点'), false, 'primary');
+  else click(bar, '＋ 新增' + page, () => editor(), false, 'primary');
   let count = 0;
   for (const [id, v] of Object.entries(items)) {
-    if (!settings && terminalFilter && terminalFilter !== v.terminal) continue;
+    if (service && endpointFilter && endpointFilter !== v.endpoint) continue;
     count++;
     const card = add(B, 'section'),
       head = add(card, 'header');
     add(head, 'h2', v.name);
-    add(
-      head,
-      'small',
-      settings ? v.kind : (cred ? '环境变量' : v.protocol) + ' · ' + terminals[v.terminal].name,
-      'accent',
-    );
+    const ep = service ? endpoints[v.endpoint] : null;
+    add(head, 'small', service ? ep.name + ' · ' + labels[ep.kind] : labels[v.kind], 'accent');
     add(card, 'code', id);
     if (settings) {
-      const names = Object.values(services)
-        .filter((s) => s.terminal === id)
-        .map((s) => s.name);
+      add(card, 'p', v.address || (v.adapter ? '内置适配器 · ' + v.adapter : v.kind === 'agent' ? '外部调度' : '尚未配置地址'));
+      if (v.credential) add(card, 'p', '默认凭证 · ' + credentials[v.credential].name);
+      const names = Object.values(services).filter(s => s.endpoint === id).map(s => s.name);
       add(card, 'p', names.join(' · ') || '暂无服务');
       click(card, '查看服务（' + names.length + '）', () => {
-        terminalFilter = id;
+        endpointFilter = id;
         showServices('服务');
       });
     } else if (cred) {
-      add(card, 'p', v.ref);
-      add(
-        card,
-        'p',
-        '关联服务 · ' +
-          (Object.values(services)
-            .filter((s) => s.credential === id)
-            .map((s) => s.name)
-            .join('、') || '无'),
-        'muted',
-      );
+      add(card, 'p', (v.ref ? v.ref + ' · ' : '') + (v.configured ? '已配置' : '待配置') + ' · ' + account.name);
+      if (v.address) add(card, 'p', '授权地址 · ' + v.address);
+      if (v.kind === 'dpapi') credentialEntry(card, id, v, endpoints);
+      const local = add(card, 'details');
+      add(local, 'summary', v.kind === 'dpapi' ? '也可以在本机录入' : '在本机授权环境变量');
+      add(local, 'p', '在本机 PowerShell 中执行以下命令，将示例地址换成实际 Base URL。', 'muted');
+      add(local, 'code', '.venv/Scripts/python.exe mcp/credential.py ' + id + ' https://example.com/v1');
+      const names = Object.values(services).filter(s => s.effectiveCredential === id).map(s => s.name);
+      add(card, 'p', '关联服务 · ' + (names.join('、') || '无'), 'muted');
     } else {
-      if (v.credential) add(card, 'p', '凭证 · ' + credentials[v.credential].name);
+      if (v.effectiveCredential) add(card, 'p', (v.credential ? '指定凭证' : '继承凭证') + ' · ' + credentials[v.effectiveCredential].name);
+      if (!v.bound && ep.kind === 'api' && !ep.adapter) {
+        const c = credentials[v.effectiveCredential];
+        add(card, 'p', !ep.address ? '请先在接入点配置地址' : !c?.configured ? '请先配置并授权凭证'
+          : c.address !== ep.address ? '凭证授权地址与接入点不一致' : '仅支持 POST /路径 格式的操作', 'muted');
+      }
+      if (v.model) add(card, 'p', '模型 · ' + v.model);
       add(card, 'p', v.capability + ' · ' + v.operation);
       add(card, 'b', !v.enabled ? '已停用' : v.provider === 'agent' ? '外部 Agent · 可绑定' : !v.bound ? '未接入执行器' : '已接入执行器');
       if (v.provider !== 'agent') {
@@ -292,15 +279,15 @@ function showServices(page) {
         managePage(page, v.enabled ? 'disable' : 'enable', id),
       );
     }
-    if (settings ? id !== 'home' : !v.bound || v.provider === 'agent') {
+    if (!v.adapter && !ep?.adapter) {
       click(card, '编辑定义', () => editor(id, v));
       const remove = click(card, '移除', () => {
         remove.hidden = true;
         confirm.hidden = false;
       });
-      const confirm = click(card, '确认移除定义', () => managePage(page, 'remove_' + kind, id));
+      const confirm = click(card, cred ? '确认删除凭证和密文' : '确认移除定义', () => managePage(page, 'remove_' + kind, id));
       confirm.hidden = true;
     }
   }
-  if (!count) add(B, 'section', '暂无' + noun + '。');
+  if (!count) add(B, 'section', '暂无' + page + '。');
 }

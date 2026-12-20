@@ -1,7 +1,8 @@
 """Resolve a logical tool against exactly one project manifest and one registry."""
 import threading
 
-from core import service_client
+from core import service_client, service_http
+from core.service_registry import snapshot as registry
 from core.contracts import type_registry
 from core.files import jwrite
 from core.project import root, projects
@@ -10,25 +11,12 @@ from core.tasks.transitions import editable
 from core.workflow.definition import definition, manifest
 
 REGISTRY_LOCK = threading.RLock()
-AGENT_OPERATION = "agent.provide"
 
 
 def slots(nodes):
     types = type_registry(nodes)["editableTypes"]
     return {slot["id"]: {"title": slot["title"]}
             for cfg in types.values() for slot in cfg.get("serviceSlots", [])}
-
-
-def registry(action="list", key="", data=None):
-    raw = service_client.call("studio_services", dict(action=action, key=key, data=data))
-    # The older manager still returns obsolete pipeline-wide slots. Never route by them.
-    result = {k: raw[k] for k in ("services", "terminals", "credentials")}
-    service_client.attach_adapters(result["services"])
-    for key, unit in result["services"].items():
-        if (key != service_client.BLENDER_KEY and unit["protocol"] == "MCP"
-                and unit["operation"] == AGENT_OPERATION):
-            unit["provider"] = "agent"
-    return result
 
 
 def selectable(unit):
@@ -100,14 +88,23 @@ def bind(project, slot, service_key):
             return describe(result, project, p)
 
 
+def execute(result, key, args, probe, project_path=None):
+    unit = result["services"][key]
+    ep = result["endpoints"][unit["endpoint"]]
+    if ep["kind"] == "api" and not ep["adapter"]:
+        return service_http.execute(unit, ep, args, probe)
+    return service_client.execute(key, args, probe, project_path=project_path)
+
+
 def dispatch(project, key, inputs, probe=False):
     if not project:
         if not probe:
             raise ValueError("执行服务必须提供 project，key 使用项目工具 ID")
-        unit = registry()["services"].get(key)
+        result = registry()
+        unit = result["services"].get(key)
         if not unit or not unit["enabled"] or not unit["bound"]:
             raise ValueError("服务不存在、未接入或已停用")
-        return service_client.execute(key, {}, True)
+        return execute(result, key, {}, True)
 
     p = root(project)
     spec, nodes, _ = definition(p)
@@ -116,7 +113,8 @@ def dispatch(project, key, inputs, probe=False):
     service = manifest(p).get("services", {}).get(key)
     if not service:
         raise ValueError(f"项目 {project} 尚未绑定 {key}，请在项目设置中选择服务")
-    unit = require_service(registry(), service, key, project)
+    result = registry()
+    unit = require_service(result, service, key, project)
     if unit.get("provider") == "agent":
         raise ValueError(f"{service} 是项目绑定的外部 Agent，Studio 不直接调用该服务")
     args = {} if probe else dict(inputs)
@@ -129,4 +127,4 @@ def dispatch(project, key, inputs, probe=False):
         task = find_task(p, spec, nodes, task_id) if isinstance(task_id, str) else None
         if not task or not editable(task) or key not in slots([nodes[task["step"] - 1]]):
             raise ValueError("任务不存在、不可编辑或未声明该工具")
-    return service_client.execute(service, args, probe, project_path=p)
+    return execute(result, service, args, probe, project_path=p)

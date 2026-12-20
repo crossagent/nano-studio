@@ -8,6 +8,7 @@ ROOT = Path(__file__).parent
 SHELL = (
     "dom",
     "mcp-client",
+    "credential-entry",
     "services",
     "home",
     "assets",

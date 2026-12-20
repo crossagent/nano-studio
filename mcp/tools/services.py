@@ -2,32 +2,36 @@
 import asyncio
 from typing import Literal
 
-from core import services
-from tools import RO, RW, RW_DESTRUCTIVE, VISIBILITY_BOTH
+from core import credential_entry, services
+from tools import RO, RW, RW_DESTRUCTIVE, VISIBILITY_APP, VISIBILITY_BOTH
 
 
 def register(app):
     @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
     def studio_service_list(project: str = "") -> dict:
-        """查询全局服务、终端和凭证引用。提供 project 时返回项目工具 slots、choices 和 bindings。"""
+        """查询管理员、全局服务、接入点和凭证引用。提供 project 时返回项目工具 slots、choices 和 bindings。"""
         return services.listing(project)
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RW_DESTRUCTIVE, structured_output=False)
     def studio_service_manage(
         action: Literal[
             'service',
-            'terminal',
+            'endpoint',
             'credential',
             'enable',
             'disable',
             'remove_service',
-            'remove_terminal',
+            'remove_endpoint',
             'remove_credential',
         ],
         key: str,
         data: dict | None = None,
     ) -> dict:
-        """新增、更新、启停或移除服务、执行终端与环境变量凭证引用（不传密钥值）。"""
+        """新增、更新、启停或移除服务、接入点与凭证引用。禁止传密钥。
+        data 总是含 name。credential 另含 kind(dpapi/env)、ref(环境变量名)。
+        endpoint 另含 kind(api/cli/mcp_stdio/mcp_http/agent)、address、可选 credential。
+        service 另含 endpoint、capability、operation、schema、可选 model 和 credential（默认继承）。
+        启停使用服务 ID。请在工作台凭证页录入密钥。"""
         return services.manage(action, key, data)
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RW, structured_output=False)
@@ -40,3 +44,13 @@ def register(app):
                                       probe: bool = False) -> dict:
         """按 project 和工具 key 执行静态绑定。外部 Agent 仅参与绑定。仅全局探测可省略 project。"""
         return await asyncio.to_thread(services.dispatch, project, key, inputs, probe)
+
+    @app.tool(meta=VISIBILITY_APP, annotations=RW, structured_output=False)
+    def studio_credential_begin(credential: str, endpoint: str) -> dict:
+        """工作台申请一次性公钥，用于向选定的 HTTPS 接入点授权。"""
+        return credential_entry.begin(credential, endpoint)
+
+    @app.tool(meta=VISIBILITY_APP, annotations=RW_DESTRUCTIVE, structured_output=False)
+    def studio_credential_save(ticket: str, wrapped: str, iv: str, ciphertext: str) -> dict:
+        """仅接受工作台一次性加密表单，不接收明文密钥。"""
+        return credential_entry.save(ticket, wrapped, iv, ciphertext)

@@ -39,6 +39,8 @@ EXPECTED_TOOLS = {
     'studio_artifact_export',
     'studio_artifact_preview',
     'studio_service_list',
+    'studio_credential_begin',
+    'studio_credential_save',
     'studio_service_manage',
     'studio_service_bind',
     'studio_service_dispatch',
@@ -283,6 +285,29 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 await session.initialize()
                 tools = await session.list_tools()
                 self.assertEqual({t.name for t in tools.tools}, EXPECTED_TOOLS)
+                for tool in tools.tools:
+                    if tool.name.startswith("studio_credential_"):
+                        self.assertEqual(tool.meta["ui"]["visibility"], ["app"])
+                async def endpoint(action, **data):
+                    return await self.call("studio_service_manage", action=action, key="test-api", data=data)
+                added = await endpoint("endpoint", name="Cloud", kind="api", address="https://example.org")
+                self.assertEqual(added["endpoints"]["test-api"]["name"], "Cloud")
+                await endpoint("endpoint", name="Edited", kind="api", address="https://example.org/v1")
+                current = await self.call("studio_service_list")
+                self.assertEqual(current["endpoints"]["test-api"]["address"], "https://example.org/v1")
+                if os.name == "nt":
+                    await self.call("studio_service_manage", action="credential", key="main",
+                                    data=dict(name="Primary", kind="dpapi"))
+                    challenge = await self.call("studio_credential_begin", credential="main", endpoint="test-api")
+                    encrypted = json.loads(subprocess.check_output(
+                        ["node", str(BASE / "tests/credential_form.mjs")], input=json.dumps(challenge).encode()))
+                    self.assertEqual(await self.call("studio_credential_save", **encrypted), {"saved": True})
+                    await self.refused("studio_credential_save", **encrypted)
+                    updated = await self.call("studio_service_list")
+                    self.assertTrue(updated["credentials"]["main"]["configured"])
+                    self.assertNotIn("dummy-credential-for-interop", json.dumps(updated))
+                    await self.call("studio_service_manage", action="remove_credential", key="main")
+                self.assertNotIn("test-api", (await endpoint("remove_endpoint"))["endpoints"])
                 resources = await session.list_resources()
                 self.assertEqual([str(r.uri) for r in resources.resources], ['ui://studio/workbench.html'])
 

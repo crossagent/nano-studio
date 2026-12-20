@@ -37,15 +37,18 @@ class ProjectServices(unittest.TestCase):
         self.enterContext(patch.dict(project.ROOTS, {str(p): (p, "video")}, clear=True))
         for name in ("alpha", "beta"):
             project.create_folder(name, str(p), dict(name=name, pipeline="video", preserved=42))
+        config = p / "studio.json"
+        config.write_text('{"serviceManagerPort":14658}')
+        self.enterContext(patch.dict(os.environ, STUDIO_CONFIG=str(config)))
         def unit(capability, operation="render", **kw):
-            return dict(enabled=True, bound=True, protocol="MCP", operation=operation,
+            return dict(name=capability, enabled=True, bound=True, protocol="MCP", operation=operation,
                         capability=capability, schema=dict(type="object", **kw))
         self.units = {
             "one": unit("blender"), "two": unit("blender"), "text": unit("generate_text"),
             "limited": unit("blender", properties={"project": {"const": "beta"}}),
             "agent": unit("generate_text, revise", "agent.provide"),
         }
-        def response(*args):
+        def response(*args, **kwargs):
             return dict(services=copy.deepcopy(self.units), terminals={}, credentials={},
                         bindings={"nano/previs/blender": "two"}, slots={"stale": {}})
         self.enterContext(patch.object(service_client, "call", side_effect=response))
@@ -70,7 +73,7 @@ class ProjectServices(unittest.TestCase):
         with patch.object(service_client, "execute", return_value={"ok": True}) as execute:
             services.dispatch("alpha", "blender", {})
             self.assertEqual(execute.call_args.args[0], "two")
-            self.units["two"]["enabled"] = False
+            services.manage("disable", "two", {})
             for name, key in [("alpha", "blender"), ("beta", "blender"), ("", "one"), ("alpha", "one")]:
                 with self.assertRaises(ValueError):
                     services.dispatch(name, key, {})
@@ -85,7 +88,7 @@ class ProjectServices(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "外部 Agent"):
                 services.dispatch("alpha", "generate_text", {})
             execute.assert_not_called()
-        self.units["agent"]["enabled"] = False
+        services.manage("disable", "agent", {})
         self.assertNotIn("agent", services.listing("alpha")["slots"]["generate_text"]["choices"])
 
     def test_task_must_use_declared_tool(self):
