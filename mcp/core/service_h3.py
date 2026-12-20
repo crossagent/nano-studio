@@ -1,0 +1,129 @@
+"""Local ComfyUI adapter for the verified H3 previs + first frame graph."""
+import re
+import uuid
+
+import httpx
+from jsonschema import Draft202012Validator
+
+from core.files import BASE, jread, jwrite, safe, safe_filename
+
+URL = "http://127.0.0.1:8188"
+GRAPH = BASE / "platform/comfyui/workflows/minimax-h3-previs-firstframe"
+STRING = {"type": "string", "pattern": r"\S"}
+POSITIVE = {"type": "integer", "minimum": 1}
+SCHEMA = {
+    "type": "object", "additionalProperties": False,
+    "properties": {
+        "task_id": STRING, "video": STRING, "first_frame": STRING, "prompt": STRING,
+        "frames": POSITIVE, "width": POSITIVE, "height": POSITIVE, "steps": POSITIVE,
+        "seed": {"type": "integer", "minimum": 0, "maximum": 2**64-1},
+        "run_id": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
+    },
+    "required": ["task_id"],
+    "oneOf": [{"required": ["video", "first_frame", "prompt"], "not": {"required": ["run_id"]}},
+              {"required": ["run_id"], "maxProperties": 2}],
+}
+
+
+def attach(state):
+    unit = state["services"].get("minimax-h3")
+    if not unit or unit["endpoint"] != "import-minimax-h3":
+        return
+    ep = state["endpoints"][unit["endpoint"]]
+    if (unit["capability"] == "generate_video" and unit["operation"] == "POST /prompt"
+            and ep["kind"] == "api" and not ep["adapter"] and not ep["address"]
+            and not unit["effectiveCredential"]):
+        unit.update(bound=True, adapter="comfy-h3", schema=SCHEMA)
+
+
+def source(task, name, extensions):
+    path = safe(task / name)
+    if (not any(path.is_relative_to(task / folder) for folder in ("Inputs", "Work"))
+            or path.suffix.lower() not in extensions or not path.is_file() or not path.stat().st_size):
+        raise ValueError(f"需要当前任务 Inputs 或 Work 中的非空文件 {name}")
+    return path
+
+
+def submit(client, task, args):
+    sources = {
+        "video": source(task, args["video"], {".mp4", ".mov", ".webm"}),
+        "first_frame": source(task, args["first_frame"], {".png", ".jpg", ".jpeg", ".webp"}),
+    }
+    definition = jread(GRAPH.with_suffix(".definition.json"))
+    graph = jread(GRAPH.with_suffix(".api.json"))
+    run = uuid.uuid4().hex
+    values = {**definition["defaults"], **args, "prefix": f"studio/{run}"}
+    if values["frames"] % 17 != 5:
+        raise ValueError("H3 帧数必须满足 17n+5，例如 141 或 158")
+    values["length"] = values["frames"]
+    work = safe(task / "Work" / run)
+    work.mkdir(parents=True)
+    jwrite(work / "inputs.json", args)
+    for key, path in sources.items():
+        name = run + path.suffix.lower()
+        with path.open("rb") as stream:
+            uploaded = client.post("/upload/image", files={"image": (name, stream)}).raise_for_status().json()
+        values[key] = "/".join(filter(None, [uploaded.get("subfolder"), uploaded["name"]]))
+    for key, bindings in definition["bindings"].items():
+        for binding in bindings:
+            graph[binding["node"]]["inputs"][binding["input"]] = values[key]
+    jwrite(work / "workflow.json", graph)
+    response = client.post("/prompt", json={"prompt": graph, "client_id": run})
+    if response.is_error:
+        raise ValueError(f"ComfyUI 拒绝工作流 {response.status_code} {response.text[:1200]}")
+    job = response.json()
+    jwrite(work / "job.json", job)
+    return work
+
+
+def collect(client, work):
+    prompt = jread(work / "job.json")["prompt_id"]
+    if not re.fullmatch("[a-zA-Z0-9_-]+", prompt):
+        raise ValueError("无效的 ComfyUI prompt_id")
+    result = dict(work=work.as_posix(), run_id=work.name, prompt_id=prompt, files=[])
+    target = safe(work / "candidate.mp4")
+    if not target.exists():
+        item = client.get("/history/" + prompt).raise_for_status().json().get(prompt)
+        if not item:
+            return dict(result, status="pending")
+        jwrite(work / "history.json", item)
+        status = item.get("status", {})
+        if status.get("status_str") == "error":
+            raise ValueError(f"H3 执行失败，详见 {work}/history.json")
+        outputs = item.get("outputs", {}).get("14", {})
+        video = next((v for group in outputs.values() if isinstance(group, list)
+                      for v in group if isinstance(v, dict) and v.get("type") == "output"
+                      and v.get("filename", "").lower().endswith(".mp4")), None)
+        if not video:
+            raise ValueError(f"SaveVideo 未返回 MP4，详见 {work}/history.json")
+        params = dict(filename=safe_filename(video["filename"]), type="output",
+                      subfolder=video.get("subfolder", ""))
+        tmp = safe(work / (uuid.uuid4().hex + ".part"))
+        try:
+            with client.stream("GET", "/view", params=params) as response, tmp.open("xb") as out:
+                response.raise_for_status()
+                for chunk in response.iter_bytes():
+                    out.write(chunk)
+            with tmp.open("rb") as stream:
+                if stream.read(8)[4:] != b"ftyp":
+                    raise ValueError("ComfyUI 返回的视频缺少 MP4 文件头")
+            tmp.replace(target)
+        finally:
+            tmp.unlink(missing_ok=True)
+    return dict(result, status="completed", files=[target.as_posix()])
+
+
+def execute(project, args, probe):
+    with httpx.Client(base_url=URL, trust_env=False, timeout=httpx.Timeout(60, connect=5)) as client:
+        if probe:
+            stats = client.get("/system_stats").raise_for_status().json()
+            return dict(connected=True, version=stats["system"].get("comfyui_version"))
+        error = next(Draft202012Validator(SCHEMA).iter_errors(args), None)
+        if error:
+            raise ValueError(f"H3 参数错误 {error.message[:300]}")
+        task = safe(project / "Pipeline" / args["task_id"])
+        if "run_id" in args:
+            return collect(client, safe(task / "Work" / args["run_id"]))
+        work = submit(client, task, args)
+        return dict(status="submitted", run_id=work.name, work=work.as_posix(),
+                    prompt_id=jread(work / "job.json")["prompt_id"], files=[])

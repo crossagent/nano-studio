@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
 
-from core import service_client
+from core import service_client, service_h3
 from core.files import BASE
 
 OWNER = {"id": "owner", "name": "管理员"}
@@ -191,4 +191,5 @@ def snapshot(action="list", key="", data=None):
             unit["bound"] = bool(cred["configured"] and cred["address"] == ep["address"]
                                  and re.fullmatch(r"POST /[a-zA-Z0-9_/-]+", unit["operation"]))
     service_client.attach_adapters(state["services"], state["endpoints"])
+    service_h3.attach(state)
     return dict(state, account=OWNER)

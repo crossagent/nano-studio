@@ -1,7 +1,7 @@
 """Resolve a logical tool against exactly one project manifest and one registry."""
 import threading
 
-from core import service_client, service_http
+from core import service_client, service_http, service_h3
 from core.service_registry import snapshot as registry
 from core.contracts import type_registry
 from core.files import jwrite
@@ -91,6 +91,8 @@ def bind(project, slot, service_key):
 def execute(result, key, args, probe, project_path=None):
     unit = result["services"][key]
     ep = result["endpoints"][unit["endpoint"]]
+    if unit.get("adapter") == "comfy-h3":
+        return service_h3.execute(project_path, args, probe)
     if ep["kind"] == "api" and not ep["adapter"]:
         return service_http.execute(unit, ep, args, probe)
     return service_client.execute(key, args, probe, project_path=project_path)

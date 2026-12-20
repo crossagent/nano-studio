@@ -118,3 +118,26 @@ node --test platform/comfyui/tests/*.test.mjs
 ```
 
 本地文件测试无需 ComfyUI 或 GPU。实际生成需要运行实例、已安装模型以及用户调试好的工作流。
+
+### Studio MCP 调用本机 H3
+
+旧管理器导入的 `minimax-h3`（空地址、无凭证、`POST /prompt`）由 Studio 服务级适配器 `comfy-h3` 直连 `127.0.0.1:8188`。在项目中将 `generate_video` 绑定到该服务。调用 `studio_service_dispatch`，传入以下参数，文件路径从当前可编辑任务目录起算，仅接受 Inputs 或 Work 文件。
+
+```json
+{
+  "project": "starcraft",
+  "key": "generate_video",
+  "inputs": {
+    "task_id": "<任务 ID>",
+    "video": "Inputs/<白模任务 ID>/video_clip/previs.mp4",
+    "first_frame": "Inputs/<关键帧任务 ID>/image_single/key.webp",
+    "prompt": "Follow the camera motion and timing of <Video 1> and preserve the photorealistic appearance of <Picture 1>.",
+    "frames": 158,
+    "seed": 2026111201
+  }
+}
+```
+
+提交返回 `submitted`。后续调用保持 project 和 key，inputs 只传 `{"task_id":"<原任务 ID>","run_id":"<返回的 run_id>"}`。每 15 秒查询一次，直到 `completed`。查询负责下载，重复提交完整参数会重新排队。`pending` 表示尚无历史记录，若 ComfyUI 重启或清空历史，请用 prompt_id 核对队列。Work 下每次独立保存输入参数、工作流、队列回执、历史及 candidate.mp4。后续按正常流程注册候选并审核。
+
+默认使用工作流定义中的宽高、步数、种子和帧数。frames 同时控制白模截取长度和生成长度，需符合 17n+5。适配器不补帧、不裁尾，交付前核对原镜头时长。
