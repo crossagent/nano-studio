@@ -6,7 +6,7 @@
   ],
   "serviceSlots": [
     {
-      "id": "generate",
+      "id": "generate_text",
       "title": "文稿生成"
     },
     {

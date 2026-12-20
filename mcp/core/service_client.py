@@ -1,10 +1,17 @@
 """Use the operator-configured local Studio service manager."""
 from http.client import HTTPConnection
+from importlib.util import module_from_spec, spec_from_file_location
 import json
 import os
 from pathlib import Path
+from threading import Lock
+import uuid
 
-from core.files import BASE, jread
+from core.files import BASE, jread, safe
+
+
+def config_file():
+    return jread(Path(os.getenv('STUDIO_CONFIG', BASE / 'studio.local.json')))
 
 
 def _parse_response(resp):
@@ -27,7 +34,7 @@ def _parse_response(resp):
 
 
 def call(name, args, timeout=None):
-    config = jread(Path(os.getenv('STUDIO_CONFIG', BASE / 'studio.local.json')))
+    config = config_file()
     port = config.get('serviceManagerPort')
     if not port:
         raise ValueError('未配置服务管理器 serviceManagerPort')
@@ -52,3 +59,51 @@ def call(name, args, timeout=None):
         return json.loads(text)
     finally:
         conn.close()
+
+
+BLENDER_KEY = "blender-mcp"
+BLENDER_LOCK = Lock()
+
+
+def attach_adapters(units):
+    # The legacy built-in is only valid for the project in its input schema.
+    if "home-blender" in units:
+        units["home-blender"]["tool"] = "blender"
+    unit = units.get(BLENDER_KEY)
+    if unit and config_file().get("blenderMcp"):
+        unit["bound"] = all(unit.get(k) == v for k, v in {
+            "protocol": "MCP", "operation": "execute_blender_code",
+            "terminal": "home", "capability": "blender",
+        }.items())
+
+
+def execute(key, args, probe, *, trusted, project_path=None):
+    if key != BLENDER_KEY:
+        return call("studio_dispatch", dict(key=key, inputs=args, probe=probe))
+    if not probe and not trusted:
+        raise ValueError("Blender 脚本需要本机调用或配置并提供 Studio 执行凭证")
+    settings = config_file().get("blenderMcp")
+    if not settings:
+        raise ValueError("未配置 Blender MCP 执行器")
+    if not BLENDER_LOCK.acquire(blocking=False):
+        raise ValueError("Blender 正在执行任务，请稍后重试")
+    try:
+        spec = spec_from_file_location("community", BASE / "platform/blender/community.py")
+        adapter = module_from_spec(spec)
+        spec.loader.exec_module(adapter)
+        if probe:
+            return {"connected": True, "version": adapter.run(settings, "import bpy; print(bpy.app.version_string)")}
+        if (set(args) != {"task_id", "code"} or not isinstance(args["code"], str)
+                or not 1 <= len(args["code"].strip()) <= 200000):
+            raise ValueError("需要 task_id 和 code（1–200000 字符的 Blender Python）")
+        work = safe(project_path / "Pipeline" / args["task_id"] / "Work" / uuid.uuid4().hex)
+        work.mkdir(parents=True)
+        code = f"STUDIO_WORK = {work.as_posix()!r}\n" + args["code"]
+        (work / "script.py").write_text(code, encoding="utf8")
+        output = adapter.run(settings, code, work)
+        (work / "result.txt").write_text(output, encoding="utf8")
+        return {"work": work.as_posix(), "output": output[:16000],
+                "files": [safe(f).as_posix() for f in work.iterdir()
+                          if f.is_file() and f.name not in ("script.py", "result.txt")]}
+    finally:
+        BLENDER_LOCK.release()

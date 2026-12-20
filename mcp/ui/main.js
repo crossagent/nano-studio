@@ -52,7 +52,7 @@ function draw() {
   }
   const right = add(h, 'div', undefined, 'row studio-controls');
   click(right, '刷新', load);
-  click(right, '设置', () => { terminalFilter = ''; return managePage('服务'); });
+  click(right, '设置', () => { terminalFilter = ''; return managePage('制作服务'); });
   if (page === 'references') return detail ? renderReferenceView(detail) : renderReferenceCollection();
   if (page === 'artifacts') return detail ? renderArtifactView(detail) : renderArtifactCollection();
   if (detail?.create) return renderTaskCreateForm();

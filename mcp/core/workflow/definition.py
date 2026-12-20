@@ -90,6 +90,13 @@ def manifest(p):
         raise ValueError("project.json 需要 name 和 pipeline")
     if not isinstance(data.get("description", ""), str) or not isinstance(data.get("enabled", []), list):
         raise ValueError("项目简介应为文本，可选节点应为数组")
+    services = data.get("services", {})
+    if not isinstance(services, dict) or not all(
+        re.fullmatch("[a-z][a-z0-9_-]*", key) and isinstance(value, str)
+        and value != "unbound" and re.fullmatch("[a-z][a-z0-9_-]{0,47}", value)
+        for key, value in services.items()
+    ):
+        raise ValueError("project.json 的 services 须为工具 ID 到服务 ID 的映射")
     return data
 
 

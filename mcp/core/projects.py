@@ -65,7 +65,7 @@ def create(name, template, root_key, enabled=(), description=""):
         return create_folder(
             name,
             root_key,
-            dict(name=name, description=description, pipeline=template, enabled=list(enabled)),
+            dict(name=name, description=description, pipeline=template, enabled=list(enabled), services={}),
         )
 
 
@@ -106,6 +106,7 @@ def view(project):
             "project": project,
             "name": info["name"],
             "description": info.get("description", ""),
+            "services": info.get("services", {}),
             "pipeline": name,
             "checkpoints": nodes,
             "types": registry,

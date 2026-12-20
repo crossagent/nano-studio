@@ -9,7 +9,7 @@
   ],
   "serviceSlots": [
     {
-      "id": "generate",
+      "id": "generate_image",
       "title": "图像生成"
     },
     {

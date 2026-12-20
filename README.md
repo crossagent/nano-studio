@@ -6,6 +6,12 @@
 
 `pipelines/` 定义 `video`（影视）和 `metahuman`（角色制作），`contracts/` 定义可编辑源与交付类型，`platform/` 提供共享工具。项目根目录由本机配置；项目 ID 就是该目录下的项目文件夹名，例如 `starcraft`。Studio 管理项目中的 `References/`、`Pipeline/` 和 `Objects/`。旧项目的已采用文件按原清单只读查阅，不把旧目录或名称当成新建任务的规范。详见[目录与归档规则](DIRECTORY.md)。
 
+## 制作服务与导出
+
+**Service 只服务于 Editable Source（可编辑源）。** 只有 `contracts/editable/` 可以声明 `serviceSlots`，项目在 `project.json` 的 `services` 中按工具能力选择服务提供者。需要特殊制作能力时，优先细分可编辑源类型。
+
+Pipeline 通过 `editable` 和 `exports` 指定源类型与交付类型，不直接指定服务。Artifact 文件是从可编辑源 Export 导出的结果，交付契约只约束文件格式、数量和组合，不参与服务绑定。详见[服务绑定规则](docs/studio-design.md#service-只服务于-editable-source)。
+
 ## Studio MCP App
 
 `mcp/server.py` 是仓库内唯一的 MCP 服务与工作台入口，流程定义位于 `pipelines/`，源文件和交付物契约位于 `contracts/`。修改前可按需求查阅 [模块索引](docs/studio-design.md) 和 [Editor 与 View 开发示例](mcp/ui/README.md)。复制 `studio.example.json` 为 `studio.local.json` 并配置本机项目根目录后，注册 MCP：

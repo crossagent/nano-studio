@@ -144,9 +144,21 @@ if (process.argv.includes('--bundle')) {
         artifactTypes: { doc: { label: 'Fixture', shape: 'single', artifactView: 'future_view' } },
       },
     };
+    const bindings = {};
+    const serviceView = {
+      project: 'film', bindings, terminals: {}, credentials: {},
+      slots: { generate_text: { title: '文稿生成', choices: ['writer'] } },
+      services: { writer: { enabled: true, bound: true, name: 'Writer', provider: 'agent', capability: 'generate_text' } },
+    };
     const parent = {
       postMessage(m) {
         if (!m.id) return;
+        if (m.params.name === 'studio_service_bind') {
+          const { project, slot, service_key } = m.params.arguments;
+          assert.equal(project, 'film');
+          assert.equal(slot, 'generate_text');
+          bindings[slot] = service_key;
+        }
         const data =
           m.params.name === 'studio_project_list'
             ? {
@@ -158,7 +170,7 @@ if (process.argv.includes('--bundle')) {
               }
             : m.params.name === 'studio_project_get'
               ? db
-              : {};
+              : ['studio_service_list','studio_service_bind'].includes(m.params.name) ? serviceView : {};
         const result = { structuredContent: data };
         queueMicrotask(() =>
           listeners.forEach((f) => f({ source: parent, data: { jsonrpc: '2.0', id: m.id, result } })),
@@ -202,6 +214,15 @@ if (process.argv.includes('--bundle')) {
     assert.ok(archiveRow);
     assert.equal(all(archiveRow).find(n=>n.tag==='td' && n.dataset.column==='published').children[0].textContent,'—');
     assert.equal(all(archiveRow).filter(n=>n.tag==='time').length,0);
+    await byLabel(body, '设置').onclick();
+    assert.ok(byLabel(body, 'film · 制作服务'));
+    const picker = all(body).find(n => n['aria-label'] === '文稿生成 修改服务');
+    assert.ok(byLabel(picker, 'Writer · 外部 Agent'));
+    picker.value = 'writer';
+    await byLabel(body, '保存绑定').onclick();
+    assert.equal(bindings.generate_text, 'writer');
+    assert.ok(byLabel(body, '外部 Agent · 项目绑定'));
+    assert.ok(!byLabel(body, '检查服务连接'));
   });
 }
 

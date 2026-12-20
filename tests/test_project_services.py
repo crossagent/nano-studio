@@ -1,0 +1,99 @@
+import copy
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp"))
+with tempfile.TemporaryDirectory() as td:
+    config = Path(td) / "config.json"
+    config.write_text(json.dumps({"roots": [{"path": td, "default": "video"}]}))
+    with patch.dict(os.environ, STUDIO_CONFIG=str(config)):
+        from core import project, services, service_client
+        from core.tasks.lifecycle import change
+
+
+class ProjectServices(unittest.TestCase):
+    def test_only_editable_sources_declare_service_slots(self):
+        from core.artifacts.validation import validate
+
+        exports = ["video_clip"]
+        scene = services.slots([dict(editable=["blender_scene"], exports=exports)])
+        timeline = services.slots([dict(editable=["timeline_edit"], exports=exports)])
+        self.assertIn("blender", scene)
+        self.assertNotIn("blender", timeline)
+        self.assertIn("edit_timeline", timeline)
+        with self.assertRaisesRegex(ValueError, "serviceSlots"):
+            validate("video_clip", dict(label="Video", shape="single", extensions=[".mp4"],
+                                        serviceSlots=[{"id": "blender", "title": "Blender"}]))
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        p = Path(tmp.name)
+        self.enterContext(patch.dict(project.ROOTS, {str(p): (p, "video")}, clear=True))
+        for name in ("alpha", "beta"):
+            project.create_folder(name, str(p), dict(name=name, pipeline="video", preserved=42))
+        def unit(capability, operation="render", **kw):
+            return dict(enabled=True, bound=True, protocol="MCP", operation=operation,
+                        capability=capability, schema=dict(type="object", **kw))
+        self.units = {
+            "one": unit("blender"), "two": unit("blender"), "text": unit("generate_text"),
+            "limited": unit("blender", properties={"project": {"const": "beta"}}),
+            "agent": unit("generate_text, revise", "agent.provide"),
+        }
+        def response(*args):
+            return dict(services=copy.deepcopy(self.units), terminals={}, credentials={},
+                        bindings={"nano/previs/blender": "two"}, slots={"stale": {}})
+        self.enterContext(patch.object(service_client, "call", side_effect=response))
+
+    def test_isolation_compatibility_and_unbind(self):
+        result = services.bind("alpha", "blender", "one")
+        self.assertEqual(result["slots"]["blender"]["choices"], ["one", "two"])
+        self.assertNotIn("slots", services.listing())
+        self.assertNotIn("bindings", services.listing())
+        self.assertEqual(services.listing("beta")["bindings"], {})
+        self.assertNotIn("text", result["slots"]["generate_image"]["choices"])
+        for slot, key in [("blender", "limited"), ("blender", "text"), ("video/previs/blender", "one")]:
+            with self.assertRaises(ValueError):
+                services.bind("alpha", slot, key)
+        with self.assertRaises(ValueError):
+            services.manage("remove_service", "one", {})
+        self.assertEqual(services.bind("alpha", "blender", "unbound")["bindings"], {})
+        self.assertEqual(services.manifest(project.root("alpha"))["preserved"], 42)
+
+    def test_no_fallback_or_raw_dispatch(self):
+        services.bind("alpha", "blender", "two")
+        with patch.object(service_client, "execute", return_value={"ok": True}) as execute:
+            services.dispatch("alpha", "blender", {})
+            self.assertEqual(execute.call_args.args[0], "two")
+            self.units["two"]["enabled"] = False
+            for name, key in [("alpha", "blender"), ("beta", "blender"), ("", "one"), ("alpha", "one")]:
+                with self.assertRaises(ValueError):
+                    services.dispatch(name, key, {})
+            execute.assert_called_once()
+
+    def test_agent_is_selectable_without_an_execution_adapter(self):
+        self.units["agent"]["bound"] = False
+        result = services.bind("alpha", "generate_text", "agent")
+        self.assertEqual(result["bindings"], {"generate_text": "agent"})
+        self.assertNotIn("agent", result["slots"]["generate_image"]["choices"])
+        with patch.object(service_client, "execute") as execute:
+            with self.assertRaisesRegex(ValueError, "外部 Agent"):
+                services.dispatch("alpha", "generate_text", {})
+            execute.assert_not_called()
+        self.units["agent"]["enabled"] = False
+        self.assertNotIn("agent", services.listing("alpha")["slots"]["generate_text"]["choices"])
+
+    def test_task_must_use_declared_tool(self):
+        t = change("alpha", 1, "create", issue="Write outline")
+        services.bind("alpha", "blender", "one")
+        with self.assertRaises(ValueError):
+            services.dispatch("alpha", "blender", {"task_id": t["id"]})
+
+    def test_blender_disallows_anonymous_remote_code(self):
+        with self.assertRaisesRegex(ValueError, "凭证"):
+            service_client.execute("blender-mcp", {"code": "print(1)"}, False, trusted=False)

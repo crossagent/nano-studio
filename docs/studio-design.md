@@ -34,19 +34,23 @@ flowchart LR
   TR -->|定义| AT[ArtifactType 交付产物类型]
   P[Project 项目] -->|选择| L[Pipeline 流程]
   L --> C[Checkpoint 关卡 · 零 UI 字段]
-  C -->|引用 ID| ET
-  C -->|引用 ID| AT
+  C -->|editable| ET
+  C -->|exports| AT
   ET -.->|UI 按 ID 选择| EV[可编辑源白名单组件]
   ET -->|声明| SL[serviceSlots 服务槽]
-  SL -->|按绑定选择| S[Service 制作服务]
+  SL -->|project.json 的 services 静态绑定| S[Service 制作服务]
   S -->|运行于| T[Terminal 终端]
   S -->|按需引用| K[Credential 凭证]
   K -->|属于| T
   AT -->|定义形状与校验| SH[single / pair / set]
   AT -.->|UI 按 ID 选择| AV[交付物白名单组件]
   C -->|发起| J[Task 任务]
-  J --> W[工作源与候选产物]
-  W --> R{人工验收}
+  J --> E[Editable Source 可编辑源]
+  ET -->|约束| E
+  S -->|制作或修改| E
+  E -->|Export 导出| W[候选交付文件]
+  AT -->|约束| W
+  W --> R{核验与验收}
   R -->|退回| J
   R -->|通过| A[已通过]
   A -->|单独发布| D[已发布版本]
@@ -68,7 +72,7 @@ flowchart LR
 | 修改审核证据、权限、意见要求 | [review/policy.py](../mcp/core/review/policy.py) | 审核授权、说明、证据与审计记录 |
 | 修改任务状态及允许的操作 | [tasks/transitions.py](../mcp/core/tasks/transitions.py) | 合法流转和可用操作。执行编排在 [lifecycle.py](../mcp/core/tasks/lifecycle.py) |
 | 修改存储实现 | [files.py](../mcp/core/files.py)、[resources.py](../mcp/core/resources.py) | 路径、原子写入、哈希、快照 |
-| 修改服务管理器对接或 MCP 参数 | [service_client.py](../mcp/core/service_client.py)、[tools/](../mcp/tools/) | 传输、工具签名与参数适配 |
+| 修改项目绑定、服务管理器对接或 MCP 参数 | [services.py](../mcp/core/services.py)、[service_client.py](../mcp/core/service_client.py)、[tools/](../mcp/tools/) | 解析项目配置、传输、工具签名与参数适配 |
 
 ### 模块间的约定
 
@@ -107,7 +111,7 @@ flowchart LR
 
 ## 3. 服务、终端、凭证与 Server
 
-设置默认进入 **服务**，另外两个分页是 **终端** 和 **凭证**。这些配置由同一部署下的项目共享。
+项目列表的设置管理全局 **服务、终端、凭证**。项目内的设置默认进入 **制作服务**，其中的选择只写入当前项目。
 
 | 概念 | 含义 | 示例 |
 |---|---|---|
@@ -117,9 +121,40 @@ flowchart LR
 | Server · 服务端进程 | 接收请求、暴露工具、校验参数或转发调用的运行进程 | Studio MCP Server、服务管理器、远端执行进程 |
 | Adapter · 执行适配器 | 把服务的操作和输入转换成执行端允许的调用，返回状态或结果 | 受控 DCC 编辑操作、只读版本检查 |
 
+### Service 只服务于 Editable Source
+
+**只有可编辑源契约可以声明 `serviceSlots`。** Service 用于制作或修改 Editable Source。Export 将可编辑源导出为候选文件。通过验收并发布后，Artifact 供下游引用。
+
+| 层级 | 负责的内容 |
+|---|---|
+| Pipeline | 关卡通过 `editable` 引用可编辑源类型，通过 `exports` 引用交付类型。关卡不指定服务 ID 或执行终端。 |
+| Editable Source | 在 `contracts/editable/` 声明源文件格式和所需工具能力。特殊制作需求通过新增或细分可编辑源类型表达。 |
+| Project | 在 `project.json` 中将工具能力 ID 静态绑定到服务 ID。同一能力在本项目各关卡复用。 |
+| Artifact | 在 `contracts/artifacts/` 声明导出文件的格式、数量和组合规则。禁止声明服务槽或绑定服务。 |
+
+例如，白模预演编辑 `blender_scene`，项目将其中的 `blender` 能力绑定到 `blender-mcp`。剪辑使用 `timeline_edit` 的 `edit_timeline` 能力。两者都能导出 `video_clip`。无需根据 MP4 文件反推服务，也无需为更换服务而拆分交付类型。
+
 ### 绑定的粒度
 
-服务槽由 `editableTypes` 声明，在具体关卡展开为 `<pipeline>/<checkpoint_id>/<slot_id>`。在 **任务 → 打开任务 → Editor View 的可编辑源与工具** 中，可为每个服务槽选择已注册的服务或解绑。同一流程的项目共享该绑定，项目文件和任务记录始终按项目隔离。
+可编辑类型的 `serviceSlots[].id` 在同一项目中共用一个含义。文稿和图像生成分别使用 `generate_text` 与 `generate_image`。项目根目录的 `project.json` 可增加如下字段，省略时所有工具均未绑定。
+
+```json
+{"services": {"blender": "blender-mcp", "generate_text": "muse", "generate_image": "codex"}}
+```
+
+1. 调用 `studio_service_list(project)` 查询项目的 `slots`、各工具可选的 `choices` 和当前 `bindings`。不传项目时只查询全局注册表。旧管理器返回的流程级槽位不参与 Studio 解析。
+2. 调用 `studio_service_bind(project, slot, service_key)` 写入单个工具绑定。传 `unbound` 解绑。修改或移除服务定义前，先在引用它的项目中解绑。
+3. 调用 `studio_service_dispatch(project=..., key="blender", inputs=...)`。只有全局探测允许省略项目并指定服务 ID。每次只读取一个静态目标，不自动选机或回退。
+
+### Agent 服务提供者
+
+Codex、Muse 等 Agent 可在全局设置中注册，能力可填工具 ID 列表或 `*`。项目按相同规则选择提供者。绑定仅记录该工具能力由谁提供。Studio 不会因绑定而启动 Agent 或改变任务状态。
+
+### 本机 Blender MCP
+
+适配器使用 [社区 MCP](https://github.com/ahujasid/mcp-for-blender/tree/4cae3ff6fd797c89a04a954a27f837d7dbcebc78) 2.6.7。将该版本检出到本机，`studio.local.json` 的 `blenderMcp.source` 指向检出目录，`blenderMcp.executable` 指向 Blender 可执行文件。全局注册 `blender-mcp`，终端 `home`，接口 MCP，能力 `blender`，操作 `execute_blender_code`，输入为 `task_id` 和 `code` 两个字符串。探测会实际启动一个临时 Blender 进程检查版本。
+
+每次脚本在独立后台进程中运行，需自行 `import bpy`。将结果保存到注入的 `STUDIO_WORK` 目录，再通过返回的文件路径登记。脚本和结果保留在任务的 `Work/<运行ID>/` 中，不自动提交。后台模式由适配器轮询社区插件的主线程队列，插件端口只监听回环。社区安全模式已开启，仍应只向可信执行者授权。默认限本机执行 Python。远程执行需为 Studio 服务进程设置 `STUDIO_EXECUTION_TOKEN`，客户端通过加密通道携带同值的 Bearer 请求头。凭证不得写入任务、项目文件或脚本。
 
 **已定义、已绑定、已接入、当前在线分别判断。** 保存服务定义不会安装执行器。连通性检查成功只说明检查操作可用。派发前应验证服务启用状态、操作兼容性、输入 Schema 和目标会话。停用、解绑或离线时保留人工路径，不应静默切换到其他终端。
 

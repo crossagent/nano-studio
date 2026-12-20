@@ -22,10 +22,9 @@ function renderEditorShell(container, ctx, metaTags) {
   }
   const slots = typeDef.serviceSlots || [];
   if (slots.length) {
-    add(card, 'h3', '绑定服务槽');
+    add(card, 'h3', '项目制作服务');
     for (const slot of slots) {
-      const slotKey = db.pipeline + '/' + checkpoint.id + '/' + slot.id;
-      renderServiceSlotRow(card, slotKey, slot.title);
+      renderServiceSlotRow(card, slot.id, slot.title);
     }
   }
 }

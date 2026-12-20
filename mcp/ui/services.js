@@ -1,14 +1,17 @@
 let slotRegistryRequest;
 function renderServiceSlotRow(container, slotKey, slotTitle) {
-  if (registry) return renderBoundServiceSlot(container, slotKey, slotTitle);
+  if (registry?.project === project) return renderBoundServiceSlot(container, slotKey, slotTitle);
   const mount = add(container, 'div');
   add(mount, 'p', '正在读取服务槽配置…', 'muted');
-  if (!slotRegistryRequest)
-    slotRegistryRequest = tool('studio_service_list', {}, { timeoutMs: 8000 })
-      .finally(() => { slotRegistryRequest = null; });
-  slotRegistryRequest.then(result => {
-    if (!mount.isConnected) return;
-    if (!registry) registry = result;
+  if (slotRegistryRequest?.project !== project) {
+    const pending = { project, request: tool('studio_service_list', { project }, { timeoutMs: 8000 }) };
+    slotRegistryRequest = pending;
+    pending.request.then(clear, clear);
+    function clear() { if (slotRegistryRequest === pending) slotRegistryRequest = null; }
+  }
+  slotRegistryRequest.request.then(result => {
+    if (!mount.isConnected || result.project !== project) return;
+    registry = result;
     mount.replaceChildren();
     renderBoundServiceSlot(mount, slotKey, slotTitle);
   }).catch(() => {
@@ -18,58 +21,76 @@ function renderServiceSlotRow(container, slotKey, slotTitle) {
     }
   });
 }
-function renderBoundServiceSlot(container, slotKey, slotTitle) {
+function renderBoundServiceSlot(container, slotKey, slotTitle, settings = false) {
   const row = add(container, 'article');
   const key = registry?.bindings?.[slotKey];
   const unit = key ? registry?.services?.[key] : null;
   const head = add(row, 'header');
   add(head, 'strong', slotTitle);
+  const choices = registry.slots?.[slotKey]?.choices || [];
   const state = !unit
-    ? '未绑定 · 人工制作'
+    ? key ? '服务不存在' : '未绑定 · 人工制作'
+    : choices.includes(key) ? '已绑定'
     : !unit.enabled
       ? '已停用'
       : !unit.bound
         ? '未接入执行器'
-        : '已绑定';
-  add(head, 'small', state, unit?.enabled && unit?.bound ? 'accent' : 'muted');
+        : '能力不匹配';
+  add(head, 'small', state, choices.includes(key) ? 'accent' : 'muted');
   add(row, 'code', slotKey);
   if (unit) {
     add(row, 'b', unit.name + ' · ' + unit.capability);
     const termName = registry?.terminals?.[unit.terminal]?.name || unit.terminal;
-    add(row, 'div', '执行终端 · ' + termName + ' / ' + unit.protocol + ' / ' + unit.operation, 'muted');
-    if (unit.bound && unit.enabled) {
+    if (unit.provider === 'agent') add(row, 'div', '外部 Agent · 项目绑定', 'muted');
+    else add(row, 'div', '执行终端 · ' + termName + ' / ' + unit.protocol + ' / ' + unit.operation, 'muted');
+    if (choices.includes(key) && unit.provider !== 'agent') {
       const probeOut = add(row, 'p', undefined, 'accent');
       click(row, '检查服务连接', async () => {
-        const r = await tool('studio_service_dispatch', { key, inputs: {}, probe: true });
+        const r = await tool('studio_service_dispatch', { project, key: slotKey, inputs: {}, probe: true });
         probeOut.textContent =
           r.version || r.tools?.join(' · ') || (r.connected ? '已连接' : '当前离线');
       });
     }
   }
-  if (!registry?.services) return;
+  if (!settings) {
+    click(row, '项目服务设置', () => managePage('制作服务'));
+    return;
+  }
   const actions = add(row, 'div', null, 'row');
   actions.style.marginTop = '10px';
   const select = add(actions, 'select');
   select.setAttribute('aria-label', slotTitle + ' 修改服务');
   add(select, 'option', '不绑定').value = 'unbound';
-  for (const [sid, s] of Object.entries(registry.services)) {
+  if (key && !choices.includes(key)) {
+    const stale = add(select, 'option', key + ' · 不可用');
+    stale.value = key;
+    stale.disabled = true;
+  }
+  for (const sid of choices) {
+    const s = registry.services[sid];
     const termName = registry.terminals?.[s.terminal]?.name || s.terminal;
-    const opt = add(select, 'option', s.name + ' · ' + termName);
+    const opt = add(select, 'option', s.name + ' · ' + (s.provider === 'agent' ? '外部 Agent' : termName));
     opt.value = sid;
     opt.disabled = !s.enabled;
   }
   select.value = key || 'unbound';
   click(actions, '保存绑定', async () => {
-    registry = await tool('studio_service_bind', { slot: slotKey, service_key: select.value });
-    draw();
+    const result = await tool('studio_service_bind', { project, slot: slotKey, service_key: select.value });
+    if (result.project !== project) return;
+    registry = result;
+    showServices('制作服务');
+    S.textContent = slotTitle + ' 已保存';
   });
-  add(actions, 'small', '同一流程的项目共用该绑定');
+  if (!choices.length) add(actions, 'small', '暂无匹配的可用服务');
 }
 async function managePage(page, action = 'list', key = '', data = {}) {
-  registry =
+  const selected = project;
+  const result =
     action === 'list'
-      ? await tool('studio_service_list')
+      ? await tool('studio_service_list', page === '制作服务' ? { project } : {})
       : await tool('studio_service_manage', { action, key, data });
+  if (selected !== project) return;
+  registry = result;
   showServices(page);
 }
 function showServices(page) {
@@ -78,14 +99,24 @@ function showServices(page) {
   const h = add(B, 'header');
   click(h, '← 返回' + (project ? '工作台' : '项目列表'), load);
   const nav = add(h, 'nav');
+  if (project) click(nav, '制作服务', () => managePage('制作服务'), page === '制作服务');
   for (const name of ['服务', '终端', '凭证']) click(nav, name, () => managePage(name), page === name);
+  if (page === '制作服务') {
+    add(B, 'h1', project + ' · 制作服务');
+    add(B, 'p', '绑定只对当前项目生效。所有关卡共用所选服务，离线时不会自动切换。', 'muted');
+    for (const [slot, info] of Object.entries(registry.slots))
+      renderBoundServiceSlot(B, slot, info.title, true);
+    for (const slot of Object.keys(registry.bindings))
+      if (!Object.hasOwn(registry.slots, slot)) renderBoundServiceSlot(B, slot, '已移除工具', true);
+    return;
+  }
   const settings = page === '终端',
     cred = page === '凭证';
   const { terminals, services, credentials } = registry;
   const items = settings ? terminals : cred ? credentials : services;
   const kind = settings ? 'terminal' : cred ? 'credential' : 'service';
   const noun = settings ? '远端终端' : cred ? '凭证引用' : '服务';
-  add(B, 'h1', '设置 · ' + page);
+  add(B, 'h1', '全局设置 · ' + page);
   add(
     B,
     'p',
@@ -161,10 +192,18 @@ function showServices(page) {
         }
         fields.terminal.onchange = options;
         options();
-        field('protocol', '接口', { API: 'API', MCP: 'MCP', CLI: 'CLI' });
-        field('capability', '调度能力');
+        field('protocol', '接口', { API: 'API', MCP: 'MCP', CLI: 'CLI', AGENT: '外部 Agent' });
+        field('capability', '工具 ID · 与项目制作服务中的 ID 一致');
         field('operation', '操作名称 · 请勿填入密钥');
         field('schema', '输入 JSON Schema');
+        if (value.provider === 'agent') fields.protocol.value = 'AGENT';
+        fields.protocol.onchange = () => {
+          const direct = fields.protocol.value === 'AGENT';
+          for (const k of ['operation', 'schema', 'credential']) fields[k].parentElement.hidden = direct;
+          if (direct && !fields.capability.value) fields.capability.value = '*';
+        };
+        fields.protocol.onchange();
+        add(form, 'p', '外部 Agent 可填多个工具 ID，用英文逗号分隔。* 表示所有工具。', 'muted');
         add(form, 'p', '保存后仅创建服务定义，尚未绑定的操作不会执行。', 'muted');
       }
     }
@@ -185,6 +224,10 @@ function showServices(page) {
             }
           terminalFilter = data.terminal;
         }
+        if (data.protocol === 'AGENT') Object.assign(data, {
+          protocol: 'MCP', operation: 'agent.provide', credential: '',
+          schema: { type: 'object', properties: {}, additionalProperties: false },
+        });
         await managePage(page, kind, key, data);
       },
       false,
@@ -231,23 +274,15 @@ function showServices(page) {
       );
     } else {
       if (v.credential) add(card, 'p', '凭证 · ' + credentials[v.credential].name);
-      for (const [slot, k] of Object.entries(registry.bindings || {})) {
-        const info = registry.slots?.[slot];
-        if (k === id)
-          add(
-            card,
-            'p',
-            info ? slot.split('/')[0] + ' · ' + info.checkpoint + ' → ' + info.title : slot,
-            'accent',
-          );
-      }
       add(card, 'p', v.capability + ' · ' + v.operation);
-      add(card, 'b', !v.enabled ? '已停用' : !v.bound ? '未接入执行器' : '已接入执行器');
-      const d = add(card, 'details');
-      add(d, 'summary', '输入 Schema');
-      add(d, 'pre', JSON.stringify(v.schema, null, 2)).style.whiteSpace = 'pre-wrap';
+      add(card, 'b', !v.enabled ? '已停用' : v.provider === 'agent' ? '外部 Agent · 可绑定' : !v.bound ? '未接入执行器' : '已接入执行器');
+      if (v.provider !== 'agent') {
+        const d = add(card, 'details');
+        add(d, 'summary', '输入 Schema');
+        add(d, 'pre', JSON.stringify(v.schema, null, 2)).style.whiteSpace = 'pre-wrap';
+      }
       const result = add(card, 'p', undefined, 'accent');
-      if (v.bound)
+      if (v.bound && v.provider !== 'agent')
         click(card, '检查连接 / 探测', async () => {
           const r = await tool('studio_service_dispatch', { key: id, inputs: {}, probe: true });
           result.textContent =
@@ -257,7 +292,7 @@ function showServices(page) {
         managePage(page, v.enabled ? 'disable' : 'enable', id),
       );
     }
-    if (settings ? id !== 'home' : !v.bound) {
+    if (settings ? id !== 'home' : !v.bound || v.provider === 'agent') {
       click(card, '编辑定义', () => editor(id, v));
       const remove = click(card, '移除', () => {
         remove.hidden = true;
