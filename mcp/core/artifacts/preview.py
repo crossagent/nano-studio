@@ -23,7 +23,7 @@ def preview(project, task_id, key):
     matching = list(
         (
             (t, a)
-            for t in tasks(p, *definition(p)[:2])
+            for t in tasks(p, *definition(p))
             if t["id"] == task_id
             for a in t["files"]
             if a["key"] == key

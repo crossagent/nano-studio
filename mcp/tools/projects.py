@@ -7,7 +7,7 @@ from core import asset_files, card_previews, projects, references
 from core.contracts import type_registry
 from core.project import root
 from core.workflow.definition import specification, template_source, update_template
-from core.workflow.model import CheckpointPipeline, GraphPipeline, Pipeline
+from Schema.pipeline import Pipeline
 from ui.bindings import present
 
 from tools import RO, RW, RW_DESTRUCTIVE, VISIBILITY_APP, VISIBILITY_BOTH, VISIBILITY_MODEL, VISIBILITY_OPEN
@@ -23,9 +23,9 @@ def register(app):
         return {**spec, "types": type_registry(spec["targets"])}
 
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW_DESTRUCTIVE, structured_output=False)
-    def studio_pipeline_update(pipeline: str, template: Pipeline | CheckpointPipeline | GraphPipeline) -> dict:
+    def studio_pipeline_update(pipeline: str, template: Pipeline) -> dict:
         """整体替换全局模板，只影响今后新建的工程。先用 studio_pipeline_get(source=true)
-        读取原文并修改。校验当前协议和契约引用，不检查历史兼容性，不迁移工程。
+        读取原文并修改。只接受当前 Pipeline Schema，校验契约引用，不检查历史兼容性，不迁移工程。
         """
         return update_template(pipeline, template.model_dump(exclude_unset=True))
 
@@ -36,7 +36,7 @@ def register(app):
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
     def studio_project_list() -> dict:
-        """列出所有已发现项目、可用流程模板（pipelines）、可选节点及白名单根目录。"""
+        """列出可用项目、流程模板、可选节点和根目录。errors 返回不符合当前协议的模板或工程及字段错误。"""
         return present(projects.catalog(""))
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)

@@ -4,27 +4,13 @@ import hashlib
 import shutil
 from pathlib import Path
 
-from legacy_assets import adopted_bytes
-
 from core.files import safe
 from core.resources import verify
-from core.workflow.dependencies import adopted_ref
 
 
-def input_files(p, taskdir, rows, refs, adopted_sources, *, copy=False):
+def input_files(p, taskdir, rows, refs, *, copy=False):
     by_id = {t["id"]: t for t in rows if t["state"] == "已发布"}
-    mounted = {adopted_ref(a): a for a in adopted_sources}
     for tid in dict.fromkeys(refs.values()):
-        if tid in mounted:
-            asset = mounted[tid]
-            dest = safe(taskdir / "Inputs" / asset["id"] / Path(asset["path"]).name)
-            data = adopted_bytes(p, asset)
-            if not dest.is_file() and copy:
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                with dest.open("xb") as out:
-                    out.write(data)
-            verify_extracted(dest, asset["sha256"])
-            continue
         upstream = by_id.get(tid)
         if not upstream:
             raise ValueError("请先发布对应范围的上游产物")
@@ -55,7 +41,7 @@ def verify_extracted(dest, digest):
             raise ValueError("输入副本已修改，请恢复或将改动移到 Source")
 
 
-def checked_inputs(p, taskdir, rows, refs, task, adopted_sources):
+def checked_inputs(p, taskdir, rows, refs, task):
     from core.references import extract
     extract(p,taskdir,task.get("reference_inputs", []))
     if not all(refs.values()) or task["inputs"] != refs:
@@ -63,4 +49,4 @@ def checked_inputs(p, taskdir, rows, refs, task, adopted_sources):
     if refs:
         if refs != task.get("prepared_inputs"):
             raise ValueError("请先实际提取输入，再提交验收")
-        input_files(p, taskdir, rows, refs, adopted_sources)
+        input_files(p, taskdir, rows, refs)

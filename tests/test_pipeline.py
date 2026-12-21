@@ -99,14 +99,10 @@ class PipelineTest(unittest.TestCase):
     def create_project(self, name, template, root_key=None, **kwargs):
         return p.create(name, template, self.base.as_posix() if root_key is None else root_key, **kwargs)
 
-    def use_v4(self):
-        fixture = Path(__file__).parent / "fixtures" / "metahuman-v4.json"
-        update_project(self.base / "甲", pipeline=json.loads(fixture.read_text(encoding="utf8")))
-
-    def candidate(self, step=1):
-        task = p.change("甲", step, "create", "核对轮廓")
+    def candidate(self, step=1, *, inputs=None):
+        task = p.change("甲", step, "create", "核对轮廓", input_task_ids=inputs)
         d = p.root("甲") / "Tasks" / task["id"]
-        _, nodes, _ = p.definition(p.root("甲"))
+        _, nodes = p.definition(p.root("甲"))
         _stage_valid_outputs(d, nodes[step - 1], p.type_registry(), payload="mesh")
         (d / "Evidence" / "proof.png").write_bytes(PNG_BYTES)
         return task["id"], d
@@ -288,7 +284,7 @@ class PipelineTest(unittest.TestCase):
         evidence = next(f["path"] for f in candidate["files"] if f["path"].startswith("Evidence/"))
         return p.change(project, step, "validate_" + outcome, task_id=task_id,
                         note="fixture", submission_id=candidate["id"],
-                        validation_results={c["id"]:dict(outcome=outcome, reason="fixture", evidence=[evidence])
+                        validation_results={c["id"]:dict(outcome=outcome, reason="fixture " + c["text"], evidence=[evidence])
                                             for c in candidate["criteria"]})
 
     def _transition(self, project, step, action, *, task_id, **kwargs):
@@ -299,7 +295,6 @@ class PipelineTest(unittest.TestCase):
         return p.change(project, step, action, task_id=task_id, **kwargs)
 
     def test_legacy_and_template_drift(self):
-        self.use_v4()
         i, folder = self.candidate()
         submitted = p.change("甲", 1, "submit", task_id=i)
         old_criteria = submitted["submission"]["criteria"]
@@ -350,14 +345,13 @@ class PipelineTest(unittest.TestCase):
             self.assertFalse((p.root("甲") / ".studio-task-write.lock").exists())
 
     def test_glb_preview_requires_published_output_snapshot(self):
-        self.use_v4()
         from core.artifacts.preview import preview
 
         upstream, _ = self.candidate(1)
         for action in ("submit", "approve", "publish"):
             self._transition("甲", 1, action, task_id=upstream)
 
-        task, folder = self.candidate(2)
+        task, folder = self.candidate(2, inputs=[upstream])
         p.change("甲", 2, "prepare", task_id=task)
         # Core transport validates only the GLB envelope, not WebGL content.
         original = struct.pack("<4sII", b"glTF", 2, 28) + b"0123456789abcdef"
@@ -379,7 +373,6 @@ class PipelineTest(unittest.TestCase):
             preview("乙", task, key)
 
     def test_card_thumbnail_authorization_and_small_actual_geometry(self):
-        self.use_v4()
         from core.card_previews import preview
         # Small real non-indexed triangle. No installed media tool is needed.
         mesh = struct.pack("<9f", -.7, -.6, 0, .8, -.6, 0, 0, .85, .2)
@@ -398,7 +391,7 @@ class PipelineTest(unittest.TestCase):
         upstream, _ = self.candidate()
         for action in ("submit", "approve", "publish"):
             self._transition("甲", 1, action, task_id=upstream)
-        task, folder = self.candidate(2)
+        task, folder = self.candidate(2, inputs=[upstream])
         p.change("甲", 2, "prepare", task_id=task)
         item = folder / "Output" / "mesh_bundle" / "geometry.glb"
         item.write_bytes(glb)
@@ -462,8 +455,6 @@ class PipelineTest(unittest.TestCase):
     def test_focused_task_query_and_readonly_historical_style(self):
         from core.tasks import query
         self.create_project("audit", "video")
-        update_project(self.base / "audit", pipeline=json.loads(
-            (Path(__file__).parent / "fixtures/video-v3.json").read_text(encoding="utf8")))
         t = p.change("audit", 6, "create", "old style")
         f = p.root("audit") / "project.json"
         # Deliberately model an older published record without a submission ID.
@@ -474,7 +465,7 @@ class PipelineTest(unittest.TestCase):
             summary = query.get("audit", t["id"])
             self.assertIsNone(summary["submission"])
             self.assertEqual((summary["inputs"], summary["stateActions"]), ({}, []))
-            self.assertEqual(summary["requires"], ["script"])
+            self.assertEqual(summary["requires"], [])
             self.assertNotIn("files", summary)
             self.assertEqual((f.read_bytes(), f.stat().st_mtime_ns), before)
         root_task = p.change("audit", 1, "create", "root")
@@ -482,7 +473,6 @@ class PipelineTest(unittest.TestCase):
             p.change("audit", 1, "prepare", task_id=root_task["id"])
 
     def test_release(self):
-        self.use_v4()
         i, d = self.candidate()
 
         def act(action):
@@ -496,33 +486,32 @@ class PipelineTest(unittest.TestCase):
         self.assertIn("image/png", p.preview("甲", i, key)["image"])
         self.assertRaises(ValueError, p.preview, "乙", i, key)
         act("approve")
-        self.assertIsNone(p.view("甲")["inputs"][1]["views"])
+        self.assertEqual(p.view("甲")["targets"][1]["requires"], [])
         (d / "Output" / "turnaround_pair" / "item_1.png").write_bytes(b"\x89PNG\r\n\x1a\nnew")
         old = act("publish")
         obj = next(a["key"] for a in old["files"] if a["kind"] == "turnaround_pair")
         self.assertEqual((p.root("甲") / "Objects" / obj).read_bytes(), PNG_BYTES)
-        child, folder = self.candidate(2)
+        child, folder = self.candidate(2, inputs=[i])
         p.change("甲", 2, "prepare", task_id=child)
         self.assertEqual(
             (folder / "Inputs" / i / "turnaround_pair" / "item_1.png").read_bytes(), PNG_BYTES
         )
-        self.assertEqual(p.change("甲", 2, "submit", task_id=child)["inputs"]["views"], i)
+        self.assertEqual(p.change("甲", 2, "submit", task_id=child)["inputs"]["input:0"], i)
         self._transition("甲", 2, "approve", task_id=child)
         i, _ = self.candidate()
         act("submit")
         act("approve")
         self.assertEqual(act("publish")["version"], 2)
-        self.assertEqual(p.view("甲")["inputs"][1]["views"], i)
+        self.assertNotIn(i, stored_task(folder)["prepared_inputs"].values())
         p.change("甲", 2, "publish", task_id=child)
         # mh1 pair PNGs + evidence share identical PNG_BYTES hash (1 object) + mh2 mesh_bundle obj (1 object) = 2 objects
         self.assertEqual(len(list((p.root("甲") / "Objects").iterdir())), 2)
 
     def test_cannot_submit_without_intact_extracted_inputs(self):
-        self.use_v4()
         upstream, _ = self.candidate()
         for action in ("submit", "approve", "publish"):
             self._transition("甲", 1, action, task_id=upstream)
-        child, folder = self.candidate(2)
+        child, folder = self.candidate(2, inputs=[upstream])
         with self.assertRaisesRegex(ValueError, "已提取输入"):
             p.change("甲", 2, "submit", task_id=child)
         p.change("甲", 2, "prepare", task_id=child)
@@ -623,105 +612,12 @@ class PipelineTest(unittest.TestCase):
         result = checks.run("film", task["id"], {"video": name})["results"]["previs_motion_decode"]
         self.assertEqual(result["status"], "error")
 
-    def test_v3_shot_identity_and_ordered_assembly(self):
-        self.create_project("film", "video")
-        update_project(self.base / "film", pipeline=json.loads(
-            (Path(__file__).parent / "fixtures/video-v3.json").read_text(encoding="utf8")))
-        scope = dict(act="act01", scene="scene01", shot_table="script", shot_table_version="v001")
-        s030, s040 = (dict(scope, shot=x) for x in ("030", "040"))
-        _, nodes, _ = p.definition(p.root("film"))
-        registry = p.type_registry()
-
-        def draft(step, **kw):
-            t = p.change("film", step, "create", " fixture ", **kw)
-            d = p.root("film") / "Tasks" / t["id"]
-            _stage_valid_outputs(d, nodes[step - 1], registry, payload=t["id"])
-            (d / "Evidence" / "e.txt").write_text("fixture-evidence")
-            return t
-
-        def action(t, name, **kw):
-            return self._transition("film", t["step"], name, task_id=t["id"], **kw)
-
-        def release(step, **kw):
-            t = draft(step, **kw)
-            if t["inputs"]:
-                action(t, "prepare")
-            for a in ("submit", "approve", "publish"):
-                t = action(t, a)
-            return t
-
-        release(1)
-        release(2, scope=scope)
-        with self.assertRaisesRegex(ValueError, "明确提供范围"):
-            draft(7)
-        board030 = release(7, scope=s030)
-        board040 = release(7, scope=s040)
-        self.assertEqual(draft(8, scope=s030)["inputs"]["board"], board030["id"])
-        self.assertEqual(draft(8, scope=s040)["inputs"]["board"], board040["id"])
-        self.assertIsNone(draft(8, scope=dict(s030, shot_table_version="v002"))["inputs"]["board"])
-        release(8, scope=s030)
-        with self.assertRaisesRegex(ValueError, "对应范围"):
-            action(draft(10, scope=s040), "prepare")
-        release(8, scope=s040)
-        missing_style = draft(9, scope=s030)
-        self.assertEqual(missing_style["inputs"], {"board": board030["id"], "style": None})
-        with self.assertRaisesRegex(ValueError, "请先发布对应范围的上游产物"):
-            action(missing_style, "prepare")
-        style = draft(6)
-        with self.assertRaisesRegex(ValueError, "请先发布对应范围的上游产物"):
-            action(style, "prepare")
-        script = release(3)
-        with self.assertRaisesRegex(ValueError, "已提取输入"):
-            action(style, "submit")
-        action(style, "prepare")
-        pinned_script = script
-        script = release(3)
-        self.assertEqual(action(style, "prepare")["prepared_inputs"], {"script": pinned_script["id"]})
-        old = action(style, "submit")["submission"]
-        script = release(3)
-        action(style, "approve")
-        release(3)
-        style = action(style, "publish")
-        self.assertEqual(style["prepared_inputs"], {"script": pinned_script["id"]})
-        self.assertEqual(style["submission"]["id"], old["id"])
-        self.assertNotEqual(draft(6)["inputs"], style["prepared_inputs"])
-        k030 = release(9, scope=s030)
-        self.assertEqual(k030["prepared_inputs"], {"board": board030["id"], "style": style["id"]})
-        k040 = release(9, scope=s040)
-        self.assertNotEqual(k030["id"], k040["id"])
-        missing = draft(10, scope=dict(s030, shot="060"))
-        self.assertEqual(missing["inputs"], {"previs": None, "key": None})
-        shot030 = release(10, scope=s030)
-        draft040 = draft(10, scope=s040)
-        action(draft040, "prepare")
-        action(draft040, "submit")
-        release(9, scope=s040)
-        action(draft040, "approve")
-        action(draft040, "publish")
-        shot040 = release(10, scope=s040)
-        with self.assertRaisesRegex(ValueError, "显式选择"):
-            draft(14)
-        edit = draft(14, shot_inputs=[shot040["id"], shot030["id"]])
-        self.assertEqual(list(edit["inputs"].values()), [shot040["id"], shot030["id"]])
-        action(edit, "prepare")
-        with self.assertRaisesRegex(ValueError, "已锁定输入"):
-            action(edit, "prepare", shot_inputs=[shot030["id"], shot040["id"]])
-        # Losing an indirect dependency is different from publishing a newer version.
-        style_file = p.root("film") / "project.json"
-        original = style_file.read_bytes()
-        try:
-            replace_task(style_file.parent / "Tasks" / style["id"], {**style, "prepared_inputs": {}})
-            blocked = next(t for t in p.view("film")["tasks"] if t["id"] == edit["id"])
-            self.assertIn("input_blocker", blocked)
-            for operation in ("prepare", "submit"):
-                with self.assertRaisesRegex(ValueError, "已提取输入"):
-                    action(edit, operation)
-        finally:
-            style_file.write_bytes(original)
-        action(edit, "submit")
-        action(edit, "approve")
-        release(10, scope=s030)
-        self.assertEqual(action(edit, "publish")["state"], "已发布")
+    def test_old_input_selection_is_rejected_even_with_a_current_version(self):
+        tid, folder = self.candidate()
+        record = stored_task(folder)
+        replace_task(folder, {**record, "shot_inputs": []})
+        with self.assertRaisesRegex(ValueError, "shot_inputs"):
+            p.change("甲", None, "submit", task_id=tid)
 
     def test_legacy_adopted_text_is_read_only_and_not_guessed(self):
         self.create_project("starcraft", "video")
@@ -795,11 +691,10 @@ class PipelineTest(unittest.TestCase):
         self.assertRaises(ValueError, p.view, "甲")
 
     def test_reordered_assets_keep_identity_and_frozen_upstream(self):
-        self.use_v4()
         parent, _ = self.candidate()
         for action in ("submit", "approve", "publish"):
             self._transition("甲", 1, action, task_id=parent)
-        child, folder = self.candidate(2)
+        child, folder = self.candidate(2, inputs=[parent])
         p.change("甲", 2, "prepare", task_id=child)
         self.assertNotIn("step",stored_task(folder))
         raw = workflow.manifest(self.base / "甲")["pipeline"]
@@ -809,7 +704,7 @@ class PipelineTest(unittest.TestCase):
         view = p.view("甲")
         task = next(t for t in view["tasks"] if t["id"] == child)
         self.assertNotEqual(task["step"],2)
-        self.assertEqual(task["prepared_inputs"],{"views":parent})
+        self.assertEqual(task["prepared_inputs"],{"input:0":parent})
         self.assertEqual(task["assetId"],"aligned_model")
         self.assertEqual(view["assets"][1]["instances"]["aligned_model"]["tasks"],[child])
         p.change("甲",task["step"],"submit",task_id=child)
@@ -944,7 +839,6 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(instance["goalStatuses"]["likeness"]["status"], "passed")
 
     def test_component_goals_and_evidence_only_task(self):
-        self.use_v4()
         from core.editors.assets import invalidate
 
         def assess(goal_ids,outcome):
@@ -967,9 +861,9 @@ class PipelineTest(unittest.TestCase):
         assess(["expression","outfit_fit"],"fail")
         self.assertEqual(states()["expression"]["status"],"failed")
         assess(["expression","rig"],"pass")
-        self.assertEqual(states()["rig"]["blockedByGoalIds"],["identity"])
-        self.assertEqual(states()["rig"]["status"],"unknown")
-        self.assertNotEqual(states()["expression"]["status"],"passed")
+        self.assertEqual(states()["rig"]["blockedByGoalIds"], [])
+        self.assertEqual(states()["rig"]["status"], "passed")
+        self.assertEqual(states()["expression"]["status"], "passed")
         invalidate("甲","character",["expression_1"],"眼睑修改")
         self.assertEqual(states()["expression"]["status"],"stale")
         self.assertEqual(states()["outfit_fit"]["status"],"failed")
@@ -979,29 +873,14 @@ class PipelineTest(unittest.TestCase):
             p.change("甲","character_bundle","create","subset",target_goal_ids=["appearance"])
 
     def test_delivery_closure_and_stale_approval(self):
-        self.use_v4()
         from core.editors.assets import invalidate
         data=p.view("甲")
         bundle=data["targets"][2]
         self.assertEqual(bundle["id"],"character_bundle")
         self.assertEqual([c["id"] for c in bundle["checks"]],["appearance_1","appearance_2","appearance_3","appearance_4","appearance_5"])
-        self.assertEqual(
-            set(bundle["prerequisiteGoalIds"]),
-            {
-                "facial_trace",
-                "identity",
-                "dna_anchor",
-                "face_texture_bake",
-                "body_fit",
-                "skin",
-                "rig",
-                "groom_fit",
-                "outfit_fit",
-            },
-        )
-        self.assertEqual(bundle["requires"],["model","views"])
-        goal_ids=data["targets"][3]["includedGoalIds"]
-        self.assertTrue({"body_fit","identity","skin","rig","appearance","outfit_fit","expression"}<=set(goal_ids))
+        self.assertNotIn("prerequisiteGoalIds", bundle)
+        self.assertEqual(bundle["requires"], [])
+        self.assertTrue({"body_fit", "identity", "appearance", "outfit_fit"} <= set(bundle["includedGoalIds"]))
         parent,_=self.candidate()
         for action in ("submit","approve"):
             self._transition("甲",1,action,task_id=parent)
@@ -1017,34 +896,33 @@ class PipelineTest(unittest.TestCase):
     def test_native_body_after_dna(self):
         character = workflow.specification("metahuman")["assets"][2]
         goals = {g["goalId"]: g for c in character["components"] for g in c["goals"]}
-        self.assertEqual(goals["body_fit"]["inputIds"], [])
+        self.assertNotIn("inputIds", goals["body_fit"])
         self.assertEqual(goals["body_fit"]["prerequisiteCheckpointIds"], ["dna_anchor"])
         self.assertIn("body_fit", goals["outfit_fit"]["prerequisiteCheckpointIds"])
 
-    def test_delivery_reuses_independent_verification_and_allows_extra_goals(self):
-        self.use_v4()
+    def test_delivery_allows_extra_checkpoints_without_inheriting_verdicts(self):
         # Publish upstream views and model so character_bundle can pull inputs.
         views_id, _ = self.candidate(1)
         for action in ("submit", "approve", "publish"):
             self._transition("甲", 1, action, task_id=views_id)
-        model_id, _ = self.candidate(2)
+        model_id, _ = self.candidate(2, inputs=[views_id])
         p.change("甲", None, "prepare", task_id=model_id)
         for action in ("submit", "approve", "publish"):
             self._transition("甲", 2, action, task_id=model_id)
 
         # Complete an independent root goal check for facial_trace (which needs model).
-        trace_task = p.change("甲", "asset:character", "create", "单测特征标定", target_goal_ids=["facial_trace"])
+        trace_task = p.change("甲", "asset:character", "create", "单测特征标定", target_goal_ids=["facial_trace"], input_task_ids=[model_id])
         p.change("甲", None, "prepare", task_id=trace_task["id"])
         (p.root("甲") / "Tasks" / trace_task["id"] / "Evidence" / "trace.txt").write_text("ok")
         trace_sub = p.change("甲", None, "submit", task_id=trace_task["id"])
         self._validation("甲", trace_task["step"], trace_task["id"], "pass")
 
         # Create character_bundle delivery with extra_goal_ids=["outfit_fit"].
-        bundle = p.change("甲", "character_bundle", "create", "交付角色包", extra_goal_ids=["outfit_fit"])
+        bundle = p.change("甲", "character_bundle", "create", "交付角色包", extra_goal_ids=["outfit_fit"], input_task_ids=[model_id, views_id])
         self.assertEqual(bundle["targetGoalIds"], ["appearance", "outfit_fit"])
         p.change("甲", None, "prepare", task_id=bundle["id"])
         bundle_dir = p.root("甲") / "Tasks" / bundle["id"]
-        _, nodes, _ = p.definition(p.root("甲"))
+        _, nodes = p.definition(p.root("甲"))
         _stage_valid_outputs(bundle_dir, nodes[bundle["step"] - 1], p.type_registry(), payload="ue")
         (bundle_dir / "Evidence" / "check.txt").write_text("ok")
         submitted = p.change("甲", None, "submit", task_id=bundle["id"])
@@ -1052,17 +930,8 @@ class PipelineTest(unittest.TestCase):
         self.assertIn("appearance_1", criteria_ids)
         self.assertIn("outfit_fit_1", criteria_ids)
         self.assertNotIn("facial_trace_1", criteria_ids)
-        prereqs = submitted["submission"]["prerequisiteGoals"]
-        self.assertNotIn("outfit_fit", prereqs)
-        self.assertEqual(prereqs["facial_trace"]["status"], "passed")
-        self.assertEqual(prereqs["facial_trace"]["checks"]["facial_trace_1"]["taskId"], trace_task["id"])
-        self.assertEqual(prereqs["facial_trace"]["checks"]["facial_trace_1"]["submissionId"], trace_sub["submission"]["id"])
-        self.assertEqual(prereqs["identity"]["status"], "unknown")
-        # Flexible Rule 2: missing prerequisites surface as risks but do not hard-block delivery.
-        view = p.view("甲")
-        row = next(r for r in view["tasks"] if r["id"] == bundle["id"])
-        self.assertEqual(row["prerequisiteRisks"]["identity"], "unknown")
-        self.assertNotIn("facial_trace", row["prerequisiteRisks"])
+        self.assertNotIn("prerequisiteGoals", submitted["submission"])
+        self.assertNotEqual(submitted["submission"]["id"], trace_sub["submission"]["id"])
         for action in ("approve", "publish"):
             self._transition("甲", bundle["step"], action, task_id=bundle["id"])
         with self.assertRaisesRegex(ValueError, "前置目标"):
@@ -1124,21 +993,55 @@ class PipelineTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "未定义"):
                 workflow.compile_definition("metahuman", raw)
 
-    def test_v3_instance_ignores_v5_template(self):
-        old = json.loads((Path(__file__).parent / "fixtures/video-v3.json").read_text(encoding="utf8"))
-        old["pipelineId"] = "metahuman"
-        folder = self.base / "甲"
-        update_project(folder, pipeline=old)
-        before = (folder / "project.json").read_bytes()
-        with tempfile.TemporaryDirectory() as td:
-            raw = workflow.template_source("metahuman")
-            with patch.object(workflow, "DEFINITIONS", Path(td)):
-                p.jwrite(Path(td) / "metahuman.json", raw)
-                raw["skills"][0]["instructions"] = "仅限新工程"
-                workflow.update_template("metahuman", raw)
-                self.assertEqual(workflow.definition(folder)[0]["version"], 3)
-                self.assertEqual(workflow.manifest(folder)["pipeline"], old)
+    def test_old_templates_and_instances_must_migrate_before_production(self):
+        for fixture in ("video-v3.json", "metahuman-v4.json"):
+            old = json.loads((Path(__file__).parent / "fixtures" / fixture).read_text(encoding="utf8"))
+            name = old["pipelineId"]
+            with self.subTest(fixture=fixture), tempfile.TemporaryDirectory() as td:
+                raw = workflow.template_source(name)
+                path = Path(td) / (name + ".json")
+                p.jwrite(path, raw)
+                with patch.object(workflow, "DEFINITIONS", Path(td)):
+                    with self.assertRaisesRegex(ValueError, "pipeline.version.*显式迁移"):
+                        workflow.update_template(name, old)
+                    self.assertEqual(workflow.template_source(name), raw)
+                    p.jwrite(path, old)
+                    with self.assertRaisesRegex(ValueError, "显式迁移"):
+                        self.create_project("过期", name)
+                    self.assertFalse((self.base / "过期").exists())
+                key = "old-" + name
+                self.create_project(key, name)
+                folder = self.base / key
+                update_project(folder, pipeline=old)
+                before = (folder / "project.json").read_bytes()
+                self.assertIn("显式迁移", p.catalog()["errors"][key])
+                with self.assertRaisesRegex(ValueError, "显式迁移"):
+                    p.change(key, 1, "create", "禁止执行")
                 self.assertEqual((folder / "project.json").read_bytes(), before)
+                self.assertIn("甲", p.catalog()["projects"])
+
+    def test_current_version_still_requires_nested_schema_fields(self):
+        folder = self.base / "甲"
+        data = workflow.manifest(folder)
+        raw = data["pipeline"]
+        del raw["assets"][0]["checkpoints"][0]["prerequisiteCheckpointIds"]
+        before = (folder / "project.json").read_bytes()
+        with self.assertRaisesRegex(ValueError, "协议不符 · 甲/project.json"):
+            workflow.save_manifest(folder, data)
+        self.assertEqual((folder / "project.json").read_bytes(), before)
+        p.jwrite(folder / "project.json", data)
+        error = p.catalog()["errors"]["甲"]
+        self.assertIn("协议不符", error)
+        self.assertIn("pipeline.assets.0.checkpoints.0.prerequisiteCheckpointIds · 缺少必填字段", error)
+        self.assertIn("Agent", error)
+        self.assertNotIn("input_value", error)
+
+    def test_current_project_rejects_outdated_task(self):
+        tid, folder = self.candidate()
+        replace_task(folder, {**stored_task(folder), "pipelineVersion": 4})
+        self.assertIn(tid, p.catalog()["errors"]["甲"])
+        with self.assertRaisesRegex(ValueError, "pipelineVersion.*显式迁移"):
+            p.change("甲", None, "submit", task_id=tid)
 
     def test_instance_isolation(self):
         raw = workflow.template_source("metahuman")

@@ -1,0 +1,77 @@
+"""Project manifest and its bindings to the current production protocol."""
+
+from pydantic import ConfigDict, Field, field_validator, model_validator
+
+from .common import Contract, FileId, Id, Ids, TaskId, Text
+from .pipeline import Pipeline, PipelineVersion, require_pipeline_version
+
+
+class AssetFile(Contract):
+    fileId: FileId
+    assetTypeId: Id
+    path: Text
+
+
+class TaskBinding(Contract):
+    """Validate workflow identity without rewriting execution logs or frozen history."""
+
+    model_config = ConfigDict(extra="allow")
+    id: TaskId
+    issue: Text
+    state: Text
+    files: list[dict]
+    pipeline: Id
+    pipelineVersion: PipelineVersion
+    assetTypeId: Id
+    assetId: FileId
+    fileId: FileId | None = None
+    deliverableId: Id | None
+    targetGoalIds: Ids
+    requiredDeliverableIds: list[Id] = Field(max_length=0)
+    inputMode: None
+    inputs: dict[str, TaskId]
+    input_task_ids: list[TaskId] = Field(default_factory=list)
+    prepared_inputs: dict[str, TaskId] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def check_input_selection(self):
+        if "fileId" in self.model_fields_set and self.fileId != self.assetId:
+            raise ValueError(f"任务 {self.id} 的 fileId 与 assetId 不一致")
+        if len(set(self.input_task_ids)) != len(self.input_task_ids):
+            raise ValueError(f"任务 {self.id} 的 input_task_ids 不得重复")
+        expected = {f"input:{i}": tid for i, tid in enumerate(self.input_task_ids)}
+        if self.inputs != expected or (self.prepared_inputs and self.prepared_inputs != expected):
+            raise ValueError(f"任务 {self.id} 的输入与 input_task_ids 不一致，请检查锁版记录")
+        return self
+
+    @model_validator(mode="before")
+    @classmethod
+    def current_binding(cls, raw):
+        if isinstance(raw, dict):
+            key = raw.get("id", "?")
+            require_pipeline_version(raw.get("pipelineVersion"), f"tasks[{key}].pipelineVersion")
+            obsolete = {"scope", "shot_inputs"} & raw.keys()
+            if obsolete:
+                raise ValueError(f"任务 {key} 存在过期字段 {sorted(obsolete)}，请迁移到 asset_id 和 input_task_ids")
+        return raw
+
+
+class Project(Contract):
+    # Preserve project-owned metadata. Only the embedded Pipeline defines production rules.
+    model_config = ConfigDict(extra="allow")
+    name: Text
+    description: str = ""
+    pipeline: Pipeline
+    enabled: list[Id] = Field(default_factory=list)
+    services: dict[Id, Text] = Field(default_factory=dict)
+    tasks: list[TaskBinding]
+    assetFiles: list[AssetFile] = Field(default_factory=list)
+    references: list[dict]
+    invalidations: list[dict]
+
+    @field_validator("services")
+    @classmethod
+    def bound_services(cls, services):
+        if "unbound" in services.values():
+            raise ValueError("services 须为工具 ID 到服务 ID 的映射")
+        return services

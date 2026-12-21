@@ -1,11 +1,12 @@
 """Gather candidates once. Validate all contracts before the first snapshot."""
 
 from core.artifacts.validation import validate_outputs
+from core.artifacts.audio import validate_audio
 from core.asset_files import require_registered
 from core.contracts import type_registry
 from core.editors.sources import validate_source
 from core.files import safe
-from core.resources import freeze
+from core.resources import freeze, verify
 from core.review import policy
 
 
@@ -50,4 +51,8 @@ def submit(p, d, node, task=None):
         raise ValueError("请放入交付文件和验收证据")
     validate_outputs(node, files, registry)
     policy.validate_evidence(files)
-    return [dict(meta, key=freeze(p, safe(f))) for meta, f in candidates]
+    frozen = [dict(meta, key=freeze(p, safe(f))) for meta, f in candidates]
+    for item in frozen:
+        if item["kind"] == "audio_track":
+            validate_audio(verify(p, item["key"]), item["path"])
+    return frozen

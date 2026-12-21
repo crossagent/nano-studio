@@ -1,18 +1,15 @@
 """Persist tasks and serialize changes across the API and operator console."""
 
-import re
 import threading
 from contextlib import contextmanager
 from datetime import datetime, timezone
 
+from Schema.common import TASK_ID
 from core.editors.assets import asset_id
-from core.files import jwrite, safe
-from core.workflow.definition import manifest, task_target
+from core.files import safe
+from core.workflow.definition import manifest, save_manifest, task_target
 
 LOCK = threading.RLock()
-
-
-TASK_ID = re.compile(r"T-[a-f0-9]{16}")
 
 
 def _records(data):
@@ -39,13 +36,11 @@ def save_task(directory, task):
     else:
         existing.clear()
         existing.update(record)
-    jwrite(p / "project.json", data)
+    save_manifest(p, data)
 
 
 def _read_task(record, spec, nodes, files=()):
     task = dict(record)
-    if task.get("pipelineVersion") != spec["version"]:
-        raise ValueError(f"{task['id']}: 任务格式不匹配，需要显式迁移到 Pipeline v{spec['version']}")
     step = next(
         (
             i
@@ -63,16 +58,12 @@ def _read_task(record, spec, nodes, files=()):
         raise ValueError("流程与历史任务不匹配，请检查目录和节点")
     task["step"] = step + 1
     projection = task_target(spec, nodes, task)
-    if (
-        task["inputMode"] != projection.get("scope")
-        or set(task["requiredDeliverableIds"]) != set(projection["requires"])
-        or set(task["targetGoalIds"]) != set(projection["targetGoalIds"])
-    ):
+    if set(task["targetGoalIds"]) != set(projection["targetGoalIds"]):
         raise ValueError(f"{task['id']}: 目标或输入契约已变化，请显式迁移任务")
     if "fileId" in task:
         entry = next((f for f in files if f["fileId"] == task["fileId"]), None)
         members = task.get("source_members", [])
-        if (spec["version"] != 5 or not entry or entry["assetTypeId"] != task["assetTypeId"]
+        if (not entry or entry["assetTypeId"] != task["assetTypeId"]
                 or len(members) != 1 or members[0].get("path") != entry["path"]):
             raise ValueError(f"{task['id']}: 资产实例与注册源文件不匹配")
     expected = asset_id(nodes[step], task)

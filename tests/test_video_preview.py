@@ -32,7 +32,7 @@ class VideoPreviewTest(unittest.TestCase):
         node = {"editable": ["timeline_edit"], "exports": []}
         self.enterContext(patch.dict(os.environ, STUDIO_PREVIEW_CACHE_DIR=str(self.root / "cache")))
         self.enterContext(patch.object(preview, "root", return_value=self.root))
-        self.enterContext(patch.object(preview, "definition", return_value=({}, [node], None)))
+        self.enterContext(patch.object(preview, "definition", return_value=({}, [node])))
         self.enterContext(patch.object(preview, "find_task", return_value={"assetId": "shot", "step": 1}))
         self.enterContext(patch.object(preview, "manifest", return_value={
             "services": {"preview_timeline_edit": "local-media"}}))
@@ -74,7 +74,7 @@ class VideoPreviewTest(unittest.TestCase):
             dict(kind="video_clip", path="Output/video_clip/clay.mp4", key=key),
             dict(kind="Evidence", path="Evidence/test.mp4", key=key),
         ])
-        preview.definition.return_value = ({}, [{"assetTypeId": "previs", "editable": ["blender_scene"]}], None)
+        preview.definition.return_value = ({}, [{"assetTypeId": "previs", "editable": ["blender_scene"]}])
         preview.find_task.return_value = task
         row, = preview.video_candidates("demo", self.task)["candidates"]
         self.assertEqual(row["preview"]["tool"], "studio_preview_media_read")

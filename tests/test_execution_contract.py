@@ -9,10 +9,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "mcp"))
 
 from core.contracts import type_registry
-from core.execution_contract import (
+from Schema.execution import (
     DirectExecution, ExternalExecution, FrozenReference, FrozenUpstreamArtifact, ServiceExecution,
-    TaskExecutionContext, WIRE, validate_handoff, validate_receipt, wire_schema,
+    WIRE, wire_schema,
 )
+from core.execution_contract import TaskExecutionContext, validate_handoff, validate_receipt
 from core.tasks.transitions import APPROVED, DRAFT, PUBLISHED, RETURNED, SUBMITTED
 
 

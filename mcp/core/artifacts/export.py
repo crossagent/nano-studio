@@ -26,7 +26,7 @@ def export_artifact(project, target_dir, deliverable_id="", task_id="", asset_ki
         raise ValueError("导出目录不得与工具目录或项目内部 Objects/Tasks 重叠")
 
     with LOCK, mutation_lock(p):
-        spec, nodes, _ = definition(p)
+        spec, nodes = definition(p)
         rows = [t for t in tasks(p, spec, nodes) if t["state"] == "已发布"]
         if task_id and deliverable_id:
             raise ValueError("task_id 与 deliverable_id 只能指定一项")

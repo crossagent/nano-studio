@@ -12,7 +12,7 @@ Nano Studio 是一个通用工作流适配器，将项目的流程定义、交�
 
 [Pipeline 结构审核](docs/pipeline.md) · [MetaHuman 流程](pipelines/metahuman.json) · [Video 流程](pipelines/video.json)
 
-新建项目依赖 Git。每个项目使用独立目录与独立 Git 仓库。通过 `studio_project_init` 创建时，项目将全局模板复制到 `project.json` 的 `pipeline` 字段，任务、参考和失效记录初始化为空数组。[可编辑资产类型](contracts/asset-types/) 定义原生资源适配器、物理组件与导出能力。V5 模板在资产及组件上声明检查点和验收要求，实际文件输入由任务选择，单独列出交付要求。调用 `studio_pipeline_get` 可读取完整模板。在项目「交付标准」查看该工程自己的实例。在工作台「进度」页可检查各目标的依赖、证据要求和实例状态，查看关联任务和已发布产物。Agent 可通过 [studio_pipeline_update 修改共享交付标准](docs/pipeline.md#agent-修改交付标准)，只影响未来创建的工程。当前工程由 Agent 直接编辑工程根目录 `project.json` 的 `pipeline` 字段，不提供工程实例读写接口。视频与数字人共享模板使用 v5 Checkpoint DAG，已有 v3/v4 工程继续使用原实例。仅在用户明确指令下对齐工程与模板，不自动迁移旧任务。
+新建项目依赖 Git。每个项目使用独立目录与独立 Git 仓库。通过 `studio_project_init` 创建时，项目将全局模板复制到 `project.json` 的 `pipeline` 字段，任务、参考和失效记录初始化为空数组。[可编辑资产类型](contracts/asset-types/) 定义原生资源适配器、物理组件与导出能力。V5 模板在资产及组件上声明检查点和验收要求，实际文件输入由任务选择，单独列出交付要求。调用 `studio_pipeline_get` 可读取完整模板。在项目「交付标准」查看该工程自己的实例。在工作台「进度」页可检查各目标的依赖、证据要求和实例状态，查看关联任务和已发布产物。Agent 可通过 [studio_pipeline_update 修改共享交付标准](docs/pipeline.md#agent-修改交付标准)，只影响未来创建的工程。当前工程由 Agent 直接编辑工程根目录 `project.json` 的 `pipeline` 字段，不提供工程实例读写接口。视频和数字人模板、工程实例及任务均须符合 [MCP 当前 Schema](mcp/Schema/)（Pipeline V5）。旧协议须显式迁移后才能继续生产。`studio_project_list` 的 `errors` 列出不符合规范的模板和工程。模板经验更新不会覆盖工程定制。
 
 只有 `contracts/editable/` 可以声明制作槽 `serviceSlots` 和必填的独立预览槽 `previewSlot`。具体提供者由项目 `services` 绑定。预览读取明确指定的工作源，导出、验收和发布各自独立。
 

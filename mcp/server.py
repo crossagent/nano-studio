@@ -1,5 +1,6 @@
 """Nano Studio MCP Server entrypoint. Thin bootstrap: FastMCP + UI resource + modular tools."""
 
+import logging
 import os
 import re
 import sys
@@ -18,7 +19,26 @@ from ui.bundle import workbench_html
 
 _RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
 
-app = FastMCP(
+
+class StudioMCP(FastMCP):
+    """Reject undeclared arguments before FastMCP can discard them."""
+
+    async def list_tools(self):
+        tools = await super().list_tools()
+        for tool in tools:
+            tool.inputSchema = {**tool.inputSchema, "additionalProperties": False}
+        return tools
+
+    async def call_tool(self, name, arguments):
+        tool = next((t for t in await self.list_tools() if t.name == name), None)
+        if tool:
+            unknown = arguments.keys() - tool.inputSchema["properties"].keys()
+            if unknown:
+                raise ValueError(f"{name} 不接受参数 {sorted(unknown)}，请按当前 MCP Schema 更新调用")
+        return await super().call_tool(name, arguments)
+
+
+app = StudioMCP(
     "Nano Studio",
     host="127.0.0.1",
     port=int(os.getenv("STUDIO_MCP_PORT", "14659")),
@@ -96,5 +116,10 @@ def workbench() -> str:
 register_all(app)
 
 if __name__ == "__main__":
+    from core.projects import catalog
     from network import serve
+
+    # Report incompatible documents without disabling unrelated projects or repair tools.
+    for name, error in catalog()["errors"].items():
+        logging.warning("Studio 启动检查 %s · %s", name, error)
     serve(app)

@@ -21,9 +21,7 @@ class BoundaryTests(unittest.TestCase):
     def test_domain_never_imports_app_or_facade(self):
         pure = {
             "artifacts/validation.py",
-            "editors/preview_contract.py",
             "editors/sources.py",
-            "schema.py",
         }
         for file in (MCP / "core").rglob("*.py"):
             name = file.relative_to(MCP / "core").as_posix()
@@ -40,9 +38,22 @@ class BoundaryTests(unittest.TestCase):
                         self.assertNotIn(dep.split(".")[0], {"tools", "ui", "mcp", "server"}, dep)
                         self.assertFalse(dep.startswith("core.pipeline"), dep)
                         if name in pure and dep.startswith("core."):
-                            self.assertTrue(dep.startswith("core.schema."), dep)
+                            self.fail(f"{name} depends on {dep}")
                         if name.startswith(("review/", "workflow/")):
                             self.assertFalse(dep.startswith("core.tasks."), dep)
+
+    def test_schema_has_no_runtime_dependencies(self):
+        for file in (MCP / "Schema").glob("*.py"):
+            tree = ast.parse(file.read_text(encoding="utf8"))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom):
+                    names = [node.module or ""]
+                elif isinstance(node, ast.Import):
+                    names = [alias.name for alias in node.names]
+                else:
+                    continue
+                for name in names:
+                    self.assertNotIn(name.split(".")[0], {"core", "tools", "ui", "server", "mcp"}, file)
 
     def test_registry_bindings_resolve_to_standalone_components(self):
         types = type_registry()

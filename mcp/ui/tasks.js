@@ -91,12 +91,8 @@ function renderEditorView({ id }) {
   const contract = add(p,'details');
   add(contract,'summary','查看交付或目标输入与验收契约');
   add(contract,'p','本次核验目标 · ' + t.targetGoalIds.join('、'));
-  if (t.prerequisiteGoalIds?.length)
-    add(contract,'p','复用前置目标 · ' + t.prerequisiteGoalIds.join('、'),'muted');
   add(contract,'h3','输入要求');
   add(contract,'p',t.requiredDeliverableIds.join('、') || '无必需的上游交付');
-  if (node.scope === 'table')
-    for (const a of db.adoptedSources || []) if (!a.kind || a.kind === 'text') adoptedCard(contract, a);
   add(contract,'h3','验收标准与证据方式');
   add(contract,'strong','Validation 标准');
   for (const mode of ['automatic','subjective',undefined]) {
@@ -172,7 +168,7 @@ function renderTaskRecord(container,t) {
     refs(card, t.inputs);
     for (const r of t.reference_inputs || []) add(card, "small", "参考输入："+r.title+" · "+r.input_path);
     for (const r of t.source_members || []) if (r.workspace) add(card,"small","原生编辑工程："+r.workspace);
-    if (t.scope) add(card, 'small', Object.values(t.scope).join(' / '));
+
     if (t.input_blocker) add(card, 'p', t.input_blocker, 'muted');
     if (t.source_error) add(card, 'p', '原生可编辑源不可用：'+t.source_error, 'muted');
     add(card, 'small', '当前可编辑源');
@@ -193,19 +189,6 @@ function renderTaskRecord(container,t) {
 function renderReviewReport(card, task) {
   if (task.staleCheckIds?.length)
     add(card,'p','本次提交的证据已失效 · '+task.staleCheckIds.join('、'),'muted');
-  const prereqSnapshot = task.submission?.prerequisiteGoals || task.candidateValidation?.prerequisiteGoals;
-  if (prereqSnapshot && Object.keys(prereqSnapshot).length) {
-    const labels = { unknown: '待核验', passed: '通过', failed: '未通过', stale: '需复核' };
-    const entries = Object.entries(prereqSnapshot);
-    const reused = entries.filter(([, v]) => v.status === 'passed').map(([k]) => k);
-    const risks = entries
-      .filter(([, v]) => v.status !== 'passed')
-      .map(([k, v]) => k + '(' + (labels[v.status] || v.status) + ')');
-    if (reused.length)
-      add(card, 'p', '复用已通过的前置目标 · ' + reused.join('、'), 'muted');
-    if (risks.length)
-      add(card, 'p', '前置目标风险（不阻断，由终审确认）· ' + risks.join('、'), 'accent');
-  }
   if (task.validation) {
     add(card,'p','本次 Validation：' + (task.validation.outcome === 'pass' ? '已通过' : '未通过'));
     add(card,'p',task.validation.note,'muted');

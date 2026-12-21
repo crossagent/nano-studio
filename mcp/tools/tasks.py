@@ -37,7 +37,7 @@ def register(app):
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
     def studio_task_check_get(project: str, task_id: str) -> dict:
-        """只读查询检查标准、测量值、问题位置及证据。"""
+        """查询检查标准、测量值和证据。若有 humanHandoff，提交前交由本机操作员完成，不能由 Agent 代填。"""
         return checks.get(project, task_id)
 
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
@@ -45,8 +45,6 @@ def register(app):
         project: str,
         target_id: str,
         issue: str,
-        scope: dict[str, str] | None = None,
-        shot_inputs: list[str] | None = None,
         reference_ids: list[str] | None = None,
         target_goal_ids: list[str] | None = None,
         extra_goal_ids: list[str] | None = None,
@@ -59,8 +57,6 @@ def register(app):
             target_id,
             "create",
             issue=issue,
-            scope=scope,
-            shot_inputs=shot_inputs,
             reference_ids=reference_ids,
             target_goal_ids=target_goal_ids,
             extra_goal_ids=extra_goal_ids,
@@ -70,7 +66,7 @@ def register(app):
 
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW_IDEMPOTENT, structured_output=False)
     def studio_task_pull_inputs(project: str, task_id: str) -> dict:
-        """首次提取锁定当前最新发布输入；以后只核对或恢复同一版本，不会换版。需要换版请新建任务。"""
+        """首次提取锁定创建任务时选定的发布输入；以后只核对或恢复同一版本，不会换版。需要换版请新建任务。"""
         return lifecycle.change(project, None, "prepare", task_id=task_id)
 
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
@@ -87,7 +83,7 @@ def register(app):
         note: str,
         results: dict[str, CriterionResult],
     ) -> dict:
-        """只填 submission.criteria 中未在 submission.checkResults 记录的项，引用 Evidence/ 相对路径。全部已记录则传 {}。独立目标核验直接完成，交付任务另需终审。"""
+        """只填 submission.criteria 中未在 submission.checkResults 记录的项，引用 Evidence/ 相对路径。V5 视频逐项写出实际观察，不能复用相同理由和证据通过多项。全部已记录则传 {}。交付另需终审。"""
         return lifecycle.change(
             project,
             None,

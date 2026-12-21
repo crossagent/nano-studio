@@ -85,8 +85,6 @@ def available_actions(task, node, *, state_only=False):
                 )
             if not upstream:
                 label = "核对并提取已选参考输入"
-            if node.get("scope"):
-                label = "提取对应范围的发布输入到 Inputs"
             if locked:
                 label = "核对或恢复已锁定的输入"
         if action == "submit" and task["state"] == RETURNED:

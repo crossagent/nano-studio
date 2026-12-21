@@ -4,6 +4,7 @@ import uuid
 from datetime import datetime, timezone
 
 from core.resources import verify
+from core.artifacts.audio import validate_audio
 
 VALIDATE = frozenset({"validate_pass", "validate_fail"})
 ACTIONS = frozenset({"approve", "publish", "reject"})
@@ -23,18 +24,26 @@ def recorded_checks(task, node):
             continue
         cid = check["id"]
         result = task.get("checkResults", {}).get(cid)
+        if check.get("reviewer") == "human" and check.get("severity") != "warning" and (
+            not result or result["criterion"] != check or result["status"] != "passed"
+        ):
+            raise ValueError(
+                f"{cid} 缺少当前标准的检查记录或尚未通过。请在提交前交由本机操作员检查，"
+                f"运行 .venv/Scripts/python.exe mcp/review_local.py <项目名> {task['id']} check。"
+                "可用 studio_task_check_get 查询检查项和证据要求，不能用提交后的 Validation 代填。"
+            )
         if not result or result["criterion"] != check:
             if check.get("severity") == "warning":
                 selected[cid] = dict(status="pending", criterion=check)
                 continue
-            raise ValueError(f"{cid} 缺少当前标准的检查记录")
+            raise ValueError(f"{cid} 缺少当前标准的检查记录，请先运行 studio_task_check_run")
         if result["status"] != "passed" and check.get("severity") != "warning":
             raise ValueError(f"{cid} 尚未通过：{result['reason']}")
         selected[cid] = result
     return selected
 
 
-def new_submission(task, node, prerequisite_goals=None, recorded=None):
+def new_submission(task, node, recorded=None):
     snapshot = dict(
         capturedAt=datetime.now(timezone.utc).isoformat(),
         criteria=[dict(check) for check in node["checks"]],
@@ -43,8 +52,6 @@ def new_submission(task, node, prerequisite_goals=None, recorded=None):
     )
     if recorded:
         snapshot["checkResults"] = recorded
-    if prerequisite_goals:
-        snapshot["prerequisiteGoals"] = prerequisite_goals
     snapshot["id"] = uuid.uuid4().hex
     return snapshot
 
@@ -106,7 +113,7 @@ def final_approval(task, submission, reviewer):
     )
 
 
-def check_candidate(p, task, submission):
+def check_candidate(p, task, submission, *, publishing=False):
     if task["files"] != submission["files"]:
         raise ValueError("冻结文件与提交记录不一致")
     validate_evidence(submission["files"])
@@ -114,6 +121,8 @@ def check_candidate(p, task, submission):
     for item in submission["files"]:
         if item["key"] not in verified:
             verified[item["key"]] = verify(p, item["key"])
+        if publishing and item.get("kind") == "audio_track":
+            validate_audio(verified[item["key"]], item["path"])
     return verified
 
 
@@ -140,6 +149,7 @@ def validate(p, task, submission, expected, action, note, results):
         results[cid] = dict(outcome="pass" if result["status"] == "passed" else "fail",
                             reason=result["reason"], evidence=result["evidence"])
     checked = {}
+    observations = {}
     for criterion in rules:
         if recorded.get(criterion, {}).get("status") == "pending":
             continue
@@ -162,6 +172,13 @@ def validate(p, task, submission, expected, action, note, results):
         for path in paths:
             if not verified[evidence[path]].stat().st_size:
                 raise ValueError("核验证据不能为空")
+        if (task.get("pipeline") == "video"
+                and criterion in required and outcome == "pass" and rules[criterion].get("mode") == "subjective"):
+            signature = ("".join(reason.split()).casefold(), frozenset(evidence[path] for path in paths))
+            if signature in observations:
+                raise ValueError(f"{observations[signature]} 和 {criterion} 使用完全相同的理由与证据。"
+                                 "请逐项说明实际观察、帧段或文稿位置；可以引用同一份报告。")
+            observations[signature] = criterion
         checked[criterion] = dict(
             outcome=outcome,
             reason=reason.strip(),

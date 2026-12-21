@@ -1,17 +1,11 @@
 function refs(p, map) {
-  for (const [n, id] of Object.entries(map)) {
-    const t = db.tasks.find((t) => t.id === id);
-    const legacy = (db.adoptedSources || []).find((a) => a.id + '@' + a.sha256 === id);
-    const [node, order] = n.split(':');
+  for (const [slot, id] of Object.entries(map)) {
+    const t = db.tasks.find(task => task.id === id);
+    const order = Number(slot.split(':')[1]) + 1;
+    const title = db.targets.find(target => target.id === t?.deliverableId)?.title || t?.deliverableId;
     const d = add(p, 'details');
-    add(
-      d,
-      'summary',
-      db.targets.find(c => c.id === node).title +
-        (order ? ' · 剪辑顺位 ' + order : '') +
-        ' · ' +
-        (t ? 'v' + t.version + ' · ' + id : legacy ? legacy.title : '未发布'),
-    );
+    add(d, 'summary', '输入 ' + order + ' · ' +
+      (t ? title + ' · v' + t.version : '未找到上游任务') + ' · ' + id);
     if (t) {
       const byKind = new Map();
       for (const a of t.files.filter((x) => x.path.startsWith('Output/'))) {
@@ -20,39 +14,7 @@ function refs(p, map) {
       }
       for (const [kind, group] of byKind.entries()) renderArtifactGroup(d, kind, t, group);
     }
-    if (legacy) adoptedCard(d, legacy);
   }
-}
-function adoptedCard(p, a) {
-  const card = add(p, 'article');
-  add(card, 'b', a.title);
-  add(card, 'div', '已采用 · 从原项目只读接入', 'muted');
-  add(card, 'code', a.path);
-  if (a.scope?.shot) add(card, 'small', a.scope.shot);
-  const label =
-    a.kind === 'video' ? '播放已发布白模' : a.kind === 'image' ? '查看图像' : '阅读表与镜头文字';
-  click(card, label, async () => {
-    const r = await tool('studio_artifact_preview', { project, task_id: a.id, key: a.sha256 });
-    if (r.text !== undefined) {
-      const text = card.querySelector('pre') || add(card, 'pre');
-      text.style.whiteSpace = 'pre-wrap';
-      text.textContent = r.text;
-    } else if (r.image) {
-      const img = card.querySelector('img') || add(card, 'img');
-      img.src = r.image;
-      img.alt = a.title;
-    } else if (r.video) {
-      const v = card.querySelector('video') || add(card, 'video');
-      v.controls = true;
-      v.preload = 'metadata';
-      v.playsInline = true;
-      v.style.maxWidth = '100%';
-      v.onerror = () => {
-        S.textContent = '宿主未能播放这份已发布白模；来源与校验值保留在产物卡。';
-      };
-      v.src = r.video;
-    }
-  });
 }
 function artifactEntries() {
   const rows = (db.adoptedSources || []).map(a => ({

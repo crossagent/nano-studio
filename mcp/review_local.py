@@ -47,7 +47,7 @@ def main():
                     "deliverableId": task["deliverableId"],
                     "task_id": args.task_id,
                     "state": task["state"],
-                    "scope": task.get("scope"),
+                    "assetId": task["assetId"],
                     "inputs": task["inputs"],
                     "files": task["files"],
                     "validation": task.get("validation"),

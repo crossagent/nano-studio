@@ -23,7 +23,7 @@ from core.workflow.definition import (
     specification,
     task_target,
 )
-from core.workflow.dependencies import inputs, latest, resolve_inputs
+from core.workflow.dependencies import resolve_inputs
 
 
 def catalog(project=""):
@@ -113,7 +113,7 @@ def view(project):
     p = root(project)
     with LOCK:
         info = manifest(p)
-        spec, nodes, deps = definition(p, info)
+        spec, nodes = definition(p, info)
         registry = type_registry(nodes)
         name = spec["pipelineId"]
         rows = tasks(p, spec, nodes, info)
@@ -143,22 +143,8 @@ def view(project):
             "types": registry,
             "directory": p.as_posix(),
             "tasks": rows,
-            "inputs": [
-                inputs(rows, i + 1, deps, nodes)
-                if not node.get("scope")
-                else {nodes[n - 1]["id"]: None for n in deps[i]}
-                for i, node in enumerate(nodes)
-            ],
             "adoptedSources": sources,
             "references": [],
-            "shotChoices": [
-                {"id": t["id"], "scope": t["scope"], "version": t["version"]}
-                for t in rows
-                if nodes[t["step"] - 1].get("scope") == "shot"
-                and t.get("scope")
-                and t["state"] == PUBLISHED
-                and latest(rows, t["step"], t["scope"]) == t["id"]
-            ],
         }
         try:
             result["references"] = references.catalog(p, info)
@@ -193,7 +179,7 @@ def view(project):
                     for folder in ("Output", "Evidence")
                 }
             try:
-                t["current_inputs"] = resolve_inputs(rows, deps, nodes, t, sources)
+                t["current_inputs"] = resolve_inputs(rows, t)
             except ValueError as e:
                 t["input_blocker"] = str(e)
                 t["current_inputs"] = {}
@@ -201,9 +187,7 @@ def view(project):
             t["checks"] = node["checks"]
             if any(c.get("mode") for c in node["checks"]):
                 t["checkResults"] = current(t, node)
-            if "checkpoints" in node:
-                t["checkpoints"] = node["checkpoints"]
-            t["prerequisiteGoalIds"] = node.get("prerequisiteGoalIds", [])
+            t["checkpoints"] = node["checkpoints"]
             t["availableActions"] = available_actions(t, node)
             if t.get("submission"):
                 candidate = t["submission"]
@@ -213,13 +197,6 @@ def view(project):
                 t["staleCheckIds"] = [
                     c["id"] for c in candidate["criteria"] if c["id"] in stale
                 ]
-                prereqs = candidate.get("prerequisiteGoals") or {}
-                if prereqs:
-                    t["prerequisiteRisks"] = {
-                        gid: info["status"]
-                        for gid, info in prereqs.items()
-                        if info["status"] != "passed"
-                    }
                 if t["staleCheckIds"]:
                     for action in t["availableActions"]:
                         if action["id"] in ("validate_pass", "approve", "publish"):
@@ -230,26 +207,4 @@ def view(project):
             t.setdefault("record_updated_utc", None)
             t["published_utc"] = _published_utc(t)
         result["assets"] = inventory(spec, rows, result["invalidations"], result["assetFiles"])
-        if spec.get("library") or any(n.get("libraryDirectory") for n in nodes):
-            result["library"] = {}
-            for directory in sorted(
-                {n["libraryDirectory"] for n in nodes if n.get("libraryDirectory")}
-                | set(spec.get("library", []))
-            ):
-                folder = safe(p / directory)
-                if not folder.is_relative_to(p) or ".." in folder.parts:
-                    raise ValueError("资源目录越界")
-                if folder.is_dir():
-                    from itertools import islice
-
-                    result["library"][directory] = list(
-                        islice(
-                            (
-                                f.relative_to(p).as_posix()
-                                for f in folder.rglob("*")
-                                if f.is_file() and f.resolve() == f.absolute()
-                            ),
-                            31,
-                        )
-                    )
         return result

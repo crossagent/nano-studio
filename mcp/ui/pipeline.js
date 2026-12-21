@@ -218,14 +218,11 @@ function renderPipeline(view) {
     const states = db.assets.flatMap(role => Object.values(role.instances)
       .flatMap(instance => Object.values(instance.goalStatuses)));
     const summary = add(B,'div',undefined,'row');
-    if (db.pipelineVersion === 5)
-      add(summary, 'strong', '检查点通过 ' + states.filter(s => s.status === 'passed').length + ' / ' + states.length);
+    add(summary, 'strong', '检查点通过 ' + states.filter(s => s.status === 'passed').length + ' / ' + states.length);
     if(!db.tasks.length) add(summary,'span','尚未开始 · 0 个任务','badge');
     else for (const [status,label] of Object.entries(statusNames))
       add(summary,'span',label+' '+states.filter(s=>s.status===status).length,'badge');
-    add(B,'p',db.pipelineVersion === 5
-      ? '箭头表示前置关系。每个检查点只显示自身的核验结果，选择节点可查看上下游和证据。'
-      : '箭头从前置条件指向下游。选择节点查看关联、核验结果或发布版本。','muted');
+    add(B,'p','箭头表示前置关系。每个检查点只显示自身的核验结果，选择节点可查看上下游和证据。','muted');
   } else {
     add(B,'p','当前项目的交付要求、质量目标和验收证据。','muted');
   }
@@ -261,19 +258,16 @@ function renderPipeline(view) {
     const key=id=>(checkpoints.get(id)?.asset || role.assetTypeId)+':'+id;
     const checks=new Map(sections.flatMap(s=>s.checks.map(c=>[c.checkId,c])));
     const goals=new Map(sections.flatMap(s=>s.goals.map(g=>[g.goalId,g.title])));
-    const inputs=new Map(sections.flatMap(s=>s.inputs.map(i=>[i.inputId,i.deliverableId])));
     const names=ids=>ids.map(id=>checkpoints.get(id)?.title || goals.get(id)).join('、');
     for (const section of sections) {
       const group=add(panel,'article');
       const component=section.componentId;
       add(group,'strong',component ? parts.get(component) + ' · '+component : '资产整体');
-      if (!progress) for (const input of section.inputs)
-        add(group,'div','输入 '+input.inputId+' ← '+input.deliverableId,'muted');
       if(progress) group.hidden=true;
       for(const goal of section.goals) {
         const details=add(group,'details');
-        const parents = goal.prerequisiteCheckpointIds || goal.requiredGoalIds;
-        const initial=parents.length || goal.inputIds.length ? '等待前置条件' : '未开始';
+        const parents = goal.prerequisiteCheckpointIds;
+        const initial=parents.length ? '等待前置条件' : '未开始';
         const cp = checkpoints.get(goal.goalId);
         const pending = cp && parents.filter(id => checkpoints.get(id)?.status !== 'passed');
         const mandatory = goal.checkIds.filter(id => checks.get(id).severity !== 'warning');
@@ -299,14 +293,12 @@ function renderPipeline(view) {
             label = active?.state || (completed ? '待核验' : pending.length ? '等待前置条件' : '未开始');
           }
           nodes.push({key:key(goal.goalId),title:goal.title,state,label,panel,links,goalId:goal.goalId,group,content:details,
-            from:[...parents.map(key),...goal.inputIds.map(id=>'delivery:'+inputs.get(id))]});
+            from:parents.map(key)});
         }
         if(!progress) add(details,'code',goal.goalId);
         if (section.checkpoints) renderCheckpointGuide(details, section.checkpoints.find(c => c.checkpointId === goal.goalId),
           progress ? db.tasks.filter(t => t.assetTypeId === cp?.asset && t.targetGoalIds.includes(goal.goalId)) : []);
-        if(parents.length && !(progress && cp))
-          add(details,'p',(cp ? '前置检查点 · ' : '前置目标 · ')+names(parents));
-        if(goal.inputIds.length) add(details,'p','依赖交付 · '+goal.inputIds.map(id=>inputs.get(id)).join('、'));
+        if(parents.length && !progress) add(details,'p','前置检查点 · '+names(parents));
         for(const instance of instances) {
           if(!db.tasks.length || (cp && instances.length===1)) continue;
           const status=instance.goalStatuses[goal.goalId];
@@ -336,9 +328,8 @@ function renderPipeline(view) {
     for(const d of db.deliverables.filter(d=>d.assetTypeId===role.assetTypeId)) {
       const row=add(panel,'article');
       add(row,'strong',d.title+' · '+d.deliverableId);
-      const prerequisites=d.prerequisiteCheckpointIds || d.requiredGoalIds;
-      if (!(progress && d.prerequisiteCheckpointIds))
-        add(row,'p',(d.prerequisiteCheckpointIds ? '前置检查点 · ' : '必要目标 · ')+names(prerequisites));
+      const prerequisites=d.prerequisiteCheckpointIds;
+      if (!progress) add(row,'p','前置检查点 · '+names(prerequisites));
       add(row,'p','导出 · '+d.exportIds.join(' / ')+' · '+(d.finalReviewer==='human'?'人工终审':'Agent 终审'));
       if(!progress) continue;
       const releases=instances.map(i=>i.published[d.deliverableId]).filter(Boolean);
@@ -416,7 +407,7 @@ function drawProgressGraph(container, nodes) {
     button.dataset.key=n.key;
     button.dataset.state=n.state;
     button.title=n.title;
-    add(button,'small',(n.group ? (db.pipelineVersion === 5 ? '检查点' : '目标') : '交付')+' · '+n.label);
+    add(button,'small',(n.group ? '检查点' : '交付')+' · '+n.label);
     add(button,'span',n.title);
   }
   function jump(node) {
@@ -436,16 +427,14 @@ function openReport(destination, item) {
 function renderProgressLinks(node, nodes, jump) {
   const box=node.links;
   box.replaceChildren();
-  if (db.pipelineVersion === 5) {
-    const children = nodes.filter(n => n.parents.includes(node));
-    for (const [title, neighbors] of [['前置检查点', node.parents], ['后续检查点与交付', children]]) {
-      if (!neighbors.length) continue;
-      add(box, 'h3', title);
-      for (const n of neighbors) {
-        const link = click(box, '', () => jump(n));
-        add(link, 'small', n.panel.dataset.asset + ' · ' + n.label);
-        add(link, 'span', n.title);
-      }
+  const children = nodes.filter(n => n.parents.includes(node));
+  for (const [title, neighbors] of [['前置检查点', node.parents], ['后续检查点与交付', children]]) {
+    if (!neighbors.length) continue;
+    add(box, 'h3', title);
+    for (const n of neighbors) {
+      const link = click(box, '', () => jump(n));
+      add(link, 'small', n.panel.dataset.asset + ' · ' + n.label);
+      add(link, 'span', n.title);
     }
   }
   const related=db.tasks.filter(t=>t.assetTypeId===node.panel.dataset.asset &&
@@ -461,7 +450,7 @@ function renderProgressLinks(node, nodes, jump) {
     for(const e of entries) {
       const label='查看相关产物 · '+e.title+' · v'+e.t.version;
       const b=click(box,label,()=>openReport('artifacts',{taskId:e.taskId,kind:e.kind}));
-      if(e.t.scope) add(b,'small',Object.values(e.t.scope).join(' / '));
+
     }
   }
   function taskLink(parent,t) {

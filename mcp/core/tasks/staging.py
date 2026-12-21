@@ -36,7 +36,7 @@ def _stage_into_task(
         raise ValueError("expected_sha256 is only supported for inline payloads")
     p = root(project)
     with LOCK, mutation_lock(p):
-        spec, nodes, _ = definition(p)
+        spec, nodes = definition(p)
         _, t, d = locate_task(p, spec, nodes, task_id)
         if not editable(t):
             raise ValueError("仅「制作中」或「已退回」状态的任务允许登记文件")
@@ -107,7 +107,7 @@ def link_native_source(project, task_id, member_path, workspace=""):
 
     p = root(project)
     with LOCK, mutation_lock(p):
-        spec, nodes, _ = definition(p)
+        spec, nodes = definition(p)
         _, task, d = locate_task(p, spec, nodes, task_id)
         if not editable(task):
             raise ValueError("仅制作中或已退回的任务可以登记源文件")
@@ -124,7 +124,7 @@ def link_native_source(project, task_id, member_path, workspace=""):
         candidate = {**task, "source_members": entries}
         members(p, candidate)
         require_registered(p, node, [member_path])
-        if spec["version"] == 5 and not task.get("fileId"):
+        if not task.get("fileId"):
             from core.workflow.definition import manifest
             if len(entries) != 1 or task.get("submission") or any(f.is_file() for f in (d / "Source").rglob("*")):
                 raise ValueError("已有源文件或提交历史，请另建任务并指定 asset_id")

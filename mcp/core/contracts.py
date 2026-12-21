@@ -3,9 +3,9 @@
 import json
 from pathlib import Path
 
-from core.artifacts import validation
-from core.editors import preview_contract, sources
-from core.schema import TYPE_ID_RE
+from Schema import preview
+from Schema.common import TYPE_ID_RE
+from Schema.file_types import validate_artifact, validate_editable
 
 ROOT = Path(__file__).resolve().parents[2] / "contracts"
 
@@ -34,14 +34,14 @@ def type_registry(nodes=None):
     def used(key):
         return None if nodes is None else {tid for n in nodes for tid in n[key]}
 
-    editable = _load("editable", used("editable"), sources.validate, "editable")
+    editable = _load("editable", used("editable"), validate_editable, "editable")
     used_previews = (
         None
         if nodes is None
         else {cfg["previewSlot"]["previewTypeId"] for cfg in editable.values()}
     )
     previews = _load(
-        "previews", used_previews, preview_contract.validate, "previews"
+        "previews", used_previews, preview.validate, "previews"
     )
     for tid, cfg in editable.items():
         pid = cfg["previewSlot"]["previewTypeId"]
@@ -51,7 +51,7 @@ def type_registry(nodes=None):
         version=1,
         editableTypes=editable,
         artifactTypes=_load(
-            "artifacts", used("exports"), validation.validate, "exports"
+            "artifacts", used("exports"), validate_artifact, "exports"
         ),
         previewTypes=previews,
     )
@@ -91,7 +91,7 @@ def validate_references(nodes, assets):
                 has_yaw = "yaw" in protocol["paramsSchema"].get("properties", {})
                 if not has_yaw and binding["angles"] != [0]:
                     raise ValueError(f"{pid} 不支持旋转机位")
-                preview_contract.validate_params(pid, protocol, params)
+                preview.validate_params(pid, protocol, params)
         slots = [
             slot["id"]
             for tid in node["editable"]

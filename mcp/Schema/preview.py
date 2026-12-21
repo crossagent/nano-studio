@@ -3,7 +3,7 @@
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
 
-from core.schema import TYPE_ID_RE
+from .common import TYPE_ID_RE
 
 PAYLOAD_KINDS = frozenset({"image", "text", "video", "audio"})
 

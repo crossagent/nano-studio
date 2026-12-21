@@ -7,7 +7,8 @@ from threading import BoundedSemaphore
 
 from core import services
 from core.contracts import type_registry
-from core.editors import preview_contract, providers
+from Schema import preview as preview_contract
+from core.editors import providers
 from core.editors.members import members
 from core.editors.render import original_mp4, render
 from core.resources import verify
@@ -25,7 +26,7 @@ CANDIDATE = re.compile(r"Work/([a-f0-9]{32})/candidate\.mp4")
 def video_candidates(project: str, task_id: str) -> dict:
     """Expose published previs originals or list collected timeline runs."""
     p = root(project)
-    spec, nodes, _ = definition(p)
+    spec, nodes = definition(p)
     task = find_task(p, spec, nodes, task_id)
     if not task:
         raise ValueError("找不到当前项目的任务")
@@ -108,7 +109,7 @@ def preview(
 ) -> dict:
     p = root(project)
     data = manifest(p)
-    spec, nodes, _ = definition(p, data)
+    spec, nodes = definition(p, data)
     task = find_task(p, spec, nodes, task_id, data)
     if not task or task["assetId"] != asset_id:
         raise ValueError(f"任务 {task_id} 不属于资产 {asset_id}")
@@ -151,7 +152,7 @@ def preview(
         normalized.setdefault("poseView", "initial")
         if engine != "unreal" or not record or path.suffix.lower() != ".uasset" or normalized.get("mode") != "still":
             raise ValueError("拟合对照需要已登记的 UE 工程和静帧模式")
-        if spec["version"] == 5 and task.get("fileId"):
+        if task.get("fileId"):
             workspace, companion = registered_pair(
                 p, data["assetFiles"], task, record["path"], target, workspace
             )

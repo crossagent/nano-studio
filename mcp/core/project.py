@@ -6,8 +6,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from core.files import BASE, TOOL_DIR_NAMES, jread, jwrite, safe
-from core.workflow.definition import compile_definition, graph, template_path, template_source
+from core.files import BASE, TOOL_DIR_NAMES, jread, safe
+from core.workflow.definition import compile_definition, graph, save_manifest, template_path, template_source
 
 
 def configuration():
@@ -78,7 +78,7 @@ def create_folder(name, root_key, config):
         folder = Path(tmp) / name
         folder.mkdir()
         document = dict(config, pipeline=source, tasks=[], invalidations=[], references=[])
-        jwrite(folder / "project.json", document)
+        save_manifest(folder, document)
         # Do not inherit another repository's work tree, index or per-command configuration.
         env = {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
         subprocess.run(["git", "init", "--quiet", "--initial-branch=main", str(folder)],

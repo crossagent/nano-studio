@@ -5,11 +5,10 @@ from core import service_client, service_http, service_h3
 from core.service_registry import snapshot as registry
 from core.editors import providers
 from core.contracts import type_registry
-from core.files import jwrite
 from core.project import root, projects
 from core.tasks.store import LOCK, mutation_lock, find_task
 from core.tasks.transitions import editable
-from core.workflow.definition import definition, manifest
+from core.workflow.definition import definition, manifest, save_manifest
 
 REGISTRY_LOCK = threading.RLock()
 
@@ -56,7 +55,7 @@ def require_service(result, key, slot, project):
 
 def describe(result, project, p):
     providers.attach(result)
-    _, nodes, _ = definition(p)
+    _, nodes = definition(p)
     bindings = manifest(p).get("services", {})
     tools = slots(nodes)
     for slot, info in tools.items():
@@ -87,7 +86,7 @@ def bind(project, slot, service_key):
         providers.attach(result)
         with LOCK, mutation_lock(p):
             data = manifest(p)
-            _, nodes, _ = definition(p)
+            _, nodes = definition(p)
             bindings = data.setdefault("services", {})
             if service_key == "unbound" and slot in bindings:
                 del bindings[slot]
@@ -97,7 +96,7 @@ def bind(project, slot, service_key):
                 if service_key != "unbound":
                     require_service(result, service_key, slot, project)
                     bindings[slot] = service_key
-            jwrite(p / "project.json", data)
+            save_manifest(p, data)
             return describe(result, project, p)
 
 
@@ -122,7 +121,7 @@ def dispatch(project, key, inputs, probe=False):
         return execute(result, key, {}, True)
 
     p = root(project)
-    spec, nodes, _ = definition(p)
+    spec, nodes = definition(p)
     if key.startswith("preview_"):
         raise ValueError("预览请使用 studio_editable_preview，禁止直接派发")
     if key not in slots(nodes):

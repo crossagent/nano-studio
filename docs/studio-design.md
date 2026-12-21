@@ -57,11 +57,11 @@ graph TD
 | 需求 | 修改入口 | 该模块拥有的决定 |
 |---|---|---|
 | 增加目标或交付或调整依赖 | [pipelines/](../pipelines/) | 资产引用的类型 ID、上游、验收说明、可选项 |
-| 改上游选择、镜号和剪辑顺序 | [workflow/dependencies.py](../mcp/core/workflow/dependencies.py) | 从已发布任务中解析输入版本 |
-| 修改单个源类型 | [contracts/editable/](../contracts/editable/) | 源文件扩展名和服务槽。通用规则在 [sources.py](../mcp/core/editors/sources.py) |
-| 修改单个交付要求 | [contracts/artifacts/](../contracts/artifacts/) | 文件数量和扩展名。通用形状规则在 [validation.py](../mcp/core/artifacts/validation.py) |
+| 改上游选择和剪辑顺序 | [workflow/dependencies.py](../mcp/core/workflow/dependencies.py) | 从已发布任务中解析输入版本 |
+| 修改单个源类型 | [contracts/editable/](../contracts/editable/) | 源文件扩展名和服务槽。字段规则见 [file_types.py](../mcp/Schema/file_types.py) |
+| 修改单个交付要求 | [contracts/artifacts/](../contracts/artifacts/) | 文件数量和扩展名。字段规则见 [file_types.py](../mcp/Schema/file_types.py)，文件验收见 [validation.py](../mcp/core/artifacts/validation.py) |
 | 修改现有 Editor、Preview 或 View | [editors/](../mcp/ui/editors/)、[previews/](../mcp/ui/previews/) 或 [views/](../mcp/ui/views/) 下对应目录 | 组件私有的 render.js 和可选 style.css |
-| 修改预览协议 | [contracts/previews/](../contracts/previews/) | 预览参数 JSON Schema 与载荷类型。通用规则在 [preview_contract.py](../mcp/core/editors/preview_contract.py) |
+| 修改预览协议 | [contracts/previews/](../contracts/previews/) | 预览参数 JSON Schema 与载荷类型。通用规则在 [preview.py](../mcp/Schema/preview.py) |
 | 为类型换展示组件或调整展示选项 | [Editor 绑定](../mcp/ui/editors/bindings.json)、[Preview 绑定](../mcp/ui/previews/bindings.json)、[View 绑定](../mcp/ui/views/bindings.json) | 一个类型只选一个默认组件，多个类型可以复用同一个组件 |
 | 修改审核证据、权限、意见要求 | [review/policy.py](../mcp/core/review/policy.py) | 审核授权、说明、证据与审计记录 |
 | 修改任务状态及允许的操作 | [tasks/transitions.py](../mcp/core/tasks/transitions.py) | 合法流转和可用操作。执行编排在 [lifecycle.py](../mcp/core/tasks/lifecycle.py) |
@@ -74,7 +74,7 @@ graph TD
 - 工作流和任务执行只读取业务契约。项目读取接口通过 [bindings.py](../mcp/ui/bindings.py) 给返回副本增加展示信息，维持 `types.editableTypes`、`types.artifactTypes` 与 `types.previewTypes` 的结构。工作台按类型 ID 查找数据，不依赖注册表顺序。无效绑定降级为普通文件列表或通用编辑器/预览壳子。
 - 工作台只展示审核记录。Agent 通过 MCP 工具管理任务，后端校验状态和终审权限。Editor 中的创作工具接手按钮仅作预留。
 - 新模块直接引用职责所属模块。`core/pipeline.py` 仅为旧脚本保留常用导入。业务层不能引用工作台、工具、MCP SDK 或兼容入口。
-- 改变接口语义时要单独考虑存量任务。例如更改节点 ID、类型 ID 或将六张图改为两张图，需要迁移或采用新的流程版本。当前实现不会改写旧任务。
+- 改变接口语义时要单独考虑存量任务。例如更改节点 ID、类型 ID 或将六张图改为两张图，需要按当前规范迁移。当前实现不会改写旧任务。
 
 ## 2. 项目和生产目标
 
@@ -83,7 +83,8 @@ graph TD
 | 模块 | 职责 |
 |---|---|
 | [asset-types](../contracts/asset-types/) | 物理组件、原生资源适配器和导出能力 |
-| [model.py](../mcp/core/workflow/model.py) | 校验模板、目标图和交付依赖，计算核验范围 |
+| [Schema/](../mcp/Schema/) | 当前协议的字段、嵌套结构和校验约束 |
+| [model.py](../mcp/core/workflow/model.py) | 校验检查点图和交付引用，计算核验范围 |
 | [definition.py](../mcp/core/workflow/definition.py) | 选择启用的交付，解析指定任务目标 |
 | [assets.py](../mcp/core/editors/assets.py) | 汇总资产实例、目标状态及失效记录 |
 
@@ -232,8 +233,8 @@ List 是真正的表格，Gallery 仍是画廊卡片。名称、稳定 ID、时�
 
 ## 单任务查询与 Video 输入契约
 
-提交成功后可直接用 `studio_task_submit` 返回的 `submission.id`、`submission.criteria` 和冻结证据进行 Validation。断线恢复时，`studio_task_get(project, task_id)` 只读取单个任务及其流程定义，返回输入记录、当前提交、证据相对路径、核验结果、最终审核人及当前状态允许的操作。操作提示不保证上游可用，执行时仍须通过流程校验。制作中或退回待修改的任务没有可审核的当前提交。
+提交成功后可直接用 `studio_task_submit` 返回的 `submission.id`、`submission.criteria` 和冻结证据进行 Validation。断线恢复时，`studio_task_get(project, task_id)` 返回单个任务及其流程定义中的相关要求，返回输入记录、当前提交、证据相对路径、核验结果、最终审核人及当前状态允许的操作。操作提示不保证上游可用，执行时仍须通过流程校验。制作中或退回待修改的任务没有可审核的当前提交。
 
-Video 风格以已发布剧本为输入；构图分镜图只依赖文字分镜；首帧（关键帧）须同时提取同镜头分镜图与项目的已发布风格。工作依据保存在任务中，不回写旧发布历史。旧风格/首帧仍可查阅，但若缺少新依赖，生产链须按新契约重做候选与验收，不补造历史。显式采纳、成对指认的历史镜头输入仍沿用原只读规则。
+Video 制作按当前工序选择所需的已发布任务。白模和关键帧等实际输入由创建者通过 `input_task_ids` 按顺序指定。历史采用文件可只读查阅，不能自动补作上游发布任务。
 
-创建任务时记录候选输入。首次提取时锁定具体上游发布版本与剪辑顺序，重复提取只核对或恢复原版本。上游发布新版不影响已锁定任务。需要换版时新建任务。提交、核验、通过和发布时，Nano Studio 复核锁定版本的依赖链，并校验直接输入的文件内容。项目查询中的 `current_inputs` 对已锁任务展示锁定输入，对未锁任务展示当前可选上游。
+创建任务时记录候选输入。首次提取时锁定具体上游发布版本与剪辑顺序，重复提取只核对或恢复原版本。上游发布新版不影响已锁定任务。需要换版时新建任务。提交、核验、通过和发布时，Nano Studio 复核锁定版本的依赖链，并校验直接输入的文件内容。项目查询中的 `current_inputs` 对已锁任务展示锁定输入，对未锁任务展示创建时选定的上游。

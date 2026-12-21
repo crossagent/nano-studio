@@ -96,7 +96,7 @@ class RemoteTextTest(unittest.IsolatedAsyncioTestCase):
                     submission = (await rpc("submit",  **ident))["submission"]
                     await rpc("validate",  submission_id=submission["id"],
                               decision="pass", note="checked", results={
-                                  c["id"]: dict(outcome="pass", reason="fixture", evidence=["Evidence/review.md"])
+                                  c["id"]: dict(outcome="pass", reason="fixture " + c["text"], evidence=["Evidence/review.md"])
                                   for c in submission["criteria"]
                               }, **ident)
                     for fn, fields in [("register_source",src), ("stage_output",out), ("attach_evidence",ev)]:

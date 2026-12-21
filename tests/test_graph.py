@@ -10,6 +10,7 @@ import asyncio
 from test_ui import start_server
 import tempfile
 import unittest
+import wave
 import av
 from PIL import Image
 
@@ -44,8 +45,8 @@ EXPECTED_TOOLS = {
     'studio_artifact_export',
     'studio_artifact_preview',
     'studio_editable_preview',
-    'studio_video_candidates',
     'studio_checkpoint_preview',
+    'studio_video_candidates',
     'studio_preview_media_read',
     'studio_service_list',
     'studio_credential_begin',
@@ -74,7 +75,7 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                         project, str(step), task_id, action],
                        cwd=BASE / 'mcp', env={**os.environ, 'STUDIO_CONFIG': str(self.config)}, check=True)
 
-    async def exercise(self, directory, scratch, name, template, enabled, size):
+    async def exercise(self, directory, scratch, name, template, enabled, size, *, agent_test=False):
         key = name
         created = await self.call(
             'studio_project_init',
@@ -89,6 +90,14 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({p.name for p in folder.iterdir()}, {".git", "project.json"})
         manifest = json.loads((folder / "project.json").read_text(encoding="utf8"))
         self.assertEqual(manifest["pipeline"], await self.call("studio_pipeline_get", pipeline=template, source=True))
+        if agent_test:
+            for a in manifest["pipeline"]["assets"]:
+                for cp in a["checkpoints"]:
+                    for c in cp["checklist"]:
+                        if c.get("reviewer") == "human":
+                            c["reviewer"] = "agent"
+            for delivery in manifest["pipeline"]["deliverables"]:
+                delivery["finalReviewer"] = "agent"
         self.assertEqual(manifest["tasks"], [])
         self.assertEqual(manifest["invalidations"], [])
         self.assertEqual(manifest["references"], [])
@@ -101,6 +110,10 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
         (folder/'project.json').write_text(json.dumps(manifest),encoding='utf8')
         view = await self.call('studio_workbench_open', project=key)
         self.assertNotIn('sources',view)
+        for field, value in (("scope", {}), ("shot_inputs", [])):
+            await self.refused("studio_task_create", project=key, target_id=view["targets"][0]["id"],
+                               issue="obsolete arguments", **{field: value})
+        self.assertEqual(json.loads((folder / "project.json").read_text(encoding="utf8"))["tasks"], [])
         self.assertEqual([r['id'] for r in view['references']],['R-brief'])
         self.assertEqual((await self.call('studio_reference_preview',project=key,reference_id='R-brief'))['text'],'original')
         invalid=await self.session.call_tool('studio_task_create',{'project':key,'target_id':view['targets'][0]['id'],'issue':'invalid','reference_ids':['R-missing']})
@@ -119,11 +132,10 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
             self.assertIn('artifactView', item)
         published = {}
         for step, node in enumerate((t for t in view['targets'] if t['deliverableId']), 1):
-            scope = dict(act='act01', scene='scene01', shot_table='script', shot_table_version='v001')
-            mode = node.get('scope')
-            extra = {'scope': scope} if mode == 'table' else (
-                {'scope': dict(scope, shot='010')} if mode == 'shot' else
-                {'shot_inputs': [published['shot']]} if mode == 'assembly' else {})
+            if agent_test:
+                self.assertEqual(node["finalReviewer"], "agent")
+                self.assertFalse(any(c.get("reviewer") == "human" for c in node["checks"]))
+            extra = {}
             if template == 'video':
                 kind = node['assetTypeId']
                 file_id = kind + '-demo'
@@ -200,6 +212,10 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 for idx in range(count):
                     out_file = scratch / f'{task["id"]}-{art_id}-{idx + 1}{art_ext}'
                     out_file.write_bytes(PNG_BYTES if art_ext == '.png' else f'{task["id"]}-{idx + 1}'.encode('utf8'))
+                    if art_id == 'audio_track':
+                        with wave.open(str(out_file), 'wb') as audio:
+                            audio.setparams((1, 2, 16000, 0, 'NONE', ''))
+                            audio.writeframes(b'\x00\x01\x00\xff' * 8000)
                     if template == 'video' and art_id in ('image_single', 'video_clip'):
                         field = 'image' if art_id == 'image_single' else 'video'
                         measurements[field] = f'Output/{art_id}/item_{idx + 1}{art_ext}'
@@ -242,11 +258,20 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 for check in node['checks']:
                     if check.get('reviewer') == 'human':
                         await self.refused('studio_task_submit', **ident)
+                        handoff = (await self.call('studio_task_check_get', **ident))['humanHandoff']
+                        self.assertIn(check['id'], handoff['checkIds'])
+                        self.assertEqual(handoff['argv'][-3:], [key, task['id'], 'check'])
                         subprocess.run([sys.executable, '-c',
                             "import sys,json; from core.tasks.checks import record_human; "
                             "record_human(sys.argv[1],sys.argv[2],json.loads(sys.argv[3]),True,'fixture',['Evidence/review.txt'])",
                             key, task['id'], json.dumps(check)], cwd=BASE / 'mcp',
                             env={**os.environ, 'STUDIO_CONFIG': str(self.config)}, check=True)
+            if template == 'video' and node['id'] == 'voice':
+                audio_file, = (work/'Output/audio_track').glob('*.wav')
+                real = audio_file.read_bytes()
+                audio_file.write_bytes((folder/'Tasks'/published['shot']/'Output/video_clip/item_1.mp4').read_bytes())
+                await self.refused('studio_task_submit', **ident)
+                audio_file.write_bytes(real)
             submitted = await self.call('studio_task_submit', project=key, task_id=task['id'])
             self.assertEqual(submitted['state'], '待验收')
             ident = dict(project=key, task_id=task['id'])
@@ -256,10 +281,15 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
             submission = submitted['submission']
             def validation(snapshot, outcome='pass'):
                 return dict(submission_id=snapshot['id'], decision=outcome, note='fixture checks',
-                            results={c['id']: dict(outcome=outcome, reason='fixture evidence examined',
+                            results={c['id']: dict(outcome=outcome, reason='fixture evidence examined '+c['text'],
                                                   evidence=['Evidence/review.txt']) for c in snapshot['criteria']
                                      if c['id'] not in snapshot.get('checkResults', {})}, **ident)
             if step == 1:
+                if template == 'video':
+                    duplicate = validation(submission)
+                    for item in duplicate['results'].values():
+                        item['reason'] = 'all pass'
+                    await self.refused('studio_task_validate', **duplicate)
                 wrong = validation(submission)
                 next(iter(wrong['results'].values()))['evidence'] = ['Output/fake.png']
                 await self.refused('studio_task_validate', **wrong)
@@ -353,6 +383,12 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 await self.refused("studio_pipeline_update", pipeline="metahuman", template=spec)
                 tools = await session.list_tools()
                 self.assertEqual({t.name for t in tools.tools}, EXPECTED_TOOLS)
+                schemas = {t.name: t.inputSchema for t in tools.tools}
+                update = schemas["studio_pipeline_update"]
+                self.assertEqual(update["$defs"]["Pipeline"]["properties"]["version"]["const"], 5)
+                create = schemas["studio_task_create"]["properties"]
+                self.assertFalse({"scope", "shot_inputs"} & create.keys())
+                self.assertTrue({"asset_id", "input_task_ids"} <= create.keys())
                 for tool in tools.tools:
                     if tool.name.startswith("studio_credential_"):
                         self.assertEqual(tool.meta["ui"]["visibility"], ["app"])
@@ -435,6 +471,20 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 home = await self.call('studio_project_list')
                 self.assertEqual(set(home['projects']), {'normal', 'demo', 'optional'})
                 self.assertIn('broken', home['errors'])
+                self.assertIn("JSON 语法错误", home["errors"]["broken"])
+                broken = first / "broken" / "project.json"
+                invalid = json.loads((first / "demo" / "project.json").read_text(encoding="utf8"))
+                del invalid["tasks"][0]["state"]
+                broken.write_text(json.dumps(invalid), encoding="utf8")
+                before = broken.read_bytes()
+                refused = await self.session.call_tool("studio_task_create", {
+                    "project": "broken", "target_id": "outline", "issue": "必须在写入前拒绝",
+                })
+                self.assertTrue(refused.isError)
+                for detail in ("协议不符", "broken/project.json", "tasks.0.state", "缺少必填字段", "Agent"):
+                    self.assertIn(detail, refused.content[0].text)
+                self.assertEqual(broken.read_bytes(), before)
+                self.assertFalse((broken.parent / "Tasks").exists())
                 self.assertIn('types', home)
                 self.assertEqual(set(home["pipelines"]), {"metahuman", "video"})
                 self.assertEqual((await self.call("studio_project_get", project="demo"))["pipeline"],"video")
@@ -450,6 +500,7 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(old_root.isError)
                 self.assertFalse((first/"obsolete").exists())
                 self.assertFalse((second/"obsolete").exists())
+                await self.exercise(second, scratch, 'agent-test', 'video', [], 15, agent_test=True)
                 duplicate = second/"DEMO"
                 duplicate.mkdir()
                 (duplicate/"project.json").write_text(json.dumps({"name":"DEMO","pipeline":"video"}))

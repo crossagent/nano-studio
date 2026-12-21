@@ -2,21 +2,6 @@
 
 from pathlib import Path
 
-from core.schema import validate_type
-
-VALID_SHAPES = {"single", "pair", "set"}
-
-
-def validate(tid, cfg):
-    validate_type(tid, cfg, fields={"shape", "minFiles", "maxFiles"}, required_extensions=False)
-    if cfg.get("shape") not in VALID_SHAPES:
-        raise ValueError(f"产物类型 {tid} 的 shape 须为 single / pair / set")
-    for key in ("minFiles", "maxFiles"):
-        if key in cfg and (cfg["shape"] != "set" or type(cfg[key]) is not int or cfg[key] < 1):
-            raise ValueError(f"{tid} 的 {key} 仅限 set 且须为正整数")
-    if cfg.get("minFiles", 1) > cfg.get("maxFiles", float("inf")):
-        raise ValueError(f"{tid} 的 minFiles 大于 maxFiles")
-
 
 def validate_output(node, registry, kind, filename):
     if kind not in node["exports"]:

@@ -346,7 +346,7 @@ try {
     console.log("PASS read-only task and artifact reports after MCP submission, review and publication");
 
     await click("任务");
-    await newTask(2,"UI downstream",{scope:{act:"act01",scene:"scene01",shot_table:"fixture",shot_table_version:"v001"}});
+    await newTask(2,"UI downstream",{input_task_ids:[folder.split(/[\\/]/).pop()]});
     await action("pull_inputs");
     const downstream=await folderFor(nano,"UI downstream");
     assert.equal(await readFile(join(downstream,"Inputs",folder.split(/[\\/]/).pop(),"markdown_doc","outline.md"),"utf8"),"v2");
@@ -379,7 +379,7 @@ try {
     console.log("PASS isolated published paired artifact image chooser, zoom, fit, fullscreen exact preview and honest download fallback");
 
     await click("任务");
-    await newTask(2,"Isolated static GLB");
+    await newTask(2,"Isolated static GLB",{input_task_ids:[(await folderFor(people,"Isolated image pair")).split(/[\\/]/).pop()]});
     const bytes=glbFixture();
     await action("pull_inputs");
     await buildOutput(await folderFor(people,"Isolated static GLB"),"mesh_bundle",{"head.glb":bytes,"manifest.obj":"v 0 0 0"},img);

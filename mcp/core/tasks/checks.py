@@ -12,7 +12,7 @@ from core.workflow.definition import definition, manifest, task_target
 
 def context(p, task_id):
     data = manifest(p)
-    spec, nodes, _ = definition(p, data)
+    spec, nodes = definition(p, data)
     task = find_task(p, spec, nodes, task_id, data)
     if task is None:
         raise ValueError("未找到任务")
@@ -44,7 +44,20 @@ def current(task, node):
 def get(project, task_id):
     with LOCK:
         task, node = context(root(project), task_id)
-        return dict(taskId=task_id, state=task["state"], results=current(task, node))
+        results = current(task, node)
+        response = dict(taskId=task_id, state=task["state"], results=results)
+        if task.get("submission") and any(r["status"] in {"pending", "stale"} for r in results.values()):
+            response["historyNote"] = "已有提交未覆盖当前标准，历史记录已保留。请按当前检查项复验。"
+        if transitions.editable(task):
+            pending = [c["id"] for c in node["checks"] if c.get("reviewer") == "human"
+                       and c.get("severity") != "warning" and results[c["id"]]["status"] != "passed"]
+            if pending:
+                response["humanHandoff"] = dict(
+                    checkIds=pending, before="submit",
+                    instructions="请本机操作员查阅标准与 Evidence，逐项记录结果。通过后再提交。",
+                    argv=[".venv/Scripts/python.exe", "mcp/review_local.py", project, task_id, "check"],
+                )
+        return response
 
 
 def run(project, task_id, inputs, check_ids=None):

@@ -19,7 +19,8 @@ MCP = BASE / "mcp"
 if str(MCP) not in sys.path:
     sys.path.insert(0, str(MCP))
 
-from core.editors import preview_contract, providers, render, temp_media
+from Schema import preview as preview_contract
+from core.editors import providers, render, temp_media
 
 
 def _make_png(path: Path, color: tuple[int, int, int]) -> None:

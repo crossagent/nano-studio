@@ -89,7 +89,7 @@ def recorded_frame(p, task, binding, angle):
 def run(project, task_id, checkpoint_id=None, view_id=None, angle=None, mode="auto"):
     p = root(project)
     data = manifest(p)
-    spec, nodes, _ = definition(p, data)
+    spec, nodes = definition(p, data)
     task = find_task(p, spec, nodes, task_id, data)
     if not task:
         raise ValueError("找不到当前项目的任务")

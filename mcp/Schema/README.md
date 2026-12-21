@@ -1,0 +1,17 @@
+# Studio 当前协议
+
+这里维护 MCP 执行生产时使用的协议字段和结构约束。每种结构只定义一次。修改协议时直接更新当前定义，旧格式样本只用于验证拒绝和迁移行为。
+
+| 文件 | 职责 |
+| --- | --- |
+| [pipeline.py](pipeline.py) | Pipeline 版本、资产、组件、检查点、制作方法、验收视图、检查与交付 |
+| [project.py](project.py) | 工程清单、注册文件和 Task 的工作流绑定与输入锁定记录 |
+| [asset_type.py](asset_type.py) | 资产类型、原生资源、组件和导出声明 |
+| [file_types.py](file_types.py) | 可编辑源和交付文件的格式、数量及服务槽约束 |
+| [preview.py](preview.py) | 预览协议、参数和载荷 |
+| [execution.py](execution.py) | 外部执行交接与回执，版本独立于 Pipeline |
+| [common.py](common.py) | 通用标识符、字段与严格校验基类 |
+
+[协议设计总纲](../../docs/protocol-design.md) 规定演进方向。[共享模板](../../pipelines/) 表达制作经验。工程可以保留定制规范，所有实例均使用同一份 Pipeline Schema。Task 的执行日志与历史快照保留原始内容，不参与旧版规则推断。
+
+模型只负责数据约束。跨文件引用和检查点图由 [workflow](../core/workflow/) 校验。MCP 启动时检查当前模板与工程，在 `studio_project_list.errors` 查看异常。修改协议后，应覆盖当前模板、工程实例、旧格式拒绝和同版本缺字段四类测试。

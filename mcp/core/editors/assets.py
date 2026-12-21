@@ -4,20 +4,12 @@ import uuid
 from collections import defaultdict
 from datetime import UTC, datetime
 
-from core.files import jwrite
-from core.workflow.definition import manifest
-from core.workflow.dependencies import SCOPE_FIELDS, scope_for
+from core.workflow.definition import manifest, save_manifest
 from core.workflow.model import by_id, check_options
 
 
 def asset_id(node: dict, task: dict) -> str:
-    scope = scope_for(node, task.get("scope"))
-    if task.get("fileId"):
-        return task["fileId"]
-    if scope is not None:
-        fields = SCOPE_FIELDS if node["scope"] == "shot" else SCOPE_FIELDS[:-1]
-        return "/".join([node["assetTypeId"], *(scope[k] for k in fields)])
-    return node["assetTypeId"]
+    return task.get("fileId", node["assetTypeId"])
 
 
 def invalidations(p):
@@ -31,7 +23,7 @@ def invalidate(project: str, asset: str, check_ids: list[str], reason: str) -> d
 
     p = root(project)
     with LOCK, mutation_lock(p):
-        spec, nodes, _ = definition(p)
+        spec, nodes = definition(p)
         row = next((t for t in tasks(p, spec, nodes) if t["assetId"] == asset), None)
         if not row:
             raise ValueError(f"未找到资产 {asset}")
@@ -55,7 +47,7 @@ def invalidate(project: str, asset: str, check_ids: list[str], reason: str) -> d
         }
         data = manifest(p)
         data["invalidations"].append(entry)
-        jwrite(p / "project.json", data)
+        save_manifest(p, data)
         return entry
 
 
@@ -112,65 +104,34 @@ def evaluate(role, rows, events):
     for gid in role["goalOrder"]:
         g = goals[gid]
         # v5 links describe progress only. Each checklist keeps its own verdict.
-        blocked = [k for k in g.get("requiredGoalIds", []) if statuses[k]["status"] != "passed"]
         values = {results.get(k, {}).get("status", "unknown") for k in g["checkIds"]
                   if checks[k].get("severity") != "warning"}
         if "failed" in values:
             state = "failed"
-        elif "stale" in values or (
-            values == {"passed"}
-            and any(statuses[k]["status"] == "stale" for k in blocked)
-        ):
+        elif "stale" in values:
             state = "stale"
-        elif blocked or "unknown" in values:
+        elif "unknown" in values:
             state = "unknown"
         else:
             state = "passed"
-        statuses[gid] = {"status": state, "blockedByGoalIds": blocked}
+        statuses[gid] = {"status": state, "blockedByGoalIds": []}
     return statuses, results
-
-
-def prerequisite_snapshot(role, rows, events, goal_ids):
-    if not goal_ids:
-        return {}
-    goals = by_id(role, "goals", "goalId")
-    states, results = evaluate(role, rows, events)
-    snapshot = {}
-    for gid in goal_ids:
-        g = goals[gid]
-        checks = {}
-        for cid in g["checkIds"]:
-            if cid in results:
-                r = results[cid]
-                checks[cid] = {
-                    "status": r["status"],
-                    "taskId": r["taskId"],
-                    "submissionId": r["submissionId"],
-                    "utc": r["utc"],
-                }
-        snapshot[gid] = {
-            "status": states[gid]["status"],
-            "blockedByGoalIds": list(states[gid]["blockedByGoalIds"]),
-            "checks": checks,
-        }
-    return snapshot
 
 
 def inventory(spec, tasks, events, files=()):
     grouped = defaultdict(lambda: defaultdict(list))
     registered = {}
-    if spec["version"] == 5:
-        for entry in files:
-            tid, aid = entry["assetTypeId"], entry["fileId"]
-            grouped[tid][aid] = []
-            registered[aid] = entry
+    for entry in files:
+        tid, aid = entry["assetTypeId"], entry["fileId"]
+        grouped[tid][aid] = []
+        registered[aid] = entry
     for t in tasks:
         grouped[t["assetTypeId"]][t["assetId"]].append(t)
     roles = []
     for asset in spec["assets"]:
         tid = asset["assetTypeId"]
         instances = grouped[tid]
-        if not asset.get("scope") and not instances:
+        if not instances:
             instances.setdefault(tid, [])
         role = {**asset, "title": asset["contract"]["title"], "instances": {}}
         for aid, rows in instances.items():

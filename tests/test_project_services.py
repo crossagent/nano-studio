@@ -18,7 +18,7 @@ with tempfile.TemporaryDirectory() as td:
 
 class ProjectServices(unittest.TestCase):
     def test_only_editable_sources_declare_service_slots(self):
-        from core.artifacts.validation import validate
+        from Schema.file_types import validate_artifact
 
         exports = ["video_clip"]
         scene = services.slots([dict(editable=["blender_scene"], exports=exports)])
@@ -27,7 +27,7 @@ class ProjectServices(unittest.TestCase):
         self.assertNotIn("blender", timeline)
         self.assertIn("edit_timeline", timeline)
         with self.assertRaisesRegex(ValueError, "serviceSlots"):
-            validate("video_clip", dict(label="Video", shape="single", extensions=[".mp4"],
+            validate_artifact("video_clip", dict(label="Video", shape="single", extensions=[".mp4"],
                                         serviceSlots=[{"id": "blender", "title": "Blender"}]))
 
     def setUp(self):

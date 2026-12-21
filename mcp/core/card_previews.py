@@ -176,7 +176,7 @@ def preview(project, category, identifier, artifact_kind=""):
                 return {}
             adopted_bytes(p, record)
             return _result(f, f.suffix.lower(), "已采用 · ")
-        record = find_task(p, *definition(p)[:2], identifier)
+        record = find_task(p, *definition(p), identifier)
         if not record:
             return {}
         if category == "task" and record["state"] != PUBLISHED:

@@ -11,7 +11,7 @@ def get(project, task_id):
     p = root(project)
     with LOCK:
         data = manifest(p)
-        spec, nodes, _ = definition(p, data)
+        spec, nodes = definition(p, data)
         task = find_task(p, spec, nodes, task_id, data)
         if not task:
             raise ValueError("未找到本项目任务")
@@ -47,7 +47,7 @@ def get(project, task_id):
             assetTypeId=task["assetTypeId"],
             deliverableId=task["deliverableId"],
             targetGoalIds=task["targetGoalIds"],
-            **({"checkpoints": node["checkpoints"]} if "checkpoints" in node else {}),
+            checkpoints=node["checkpoints"],
             **({"previews": previews} if previews else {}),
             state=state,
             **({"checkResults": task["checkResults"]} if task.get("checkResults") else {}),
@@ -70,18 +70,6 @@ def get(project, task_id):
                         for f in submission["files"]
                         if f["path"].startswith("Evidence/")
                     ],
-                    **(
-                        {
-                            "prerequisiteGoals": submission["prerequisiteGoals"],
-                            "missingPrerequisiteGoalIds": [
-                                gid
-                                for gid, info in submission["prerequisiteGoals"].items()
-                                if info["status"] != "passed"
-                            ],
-                        }
-                        if submission.get("prerequisiteGoals")
-                        else {}
-                    ),
                 }
                 if submission
                 else None

@@ -59,6 +59,18 @@ for (const folder of ['editors', 'views', 'previews']) {
   }
 }
 
+test('explicit input slots link to the selected publication in task order', () => {
+  const db = {
+    tasks: [{id:'task-A', deliverableId:'previs', version:3, files:[]}],
+    targets: [{id:'previs', title:'白模'}],
+  };
+  const refs = vm.runInNewContext(readFileSync(new URL('assets.js', ui), 'utf8') + '\nrefs', {add, db});
+  const card = element('section');
+  refs(card, {'input:0':'task-A', 'input:1':'missing'});
+  assert.ok(byLabel(card,'输入 1 · 白模 · v3 · task-A'));
+  assert.ok(byLabel(card,'输入 2 · 未找到上游任务 · missing'));
+});
+
 test('image_pair_compare loads two previews and switches to a working opacity slider', async () => {
   const render = load('views/image_pair_compare/render.js');
   const container = element('section');

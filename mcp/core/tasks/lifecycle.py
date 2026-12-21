@@ -2,13 +2,10 @@
 
 import uuid
 
-from legacy_assets import adopted
-
 from core import references, asset_files
 from core.editors.assets import (
     asset_id as resolve_asset_id,
     invalidations,
-    prerequisite_snapshot,
     stale_checks,
 )
 from core.files import safe
@@ -19,7 +16,7 @@ from core.tasks.inputs import checked_inputs, input_files
 from core.tasks.store import LOCK, mutation_lock, save_task, tasks
 from core.tasks.submission import submit
 from core.workflow.definition import definition, manifest, task_target
-from core.workflow.dependencies import resolve_inputs, scoped_inputs
+from core.workflow.dependencies import resolve_inputs, selected_inputs
 
 
 def change(
@@ -28,8 +25,6 @@ def change(
     action,
     issue="",
     task_id="",
-    scope=None,
-    shot_inputs=None,
     *,
     asset_id=None,
     input_task_ids=None,
@@ -44,7 +39,7 @@ def change(
     p = root(project)
     with LOCK, mutation_lock(p):
         data = manifest(p)
-        spec, nodes, deps = definition(p, data)
+        spec, nodes = definition(p, data)
         name = spec["pipelineId"]
         if isinstance(step, str):
             selected = next(
@@ -64,10 +59,7 @@ def change(
             if not existing or action == "create":
                 raise ValueError(f"未找到任务 {task_id}")
             step = existing["step"]
-        sources = adopted(p, data) if any(n.get("scope") for n in nodes) else ()
         if action == "create":
-            if (asset_id is not None or input_task_ids is not None) and spec["version"] != 5:
-                raise ValueError("指定注册实例或发布任务输入需要 V5")
             if not 1 <= len(issue.strip()) <= 2000:
                 raise ValueError("请填写 1–2000 字任务说明")
             task_id = "T-" + uuid.uuid4().hex[:16]
@@ -96,14 +88,10 @@ def change(
             )
             if extra_goal_ids:
                 t["extraGoalIds"] = list(extra_goal_ids)
-            if scope is not None:
-                t["scope"] = scope
-            if shot_inputs is not None:
-                t["shot_inputs"] = shot_inputs
             node = task_target(spec, nodes, t)
             t["targetGoalIds"] = node["targetGoalIds"]
             files = [f for f in data.get("assetFiles", []) if f["assetTypeId"] == t["assetTypeId"]]
-            if spec["version"] == 5 and (files or asset_id is not None):
+            if files or asset_id is not None:
                 entry = next((f for f in files if f["fileId"] == asset_id), None)
                 if not entry:
                     raise ValueError("请用 asset_id 指定同类型的已登记 fileId，见 studio_project_get.assetFiles")
@@ -114,8 +102,8 @@ def change(
                 t["input_task_ids"] = input_task_ids
             t["assetId"] = resolve_asset_id(node, t)
             t["requiredDeliverableIds"] = node["requires"]
-            t["inputMode"] = node.get("scope")
-            t["inputs"] = scoped_inputs(rows, step, deps, nodes, t, sources)
+            t["inputMode"] = None
+            t["inputs"] = selected_inputs(rows, t)
             pins = references.pin(
                 p,
                 references.selected(
@@ -178,23 +166,15 @@ def change(
                     item["path"].startswith("Evidence/") for item in candidate["files"]
                 ):
                     raise ValueError("缺少冻结验收证据")
-            if scope is not None:
-                raise ValueError("已有任务范围不可修改；请另建任务")
-            if shot_inputs is not None:
-                if action != "prepare" or node.get("scope") != "assembly":
-                    raise ValueError("镜头输入列表只能在创建或提取剪辑输入时修改")
-                if t.get("prepared_inputs") and shot_inputs != t.get("shot_inputs"):
-                    raise ValueError("本任务已锁定输入；更换剪辑输入请新建任务")
-                t["shot_inputs"] = shot_inputs
             if action == "prepare":
-                refs = resolve_inputs(rows, deps, nodes, t, sources)
+                refs = resolve_inputs(rows, t)
             elif action in {"submit", "approve", "publish"} | policy.VALIDATE:
                 refs = resolve_inputs(
-                    rows, deps, nodes, t, sources, require_prepared=True
+                    rows, t, require_prepared=True
                 )
-                checked_inputs(p, d, rows, refs, t, sources)
+                checked_inputs(p, d, rows, refs, t)
             if action in ("approve", "publish"):
-                policy.check_candidate(p, t, candidate)
+                policy.check_candidate(p, t, candidate, publishing=action == "publish")
 
             if action == "prepare":
                 if not refs and not t.get("reference_inputs"):
@@ -204,7 +184,7 @@ def change(
                 if not all(refs.values()):
                     raise ValueError("请先发布对应范围的上游产物")
                 references.extract(p, d, t.get("reference_inputs", []), create=True)
-                input_files(p, d, rows, refs, sources, copy=True)
+                input_files(p, d, rows, refs, copy=True)
                 t.update(inputs=refs, prepared_inputs=refs, files=[])
             elif action == "submit":
                 recorded = policy.recorded_checks(t, node)
@@ -216,27 +196,7 @@ def change(
                         raise ValueError(f"{cid} 交付文件已变化，请重新检查")
                 if "submission" in t:
                     t.setdefault("submission_history", []).append(t["submission"])
-                prereqs = {}
-                if node.get("prerequisiteGoalIds"):
-                    role = next(
-                        a
-                        for a in spec["assets"]
-                        if a["assetTypeId"] == t["assetTypeId"]
-                    )
-                    asset_rows = [
-                        r
-                        for r in rows
-                        if r["assetId"] == t["assetId"] and r["id"] != t["id"]
-                    ]
-                    prereqs = prerequisite_snapshot(
-                        role,
-                        asset_rows,
-                        invalidations(p),
-                        node["prerequisiteGoalIds"],
-                    )
-                t["submission"] = policy.new_submission(
-                    t, node, prerequisite_goals=prereqs, recorded=recorded
-                )
+                t["submission"] = policy.new_submission(t, node, recorded=recorded)
                 t.pop("validation", None)
             elif action in policy.VALIDATE:
                 policy.validate(
@@ -247,12 +207,10 @@ def change(
             elif action == "publish":
                 t["version"] = 1 + sum(
                     r["step"] == step and r["state"] == transitions.PUBLISHED
-                    and (spec["version"] != 5 or r["assetId"] == t["assetId"])
+                    and r["assetId"] == t["assetId"]
                     for r in rows
                 )
             t["state"] = next_state
             policy.record(t, action, note, local_review_note)
         save_task(d, t)
-        if "checkpoints" in node:
-            return {**t, "checkpoints": node["checkpoints"]}
-        return t
+        return {**t, "checkpoints": node["checkpoints"]}

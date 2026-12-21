@@ -1,7 +1,11 @@
 """Pipeline templates, project options and task targets."""
 
+import json
 import re
 
+from pydantic import ValidationError
+
+from Schema.project import Project
 from core.contracts import validate_references
 from core.files import BASE, jread, jwrite
 from core.workflow.model import compile_pipeline, target
@@ -54,51 +58,53 @@ def graph(spec, enabled):
     nodes = [
         n for n in spec["targets"] if "optional" not in n or n["optional"] in enabled
     ]
-    index = {n["id"]: i for i, n in enumerate(nodes, 1)}
     if not nodes:
         raise ValueError("当前配置未启用任何交付项")
-    for node in nodes:
-        if not node["deliverableId"]:
-            continue
-        missing = set(node["requires"]) - index.keys()
-        if missing:
-            raise ValueError(f"{node['id']}: 依赖的交付项未启用 {sorted(missing)}")
-    return nodes, [[index[k] for k in n["requires"] if k in index] for n in nodes]
+    return nodes
+
+
+def _validate_manifest(p, data):
+    try:
+        Project.model_validate(data)
+    except ValidationError as exc:
+        issues = []
+        for error in exc.errors(include_url=False, include_input=False, include_context=False):
+            path = ".".join(map(str, error["loc"])) or "$"
+            reason = {
+                "missing": "缺少必填字段",
+                "extra_forbidden": "当前协议未定义该字段",
+            }.get(error["type"], error["msg"].removeprefix("Value error, "))
+            issues.append(f"{path} · {reason}")
+        raise ValueError(
+            f"协议不符 · {p.name}/project.json\n" + "\n".join(issues)
+            + "\n请由 Agent 对照 mcp/Schema/project.py 和 pipeline.py 修正工程后重试。"
+        ) from None
 
 
 def manifest(p):
-    """Read the authoritative project document. Never fall back to a global template."""
-    data = jread(p / "project.json")
-    if not isinstance(data, dict) or not isinstance(data.get("name"), str) or not data["name"].strip():
-        raise ValueError("project.json 需要项目名称")
-    pipeline = data.get("pipeline")
-    if not isinstance(pipeline, dict) or not isinstance(pipeline.get("pipelineId"), str):
-        raise ValueError("project.json 缺少内嵌 pipeline 实例，需要显式迁移")
-    for key in ("tasks", "invalidations", "references"):
-        if not isinstance(data.get(key), list):
-            raise ValueError(f"project.json 的 {key} 须为数组")
-    if not isinstance(data.get("description", ""), str) or not isinstance(
-        data.get("enabled", []), list
-    ):
-        raise ValueError("项目简介应为文本，可选节点应为数组")
-    services = data.get("services", {})
-    if not isinstance(services, dict) or not all(
-        re.fullmatch("[a-z][a-z0-9_-]*", key)
-        and isinstance(value, str)
-        and value != "unbound"
-        and re.fullmatch("[a-z][a-z0-9_-]{0,47}", value)
-        for key, value in services.items()
-    ):
-        raise ValueError("project.json 的 services 须为工具 ID 到服务 ID 的映射")
+    """Validate without serializing defaults into historical project records."""
+    try:
+        data = jread(p / "project.json")
+    except json.JSONDecodeError as exc:
+        raise ValueError(
+            f"协议不符 · {p.name}/project.json 第 {exc.lineno} 行第 {exc.colno} 列 JSON 语法错误，"
+            "请由 Agent 修正后重试。"
+        ) from None
+    _validate_manifest(p, data)
     return data
+
+
+def save_manifest(p, data):
+    """Use the same schema on writes as on reads, preserving project metadata."""
+    _validate_manifest(p, data)
+    jwrite(p / "project.json", data)
 
 
 def definition(p, data=None):
     data = manifest(p) if data is None else data
     instance = data["pipeline"]
     spec = compile_definition(instance["pipelineId"], instance)
-    nodes, deps = graph(spec, data.get("enabled", []))
-    return spec, nodes, deps
+    return spec, graph(spec, data.get("enabled", []))
 
 
 def task_target(spec, nodes, task):
@@ -114,14 +120,7 @@ def task_target(spec, nodes, task):
             if d["deliverableId"] == node["deliverableId"]
         )
         return target(
-            asset, delivery.get("prerequisiteCheckpointIds") or delivery["requiredGoalIds"],
+            asset, delivery["prerequisiteCheckpointIds"],
             delivery, extra_goal_ids=extra
         )
-    focus = target(asset, task["targetGoalIds"])
-    upstream = {n["id"]: n for n in nodes}
-    for key in focus["requires"]:
-        if key not in upstream:
-            raise ValueError(f"目标依赖尚未启用的交付 {key}")
-        if upstream[key].get("scope") == "shot" and not asset.get("scope"):
-            focus["scope"] = "assembly"
-    return focus
+    return target(asset, task["targetGoalIds"])
