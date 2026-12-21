@@ -39,6 +39,8 @@ def main():
         fixture = root / "people" / "ui-fixture"
         fixture.mkdir()
         manifest = dict(name=fixture.name, description="Existing", pipeline="metahuman", enabled=[])
+        source = Path(__file__).resolve().parents[1] / "pipelines/metahuman.json"
+        manifest.update(pipeline=json.loads(source.read_text(encoding="utf8")), tasks=[], references=[], invalidations=[])
         (fixture / "project.json").write_text(json.dumps(manifest), encoding="utf8")
         (root / "people" / "no-manifest").mkdir()
         config = root / "config.json"

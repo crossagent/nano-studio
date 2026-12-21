@@ -70,13 +70,13 @@ graph TD
 
 - 类型文件名去掉 `.json` 后就是类型 ID。资产类型用 `adapterId` 和 `artifactTypeId` 引用契约，模板不覆盖 UI。源和产物均使用小写扩展名。产物的空扩展名列表允许任意后缀。
 - 工作流和任务执行只读取业务契约。项目读取接口通过 [bindings.py](../mcp/ui/bindings.py) 给返回副本增加展示信息，维持 `types.editableTypes`、`types.artifactTypes` 与 `types.previewTypes` 的结构。工作台按类型 ID 查找数据，不依赖注册表顺序。无效绑定降级为普通文件列表或通用编辑器/预览壳子。
-- [审核面板](../mcp/ui/components/actions.js) 读取每个任务的 `availableActions`。每项包含 `id`、`label`、`disabled`，审核操作另有 `localOnly` 和 `requiresNote`。前端据此展示输入框，后端独立校验。任务文件中不保存这些运行时权限。
+- 工作台只展示审核记录。Agent 通过 MCP 工具管理任务，后端校验状态和终审权限。Editor 中的创作工具接手按钮仅作预留。
 - 新模块直接引用职责所属模块。`core/pipeline.py` 仅为旧脚本保留常用导入。业务层不能引用工作台、工具、MCP SDK 或兼容入口。
 - 改变接口语义时要单独考虑存量任务。例如更改节点 ID、类型 ID 或将六张图改为两张图，需要迁移或采用新的流程版本。当前实现不会改写旧任务。
 
 ## 2. 项目和生产目标
 
-项目用 `project.json.pipeline` 选择模板。模板在资产整体及其组件下分别列出输入、目标与检查条件，交付要求单独声明。组件反映工艺及保存形式。具体操作由制作人员或 Agent 决定。
+创建项目时将模板原文复制到 `project.json` 的 `pipeline` 字段，`pipeline.pipelineId` 标明来源 ID。读取项目只编译工程实例。全局模板更新不覆盖已有实例。模板在资产整体及其组件下分别列出输入、目标与检查条件，交付要求单独声明。组件反映工艺及保存形式。具体操作由制作人员或 Agent 决定。
 
 | 模块 | 职责 |
 |---|---|
@@ -89,7 +89,7 @@ graph TD
 
 ## 3. 账户、凭证、接入点与服务
 
-项目列表的设置管理全局注册表。项目内的“制作服务”只修改当前项目绑定。
+Agent 使用 studio_service_manage 管理全局注册表，使用 studio_service_bind 修改当前项目绑定。
 
 | 概念 | 保存内容 |
 |---|---|
@@ -104,7 +104,7 @@ graph TD
 
 通用 HTTPS 适配器支持 Bearer 认证、JSON POST、可选固定 model 和 JSON 响应（最多 8 MiB），不跟随重定向。探测只连接 TLS，不校验密钥。流式、轮询、签名鉴权和媒体下载需专用适配器。
 
-工作台凭证页通过 app 可见的 `studio_credential_begin` 申请 120 秒一次性公钥，浏览器用 Web Crypto 加密，`studio_credential_save` 接收密文并校验凭证与地址后用 Windows 当前用户 DPAPI 保存。工具可见性不提供访问鉴权。可信宿主和加密传输是前提，白名单客户端均有管理员权限。同一 Windows 用户下的任意代码（包括 Blender 脚本）不在密钥隔离范围内。操作步骤见 [README](../README.md#管理接入点和-api-key)。
+凭证在本机授权。工作台不提供录入表单。工具可见性不提供访问鉴权。可信宿主和加密传输是前提，白名单客户端均有管理员权限。同一 Windows 用户下的任意代码（包括 Blender 脚本）不在密钥隔离范围内。操作步骤见 [README](../README.md#管理接入点和-api-key)。
 
 ### Service 只服务于 Editable Source
 
@@ -154,10 +154,10 @@ Codex、Muse 等 Agent 可在全局设置中注册，能力可填工具 ID 列�
 | 项目内路径 | 作用 |
 |---|---|
 | `Source/` | 共享原生工程文件；只有任务明确登记的成员才属于该任务的可编辑源 |
-| `Pipeline/<任务ID>/Inputs/` | 从上游已发布版本取回的工作副本 |
-| `Pipeline/<任务ID>/Source/` | 当前任务可编辑文件 |
-| `Pipeline/<任务ID>/Output/<artifact_type_id>/` | 按强类型 ID 分目录存放的候选交付文件 |
-| `Pipeline/<任务ID>/Evidence/` | 验收材料 |
+| `Tasks/<任务ID>/Inputs/` | 从上游已发布版本取回的工作副本 |
+| `Tasks/<任务ID>/Source/` | 当前任务可编辑文件 |
+| `Tasks/<任务ID>/Output/<artifact_type_id>/` | 按强类型 ID 分目录存放的候选交付文件 |
+| `Tasks/<任务ID>/Evidence/` | 验收材料 |
 | `Objects/` | 按内容标识保存的项目内快照 |
 
 ## 5. 两条流程如何复用这套设计
@@ -198,15 +198,15 @@ node --test tests/test_components.mjs
 
 ### 项目参考资料、输入快照与任务源
 
-项目工作台仅根据 Task 状态展示进度。「参考」与「产物」是项目下两个相互独立的类别：登记参考不代表已使用、验收或发布。Editor View 只显示当前 Task 归属的源文件。未迁移的 project.json.sources 被忽略，不充当 Reference、进度或可编辑源。Nano 既有带凭据的已发布媒体采纳路径不属于本机制。
+项目工作台根据目标依赖、核验状态和发布记录展示进度。「参考」与「产物」是项目下两个相互独立的类别：登记参考不代表已使用、验收或发布。Editor View 只显示当前 Task 归属的源文件。未迁移的 project.json.sources 被忽略，不充当 Reference、进度或可编辑源。Nano 既有带凭据的已发布媒体采纳路径不属于本机制。
 
-项目操作员先在 References/ 内放置资料，在 References/index.json 明确登记：
+项目操作员先在 References/ 内放置资料，在 project.json 的 references 数组登记。以下为文档片段。
 
 ```json
-{"version":1,"items":[{"id":"R-front","title":"人物正面","path":"References/photos/front.png","origin":"拍摄资料","category":"人物","description":"正面中性表情"}]}
+{"references":[{"id":"R-front","title":"人物正面","path":"References/photos/front.png","origin":"拍摄资料","category":"人物","description":"正面中性表情"}]}
 ```
 
-Task 创建时可显式提供 reference_ids。每份选中的原件在当时冻结到本项目 Objects 并复制到本任务 Inputs/References/<id>/。task.json.reference_inputs 记录来源、原路径、不可变对象键、任务内输入路径。原件后续修改不会污染旧任务。参考输入不能替代目标要求的上游已发布 Artifact。大文件仍能选择和核验；内嵌预览仅限支持的类型与大小。
+Task 创建时可显式提供 reference_ids。每份选中的原件在当时冻结到本项目 Objects 并复制到本任务 Inputs/References/<id>/。project.json 中对应任务的 reference_inputs 记录来源、原路径、不可变对象键、任务内输入路径。原件后续修改不会污染旧任务。参考输入不能替代目标要求的上游已发布 Artifact。大文件仍能选择和核验；内嵌预览仅限支持的类型与大小。
 
 对于不能搬散的 UE 包，可由迁移程序在具体 Task 显式登记 source_members，每项为 {path,workspace?}。path 是完整原生工程中、项目 Source/ 下的相对文件，workspace 是其可选 .uproject。仍只有该 Task 的 Editor 展示这些成员，同一原生工程可被多个任务使用；发布只包括 Output 的冻结文件，不发布可编辑源。孤立原生包不是独立可运行的 UE 工程。没有可靠依赖或验收记录的任务保留待补齐状态。
 
@@ -216,7 +216,7 @@ Task 创建时可显式提供 reference_ids。每份选中的原件在当时冻�
 
 List 是真正的表格，Gallery 仍是画廊卡片。名称、稳定 ID、时间及适用的状态可分别排序；没有日期的条目始终排在日期末尾。窄窗口只横向滚动表格本身。时间按设备时区显示；悬停可查原 UTC，排序使用同一个可校验的时间值。列表仍不发起 Card Preview 请求。
 
-- Task 列表按任务 ID、任务名称、任务记录更新、状态、操作排列。「任务目标」只在列表上方筛选，不另占一列；目标或交付约束仍可在 Editor View 查阅。Task 的「任务记录更新」是任务记录文件 `task.json` 的最后写入时间；不代表制作发生的时间，也不会从历史补录倒推日期。
+- Task 列表按任务 ID、任务名称、任务记录更新、状态、操作排列。「任务目标」只在列表上方筛选，不另占一列；目标或交付约束仍可在 Editor View 查阅。Task 的「任务记录更新」是任务自身的 `record_updated_utc`，由该任务最后一次保存时更新；不代表制作发生的时间，也不会从历史补录倒推日期。
 - Reference 的「文件更新」是该登记文件的真实修改时间；不能当作拍摄、上传或采纳时间。
 - Artifact 的「发布时间」只采信原生任务已发布状态和确切的发布审核记录。没有可信发布时间的产物（包括目前的已采用历史成果）显示「—」；不借用文件修改时间。
 

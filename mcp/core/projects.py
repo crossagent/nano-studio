@@ -7,7 +7,7 @@ from legacy_assets import adopted
 
 from core import references
 from core.contracts import type_registry
-from core.editors.assets import invalidations, inventory, stale_checks
+from core.editors.assets import inventory, stale_checks
 from core.editors.members import members
 from core.files import safe
 from core.project import ROOTS, create_folder, projects, root
@@ -17,7 +17,6 @@ from core.tasks.transitions import PUBLISHED, SUBMITTED, available_actions
 from core.workflow import definition as workflow
 from core.workflow.definition import (
     definition,
-    graph,
     manifest,
     options,
     specification,
@@ -48,12 +47,13 @@ def catalog(project=""):
             continue
         try:
             data = manifest(p)
-            definition(p)
+            definition(p, data)
             entries[key] = {
-                k: data.get(k, "") for k in ("name", "description", "pipeline")
+                k: data.get(k, "") for k in ("name", "description")
             }
+            entries[key]["pipeline"] = data["pipeline"]["pipelineId"]
         except (ValueError, KeyError, TypeError, OSError) as exc:
-            errors[key] = f"请检查 project.json 和对应的流程定义: {exc}"
+            errors[key] = f"请检查 project.json: {exc}"
     return dict(
         projects=entries,
         errors=errors,
@@ -69,7 +69,6 @@ def catalog(project=""):
 
 def create(name, template, root_key, enabled=(), description=""):
     with LOCK:
-        graph(specification(template), enabled)
         return create_folder(
             name,
             root_key,
@@ -112,11 +111,11 @@ def _published_utc(task):
 def view(project):
     p = root(project)
     with LOCK:
-        spec, nodes, deps = definition(p)
+        info = manifest(p)
+        spec, nodes, deps = definition(p, info)
         registry = type_registry(nodes)
         name = spec["pipelineId"]
-        rows = tasks(p, spec, nodes)
-        info = manifest(p)
+        rows = tasks(p, spec, nodes, info)
         sources = adopted(p, info)
         result = {
             "project": project,
@@ -152,7 +151,7 @@ def view(project):
             ],
         }
         try:
-            result["references"] = references.catalog(p)
+            result["references"] = references.catalog(p, info)
             for reference in result["references"]:
                 path = references.contained_file(
                     p, reference["path"], "References", require=False
@@ -162,9 +161,9 @@ def view(project):
                 )
         except (ValueError, OSError, TypeError) as exc:
             result["reference_error"] = str(exc)
-        result["invalidations"] = invalidations(p)
+        result["invalidations"] = info["invalidations"]
         for t in rows:
-            d = p / "Pipeline" / t["id"]
+            d = p / "Tasks" / t["id"]
             t["source"] = [
                 safe(f).relative_to(d).as_posix()
                 for f in safe(d / "Source").rglob("*")
@@ -214,7 +213,7 @@ def view(project):
             if t["state"] == SUBMITTED:
                 t["candidateValidation"] = policy.candidate(t, node)
             t["published"] = t["state"] == PUBLISHED
-            t["record_updated_utc"] = _record_mtime_utc(safe(d / "task.json"))
+            t.setdefault("record_updated_utc", None)
             t["published_utc"] = _published_utc(t)
         result["assets"] = inventory(spec, rows, result["invalidations"])
         if spec.get("library") or any(n.get("libraryDirectory") for n in nodes):

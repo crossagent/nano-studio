@@ -261,3 +261,36 @@ body[aria-busy='true'] main {
 .collection-sort { border:none; background:none; padding:2px 0; font:inherit; color:inherit; }
 [aria-sort=ascending] .collection-sort::after { content:' ↑'; }
 [aria-sort=descending] .collection-sort::after { content:' ↓'; }
+
+.flow-layout { display:grid; grid-template-columns:minmax(0, 1fr) minmax(300px,32%); gap:16px; margin-top:16px; }
+.flow-graph {
+  overflow:auto; height:620px; border:1px solid #344359; border-radius:12px;
+  background:radial-gradient(#28364a 1px,transparent 1px) 0 0/18px 18px #101925;
+}
+.flow-board { position:relative; margin:auto; }
+.flow-board svg { position:absolute; inset:0; fill:none; stroke:#667f9e; stroke-width:1.6; }
+.flow-board path.active { stroke:#5de4cb; stroke-width:2.6; }
+.flow-node {
+  position:absolute; width:176px; height:80px; text-align:left; padding:8px 11px;
+  background:#1b2839; border-radius:10px; line-height:1.4;
+}
+.flow-node small { display:block; color:#b2c4da; letter-spacing:0; margin-bottom:4px; }
+.flow-node span { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; font-weight:600; }
+.flow-node[data-kind=delivery] { background:#242441; border-color:#71669f; }
+.flow-node[data-kind=delivery] small { color:#c3b6ff; }
+.flow-node[data-state=passed] small,.flow-node[data-state=published] small { color:#66e4c5; }
+.flow-node[data-state=failed] small { color:#ff9999; }
+.flow-node[data-state=stale] small { color:#ffc575; }
+.flow-node[aria-pressed=true] { border-color:#5de4cb; box-shadow:0 0 0 2px #5de4cb40; }
+.flow-info { min-width:0; max-height:620px; overflow:auto; }
+.flow-info .detail-panel { margin:0; }
+.flow-info [hidden] { display:none; }
+@media(max-width:980px) {
+  .flow-layout { grid-template-columns:minmax(0,1fr); }
+  .flow-graph { height:420px; }
+}
+
+.flow-links button { display:block; width:100%; text-align:left; margin-bottom:7px; }
+.flow-links small { display:block; }
+.flow-links span { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.flow-links h3 { margin-top:12px; }

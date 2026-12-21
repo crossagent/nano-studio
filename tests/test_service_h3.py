@@ -32,7 +32,7 @@ class TestH3(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td, patch.object(
                 httpx, "Client", side_effect=lambda **kw: factory(transport=httpx.MockTransport(handle), **kw)):
             project = Path(td).resolve()
-            task = project / "Pipeline/T-test"
+            task = project / "Tasks/T-test"
             (task / "Inputs").mkdir(parents=True)
             for name in ("key.webp", "clay.mp4"):
                 (task / "Inputs" / name).write_bytes(b"test")

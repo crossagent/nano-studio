@@ -6,8 +6,8 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 
 from core.editors.assets import asset_id
-from core.files import jread, jwrite, safe
-from core.workflow.definition import task_target
+from core.files import jwrite, safe
+from core.workflow.definition import manifest, task_target
 
 LOCK = threading.RLock()
 
@@ -15,20 +15,37 @@ LOCK = threading.RLock()
 TASK_ID = re.compile(r"T-[a-f0-9]{16}")
 
 
+def _records(data):
+    records = {}
+    for task in data["tasks"]:
+        key = task.get("id") if isinstance(task, dict) else None
+        if not isinstance(key, str) or not TASK_ID.fullmatch(key) or key in records:
+            raise ValueError(f"project.json 任务 ID 无效或重复: {key}")
+        records[key] = task
+    return records
+
+
 def save_task(directory, task):
-    """Display position is derived from the current template, never persisted."""
-    jwrite(
-        directory / "task.json",
-        {key: value for key, value in task.items() if key != "step"},
-    )
+    """Caller holds mutation_lock. Preserve creation order and all unrelated metadata."""
+    p = directory.parent.parent
+    if directory != p / "Tasks" / task["id"] or not TASK_ID.fullmatch(task["id"]):
+        raise ValueError("任务目录与标识不匹配")
+    data = manifest(p)
+    existing = _records(data).get(task["id"])
+    record = {k: v for k, v in task.items() if k != "step"}
+    record["record_updated_utc"] = datetime.now(timezone.utc).isoformat()
+    if existing is None:
+        data["tasks"].insert(0, record)
+    else:
+        existing.clear()
+        existing.update(record)
+    jwrite(p / "project.json", data)
 
 
-def _read_task(file, spec, nodes):
-    task = jread(file)
+def _read_task(record, spec, nodes):
+    task = dict(record)
     if task.get("pipelineVersion") != spec["version"]:
-        raise ValueError(
-            f"{file}: 任务格式不匹配，需要显式迁移到 Pipeline v{spec['version']}"
-        )
+        raise ValueError(f"{task['id']}: 任务格式不匹配，需要显式迁移到 Pipeline v{spec['version']}")
     step = next(
         (
             i
@@ -40,7 +57,6 @@ def _read_task(file, spec, nodes):
     )
     if (
         not TASK_ID.fullmatch(task["id"])
-        or task["id"] != file.parent.name
         or not 0 <= step < len(nodes)
         or task["pipeline"] != spec["pipelineId"]
     ):
@@ -61,21 +77,14 @@ def _read_task(file, spec, nodes):
     return task
 
 
-def tasks(p, spec, nodes):
-    files = sorted(
-        safe(p / "Pipeline").glob("T-*/task.json"),
-        key=lambda f: f.stat().st_ctime_ns,
-        reverse=True,
-    )
-    return [_read_task(f, spec, nodes) for f in files]
+def tasks(p, spec, nodes, data=None):
+    records = _records(manifest(p) if data is None else data)
+    return [_read_task(record, spec, nodes) for record in records.values()]
 
 
-def find_task(p, spec, nodes, task_id):
-    """Read and validate one known task with the same contract as the catalogue."""
-    if not TASK_ID.fullmatch(task_id):
-        return None
-    f = safe(p / "Pipeline" / task_id / "task.json")
-    return _read_task(f, spec, nodes) if f.is_file() else None
+def find_task(p, spec, nodes, task_id, data=None):
+    record = _records(manifest(p) if data is None else data).get(task_id)
+    return _read_task(record, spec, nodes) if record else None
 
 
 @contextmanager
@@ -108,4 +117,4 @@ def locate_task(p, spec, nodes, task_id, step=None):
     )
     if not t:
         raise ValueError("未找到本节点任务")
-    return rows, t, safe(p / "Pipeline" / task_id)
+    return rows, t, safe(p / "Tasks" / task_id)

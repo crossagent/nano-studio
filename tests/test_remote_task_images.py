@@ -22,7 +22,10 @@ class RemoteImageTest(unittest.IsolatedAsyncioTestCase):
             root = Path(tmp)
             project = root / "films" / "smoke"
             project.mkdir(parents=True)
-            (project / "project.json").write_text(json.dumps(dict(name="smoke", pipeline="metahuman", enabled=[])))
+            manifest = dict(name="smoke", enabled=[])
+            source = Path(__file__).resolve().parents[1] / "pipelines/metahuman.json"
+            manifest.update(pipeline=json.loads(source.read_text(encoding="utf8")), tasks=[], references=[], invalidations=[])
+            (project / "project.json").write_text(json.dumps(manifest), encoding="utf8")
             cfg = root / "config.json"
             cfg.write_text(json.dumps(dict(roots=[dict(path=str(project.parent), default="metahuman")],
                                            review_policy={"default": "auto"})), encoding="utf8")
@@ -65,7 +68,7 @@ class RemoteImageTest(unittest.IsolatedAsyncioTestCase):
                     enc = lambda v: base64.b64encode(v).decode("ascii")
                     task = await rpc("create",target_id="views",issue="isolated reference drawing")
                     ident = {"task_id":task["id"]}
-                    wd = project / "Pipeline" / task["id"]
+                    wd = project / "Tasks" / task["id"]
                     args = {**ident,"target_name":"front.png","content_base64":enc(a)}
                     for change in ({"target_name":"../front.png"}, {"target_name":"front.mp4"},
                                    {"content":"text"}, {"content_base64":"data:image/png;base64,"+enc(a)},

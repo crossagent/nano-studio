@@ -6,7 +6,7 @@ from core.editors.assets import invalidate
 from core.tasks import lifecycle, query
 from typing_extensions import TypedDict
 
-from tools import RO, RW, RW_IDEMPOTENT, VISIBILITY_BOTH
+from tools import RO, RW, RW_IDEMPOTENT, VISIBILITY_BOTH, VISIBILITY_MODEL
 
 
 class CriterionResult(TypedDict):
@@ -16,7 +16,7 @@ class CriterionResult(TypedDict):
 
 
 def register(app):
-    @app.tool(meta=VISIBILITY_BOTH, annotations=RW, structured_output=False)
+    @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
     def studio_asset_invalidate(
         project: str, asset_id: str, check_ids: list[str], reason: str
     ) -> dict:
@@ -28,7 +28,7 @@ def register(app):
         """只读：按 ID 恢复一个任务的状态、输入与当前冻结提交，不读取媒体或全项目。操作提示不代替执行时的上游复核。"""
         return query.get(project, task_id)
 
-    @app.tool(meta=VISIBILITY_BOTH, annotations=RW, structured_output=False)
+    @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
     def studio_task_create(
         project: str,
         target_id: str,
@@ -52,17 +52,17 @@ def register(app):
             extra_goal_ids=extra_goal_ids,
         )
 
-    @app.tool(meta=VISIBILITY_BOTH, annotations=RW_IDEMPOTENT, structured_output=False)
+    @app.tool(meta=VISIBILITY_MODEL, annotations=RW_IDEMPOTENT, structured_output=False)
     def studio_task_pull_inputs(project: str, task_id: str) -> dict:
         """首次提取锁定当前最新发布输入；以后只核对或恢复同一版本，不会换版。需要换版请新建任务。"""
         return lifecycle.change(project, None, "prepare", task_id=task_id)
 
-    @app.tool(meta=VISIBILITY_BOTH, annotations=RW, structured_output=False)
+    @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
     def studio_task_submit(project: str, task_id: str) -> dict:
         """校验 Output/资产类型/ 与 Evidence/，按 SHA-256 冻结文件到 Objects/ 并进入待验收状态。直接使用返回的 submission.id 和 submission.criteria 做 Validation，不必再读项目。"""
         return lifecycle.change(project, None, "submit", task_id=task_id)
 
-    @app.tool(meta=VISIBILITY_BOTH, annotations=RW, structured_output=False)
+    @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
     def studio_task_validate(
         project: str,
         task_id: str,
@@ -82,7 +82,7 @@ def register(app):
             note=note,
         )
 
-    @app.tool(meta=VISIBILITY_BOTH, annotations=RW, structured_output=False)
+    @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
     def studio_task_review(
         project: str,
         task_id: str,
@@ -100,7 +100,7 @@ def register(app):
             submission_id=submission_id,
         )
 
-    @app.tool(meta=VISIBILITY_BOTH, annotations=RW, structured_output=False)
+    @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
     def studio_task_publish(
         project: str, task_id: str, submission_id: str | None = None
     ) -> dict:

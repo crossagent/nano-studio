@@ -3,7 +3,8 @@ import base64
 import re
 from pathlib import PurePosixPath
 
-from core.files import jread, safe
+from core.files import safe
+from core.workflow.definition import manifest
 from core.resources import copy_atomic, freeze, verify
 
 ID = re.compile(r"R-[a-zA-Z0-9_-]{1,64}\Z")
@@ -21,15 +22,10 @@ def contained_file(project, relative, folder, *, require=True):
     return result
 
 
-def catalog(project):
-    index = safe(project / "References" / "index.json")
-    if not index.exists():
-        return []
-    data = jread(index)
-    if not isinstance(data, dict) or data.get("version") != 1 or not isinstance(data.get("items"), list):
-        raise ValueError("参考目录格式错误")
+def catalog(project, data=None):
+    items = (manifest(project) if data is None else data)["references"]
     rows, ids = [], set()
-    for r in data["items"]:
+    for r in items:
         if not isinstance(r, dict) or not isinstance(r.get("id"), str) or not ID.fullmatch(r["id"]) or r["id"].lower() in ids:
             raise ValueError("参考资料标识无效或重复")
         if not isinstance(r.get("title"), str) or not r["title"].strip():
@@ -38,8 +34,6 @@ def catalog(project):
             if not isinstance(r.get(key, ""), str):
                 raise ValueError("参考说明必须是文本")
         path = contained_file(project, r.get("path"), "References", require=False)
-        if path == index:
-            raise ValueError("参考目录不能引用自身")
         ids.add(r["id"].lower())
         rows.append({k:r.get(k,"") for k in ("id","title","path","origin","description","category")} |
                     {"available":path.is_file(), "size":path.stat().st_size if path.is_file() else None, "extension":path.suffix.lower()})

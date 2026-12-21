@@ -114,33 +114,6 @@ test('previews/image_preview renders empty state, inline image and stage zoom to
   assert.equal(toggle.textContent, '适应画布');
 });
 
-test('review panel uses server actions even for an unfamiliar state', () => {
-  const render = load('components/actions.js', 'renderActions');
-  const card = element('article');
-  const calls = [];
-  render(
-    card,
-    {
-      id: 'T-demo',
-      step: 1, assetId:'story',targetGoalIds:['story_ready'],requiredDeliverableIds:[],checks:[],
-      state: 'future',
-      availableActions: [
-        { id: 'reject', label: '退回', requiresNote: true },
-        { id: 'approve', label: '通过', localOnly: true },
-      ],
-    },
-    'film',
-    { add, click, change: (...params) => calls.push(params) },
-  );
-  assert.equal(all(card).filter((n) => n.tag === 'button').length, 1);
-  assert.match(all(card).find((n) => n.tag === 'code').textContent, /approve$/);
-  assert.throws(() => byLabel(card, '退回').onclick(), /说明/);
-  all(card).find((n) => n.tag === 'input').value = ' revise ';
-  byLabel(card, '退回').onclick();
-  assert.equal(calls[0][2].note, 'revise');
-});
-
-// The optional assembled resource is provided by the Python integration test.
 if (process.argv.includes('--bundle')) {
   test('app opens a project, isolates task sources and falls back on a missing view', async () => {
     const script = readFileSync(0, 'utf8').split('<script>')[1].split('</script>')[0];
@@ -173,21 +146,9 @@ if (process.argv.includes('--bundle')) {
         previewTypes: { text_preview: { label: '文稿预览', payloadKind: 'text', paramsSchema: { type: 'object', properties: {}, additionalProperties: false }, previewView: 'generic_preview', viewProps: {} } },
       },
     };
-    const bindings = {};
-    const serviceView = {
-      project: 'film', bindings, endpoints: {}, credentials: {},
-      slots: { generate_text: { title: '文稿生成', choices: ['writer'] } },
-      services: { writer: { enabled: true, bound: true, name: 'Writer', provider: 'agent', capability: 'generate_text' } },
-    };
     const parent = {
       postMessage(m) {
         if (!m.id) return;
-        if (m.params.name === 'studio_service_bind') {
-          const { project, slot, service_key } = m.params.arguments;
-          assert.equal(project, 'film');
-          assert.equal(slot, 'generate_text');
-          bindings[slot] = service_key;
-        }
         const data =
           m.params.name === 'studio_project_list'
             ? {
@@ -199,7 +160,7 @@ if (process.argv.includes('--bundle')) {
               }
             : m.params.name === 'studio_project_get'
               ? db
-              : ['studio_service_list','studio_service_bind'].includes(m.params.name) ? serviceView : {};
+              : {};
         const result = { structuredContent: data };
         queueMicrotask(() =>
           listeners.forEach((f) => f({ source: parent, data: { jsonrpc: '2.0', id: m.id, result } })),
@@ -225,7 +186,7 @@ if (process.argv.includes('--bundle')) {
     await byLabel(body, '打开工作台 →').onclick();
     assert.equal(status.textContent || '', '');
     const nav = all(body).find((n) => n['aria-label'] === '项目导航');
-    assert.deepEqual(nav.children.map((n) => n.textContent), ['参考','流程','任务','产物']);
+    assert.deepEqual(nav.children.map((n) => n.textContent), ['参考','进度','任务','产物']);
     assert.equal(byLabel(nav, '任务')['aria-current'], 'page');
     const openTask = id => all(body).find((n) => n['aria-label'] === '打开任务：' + id).onclick();
     await openTask('first');
@@ -236,7 +197,8 @@ if (process.argv.includes('--bundle')) {
     assert.ok(byLabel(body, '任务 second'));
     assert.ok(!byLabel(body, 'Output/doc/first.txt'));
     assert.equal(status.textContent || '', '');
-    assert.ok(byLabel(body, '提交验收'));
+    assert.ok(!byLabel(body, '提交验收'));
+    assert.equal(byLabel(body, '在创作工具中打开（预留）').disabled,true);
     await byLabel(body, '独立预览').onclick();
     assert.ok(all(body).some((n) => n.dataset?.view === 'preview'));
     await byLabel(body, '← 返回任务').onclick();
@@ -247,15 +209,9 @@ if (process.argv.includes('--bundle')) {
     assert.ok(archiveRow);
     assert.equal(all(archiveRow).find(n=>n.tag==='td' && n.dataset.column==='published').children[0].textContent,'—');
     assert.equal(all(archiveRow).filter(n=>n.tag==='time').length,0);
-    await byLabel(body, '设置').onclick();
-    assert.ok(byLabel(body, 'film · 制作服务'));
-    const picker = all(body).find(n => n['aria-label'] === '文稿生成 修改服务');
-    assert.ok(byLabel(picker, 'Writer · 外部 Agent'));
-    picker.value = 'writer';
-    await byLabel(body, '保存绑定').onclick();
-    assert.equal(bindings.generate_text, 'writer');
-    assert.ok(byLabel(body, '外部 Agent · 项目绑定'));
-    assert.ok(!byLabel(body, '检查服务连接'));
+    assert.ok(byLabel(body,'交付标准'));
+    assert.ok(!byLabel(body,'设置'));
+    assert.doesNotMatch(script,/studio_(?:service_|credential_|task_|asset_invalidate|project_init)/);
   });
 }
 
@@ -279,56 +235,4 @@ test('download uses exact embedded bytes only when the host advertises support',
   }]}},{method:'ui/download-file',params:{contents:[{
     uri:'artifact://studio/face%20image.png',mimeType:'image/png',blob:'AAEC',
   }]}}]);
-});
-
-test('settings create an endpoint, inherit credentials and show only owner', async () => {
-  const B = element('main');
-  const registry = {
-    account: { id: 'owner', name: '管理员' },
-    credentials: { main: { name: 'Primary', kind: 'dpapi', configured: false } },
-    endpoints: {}, services: {},
-  };
-  const calls = [];
-  const render = vm.runInNewContext(readFileSync(new URL('services.js', ui), 'utf8') + '\nshowServices', {
-    B, registry, project: '', endpointFilter: '', click, load, resetCardPreviewQueue() {},
-    credentialEntry: () => {},
-    add(parent, ...args) {
-      const n = add(parent, ...args);
-      n.parentElement = parent;
-      n.scrollIntoView = () => {};
-      return n;
-    },
-    async tool(name, args) {
-      if (name === 'studio_service_manage') {
-        calls.push(args);
-        registry[args.action + 's'][args.key] = args.data;
-      }
-      return registry;
-    },
-  });
-  render('接入点');
-  byLabel(B, '＋ 新增接入点').onclick();
-  const fields = tag => all(B).filter(n => n.tag === tag);
-  const inputs = fields('input');
-  inputs[0].value = 'cloud';
-  inputs[1].value = 'Cloud';
-  inputs[2].value = 'https://example.org/v1';
-  fields('select')[1].value = 'main';
-  await byLabel(B, '保存').onclick();
-  assert.equal(calls[0].data.credential, 'main');
-  assert.equal(calls[0].data.kind, 'api');
-  byLabel(B, '查看服务（0）').onclick();
-  byLabel(B, '＋ 新增服务').onclick();
-  const service = fields('input');
-  for (const [i, v] of ['draw','Draw','generate_image','POST /images','model'].entries()) service[i].value = v;
-  await byLabel(B, '保存').onclick();
-  assert.equal(calls[1].data.endpoint, 'cloud');
-  assert.equal(calls[1].data.credential, '');
-  assert.ok(!('terminal' in calls[1].data));
-  render('凭证');
-  byLabel(B, '＋ 新增凭证').onclick();
-  assert.ok(byLabel(B, '环境变量名（仅填写变量名）').hidden);
-  render('账户');
-  assert.ok(byLabel(B, '管理员 · owner'));
-  assert.ok(!byLabel(B, '终端'));
 });

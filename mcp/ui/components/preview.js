@@ -181,9 +181,6 @@ function renderPreviewView({ id, preview: targetPreview }) {
     '资产 ' + t.assetId + ' · 任务 ' + t.id + ' · 适配器 ' + (typeDef?.label || targetPreview.sourceType),
     'muted',
   );
-  if (typeDef?.previewSlot) {
-    renderServiceSlotRow(panel, typeDef.previewSlot.id, typeDef.previewSlot.title);
-  }
   const cacheKey = previewCacheKey(t.id, targetPreview.sourceType, targetPreview.source);
   const cached = previewCache.get(cacheKey) || null;
   const controls = add(panel, 'div', undefined, 'row');

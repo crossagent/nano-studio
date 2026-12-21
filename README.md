@@ -4,13 +4,13 @@ Nano Studio 是一个通用工作流适配器，将项目的流程定义、交�
 
 ## 目录结构
 
-`pipelines/` 定义 `video`（影视）和 `metahuman`（角色制作），`contracts/` 定义可编辑源与交付类型，`platform/` 提供共享工具。项目根目录由本机配置；项目 ID 就是该目录下的项目文件夹名，例如 `starcraft`。Nano Studio 管理项目中的 `References/`、`Pipeline/` 和 `Objects/`。旧项目的已采用文件按原清单只读查阅，不把旧目录或名称当成新建任务的规范。详见[目录与归档规则](DIRECTORY.md)。
+`pipelines/` 定义 `video`（影视）和 `metahuman`（角色制作），`contracts/` 定义可编辑源与交付类型，`platform/` 提供共享工具。项目根目录由本机配置；项目 ID 就是该目录下的项目文件夹名，例如 `starcraft`。Nano Studio 管理项目中的 `References/`、`Tasks/` 和 `Objects/`。旧项目的已采用文件按原清单只读查阅，不把旧目录或名称当成新建任务的规范。详见[目录与归档规则](DIRECTORY.md)。
 
 ## 制作流程和服务
 
 [Pipeline 结构审核](docs/pipeline.md) · [MetaHuman 流程](pipelines/metahuman.json) · [Video 流程](pipelines/video.json)
 
-项目选择一套 Pipeline。[可编辑资产类型](contracts/asset-types/) 定义原生资源适配器、物理组件与导出能力。模板在资产及组件上声明输入、目标和检查项，单独列出交付要求。调用 `studio_pipeline_get` 可读取完整模板。在工作台「流程」页可检查各目标的依赖、证据要求和实例状态，选择独立核验或创建交付任务。v3 不自动迁移旧任务。
+新建项目依赖 Git。每个项目使用独立目录与独立 Git 仓库。通过 `studio_project_init` 创建时，项目将全局模板复制到 `project.json` 的 `pipeline` 字段，任务、参考和失效记录初始化为空数组。[可编辑资产类型](contracts/asset-types/) 定义原生资源适配器、物理组件与导出能力。模板在资产及组件上声明输入、目标和检查项，单独列出交付要求。调用 `studio_pipeline_get` 可读取完整模板。在项目「交付标准」查看该工程自己的实例。在工作台「进度」页可检查各目标的依赖、证据要求和实例状态，查看关联任务和已发布产物。Agent 可通过 [studio_pipeline_update 修改共享交付标准](docs/pipeline.md#agent-修改交付标准)，只影响未来创建的工程。当前工程由 Agent 直接编辑工程根目录 `project.json` 的 `pipeline` 字段，不提供工程实例读写接口。v3 不自动迁移旧任务。
 
 只有 `contracts/editable/` 可以声明制作槽 `serviceSlots` 和必填的独立预览槽 `previewSlot`。具体提供者由项目 `services` 绑定。预览读取明确指定的工作源，导出、验收和发布各自独立。
 
@@ -30,16 +30,9 @@ Nano Studio 通过 Streamable HTTP 独立运行。Codex 只需注册一次 URL�
 
 ### 管理接入点和 API Key
 
-工作台 → 设置 → 接入点。所有客户端共用一个管理员 `owner`。此版本不提供用户登录或权限隔离，请只允许可信管理员访问。
+MCP App 只用于成果汇报。Agent 通过 `studio_service_manage` 管理接入点、服务和凭证引用，通过 `studio_service_bind` 绑定工程服务。所有客户端共用管理员 `owner`，只允许可信管理员访问。工具可见性不能替代鉴权。
 
-1. 在“接入点”新增 HTTP API，填写服务商提供的 HTTPS Base URL，不含密钥、查询参数或登录信息。
-2. 在“凭证”新增 Windows 加密凭证，填写标识和名称。在凭证卡片选择“录入 API Key”，选择接入点、核对完整地址，在专用密码框粘贴并加密保存。更换密钥使用同一入口。此操作不会调用付费接口。
-3. 回到“接入点”编辑默认凭证，或在单个服务上指定覆盖凭证。一个凭证只授权一个 Base URL。修改地址后需要重新授权。
-4. 在“服务”中选择接入点，新增服务，填写工具 ID、操作（如 `POST /chat/completions`）、模型 ID 和输入 JSON Schema。默认 Schema 禁止附加字段，请按服务商的参数定义修改。在项目设置 → 制作服务中选择已接入的服务。
-
-表单要求支持 Web Crypto 的安全上下文和可信 MCP App 宿主。远端请使用经过身份验证的加密通道（例如 SSH 隧道连回 127.0.0.1）。直接通过局域网明文 HTTP 加载工作台无法防止页面或公钥遭替换。不要把密钥发到聊天、普通 MCP 工具、URL、命令参数或项目文件。
-
-可选的本机录入命令为 `.venv/Scripts/python.exe mcp/credential.py <凭证ID> <HTTPS地址>`，通过不回显的提示输入。环境变量型凭证通过同一命令在本机确认授权，变量须对 Nano Studio 进程可见。
+密钥由操作员在本机运行 `.venv/Scripts/python.exe mcp/credential.py <凭证ID> <HTTPS地址>` 后通过不回显提示录入。环境变量型凭证也需本机授权。不要把密钥发到聊天、普通 MCP 工具、URL、命令参数或项目文件。
 
 ### 网络访问白名单
 
@@ -62,7 +55,7 @@ Nano Studio 通过 Streamable HTTP 独立运行。Codex 只需注册一次 URL�
 
 ## 项目创建、任务与发布
 
-根目录配置项只包含 `path`、`default`（对应 `pipelines/` 中的流程 ID）。各根目录之间的项目目录名须唯一；旧目录前缀不是项目 ID 的一部分。通过 MCP App 工作台创建项目或给 `studio_project_init` 的 `root` 传入项目目录清单提供的根目录键。新任务在工作台创建，候选文件、验收证据和发布快照按[正式目录规则](DIRECTORY.md)登记；工具仓库不提交本机项目媒体。
+根目录配置项只包含 `path`、`default`（对应 `pipelines/` 中的流程 ID）。各根目录之间的项目目录名须唯一；旧目录前缀不是项目 ID 的一部分。由 Agent 给 `studio_project_init` 的 `root` 传入项目目录清单提供的根目录键。新任务由 Agent 通过 `studio_task_create` 创建，候选文件、验收证据和发布快照按[正式目录规则](DIRECTORY.md)登记；工具仓库不提交本机项目媒体。
 
 ## 专业工种协同
 

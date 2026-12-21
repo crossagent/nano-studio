@@ -2,6 +2,7 @@
 from mcp.types import ToolAnnotations
 
 URI = 'ui://studio/workbench.html'
+VISIBILITY_MODEL = {'ui': {'visibility': ['model']}}
 VISIBILITY_BOTH = {'ui': {'visibility': ['app', 'model']}}
 VISIBILITY_APP = {'ui': {'visibility': ['app']}}
 VISIBILITY_OPEN = {'ui': {'resourceUri': URI, 'visibility': ['model', 'app']}, 'ui/resourceUri': URI}

@@ -3,7 +3,7 @@ import asyncio
 from typing import Literal
 
 from core import credential_entry, services
-from tools import RO, RW, RW_DESTRUCTIVE, VISIBILITY_APP, VISIBILITY_BOTH
+from tools import RO, RW, RW_DESTRUCTIVE, VISIBILITY_APP, VISIBILITY_BOTH, VISIBILITY_MODEL
 
 
 def register(app):
@@ -12,7 +12,7 @@ def register(app):
         """查询管理员、全局服务、接入点和凭证引用。提供 project 时返回项目工具 slots、choices 和 bindings。"""
         return services.listing(project)
 
-    @app.tool(meta=VISIBILITY_BOTH, annotations=RW_DESTRUCTIVE, structured_output=False)
+    @app.tool(meta=VISIBILITY_MODEL, annotations=RW_DESTRUCTIVE, structured_output=False)
     def studio_service_manage(
         action: Literal[
             'service',
@@ -34,12 +34,12 @@ def register(app):
         启停使用服务 ID。请在工作台凭证页录入密钥。"""
         return services.manage(action, key, data)
 
-    @app.tool(meta=VISIBILITY_BOTH, annotations=RW, structured_output=False)
+    @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
     def studio_service_bind(project: str, slot: str, service_key: str) -> dict:
         """为单个项目绑定工具 ID（如 blender）到 choices 中的服务，传 unbound 解绑。本项目各资产共享。"""
         return services.bind(project, slot, service_key)
 
-    @app.tool(meta=VISIBILITY_BOTH, annotations=RW, structured_output=False)
+    @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
     async def studio_service_dispatch(key: str, inputs: dict, project: str = "",
                                       probe: bool = False) -> dict:
         """按 project 和工具 key 执行静态绑定。外部 Agent 仅参与绑定。仅全局探测可省略 project。"""

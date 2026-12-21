@@ -121,7 +121,7 @@ def execute(project, args, probe):
         error = next(Draft202012Validator(SCHEMA).iter_errors(args), None)
         if error:
             raise ValueError(f"H3 参数错误 {error.message[:300]}")
-        task = safe(project / "Pipeline" / args["task_id"])
+        task = safe(project / "Tasks" / args["task_id"])
         if "run_id" in args:
             return collect(client, safe(task / "Work" / args["run_id"]))
         work = submit(client, task, args)

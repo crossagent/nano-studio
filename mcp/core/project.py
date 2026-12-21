@@ -2,10 +2,12 @@
 
 import os
 import re
+import subprocess
+import tempfile
 from pathlib import Path
 
 from core.files import BASE, TOOL_DIR_NAMES, jread, jwrite, safe
-from core.workflow.definition import specification
+from core.workflow.definition import compile_definition, graph, template_path, template_source
 
 
 def configuration():
@@ -28,7 +30,7 @@ def configuration():
             or any(path.is_relative_to(d) or d.is_relative_to(path) for d in tool_dirs)
         ):
             raise ValueError("项目根目录不得重复、嵌套或与工具目录重叠")
-        specification(item["default"])
+        template_path(item["default"])
         roots[path.as_posix()] = path, item["default"]
     if not roots:
         raise ValueError("请配置项目根目录")
@@ -68,10 +70,18 @@ def create_folder(name, root_key, config):
     if any(name.casefold() == key.casefold() for key, _, _ in projects()):
         raise ValueError("已有同名项目")
     path = safe(ROOTS[root_key][0] / name)
-    path.mkdir(parents=False)
-    try:
-        jwrite(path / "project.json", config)
-    except Exception:
-        path.rmdir()
-        raise
+    template = config["pipeline"]
+    source = template_source(template)
+    graph(compile_definition(template, source), config.get("enabled", []))
+    # Publish the directory only after the instance and its private repository exist.
+    with tempfile.TemporaryDirectory(dir=path.parent, prefix=".studio-init-") as tmp:
+        folder = Path(tmp) / name
+        folder.mkdir()
+        document = dict(config, pipeline=source, tasks=[], invalidations=[], references=[])
+        jwrite(folder / "project.json", document)
+        # Do not inherit another repository's work tree, index or per-command configuration.
+        env = {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
+        subprocess.run(["git", "init", "--quiet", "--initial-branch=main", str(folder)],
+                       check=True, env=env)
+        folder.rename(path)
     return {"project": name}

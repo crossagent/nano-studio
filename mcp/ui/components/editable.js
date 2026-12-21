@@ -12,20 +12,10 @@ function renderEditorShell(container, ctx, metaTags) {
   } else {
     const box = add(card, 'div', null, 'empty-box');
     add(box, 'b', '空状态 · 待生成或导入源文件');
-    add(
-      box,
-      'p',
-      typeDef.viewProps?.emptyHint ||
-        '尚未放入匹配的可编辑源文件，可调用下方服务槽产出初稿，或将文件导入任务 Source/ 目录。',
-      'muted',
-    );
   }
-  const slots = typeDef.serviceSlots || [];
-  if (slots.length) {
-    add(card, 'h3', '项目制作服务');
-    for (const slot of slots) {
-      renderServiceSlotRow(card, slot.id, slot.title);
-    }
+  if (sources.length) {
+    const handoff = add(card,'button','在创作工具中打开（预留）');
+    handoff.disabled = true;
   }
 }
 
@@ -67,9 +57,6 @@ function renderEditableSection(container, target, rows) {
       const sources = paths.filter((path) =>
         typeDef.extensions.some((ext) => path.toLowerCase().endsWith(ext)),
       );
-      if (typeDef.previewSlot) {
-        renderServiceSlotRow(body, typeDef.previewSlot.id, typeDef.previewSlot.title);
-      }
       const renderer = EDITOR_VIEWS[typeDef.editorView];
       const mount = add(body, 'div');
       const shell = (tags) => renderEditorShell(mount, { typeId, typeDef, target, sources }, tags);

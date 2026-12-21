@@ -4,7 +4,8 @@ import uuid
 from collections import defaultdict
 from datetime import UTC, datetime
 
-from core.files import jread, jwrite, safe
+from core.files import jwrite
+from core.workflow.definition import manifest
 from core.workflow.dependencies import SCOPE_FIELDS, scope_for
 from core.workflow.model import by_id
 
@@ -18,8 +19,7 @@ def asset_id(node: dict, task: dict) -> str:
 
 
 def invalidations(p):
-    path = safe(p / "check-invalidations.json")
-    return jread(path) if path.is_file() else []
+    return manifest(p)["invalidations"]
 
 
 def invalidate(project: str, asset: str, check_ids: list[str], reason: str) -> dict:
@@ -51,7 +51,9 @@ def invalidate(project: str, asset: str, check_ids: list[str], reason: str) -> d
             "reason": reason,
             "utc": datetime.now(UTC).isoformat(),
         }
-        jwrite(p / "check-invalidations.json", [*invalidations(p), entry])
+        data = manifest(p)
+        data["invalidations"].append(entry)
+        jwrite(p / "project.json", data)
         return entry
 
 

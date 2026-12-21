@@ -1,6 +1,38 @@
 # Pipeline v3 结构审核
 
-在 MCP App 用 `studio_workbench_open` 进入项目的「流程」页。展开 UE 数字人下的「服装」，可看到目标、前置条件、检查项、证据要求和每个实例的核验状态。选择「核验此目标」可直接发起独立任务。无项目时用 `studio_pipeline_get(pipeline="metahuman")` 查阅含可选交付的完整模板。
+在 MCP App 用 `studio_workbench_open` 进入项目。打开「交付标准」查阅工程实例和验收规则。打开「进度」查看当前工程的核验和发布状态。展开 UE 数字人下的「服装」，可看到目标、前置条件、检查项、证据要求和每个实例的核验状态。节点可直接查看相关任务和产物。新建、核验和发布由 Agent 通过 MCP 工具执行，人工终审仍遵循原有规则。无项目时用 `studio_pipeline_get(pipeline="metahuman")` 查阅含可选交付的完整模板。
+
+## Agent 修改交付标准
+
+1. 用 `studio_pipeline_get(pipeline="metahuman", source=true)` 读取原始模板。默认查询返回的 `targets`、`types` 和资产契约等派生字段不能写回。
+2. 修改目标、检查项、证据要求或交付定义。将完整对象作为 `template` 调用 `studio_pipeline_update(pipeline="metahuman", template=...)`。模板名必须与已有文件及 `pipelineId` 一致。
+3. 默认查询可复核编译结果。工作台刷新后读取新标准。
+
+写入前校验 Pipeline v3、依赖关系和契约引用，通过后原子替换共享模板。仅影响以后基于此模板创建的新工程。并发更新以后一次写入为准。保存时不读取工程，不检查历史兼容性，不改写任务或发布结果。旧数据不匹配时在读取工程时处理，可能需要单独迁移。
+
+## 工程实例
+
+创建工程统一使用现有 MCP 工具 `studio_project_init(name, template, root, enabled, description)`。其中 `root` 使用 `studio_project_list` 返回的根目录键，`enabled` 和 `description` 可省略。
+
+创建成功时工程目录只有 `.git/` 和 `project.json`。工程按以下字段组织。
+
+| 字段 | 内容 |
+| --- | --- |
+| `pipeline` | 初始化时校验过的完整模板原文，包含资产、目标、依赖、检查项和交付要求 |
+| `enabled`、`services` | 可选交付和服务绑定 |
+| `references` | 参考资料清单，文件路径相对工程根目录 |
+| `tasks` | 按创建时间从新到旧排列，包含输入、冻结提交、核验、审核和发布记录 |
+| `invalidations` | 资产检查项的显式失效事件 |
+
+初始三个记录数组为空。通过 `studio_project_get` 读取工程时即可生成目标与交付图。无须创建占位任务或单独保存进度。任务文件按需放到 `Tasks/<任务 ID>/`，已冻结的文件保存在 `Objects/`。
+
+工程内标准由 Agent 直接编辑 `project.json` 的 `pipeline` 字段，不提供专用接口。保留其他字段，避免与正在执行的任务写入并发。工程读取时只编译自身实例，共享类型仍由 `contracts/` 提供。旧工程应先将分散的元数据显式合并，保留任务 ID、锁定输入、时间与审核历史。
+
+## 工程进度
+
+进度按工程标准中的目标和现有资产实例统计，未创建的镜头等实例不计入。节点图从上到下连接前置目标、输入交付和下游目标。选中节点可高亮直接依赖，在详情区查看阻塞原因、核验证据或发布版本。已发布版本保留历史交付事实，新增检查或复核可能使当前目标仍未通过。
+
+后续如需显示工程完成率，先明确计划交付范围、可选目标和未创建实例的计入规则。当前不将目标通过比例作为工程完成率。
 
 ## 从哪里开始看
 
@@ -99,4 +131,4 @@ graph LR
 }
 ```
 
-项目设置中分别绑定操作槽与预览槽。提供者 ID 可以相同。调用 `studio_editable_preview` 时指定项目、资产 ID、任务 ID、源类型、源文件路径和可选 `params` 对象（按 `contracts/previews/<previewTypeId>.json` 中的 `paramsSchema` 校验，例如三维视口支持 `{"yaw": 45}`）。工作副本用 `Source/文件`，登记的原生源用 `native:Source/文件`。只读预览返回协议标识、载荷类型、本次源摘要及画面或文本，不会自动进入 Evidence 或改变审核状态。工作台采用内嵌预览 + 独立 Preview View 双模式，当前先提供图片预览组件与通用壳子。UE 已声明预览槽与 `viewport_3d_preview` 协议，渲染器留待后续接入。
+Agent 通过 `studio_service_bind` 分别绑定操作槽与预览槽。提供者 ID 可以相同。调用 `studio_editable_preview` 时指定项目、资产 ID、任务 ID、源类型、源文件路径和可选 `params` 对象（按 `contracts/previews/<previewTypeId>.json` 中的 `paramsSchema` 校验，例如三维视口支持 `{"yaw": 45}`）。工作副本用 `Source/文件`，登记的原生源用 `native:Source/文件`。只读预览返回协议标识、载荷类型、本次源摘要及画面或文本，不会自动进入 Evidence 或改变审核状态。工作台采用内嵌预览 + 独立 Preview View 双模式，当前先提供图片预览组件与通用壳子。UE 已声明预览槽与 `viewport_3d_preview` 协议，渲染器留待后续接入。

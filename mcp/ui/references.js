@@ -75,17 +75,3 @@ function renderReferenceView({ id }) {
   }
   renderReferenceMetadata(section, reference);
 }
-
-function referenceChoices(container) {
-  const inputs=[];
-  if ((db.references||[]).length) {
-    const field=add(container,'fieldset');
-    add(field,'legend','本次实际使用的项目参考（可多选）');
-    for (const r of db.references) {
-      const label=add(field,'label'), box=add(label,'input');
-      box.type='checkbox'; box.value=r.id; box.disabled=r.available===false;
-      add(label,'span',r.title+(box.disabled?'（文件不可用）':'')); inputs.push(box);
-    }
-  }
-  return ()=>inputs.filter(x=>x.checked).map(x=>x.value);
-}

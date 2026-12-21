@@ -3,7 +3,7 @@
 import re
 
 from core.contracts import validate_references
-from core.files import BASE, jread
+from core.files import BASE, jread, jwrite
 from core.workflow.model import compile_pipeline, target
 
 DEFINITIONS = BASE / "pipelines"
@@ -17,15 +17,35 @@ def options(spec):
     }
 
 
-def specification(name):
+def template_path(name):
     if name == "types" or not re.fullmatch("[a-z][a-z0-9_-]*", name):
         raise ValueError("未知流程")
     path = DEFINITIONS / (name + ".json")
     if not path.is_file():
         raise ValueError("未知流程")
-    spec = compile_pipeline(jread(path), name)
+    return path
+
+
+def template_source(name):
+    return jread(template_path(name))
+
+
+def compile_definition(name, raw):
+    spec = compile_pipeline(raw, name)
     validate_references(spec["targets"], spec["assets"])
     return spec
+
+
+def specification(name):
+    return compile_definition(name, template_source(name))
+
+
+def update_template(name, raw):
+    """Replace a shared template without inspecting any project or task."""
+    path = template_path(name)
+    spec = compile_definition(name, raw)
+    jwrite(path, raw)
+    return {"pipelineId": name, "version": spec["version"], "updated": True}
 
 
 def graph(spec, enabled):
@@ -47,12 +67,16 @@ def graph(spec, enabled):
 
 
 def manifest(p):
-    """Workflow identity only. Unknown metadata never establishes task source ownership."""
+    """Read the authoritative project document. Never fall back to a global template."""
     data = jread(p / "project.json")
-    if not isinstance(data, dict) or not all(
-        isinstance(data.get(k), str) and data[k].strip() for k in ("name", "pipeline")
-    ):
-        raise ValueError("project.json 需要 name 和 pipeline")
+    if not isinstance(data, dict) or not isinstance(data.get("name"), str) or not data["name"].strip():
+        raise ValueError("project.json 需要项目名称")
+    pipeline = data.get("pipeline")
+    if not isinstance(pipeline, dict) or not isinstance(pipeline.get("pipelineId"), str):
+        raise ValueError("project.json 缺少内嵌 pipeline 实例，需要显式迁移")
+    for key in ("tasks", "invalidations", "references"):
+        if not isinstance(data.get(key), list):
+            raise ValueError(f"project.json 的 {key} 须为数组")
     if not isinstance(data.get("description", ""), str) or not isinstance(
         data.get("enabled", []), list
     ):
@@ -69,9 +93,10 @@ def manifest(p):
     return data
 
 
-def definition(p):
-    data = manifest(p)
-    spec = specification(data["pipeline"])
+def definition(p, data=None):
+    data = manifest(p) if data is None else data
+    instance = data["pipeline"]
+    spec = compile_definition(instance["pipelineId"], instance)
     nodes, deps = graph(spec, data.get("enabled", []))
     return spec, nodes, deps
 

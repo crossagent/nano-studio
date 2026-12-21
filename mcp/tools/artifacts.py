@@ -4,7 +4,7 @@ from core.artifacts import export, preview
 from core.editors.preview import preview as editable_preview
 from core.tasks import staging
 
-from tools import RO, RW, VISIBILITY_APP, VISIBILITY_BOTH
+from tools import RO, RW, VISIBILITY_APP, VISIBILITY_BOTH, VISIBILITY_MODEL
 
 
 def register(app):
@@ -20,7 +20,7 @@ def register(app):
         """独立只读预览当前源，无需导出。source 用 Source/文件 或 native:Source/已登记成员；params 按 previewTypes[previewTypeId].paramsSchema 校验。返回协议、载荷、源摘要，不代表已验收。"""
         return editable_preview(project, asset_id, task_id, source_type, source, params)
 
-    @app.tool(meta=VISIBILITY_BOTH, annotations=RW, structured_output=False)
+    @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
     def studio_task_register_source(
         project: str,
         task_id: str,
@@ -46,14 +46,14 @@ def register(app):
             content_base64=content_base64,
         )
 
-    @app.tool(meta=VISIBILITY_BOTH, annotations=RW, structured_output=False)
+    @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
     def studio_task_link_native_source(
         project: str, task_id: str, member_path: str, workspace: str = ""
     ) -> dict:
         """在任务内明确关联本项目 Source/ 中的原生工程文件，不移动 UE 包。"""
         return staging.link_native_source(project, task_id, member_path, workspace)
 
-    @app.tool(meta=VISIBILITY_BOTH, annotations=RW, structured_output=False)
+    @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
     def studio_task_stage_output(
         project: str,
         task_id: str,
@@ -81,7 +81,7 @@ def register(app):
             content_base64=content_base64,
         )
 
-    @app.tool(meta=VISIBILITY_BOTH, annotations=RW, structured_output=False)
+    @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
     def studio_task_attach_evidence(
         project: str,
         task_id: str,
@@ -107,7 +107,7 @@ def register(app):
             content_base64=content_base64,
         )
 
-    @app.tool(meta=VISIBILITY_BOTH, annotations=RW, structured_output=False)
+    @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
     def studio_artifact_export(
         project: str,
         target_dir: str,

@@ -60,7 +60,7 @@ def preview(
             raise ValueError("原生源文件未登记在此任务")
         _, path = match
     else:
-        path = contained_file(p / "Pipeline" / task_id, source, "Source")
+        path = contained_file(p / "Tasks" / task_id, source, "Source")
     ext = path.suffix.lower()
     if ext not in contract["extensions"] or ext not in providers.RENDERERS[engine]:
         raise ValueError(

@@ -17,7 +17,7 @@
 - `add(parent, tag, text, className)` 创建并返回 DOM 节点，文字通过 textContent 写入。
 - `click(parent, label, callback)` 创建按钮，外壳处理忙碌状态和错误。
 - `file(parent, item)` 展示一个交付文件。`await preview(item)` 请求当前任务已冻结的图像或文稿，结果包含 image 或 text；已发布的 GLB 可返回 model。
-- `shell(tags)` 绘制标准编辑器外框、当前类型匹配的源文件、空状态和服务槽。组件只提供额外标签。
+- `shell(tags)` 绘制标准编辑器外框、当前类型匹配的源文件、空状态和创作工具接手预留位。组件只提供额外标签。
 
 ## 新建一个展示组件
 
@@ -37,7 +37,7 @@ function render(container, { label, files }, { add, file }) {
 
 ## 独立验证
 
-在仓库根目录运行 `node --test tests/test_components.mjs`。测试遍历所有组件，使用空数据和模拟 DOM，不加载工作台。需要交互时参考 [双图与审核测试](../../tests/test_components.mjs)，用内存数据实现 preview 或 change。测试双图单个组件可运行以下命令。
+在仓库根目录运行 `node --test tests/test_components.mjs`。测试遍历所有组件，使用空数据和模拟 DOM，不加载工作台。需要交互时参考 [双图预览测试](../../tests/test_components.mjs)，用内存数据实现 preview。测试双图单个组件可运行以下命令。
 
 ```powershell
 node --test --test-name-pattern=image_pair_compare tests/test_components.mjs
@@ -45,7 +45,7 @@ node --test --test-name-pattern=image_pair_compare tests/test_components.mjs
 
 ## 工作台导航与交付阅读器
 
-项目只有「参考｜任务｜产物」三项，默认打开任务集合，关卡只做筛选。集合与详情的入口分别用 render…Collection 和 render…View 命名。参考在 Reference View 只读查看；任务在 Editor View 打开；发布产物在 Artifact View 查看，不跳转编辑。卡片默认只渲染元信息；真正的 Card Preview 仅在 Gallery 且预览可用时按需加载。参考和产物默认画廊，任务默认列表，各自保存模式。
+MCP App View 是 AI 制作成果的只读汇报界面。项目导航为「参考｜进度｜任务｜产物」，另设只读的「交付标准」。管理和调度由 Agent 通过 MCP 工具执行。仅在 Editor 保留禁用的创作工具接手入口。默认打开任务集合，关卡只做筛选。集合与详情的入口分别用 render…Collection 和 render…View 命名。参考在 Reference View 只读查看；任务在 Editor View 打开；发布产物在 Artifact View 查看，不跳转编辑。卡片默认只渲染元信息；真正的 Card Preview 仅在 Gallery 且预览可用时按需加载。参考和产物默认画廊，任务默认列表，各自保存模式。
 
 静态 GLB 阅读器仅读取已发布 Output 的原冻结快照，无 CDN 或外部资源请求。它只检查静态内嵌三角几何、节点变换、固定中性光照；不渲染贴图、动画、骨骼或压缩扩展。在线上限 8 MiB、15 万三角面；不能预览的仍可查阅交付元数据。在现有发布/导出流程中查询原文件，不通过网页编辑。
 

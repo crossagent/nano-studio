@@ -34,12 +34,11 @@ hostServer.unref();
 const browser = await chromium.launch({executablePath: process.env.CHROME_PATH});
 const page = await browser.newPage({viewport: {width: 1390, height: 940}});
 const errors = [];
-const sampleKey = "host-only-dummy-credential";
-let encryptedUploads = 0;
 page.on("request", req => {
-    const body = req.postData() || "";
-    if (body.includes(sampleKey)) errors.push("plaintext in request");
-    if (body.includes("studio_credential_save") && body.includes("ciphertext")) encryptedUploads++;
+    if(req.url()!==mcp || req.method()!=="POST") return;
+    const msg=req.postDataJSON();
+    if(msg.method==="tools/call" && !/^studio_(workbench_open|project_get|project_list|reference_preview|artifact_preview|card_preview|editable_preview)$/.test(msg.params.name))
+      errors.push("unexpected UI tool: "+msg.params.name);
 });
 const thumbnailRequests = [];
 let slowThumbnails = 0, activePreviews = 0, maxPreviews = 0;
@@ -93,37 +92,32 @@ const click = async name => {
 const see = text => app.getByText(text, {exact: true}).first().waitFor();
 const project = name => app.locator("section").filter({has: app.getByRole("heading", {name, exact: true})});
 const open = async name => {
-    await project(name).getByRole("button", {name: /打开工作台/}).click();
+    await project(name).getByRole("button", {name: /打开工作台/}).press("Enter");
     await app.getByRole("navigation",{name:"项目导航"}).waitFor();
 };
-const create = async (name, template, folder, optional = false) => {
-    await app.getByPlaceholder("项目名称").fill(name);
-    const description = "独立测试 " + name;
-    const directory = join(root, folder, name);
-    await app.getByPlaceholder(/项目简介/).fill(description);
-    await app.getByLabel("项目根目录").selectOption(join(root, folder).replaceAll("\\", "/"));
-    assert.equal(await app.getByLabel("流程").inputValue(), folder === "films" ? "video" : "metahuman");
-    await app.getByLabel("流程").selectOption(template);
-    if (optional) {
-        const box = app.getByRole("checkbox");
-        await box.press("Space");
-        assert(await box.isChecked());
-    }
-    await click("创建项目");
-    await see(name);
-    const metadata = JSON.parse(await readFile(join(directory, "project.json"), "utf8"));
-    assert.equal(metadata.description, description);
-    assert.equal(metadata.name, name);
-    assert.equal(metadata.pipeline, template);
-    assert.deepEqual(metadata.enabled, optional ? ["packaging"] : []);
-    assert(!(await readdir(directory)).includes("pipeline.json"));
+// Test producer uses the isolated MCP server directly. Browser traffic is read-only.
+let sequence=0, currentProject, currentTask, submission;
+async function produce(name,args) {
+  const response=await fetch(mcp,{method:"POST",
+    headers:{"Content-Type":"application/json",Accept:"application/json, text/event-stream"},
+    body:JSON.stringify({jsonrpc:"2.0",id:++sequence,method:"tools/call",params:{name,arguments:args}})});
+  const {result,error}=await response.json();
+  assert(!error && !result.isError,JSON.stringify(error || result.content));
+  return result.structuredContent ?? JSON.parse(result.content[0].text);
+}
+const create=async(name,template,folder,optional=false)=>{
+  await produce("studio_project_init",{name,template,root:join(root,folder).replaceAll("\\","/"),
+    enabled:optional?["packaging"]:[],description:"独立测试 "+name});
 };
-const task = async (issue, scope = {}) => {
-    for (const [name, value] of Object.entries(scope)) await app.getByLabel(name,{exact:true}).fill(value);
-    await app.locator("textarea").fill(issue);
-    await click("发起人工任务");
-    await see(issue);
+const action=(suffix,params={})=>produce("studio_task_"+suffix,{project:currentProject,task_id:currentTask,...params});
+const submit=async()=>{submission=(await action("submit")).submission;await click("刷新");};
+const validateAndApprove=async(outcome="pass")=>{
+  const results=Object.fromEntries(submission.criteria.map(c=>[c.id,{outcome,reason:"Checked fixture",evidence:["Evidence/check.png"]}]));
+  await action("validate",{decision:outcome,submission_id:submission.id,results,note:"Fixture evidence"});
+  if(outcome==="pass") await action("review",{decision:"approve",submission_id:submission.id,note:"Approved fixture"});
+  await click("刷新");
 };
+const publish=async()=>{await action("publish",{submission_id:submission.id});await click("刷新");};
 
 function glbFixture(){
   const pts=[-.9,-.7,.5,.8,-.7,.5,.1,.9,.45,.25,-.1,-.9];
@@ -146,16 +140,14 @@ function glbFixture(){
 }
 const initialMain = async()=>{
   const nav=app.getByRole("navigation",{name:"项目导航"});
-  assert.deepEqual(await nav.getByRole("button").allTextContents(),["参考","流程","任务","产物"]);
+  assert.deepEqual(await nav.getByRole("button").allTextContents(),["参考","进度","任务","产物"]);
   assert.equal(await nav.locator("[aria-current='page']").textContent(),"任务");
   assert.equal(await app.locator("aside").count(),0);
 };
 const folderFor=async(p,issue)=>{
-  const d=join(p,"Pipeline");
-  for(const id of (await readdir(d)).filter(id=>id.startsWith("T-"))){
-    const f=join(d,id),record=JSON.parse(await readFile(join(f,"task.json"),"utf8"));
-    if(record.issue===issue)return f;
-  }
+  const {tasks}=JSON.parse(await readFile(join(p,"project.json"),"utf8"));
+  const task=tasks.find(t=>t.issue===issue);
+  if(task) return join(p,"Tasks",task.id);
   throw Error("Missing task "+issue);
 };
 const buildOutput=async(folder,kind,files,img)=>{
@@ -163,10 +155,13 @@ const buildOutput=async(folder,kind,files,img)=>{
   for(const [name,b] of Object.entries(files))await writeFile(join(folder,"Output",kind,name),b);
   await writeFile(join(folder,"Evidence","check.png"),img);
 };
-const newTask=async(step,issue,scope={})=>{
-  await click("＋ 新建任务");
-  if(step!==1)await app.getByLabel("新建任务交付或目标").selectOption(String(step));
-  await task(issue,scope);
+const newTask=async(step,issue,extra={})=>{
+  currentProject=await app.locator('.studio-project strong').innerText();
+  const db=await produce("studio_project_get",{project:currentProject});
+  currentTask=(await produce("studio_task_create",{project:currentProject,target_id:db.targets[step-1].id,issue,...extra})).id;
+  await click("刷新");
+  await taskOpen(issue).click();
+  await see(issue);
 };
 const card=(title)=>app.locator("button.gallery-card").filter({has:app.getByText(title,{exact:true})});
 const taskOpen=title=>app.getByRole("button",{name:"打开任务："+title,exact:true});
@@ -178,73 +173,28 @@ try {
     await page.getByRole("button", {name: "Call Tool"}).click();
     await see("ui-fixture");
     assert.equal(await button("打开工作台 →").count(), 1, "Fixture must be isolated");
-    await click("设置");
-    await click("接入点");
-    await click("＋ 新增接入点");
-    await app.getByLabel(/唯一标识/).fill("cloud");
-    await app.getByLabel("接入点名称").fill("Cloud");
-    await app.getByLabel(/Base URL/).fill("https://example.org");
-    await click("保存");
-    await see("Cloud");
-    await click("编辑定义");
-    await app.getByLabel(/Base URL/).fill("https://example.org/v1");
-    await click("保存");
-    await see("https://example.org/v1");
-    await click("凭证");
-    await click("＋ 新增凭证");
-    await app.getByLabel(/唯一标识/).fill("test-key");
-    await app.getByLabel("凭证名称").fill("Test key");
-    await click("保存");
-    for (const action of ["录入 API Key", "更换 API Key"]) {
-        await click(action);
-        await app.getByLabel("密钥授权地址").selectOption("cloud");
-        const key = app.getByPlaceholder("粘贴 API Key");
-        assert.equal(await key.getAttribute("type"), "password");
-        await key.fill(sampleKey + encryptedUploads);
-        await click(encryptedUploads ? "确认替换并授权" : "加密保存并授权");
-        await see("已配置 · 管理员");
-        await see("授权地址 · https://example.org/v1");
-    }
-    assert.equal(encryptedUploads, 2);
-    await click("移除");
-    await click("确认删除凭证和密文");
-    await see("暂无凭证。");
-    await click("接入点");
-    await click("移除");
-    await click("确认移除定义");
-    await see("暂无接入点。");
-    await click("← 返回项目列表");
-    assert.deepEqual(errors, []);
-    console.log("PASS Host endpoint CRUD, encrypted credential entry, rotation and removal");
+    assert.equal(await button("设置").count(),0);
+    assert.equal(await button("创建项目").count(),0);
     await create("Demo","metahuman","people");
     await create("Film","video","films");
     await create("Optional","metahuman","films",true);
+    await click("刷新项目列表");
     await open("Optional");
     await initialMain();
-    await click("流程");
-    assert.equal(await app.locator("section[data-asset]").count(),3);
-    await app.locator('details[data-goal="outfit_fit"] summary').click();
+    await click("交付标准");
+    await see("Optional · 交付标准");
+    await click("进度");
+    await see("工程进度");
+    await see("尚未开始 · 0 个任务");
+    assert.equal(await app.locator(".flow-node").count(),20);
+    assert.match(await app.locator('button[data-key="turnaround:likeness"]').innerText(), /未开始/);
+    assert.match(await app.locator('button[data-key="delivery:views"]').innerText(), /等待前置条件/);
+    await app.locator('button[data-key="character:outfit_fit"]').click();
     await see("服装 · outfit");
     await see("所需证据 · 肩带侧面特写和皮肤距离记录");
-    await app.locator('details[data-goal="outfit_fit"]').getByText("核验此目标").click();
-    await see("选择核验目标。只需提交证据，无需导出文件。");
-    assert.equal(await app.locator('input[value="outfit_fit"]').isChecked(),true);
-    assert.equal(await app.locator('input[value="rig"]').isChecked(),false);
-    const prerequisite=app.getByText(/上游尚未发布/);
-    assert.equal(await prerequisite.isVisible(),false);
-    await app.locator('input[value="skin"]').check();
-    assert.equal(await prerequisite.isVisible(),true);
-    await app.locator('input[value="skin"]').uncheck();
-    await task("Check garment fit");
-    await see("将核验材料放入 Evidence。目标核验不产生交付文件。");
-    const assessment=await folderFor(join(root,"films","Optional"),"Check garment fit");
-    const record=JSON.parse(await readFile(join(assessment,"task.json"),"utf8"));
-    assert.deepEqual(record.targetGoalIds,["outfit_fit"]);
-    assert.equal(record.deliverableId,null);
-    assert.deepEqual(record.inputs,{});
-    console.log("PASS component goal selection and independent task without unrelated inputs");
+    assert.equal(await app.getByText(/核验此目标|创建交付任务|标记需复核/).count(),0);
     await click("任务");
-    assert.equal(await app.getByLabel("任务目标",{exact:true}).locator("option").count(),9);
+    assert.equal(await button("＋ 新建任务").count(),0);
     await click("切换项目");
     const nano=join(root,"films","Film");
     const refFolder=join(nano,"References");
@@ -266,7 +216,9 @@ try {
         "color=c=green:s=320x180:d=0.300","-c:v","libx264","-pix_fmt","yuv420p",join(refFolder,"clip.mp4")]);
       items.push({id:"R-video",title:"Preview video",path:"References/clip.mp4"});
     }
-    await writeFile(join(refFolder,"index.json"),JSON.stringify({version:1,items}));
+    const documentPath=join(nano,"project.json");
+    const documentData=JSON.parse(await readFile(documentPath,"utf8"));
+    await writeFile(documentPath,JSON.stringify({...documentData,references:items}));
     await open("Film");
     await initialMain();
     assert.equal(await app.getByLabel("任务目标",{exact:true}).locator("option").count(),30);
@@ -343,30 +295,8 @@ try {
     await click("← 返回参考");
     await app.locator('[data-collection="reference"]').waitFor();
     await click("任务");
-    await click("＋ 新建任务");
-    const refBox=app.getByLabel("Fixture reference");
-    await refBox.press("Space");
-    assert(await refBox.isChecked());
-    await task("UI review");
-    await app.locator('[data-view="editor"]').waitFor();
-    const validateAndApprove = async (outcome="pass") => {
-      assert.equal(await button("通过最终验收").count(),0);
-      await app.getByLabel("Validation 总结").fill("Checked the frozen fixture");
-      const results=app.getByLabel(/ 结果$/);
-      assert(await results.count()>0);
-      for(let i=0;i<await results.count();i++) {
-        const id=(await results.nth(i).getAttribute("aria-label")).split(" ")[0];
-        await results.nth(i).selectOption(outcome);
-        await app.getByLabel(id+" 理由",{exact:true}).fill("Verified");
-        await app.getByLabel(id+" 冻结证据",{exact:true}).selectOption("Evidence/check.png");
-      }
-      if(outcome === "fail") return click("核验失败并退回");
-      await click("核验通过");
-      await app.getByLabel("通过最终验收说明").fill("Approved fixture");
-      await click("通过最终验收");
-    };
-    await click("提交验收");
-    assert.match(await app.locator("#status").innerText(), /证据|交付/);
+    await newTask(1,"UI review",{reference_ids:["R-brief"]});
+    assert.equal(await button("提交验收").count(),0);
     const folder = await folderFor(nano,"UI review");
     assert.equal(await readFile(join(folder,"Inputs","References","R-brief","brief.txt"),"utf8"),"Fixture brief for Nano Studio");
     const img64=await page.evaluate(()=>{
@@ -377,10 +307,10 @@ try {
     const img=Buffer.from(img64,"base64");
     await buildOutput(folder,"markdown_doc",{"outline.md":"v1"},img);
     await writeFile(join(folder,"Source","editable.md"),"source");
-    await click("提交验收");
+    await submit();
     await validateAndApprove("fail");
     await writeFile(join(folder,"Output","markdown_doc","outline.md"),"v2");
-    await click("重新提交");
+    await submit();
     await app.locator("summary").getByText("Evidence/check.png", {exact: true}).click();
     await click("查看图片");
     await app.locator("img").evaluate(img=>img.decode());
@@ -394,7 +324,7 @@ try {
     assert.match(await taskRow.locator("td[data-column=updated] time").getAttribute("datetime"),/\+00:00$/);
     assert.equal(await taskRow.locator("td[data-column=state]").textContent(),"已通过");
     await taskOpen("UI review").click();
-    await click("发布交付结果");
+    await publish();
     await click("产物");
     await click("列表");
     assert.deepEqual(await headings("产物"),["名称","产物标识","类型","发布时间","状态","操作"]);
@@ -407,11 +337,11 @@ try {
     await click("阅读文稿"); await see("v2");
     await click("← 返回产物");
     await click("画廊");
-    console.log("PASS flat default navigation, references, scoped task actions, freeze, review, publish and independent Artifact reader");
+    console.log("PASS read-only task and artifact reports after MCP submission, review and publication");
 
     await click("任务");
-    await newTask(2,"UI downstream",{"幕":"act01","场":"scene01","镜表 ID":"fixture","镜表版本":"v001"});
-    await click("提取对应范围的发布输入到 Inputs");
+    await newTask(2,"UI downstream",{scope:{act:"act01",scene:"scene01",shot_table:"fixture",shot_table_version:"v001"}});
+    await action("pull_inputs");
     const downstream=await folderFor(nano,"UI downstream");
     assert.equal(await readFile(join(downstream,"Inputs",folder.split(/[\\/]/).pop(),"markdown_doc","outline.md"),"utf8"),"v2");
     await click("切换项目"); await open("Demo");
@@ -419,7 +349,13 @@ try {
     const people=join(root,"people","Demo");
     await newTask(1,"Isolated image pair");
     await buildOutput(await folderFor(people,"Isolated image pair"),"turnaround_pair",{"bald.png":img,"hair.png":img},img);
-    await click("提交验收");await validateAndApprove();await click("发布交付结果");
+    await submit();await validateAndApprove();await publish();
+    await click("进度");
+    await app.locator('button[data-key="delivery:views"]').click();
+    await app.getByRole("button",{name:/查看相关产物.*v1/}).click();
+    await app.locator('[data-view="artifact"]').waitFor();
+    await click("← 返回进度");
+    await app.locator('button[data-key="delivery:views"][aria-pressed="true"]').waitFor();
     await click("产物"); await card("双版三视图对照").click();
     const image=app.locator(".artifact-zoom-surface img"); await image.evaluate(i=>i.decode());
     const size=()=>image.evaluate(i=>i.getBoundingClientRect().width);
@@ -439,12 +375,12 @@ try {
     await click("任务");
     await newTask(2,"Isolated static GLB");
     const bytes=glbFixture();
-    await click("提取并锁定发布输入到 Inputs");
+    await action("pull_inputs");
     await buildOutput(await folderFor(people,"Isolated static GLB"),"mesh_bundle",{"head.glb":bytes,"manifest.obj":"v 0 0 0"},img);
-    await click("提交验收"); await validateAndApprove();
+    await submit(); await validateAndApprove();
     await click("产物");
     assert.equal(await card("3D 网格与贴图包").count(),0);
-    await click("任务");await taskOpen("Isolated static GLB").click();await click("发布交付结果");
+    await click("任务");await taskOpen("Isolated static GLB").click();await publish();
     await click("产物");await card("3D 网格与贴图包").click();
     const canvas=app.locator("canvas");
     await button("重置视角").waitFor();

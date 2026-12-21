@@ -8,8 +8,6 @@ ROOT = Path(__file__).parent
 SHELL = (
     "dom",
     "mcp-client",
-    "credential-entry",
-    "services",
     "home",
     "assets",
     "collections",
@@ -46,11 +44,10 @@ def workbench_html():
     editors = _registry("editors", styles)
     views = _registry("views", styles)
     previews = _registry("previews", styles)
-    actions = _read(ROOT / "components/actions.js")
     shell = "\n".join(_read(ROOT / (name + ".js")) for name in SHELL)
     script = (
         '"use strict";\n'
-        "(function(EDITOR_VIEWS, ARTIFACT_VIEWS, PREVIEW_VIEWS, renderActions){\n"
+        "(function(EDITOR_VIEWS, ARTIFACT_VIEWS, PREVIEW_VIEWS){\n"
         + shell
         + "\n})(\n"
         + editors
@@ -58,8 +55,6 @@ def workbench_html():
         + views
         + ",\n"
         + previews
-        + ",\n"
-        + actions
         + "\n);"
     )
     return (

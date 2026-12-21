@@ -122,7 +122,7 @@ def _from_frozen(p, files, label):
 
 
 def _from_task_directory(p, task):
-    task_dir = safe(p / "Pipeline" / task["id"])
+    task_dir = safe(p / "Tasks" / task["id"])
     attempts = 0
     for sub, label in (("Output", "候选 · "), ("Evidence", "验收证据 · "), ("Source", "任务源 · ")):
         folder = safe(task_dir / sub)

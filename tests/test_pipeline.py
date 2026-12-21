@@ -43,7 +43,42 @@ def _stage_valid_outputs(task_dir, node, registry, payload="artifact"):
     return first_path
 
 
+def update_project(folder, **fields):
+    p.jwrite(folder / "project.json", {**workflow.manifest(folder), **fields})
+
+
+def stored_task(folder):
+    return next(t for t in workflow.manifest(folder.parent.parent)["tasks"] if t["id"] == folder.name)
+
+
+def replace_task(folder, record):
+    root = folder.parent.parent
+    rows = workflow.manifest(root)["tasks"]
+    update_project(root, tasks=[record if t["id"] == folder.name else t for t in rows])
+
+
 class PipelineTest(unittest.TestCase):
+    def test_update_shared_template_without_project_history(self):
+        raw = workflow.template_source("metahuman")
+        with tempfile.TemporaryDirectory() as td, patch.object(workflow, "DEFINITIONS", Path(td)):
+            path = Path(td) / "metahuman.json"
+            path.write_text("{}", encoding="utf8")
+            raw["assets"][0]["checks"][0]["criteria"] = "新的交付检查条件"
+            workflow.update_template("metahuman", raw)
+            self.assertEqual(workflow.template_source("metahuman"), raw)
+            self.assertEqual(workflow.specification("metahuman")["assets"][0]["checks"][0]["criteria"],
+                             "新的交付检查条件")
+            before = path.read_bytes()
+            for name in ("../metahuman", "missing"):
+                with self.assertRaises(ValueError):
+                    workflow.update_template(name, raw)
+            goal = raw["assets"][0]["goals"][0]
+            goal["requiredGoalIds"] = [goal["goalId"]]
+            with self.assertRaises(ValueError):
+                workflow.update_template("metahuman", raw)
+            self.assertEqual(path.read_bytes(), before)
+
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -66,7 +101,7 @@ class PipelineTest(unittest.TestCase):
 
     def candidate(self, step=1):
         task = p.change("甲", step, "create", "核对轮廓")
-        d = p.root("甲") / "Pipeline" / task["id"]
+        d = p.root("甲") / "Tasks" / task["id"]
         _, nodes, _ = p.definition(p.root("甲"))
         _stage_valid_outputs(d, nodes[step - 1], p.type_registry(), payload="mesh")
         (d / "Evidence" / "proof.png").write_bytes(PNG_BYTES)
@@ -77,13 +112,12 @@ class PipelineTest(unittest.TestCase):
         i,d=self.candidate()
         project=p.root("甲")
         refs=project/"References"; refs.mkdir()
-        idx=refs/"index.json"
-        p.jwrite(idx,{"version":1,"items":[{"id":"R-photo","title":"Missing","path":"References/missing.png"}]})
+        update_project(project, references=[{"id":"R-photo","title":"Missing","path":"References/missing.png"}])
         self.assertFalse(p.view("甲")["references"][0]["available"])
         self.assertEqual(p.view("甲")["tasks"][0]["id"],i)
         with self.assertRaises(ValueError):
             selected(project,["R-photo"])
-        p.jwrite(idx,{"version":1,"items":[{"id":"R-file","title":"Bad","path":"References/../project.json"}]})
+        update_project(project, references=[{"id":"R-file","title":"Bad","path":"References/../project.json"}])
         self.assertIn("reference_error",p.view("甲"))
         self.assertEqual(p.view("甲")["tasks"][0]["id"],i)
         with self.assertRaises(ValueError):
@@ -102,7 +136,7 @@ class PipelineTest(unittest.TestCase):
         tasks={t["id"]:t for t in p.view("甲")["tasks"]}
         self.assertEqual(tasks[a]["source"],[member])
         self.assertFalse(tasks[b]["source"])
-        self.assertFalse((project/"Pipeline"/a/"Source"/"Head.uasset").exists())
+        self.assertFalse((project/"Tasks"/a/"Source"/"Head.uasset").exists())
         with self.assertRaises(ValueError):
             link_native_source("甲",b,"Source/../project.json")
 
@@ -113,6 +147,9 @@ class PipelineTest(unittest.TestCase):
         (self.base / "说明.txt").touch()
         self.assertIn(folder.name, p.catalog()["errors"])
         p.jwrite(folder / "project.json", dict(name="直接创建", pipeline="metahuman"))
+        with self.assertRaisesRegex(ValueError, "pipeline"):
+            p.view(folder.name)
+        p.jwrite(folder / "project.json", dict(name="直接创建", pipeline=workflow.template_source("metahuman"), tasks=[], references=[], invalidations=[]))
         self.assertEqual(len(p.view(folder.name)["deliverables"]), 4)
         folder.rename(self.base / "改名")
         self.assertIn("改名", p.catalog()["projects"])
@@ -138,28 +175,30 @@ class PipelineTest(unittest.TestCase):
         i, folder = self.candidate()
         submitted = p.change("甲", 1, "submit", task_id=i)
         old_criteria = submitted["submission"]["criteria"]
-        spec = workflow.specification("metahuman")
-        spec["targets"][0]["checks"] = [dict(id="identity",text="new criterion",evidence="proof")]
-        with patch.object(workflow, "specification", return_value=spec):
-            view = p.view("甲")
-            self.assertEqual(view["targets"][0]["checks"], [dict(id="identity",text="new criterion",evidence="proof")])
-            self.assertEqual(view["tasks"][0]["candidateValidation"]["criteria"], old_criteria)
-            result = self._validation("甲", 1, i, "fail")
-            self.assertEqual(result["state"], "已退回")
-            retry = p.change("甲", 1, "submit", task_id=i)
-            self.assertEqual(retry["submission"]["criteria"], [dict(id="identity",text="new criterion",evidence="proof")])
-            self.assertEqual(retry["validation_history"][0]["submissionId"], submitted["submission"]["id"])
-            self.assertEqual(retry["submission_history"][0], submitted["submission"])
+        instance = self.base / "甲"
+        raw = workflow.manifest(instance)["pipeline"]
+        raw["assets"][0]["checks"][0]["criteria"] = "new criterion"
+        update_project(instance, pipeline=raw)
+        view = p.view("甲")
+        updated = view["targets"][0]["checks"]
+        self.assertEqual(updated[0]["text"], "new criterion")
+        self.assertEqual(view["tasks"][0]["candidateValidation"]["criteria"], old_criteria)
+        result = self._validation("甲", 1, i, "fail")
+        self.assertEqual(result["state"], "已退回")
+        retry = p.change("甲", 1, "submit", task_id=i)
+        self.assertEqual(retry["submission"]["criteria"], updated)
+        self.assertEqual(retry["validation_history"][0]["submissionId"], submitted["submission"]["id"])
+        self.assertEqual(retry["submission_history"][0], submitted["submission"])
 
         legacy = {k: v for k,v in retry.items() if k not in {"submission","submission_history","validation","validation_history"}}
-        p.jwrite(folder / "task.json", {**legacy, "state":"已发布", "version":1})
-        before = (folder / "task.json").read_bytes()
+        replace_task(folder, {**legacy, "state":"已发布", "version":1})
+        before = (folder.parent.parent / "project.json").read_bytes()
         self.assertEqual(p.view("甲")["tasks"][0]["state"], "已发布")
-        self.assertEqual(before,(folder / "task.json").read_bytes())
-        p.jwrite(folder / "task.json", {**legacy,"state":"已通过"})
+        self.assertEqual(before,(folder.parent.parent / "project.json").read_bytes())
+        replace_task(folder, {**legacy,"state":"已通过"})
         with self.assertRaisesRegex(ValueError,"缺少冻结提交"):
             p.change("甲",1,"publish",task_id=i)
-        p.jwrite(folder / "task.json", legacy)
+        replace_task(folder, legacy)
         with self.assertRaisesRegex(ValueError,"缺少冻结提交"):
             p.view("甲")
 
@@ -168,12 +207,12 @@ class PipelineTest(unittest.TestCase):
         p.change("甲", 1, "submit", task_id=i)
         with patch.object(policy, "effective_reviewer", return_value="human"):
             self._validation("甲", 1, i)
-            old = (d / "task.json").read_bytes()
+            old = (d.parent.parent / "project.json").read_bytes()
             with self.assertRaisesRegex(ValueError, "只允许本机"):
                 p.change("甲", 1, "approve", task_id=i)
             with self.assertRaisesRegex(ValueError, "只允许本机"):
                 p.change("甲", 1, "reject", task_id=i)
-            self.assertEqual((d / "task.json").read_bytes(), old)
+            self.assertEqual((d.parent.parent / "project.json").read_bytes(), old)
             with self.assertRaisesRegex(ValueError, "说明"):
                 p.change("甲", 1, "approve", task_id=i, local_review_note="")
             approved = p.change("甲", 1, "approve", task_id=i, local_review_note="检查证据")
@@ -255,13 +294,13 @@ class PipelineTest(unittest.TestCase):
         task_id, folder = self.candidate()
         rdir = p.root("甲") / "References"
         rdir.mkdir()
-        p.jwrite(rdir / "index.json", {"version": 1, "items": [
+        update_project(rdir.parent, references=[
             {"id": "R-present", "title": "Existing", "path": "References/photo.png"},
             {"id": "R-missing", "title": "Missing", "path": "References/missing.png"},
-        ]})
+        ])
         (rdir / "photo.png").write_bytes(PNG_BYTES)
         os.utime(rdir / "photo.png", (946684800, 946684800))
-        os.utime(folder / "task.json", (946771200, 946771200))
+        replace_task(folder, dict(stored_task(folder), record_updated_utc="2000-01-02T00:00:00+00:00"))
         before = p.view("甲")
         self.assertEqual(before["references"][0]["file_modified_utc"], "2000-01-01T00:00:00+00:00")
         self.assertIsNone(before["references"][1]["file_modified_utc"])
@@ -269,14 +308,14 @@ class PipelineTest(unittest.TestCase):
         self.assertIsNone(before["tasks"][0]["published_utc"])
         for action in ("submit","approve","publish"):
             self._transition("甲",1,action,task_id=task_id)
-        audited = json.loads((folder / "task.json").read_text(encoding="utf-8"))
+        audited = stored_task(folder)
         date = next(event["utc"] for event in audited["reviews"] if event["action"]=="publish")
-        os.utime(folder / "task.json", (946771200, 946771200))
+        replace_task(folder, dict(stored_task(folder), record_updated_utc="2000-01-02T00:00:00+00:00"))
         row = p.view("甲")["tasks"][0]
         self.assertEqual(row["published_utc"],date)
         self.assertNotEqual(row["published_utc"],row["record_updated_utc"])
         audited["reviews"] = [event for event in audited["reviews"] if event["action"]!="publish"]
-        p.jwrite(folder / "task.json",audited)
+        replace_task(folder,audited)
         self.assertIsNone(p.view("甲")["tasks"][0]["published_utc"])
 
     def test_scope(self):
@@ -293,10 +332,10 @@ class PipelineTest(unittest.TestCase):
         from core.tasks import query
         self.create_project("audit", "video")
         t = p.change("audit", 6, "create", "old style")
-        f = p.root("audit") / "Pipeline" / t["id"] / "task.json"
+        f = p.root("audit") / "project.json"
         # Deliberately model an older published record without a submission ID.
         t.update(state="已发布", inputs={}, version=1)
-        p.jwrite(f, t)
+        replace_task(f.parent / "Tasks" / t["id"], t)
         before = f.read_bytes(), f.stat().st_mtime_ns
         with patch("core.tasks.store.tasks", side_effect=AssertionError), patch("core.projects.view", side_effect=AssertionError):
             summary = query.get("audit", t["id"])
@@ -371,7 +410,7 @@ class PipelineTest(unittest.TestCase):
 
         def draft(step, **kw):
             t = p.change("film", step, "create", " fixture ", **kw)
-            d = p.root("film") / "Pipeline" / t["id"]
+            d = p.root("film") / "Tasks" / t["id"]
             _stage_valid_outputs(d, nodes[step - 1], registry, payload=t["id"])
             (d / "Evidence" / "e.txt").write_text("fixture-evidence")
             return t
@@ -444,10 +483,10 @@ class PipelineTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "已锁定输入"):
             action(edit, "prepare", shot_inputs=[shot030["id"], shot040["id"]])
         # Losing an indirect dependency is different from publishing a newer version.
-        style_file = p.root("film") / "Pipeline" / style["id"] / "task.json"
+        style_file = p.root("film") / "project.json"
         original = style_file.read_bytes()
         try:
-            p.jwrite(style_file, {**style, "prepared_inputs": {}})
+            replace_task(style_file.parent / "Tasks" / style["id"], {**style, "prepared_inputs": {}})
             blocked = next(t for t in p.view("film")["tasks"] if t["id"] == edit["id"])
             self.assertIn("input_blocker", blocked)
             for operation in ("prepare", "submit"):
@@ -496,7 +535,7 @@ class PipelineTest(unittest.TestCase):
         (a,) = p.view("starcraft")["adoptedSources"]
         self.assertNotIn("text", a)
         self.assertEqual(p.preview("starcraft", a["id"], a["sha256"])["text"], original)
-        self.assertFalse((root / "Pipeline").exists())
+        self.assertFalse((root / "Tasks").exists())
         path.write_text(original + " updated", encoding="utf8")
         with self.assertRaisesRegex(ValueError, "已变更"):
             p.preview("starcraft", a["id"], a["sha256"])
@@ -528,7 +567,7 @@ class PipelineTest(unittest.TestCase):
         self.assertRaises(ValueError, p.change, "甲", 1, "approve", task_id=i)
         self.assertRaises(ValueError, p.preview, "甲", i, key)
         t["id"] = "../fake"
-        p.jwrite(d / "task.json", t)
+        replace_task(d, t)
         self.assertRaises(ValueError, p.view, "甲")
 
     def test_reordered_assets_keep_identity_and_frozen_upstream(self):
@@ -537,21 +576,18 @@ class PipelineTest(unittest.TestCase):
             self._transition("甲", 1, action, task_id=parent)
         child, folder = self.candidate(2)
         p.change("甲", 2, "prepare", task_id=child)
-        self.assertNotIn("step",json.loads((folder/"task.json").read_text(encoding="utf8")))
+        self.assertNotIn("step",stored_task(folder))
         raw = json.loads((workflow.DEFINITIONS/"metahuman.json").read_text(encoding="utf8"))
         raw["assets"].reverse()
         raw["deliverables"].reverse()
-        directory = self.base/"reordered"
-        directory.mkdir()
-        p.jwrite(directory/"metahuman.json",raw)
-        with patch.object(workflow,"DEFINITIONS",directory):
-            view = p.view("甲")
-            task = next(t for t in view["tasks"] if t["id"] == child)
-            self.assertNotEqual(task["step"],2)
-            self.assertEqual(task["prepared_inputs"],{"views":parent})
-            self.assertEqual(task["assetId"],"aligned_model")
-            self.assertEqual(view["assets"][1]["instances"]["aligned_model"]["tasks"],[child])
-            p.change("甲",task["step"],"submit",task_id=child)
+        update_project(self.base / "甲", pipeline=raw)
+        view = p.view("甲")
+        task = next(t for t in view["tasks"] if t["id"] == child)
+        self.assertNotEqual(task["step"],2)
+        self.assertEqual(task["prepared_inputs"],{"views":parent})
+        self.assertEqual(task["assetId"],"aligned_model")
+        self.assertEqual(view["assets"][1]["instances"]["aligned_model"]["tasks"],[child])
+        p.change("甲",task["step"],"submit",task_id=child)
 
     def test_graph_rejects_cycle_unknown_component_and_duplicate_checks(self):
         from core.workflow.model import compile_pipeline
@@ -601,7 +637,7 @@ class PipelineTest(unittest.TestCase):
         def assess(goal_ids,outcome):
             task=p.change("甲","asset:character","create","核验组件",target_goal_ids=goal_ids)
             self.assertIsNone(task["deliverableId"])
-            d=p.root("甲")/"Pipeline"/task["id"]
+            d=p.root("甲")/"Tasks"/task["id"]
             (d/"Evidence"/"test.txt").write_text("fixture")
             p.change("甲",None,"submit",task_id=task["id"])
             result=self._validation("甲",task["step"],task["id"],outcome)
@@ -664,7 +700,7 @@ class PipelineTest(unittest.TestCase):
         # Complete an independent goal check for skin (which only needs views).
         skin_task = p.change("甲", "asset:character", "create", "单测妆容", target_goal_ids=["skin"])
         p.change("甲", None, "prepare", task_id=skin_task["id"])
-        (p.root("甲") / "Pipeline" / skin_task["id"] / "Evidence" / "skin.txt").write_text("ok")
+        (p.root("甲") / "Tasks" / skin_task["id"] / "Evidence" / "skin.txt").write_text("ok")
         skin_sub = p.change("甲", None, "submit", task_id=skin_task["id"])
         self._validation("甲", skin_task["step"], skin_task["id"], "pass")
 
@@ -672,7 +708,7 @@ class PipelineTest(unittest.TestCase):
         bundle = p.change("甲", "character_bundle", "create", "交付角色包", extra_goal_ids=["outfit_fit"])
         self.assertEqual(bundle["targetGoalIds"], ["appearance", "outfit_fit"])
         p.change("甲", None, "prepare", task_id=bundle["id"])
-        bundle_dir = p.root("甲") / "Pipeline" / bundle["id"]
+        bundle_dir = p.root("甲") / "Tasks" / bundle["id"]
         _, nodes, _ = p.definition(p.root("甲"))
         _stage_valid_outputs(bundle_dir, nodes[bundle["step"] - 1], p.type_registry(), payload="ue")
         (bundle_dir / "Evidence" / "check.txt").write_text("ok")
@@ -697,6 +733,22 @@ class PipelineTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "前置目标"):
             p.change("甲", "character_bundle", "create", "bad extra", extra_goal_ids=["appearance"])
 
+    def test_instance_isolation(self):
+        raw = workflow.template_source("metahuman")
+        old = raw["deliverables"][0]["title"]
+        with tempfile.TemporaryDirectory() as td, patch.object(workflow, "DEFINITIONS", Path(td)):
+            p.jwrite(Path(td)/"metahuman.json", raw)
+            raw["deliverables"][0]["title"] = "新标准"
+            workflow.update_template("metahuman", raw)
+            self.create_project("丙", "metahuman")
+            self.assertEqual(p.view("丙")["deliverables"][0]["title"], "新标准")
+            self.assertEqual(p.view("甲")["deliverables"][0]["title"], old)
+            raw["deliverables"][0]["title"] = "本工程标准"
+            update_project(self.base/"甲", pipeline=raw)
+            self.assertEqual(p.view("甲")["deliverables"][0]["title"], "本工程标准")
+            self.assertEqual(p.view("乙")["deliverables"][0]["title"], old)
+            self.assertEqual(workflow.template_source("metahuman")["deliverables"][0]["title"], "新标准")
+
     def test_new_pipeline(self):
         spec = json.loads((workflow.DEFINITIONS / "video.json").read_text(encoding="utf8"))
         spec.update(pipelineId="third", assets=spec["assets"][:1],deliverables=spec["deliverables"][:1])
@@ -708,6 +760,8 @@ class PipelineTest(unittest.TestCase):
             self.assertEqual(p.view("demo")["pipeline"], "third")
             spec["assets"][0]["goals"][0]["requiredGoalIds"] = ["unknown"]
             p.jwrite(directory / "third.json", spec)
+            self.assertEqual(p.view("demo")["pipeline"], "third")
+            update_project(self.base / "demo", pipeline=spec)
             self.assertRaises(ValueError, p.view, "demo")
 
     def test_type_registry_returned_and_zero_ui_fields_enforced(self):
@@ -765,7 +819,7 @@ class PipelineTest(unittest.TestCase):
 
         self.create_project("film", "video")
         task = p.change("film", 1, "create", "outline")
-        folder = p.root("film") / "Pipeline" / task["id"]
+        folder = p.root("film") / "Tasks" / task["id"]
         (folder / "Output" / "markdown_doc").mkdir()
         (folder / "Output" / "markdown_doc" / "story.md").write_text("ok")
         (folder / "Evidence" / "proof.txt").write_text("ok")
@@ -838,12 +892,12 @@ class PipelineTest(unittest.TestCase):
             p.change("甲", 1, "reject", task_id=i)
         p.change("甲", 1, "reject", task_id=i, note="revise")
         self.assertEqual(set(actions()), {"submit"})
-        self.assertNotIn("availableActions", json.loads((d / "task.json").read_text(encoding="utf8")))
+        self.assertNotIn("availableActions", stored_task(d))
 
     def test_pair_and_single_artifact_shape_validation(self):
         # mh1 requires turnaround_pair (shape=pair, extensions=[.png, .jpg, .jpeg, .webp])
         task = p.change("甲", 1, "create", "测试 pair 形态校验")
-        d = p.root("甲") / "Pipeline" / task["id"]
+        d = p.root("甲") / "Tasks" / task["id"]
         (d / "Evidence" / "check.png").write_bytes(PNG_BYTES)
         out = d / "Output" / "turnaround_pair"
         out.mkdir()
@@ -895,7 +949,7 @@ class PipelineTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "single 形态.*1 个"):
             p.change("film_check", 1, "submit", task_id=t_nano["id"])
 
-        (p.root("film_check") / "Pipeline" / t_nano["id"] / "Output" / "markdown_doc" / "b.md").unlink()
+        (p.root("film_check") / "Tasks" / t_nano["id"] / "Output" / "markdown_doc" / "b.md").unlink()
         ok = p.change("film_check", 1, "submit", task_id=t_nano["id"])
         self.assertEqual(ok["state"], "待验收")
         md_key = next(a["key"] for a in ok["files"] if a["kind"] == "markdown_doc")

@@ -93,7 +93,7 @@ def execute(key, args, probe, *, project_path=None):
         if (set(args) != {"task_id", "code"} or not isinstance(args["code"], str)
                 or not 1 <= len(args["code"].strip()) <= 200000):
             raise ValueError("需要 task_id 和 code（1–200000 字符的 Blender Python）")
-        work = safe(project_path / "Pipeline" / args["task_id"] / "Work" / uuid.uuid4().hex)
+        work = safe(project_path / "Tasks" / args["task_id"] / "Work" / uuid.uuid4().hex)
         work.mkdir(parents=True)
         code = f"STUDIO_WORK = {work.as_posix()!r}\n" + args["code"]
         (work / "script.py").write_text(code, encoding="utf8")

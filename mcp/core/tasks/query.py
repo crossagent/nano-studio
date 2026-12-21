@@ -4,14 +4,15 @@ from core.project import root
 from core.review import policy
 from core.tasks import transitions
 from core.tasks.store import LOCK, find_task
-from core.workflow.definition import definition, task_target
+from core.workflow.definition import definition, manifest, task_target
 
 
 def get(project, task_id):
     p = root(project)
     with LOCK:
-        spec, nodes, _ = definition(p)
-        task = find_task(p, spec, nodes, task_id)
+        data = manifest(p)
+        spec, nodes, _ = definition(p, data)
+        task = find_task(p, spec, nodes, task_id, data)
         if not task:
             raise ValueError("未找到本项目任务")
         node = task_target(spec, nodes, task)

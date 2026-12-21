@@ -6,18 +6,28 @@ from typing import Literal
 from core import card_previews, projects, references
 from core.contracts import type_registry
 from core.project import root
-from core.workflow.definition import specification
+from core.workflow.definition import specification, template_source, update_template
+from core.workflow.model import Pipeline
 from ui.bindings import present
 
-from tools import RO, RW, VISIBILITY_APP, VISIBILITY_BOTH, VISIBILITY_OPEN
+from tools import RO, RW, RW_DESTRUCTIVE, VISIBILITY_APP, VISIBILITY_BOTH, VISIBILITY_MODEL, VISIBILITY_OPEN
 
 
 def register(app):
     @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
-    def studio_pipeline_get(pipeline: str) -> dict:
-        """读取资产和组件的输入、目标依赖、验收条件及独立交付要求。"""
+    def studio_pipeline_get(pipeline: str, source: bool = False) -> dict:
+        """默认查询编译后的目标和交付要求。修改前传 source=true 读取可回写的完整原始模板。"""
+        if source:
+            return template_source(pipeline)
         spec = specification(pipeline)
         return {**spec, "types": type_registry(spec["targets"])}
+
+    @app.tool(meta=VISIBILITY_MODEL, annotations=RW_DESTRUCTIVE, structured_output=False)
+    def studio_pipeline_update(pipeline: str, template: Pipeline) -> dict:
+        """整体替换全局模板，只影响今后新建的工程。先用 studio_pipeline_get(source=true)
+        读取原文并修改。校验当前协议和契约引用，不检查历史兼容性，不迁移工程。
+        """
+        return update_template(pipeline, template.model_dump(exclude_unset=True))
 
     @app.tool(meta=VISIBILITY_OPEN, annotations=RO, structured_output=False)
     def studio_workbench_open(project: str = "") -> dict:
@@ -53,7 +63,7 @@ def register(app):
             card_previews.preview, project, category, id, artifact_kind
         )
 
-    @app.tool(meta=VISIBILITY_BOTH, annotations=RW, structured_output=False)
+    @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
     def studio_project_init(
         name: str,
         template: str,
@@ -61,5 +71,5 @@ def register(app):
         enabled: list[str] | None = None,
         description: str = "",
     ) -> dict:
-        """按流程模板在项目目录清单的 roots 键指定的根目录下新建项目，项目 ID 等于目录名。"""
+        """初始化独立 Git 工程，在 project.json 内实例化当前制作标准，初始目标图不预建任务，项目 ID 等于目录名。"""
         return projects.create(name, template, root, enabled or [], description)

@@ -110,6 +110,7 @@ function renderArtifactCollection() {
   }
 }
 function renderArtifactView({taskId,kind}) {
+  if(detail?.fromProgress) click(B,'← 返回进度',()=>showPage('progress'));
   click(B, '← 返回产物', () => showPage('artifacts'));
   const entry = artifactEntries().find(e => e.taskId === taskId && e.kind === kind);
   if (!entry) { add(B,'p','此交付结果已不可用。','muted'); return; }

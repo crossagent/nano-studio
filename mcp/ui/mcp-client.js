@@ -33,6 +33,9 @@ window.addEventListener('message', (e) => {
   else p.ok(m.result);
 });
 async function tool(name, args = {}, {timeoutMs} = {}) {
+  const readable = ['studio_project_list','studio_project_get','studio_reference_preview',
+    'studio_card_preview','studio_artifact_preview','studio_editable_preview'];
+  if (!readable.includes(name)) throw Error('工作台仅支持查阅与预览');
   const params = { name, arguments: args };
   const r = await rpc('tools/call', params, timeoutMs);
   const t = r.content?.find((c) => c.type === 'text')?.text;
@@ -40,23 +43,6 @@ async function tool(name, args = {}, {timeoutMs} = {}) {
   if (r.structuredContent) return r.structuredContent;
   return JSON.parse(t);
 }
-async function change(action, task_id = '', extra = {}) {
-  if (action === 'create') {
-    const created = await tool('studio_task_create', { project, target_id:db.targets[step-1].id, issue: draft, ...extra });
-    if (created.id) detail = { id: created.id };
-    draft = '';
-  } else if (action === 'prepare') await tool('studio_task_pull_inputs', { project, task_id });
-  else if (action === 'submit') await tool('studio_task_submit', { project, task_id });
-  else if (action === 'validate_pass' || action === 'validate_fail')
-    await tool('studio_task_validate', { project, task_id, decision: action.slice(9), ...extra });
-  else if (action === 'approve' || action === 'reject')
-    await tool('studio_task_review', { project, task_id, decision: action, ...extra });
-  else if (action === 'publish') await tool('studio_task_publish', { project, task_id, ...extra });
-  else throw Error('不支持的任务操作 ' + action);
-  await load();
-}
-
-
 let hostCapabilities = {};
 async function downloadArtifact(name, content) {
   const [mimeType, bytes] = content.model

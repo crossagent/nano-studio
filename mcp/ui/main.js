@@ -1,18 +1,17 @@
 const B = document.getElementById('body'),
   S = document.getElementById('status');
 let db = null, busy = false;
-let project = '', step = 1, page = 'tasks', detail = null, draft = '';
-let registry, endpointFilter = '';
+let project = '', page = 'tasks', detail = null;
+let progressKey = '';
 const editableTypes = () => db?.types?.editableTypes || {};
 const artifactTypes = () => db?.types?.artifactTypes || {};
 const previewTypes = () => db?.types?.previewTypes || {};
 
 function selectProject(name) {
   project = name;
+  progressKey = '';
   page = 'tasks';
   detail = null;
-  step = 1;
-  draft = '';
   return load();
 }
 async function load() {
@@ -22,14 +21,12 @@ async function load() {
     : await tool('studio_project_list');
   if (selected === project) {
     db = next;
-    registry = null;
     draw();
   }
 }
 function showPage(next) {
   page = next;
   detail = null;
-  draft = '';
   draw();
 }
 function draw() {
@@ -38,7 +35,6 @@ function draw() {
   const h = add(B, 'header', undefined, 'studio-bar');
   if (!project) {
     add(h, 'strong', 'Nano Studio');
-    click(h, '设置', () => { endpointFilter = ''; return managePage('服务'); });
     return home();
   }
   const left = add(h, 'div', undefined, 'studio-project');
@@ -46,18 +42,18 @@ function draw() {
   add(left, 'strong', project);
   const nav = add(h, 'nav', undefined, 'studio-tabs');
   nav.setAttribute('aria-label', '项目导航');
-  for (const [id, label] of [['references','参考'], ['pipeline','流程'], ['tasks','任务'], ['artifacts','产物']]) {
+  for (const [id, label] of [['references','参考'], ['progress','进度'], ['tasks','任务'], ['artifacts','产物']]) {
     const current = page === id;
     const b = click(nav, label, () => showPage(id), current);
     if (current) b.setAttribute('aria-current', 'page');
   }
   const right = add(h, 'div', undefined, 'row studio-controls');
   click(right, '刷新', load);
-  click(right, '设置', () => { endpointFilter = ''; return managePage('制作服务'); });
-  if (page === 'pipeline') return renderPipeline();
+  click(right, '交付标准', () => showPage('standards'), page === 'standards');
+  if (page === 'standards') return renderPipeline('template');
+  if (page === 'progress') return renderPipeline('progress');
   if (page === 'references') return detail ? renderReferenceView(detail) : renderReferenceCollection();
   if (page === 'artifacts') return detail ? renderArtifactView(detail) : renderArtifactCollection();
-  if (detail?.create) return renderTaskCreateForm();
   if (detail?.preview) return renderPreviewView(detail);
   if (detail) return renderEditorView(detail);
   return renderTaskCollection();

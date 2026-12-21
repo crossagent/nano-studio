@@ -40,28 +40,29 @@ def change(
     extra_goal_ids=None,
 ):
     p = root(project)
-    spec, nodes, deps = definition(p)
-    name = spec["pipelineId"]
-    if isinstance(step, str):
-        selected = next(
-            (n for n, node in enumerate(nodes, 1) if node["id"] == step), None
-        )
-        if selected is None:
-            raise ValueError(
-                f"未知 target_id {step}，可用的目标或交付为 {[node['id'] for node in nodes]}"
-            )
-        step = selected
-    if step is not None and not 1 <= step <= len(nodes):
-        raise ValueError("节点不可用")
-
     with LOCK, mutation_lock(p):
-        rows = tasks(p, spec, nodes)
+        data = manifest(p)
+        spec, nodes, deps = definition(p, data)
+        name = spec["pipelineId"]
+        if isinstance(step, str):
+            selected = next(
+                (n for n, node in enumerate(nodes, 1) if node["id"] == step), None
+            )
+            if selected is None:
+                raise ValueError(
+                    f"未知 target_id {step}，可用的目标或交付为 {[node['id'] for node in nodes]}"
+                )
+            step = selected
+        if step is not None and not 1 <= step <= len(nodes):
+            raise ValueError("节点不可用")
+
+        rows = tasks(p, spec, nodes, data)
         if step is None:
             existing = next((row for row in rows if row["id"] == task_id), None)
             if not existing or action == "create":
                 raise ValueError(f"未找到任务 {task_id}")
             step = existing["step"]
-        sources = adopted(p, manifest(p)) if any(n.get("scope") for n in nodes) else ()
+        sources = adopted(p, data) if any(n.get("scope") for n in nodes) else ()
         if action == "create":
             if not 1 <= len(issue.strip()) <= 2000:
                 raise ValueError("请填写 1–2000 字任务说明")
@@ -107,7 +108,7 @@ def change(
                     p, reference_ids if reference_ids is not None else []
                 ),
             )
-            d = safe(p / "Pipeline" / task_id)
+            d = safe(p / "Tasks" / task_id)
             for folder in ("Source", "Output", "Evidence"):
                 (d / folder).mkdir(parents=True)
             if pins:
@@ -121,7 +122,7 @@ def change(
             )
             if not t:
                 raise ValueError("未找到本节点任务")
-            d = safe(p / "Pipeline" / task_id)
+            d = safe(p / "Tasks" / task_id)
             next_state = transitions.target(t["state"], action)
             node = task_target(spec, nodes, t)
             if not t["deliverableId"] and action in policy.ACTIONS:

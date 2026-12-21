@@ -21,9 +21,9 @@ def export_artifact(project, target_dir, deliverable_id="", task_id="", asset_ki
         or BASE.is_relative_to(target)
         or any(target.is_relative_to(d) or d.is_relative_to(target) for d in tool_dirs)
         or target.is_relative_to(p / "Objects")
-        or target.is_relative_to(p / "Pipeline")
+        or target.is_relative_to(p / "Tasks")
     ):
-        raise ValueError("导出目录不得与工具目录或项目内部 Objects/Pipeline 重叠")
+        raise ValueError("导出目录不得与工具目录或项目内部 Objects/Tasks 重叠")
 
     with LOCK, mutation_lock(p):
         spec, nodes, _ = definition(p)

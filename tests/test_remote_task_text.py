@@ -19,7 +19,10 @@ class RemoteTextTest(unittest.IsolatedAsyncioTestCase):
             root = Path(tmp)
             project = root / "films" / "smoke"
             project.mkdir(parents=True)
-            (project / "project.json").write_text(json.dumps(dict(name="smoke", pipeline="video", enabled=[])))
+            manifest = dict(name="smoke", enabled=[])
+            source = Path(__file__).resolve().parents[1] / "pipelines/video.json"
+            manifest.update(pipeline=json.loads(source.read_text(encoding="utf8")), tasks=[], references=[], invalidations=[])
+            (project / "project.json").write_text(json.dumps(manifest), encoding="utf8")
             cfg = root / "config.json"
             cfg.write_text(json.dumps(dict(roots=[dict(path=str(project.parent), default="video")],
                                            review_policy={"default": "auto"})), encoding="utf8")
@@ -65,11 +68,11 @@ class RemoteTextTest(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(a["sha256"], hashlib.sha256(text.encode()).hexdigest())
                     self.assertEqual(a["size"], len(text.encode()))
                     self.assertEqual(a["path"], "Source/" + name)
-                    work = project / "Pipeline" / task["id"]
+                    work = project / "Tasks" / task["id"]
                     self.assertEqual((work / a["path"]).read_bytes(), text.encode())
-                    before=(work/"task.json").read_bytes(),(work/"task.json").stat().st_mtime_ns
+                    before=(project/"project.json").read_bytes(),(project/"project.json").stat().st_mtime_ns
                     self.assertEqual((await rpc("register_source", **src))["sha256"], a["sha256"])
-                    self.assertEqual(before,((work/"task.json").read_bytes(),(work/"task.json").stat().st_mtime_ns))
+                    self.assertEqual(before,((project/"project.json").read_bytes(),(project/"project.json").stat().st_mtime_ns))
                     for change in ({"target_name":"../outside.md"}, {"target_name":"D:escape.md"},
                                    {"target_name":"outline.md:other.txt"}, {"target_name":"CON.txt"},
                                    {"target_name":".hidden.md"}, {"target_name":"fake.png"},

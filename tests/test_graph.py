@@ -25,7 +25,7 @@ EXPECTED_TOOLS = {
     'studio_card_preview',
     'studio_task_link_native_source',
     'studio_project_get',
-    'studio_pipeline_get','studio_asset_invalidate',
+    'studio_pipeline_get', 'studio_pipeline_update', 'studio_asset_invalidate',
     'studio_project_init',
     'studio_task_create',
     'studio_task_get',
@@ -79,15 +79,17 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(created['project'], key)
         folder = directory / name
-        self.assertEqual([p.name for p in folder.iterdir()], ['project.json'])
-        manifest = json.loads((folder / 'project.json').read_text(encoding='utf8'))
-        self.assertEqual(manifest['pipeline'], template)
+        self.assertEqual({p.name for p in folder.iterdir()}, {".git", "project.json"})
+        manifest = json.loads((folder / "project.json").read_text(encoding="utf8"))
+        self.assertEqual(manifest["pipeline"], await self.call("studio_pipeline_get", pipeline=template, source=True))
+        self.assertEqual(manifest["tasks"], [])
+        self.assertEqual(manifest["invalidations"], [])
+        self.assertEqual(manifest["references"], [])
         self.assertEqual(manifest['enabled'], enabled)
         refdir=folder/'References'
         refdir.mkdir()
         (refdir/'brief.txt').write_bytes(b'original')
-        (refdir/'index.json').write_text(json.dumps({'version':1,'items':[{
-            'id':'R-brief','title':'Original brief','path':'References/brief.txt'}]}),encoding='utf8')
+        manifest["references"] = [{"id":"R-brief","title":"Original brief","path":"References/brief.txt"}]
         manifest['sources']={'1':['Source/ghost.txt']}
         (folder/'project.json').write_text(json.dumps(manifest),encoding='utf8')
         view = await self.call('studio_workbench_open', project=key)
@@ -128,7 +130,7 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn('library', summary)
             required = {published[ref] for ref in node['requires']}
             self.assertEqual(set(task['inputs'].values()), required)
-            work = folder / 'Pipeline' / task['id']
+            work = folder / 'Tasks' / task['id']
             if step == 1:
                 pin,=task['reference_inputs']
                 self.assertEqual((work/pin['input_path']).read_bytes(), b'original')
@@ -287,11 +289,18 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 spec = await self.call("studio_pipeline_get", pipeline="metahuman")
                 self.assertEqual([a["assetTypeId"] for a in spec["assets"]],["turnaround","aligned_model","character"])
                 self.assertEqual(spec["targets"][2]["requires"], ["model","views"])
+                raw = await self.call("studio_pipeline_get", pipeline="metahuman", source=True)
+                self.assertNotIn("targets", raw)
+                self.assertNotIn("contract", raw["assets"][0])
+                await self.refused("studio_pipeline_update", pipeline="video", template=raw)
+                await self.refused("studio_pipeline_update", pipeline="metahuman", template=spec)
                 tools = await session.list_tools()
                 self.assertEqual({t.name for t in tools.tools}, EXPECTED_TOOLS)
                 for tool in tools.tools:
                     if tool.name.startswith("studio_credential_"):
                         self.assertEqual(tool.meta["ui"]["visibility"], ["app"])
+                    elif not tool.annotations.readOnlyHint:
+                        self.assertEqual(tool.meta["ui"]["visibility"], ["model"])
                 async def endpoint(action, **data):
                     return await self.call("studio_service_manage", action=action, key="test-api", data=data)
                 added = await endpoint("endpoint", name="Cloud", kind="api", address="https://example.org")
