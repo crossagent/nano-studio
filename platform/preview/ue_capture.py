@@ -22,6 +22,8 @@ REQ = json.loads((OUT / "request.json").read_text(encoding="utf-8"))
 PARAMS = REQ.get("params") or {}
 
 CREATOR_FOV = 18.001738
+# Fixed full-body review margin for toes projecting beyond the component box.
+BODY_REVIEW_DISTANCE_SCALE = 1.04
 LIGHTING_MAPS = {
     "studio": "/MetaHumanCharacter/LightingEnvironments/Studio",
     "fireside": "/MetaHumanCharacter/LightingEnvironments/Fireside",
@@ -581,13 +583,25 @@ def _compute_framing(face, body, frame_mode: str) -> tuple[u.Vector, float]:
         return origin, extent
 
     f_orig, f_ext = _bounds_of(face)
+    # UE 5.9 FMetaHumanCharacterViewportClient::FocusOnBody / FocusOnFace.
+    if frame_mode in ("body", "far") and body and body != face:
+        bo, be, br = u.SystemLibrary.get_component_bounds(body)
+        axes = list(zip(_xyz(f_orig), _xyz(f_ext), _xyz(bo), _xyz(be)))
+        bounds = [(min(f-e, b-h), max(f+e, b+h)) for f,e,b,h in axes]
+        padding = (-0.1 if frame_mode == "body" else 0.25) * br
+        center = u.Vector(*[(lo+hi)*0.5 for lo,hi in bounds])
+        radius = math.sqrt(sum(((hi-lo)*0.5 + padding)**2 for lo,hi in bounds))
+        return center, max(radius, 10.0)
+    if frame_mode == "face" and body and body != face:
+        return f_orig + u.Vector(0, 0, .58*f_ext.z), max(10., .4*math.sqrt(sum(v*v for v in _xyz(f_ext))))
     if PARAMS.get("poseView") == "initial" and PARAMS.get("fitStyle","comparison") != "comparison":
         if frame_mode in ("auto","face"):
             return u.Vector(f_orig.x,f_orig.y,f_orig.z+.58*f_ext.z), .4*math.sqrt(sum(x*x for x in _xyz(f_ext)))
         if frame_mode == "selected_point":
             point = PARAMS.get("fitPoint","nose")
             if point == "neck":
-                return body.get_socket_location("neck_01"), math.sqrt(75.)
+                # Include the full face/body boundary across both shoulders.
+                return body.get_socket_location("neck_01") - u.Vector(0, 0, 4), 21.
             if point == "eyes":
                 left = face.get_socket_location("FACIAL_L_EyelidUpperA")
                 right = face.get_socket_location("FACIAL_R_EyelidUpperA")
@@ -597,12 +611,6 @@ def _compute_framing(face, body, frame_mode: str) -> tuple[u.Vector, float]:
             tip = max(pts,key=lambda v:v.y)
             z = tip.z - (3.0 if point == "mouth" else 0.)
             return u.Vector(tip.x,tip.y,z), math.sqrt(75.)
-        if frame_mode in ("far","body"):
-            bo,be,br = u.SystemLibrary.get_component_bounds(body)
-            lo=[min(a-b,c-d) for a,b,c,d in zip(_xyz(f_orig),_xyz(f_ext),_xyz(bo),_xyz(be))]
-            hi=[max(a+b,c+d) for a,b,c,d in zip(_xyz(f_orig),_xyz(f_ext),_xyz(bo),_xyz(be))]
-            half = max((b-a)/2 for a,b in zip(lo,hi))
-            return u.Vector(*[(a+b)/2 for a,b in zip(lo,hi)]), max(half*1.06,half+br*(.25 if frame_mode=="far" else -.1))
     if frame_mode == "face":
         center = u.Vector(f_orig.x, f_orig.y, f_orig.z + f_ext.z * 0.15)
         radius = max(float(max(f_ext.x, f_ext.y, f_ext.z)) * 0.92, 16.0)
@@ -649,7 +657,16 @@ def _place_camera(
     fov_deg: float,
     front_vec: tuple[float, float],
 ) -> None:
-    dist = radius / math.sin(math.radians(fov_deg * 0.5)) * 1.02
+    half_fov = math.radians(fov_deg * 0.5)
+    if PARAMS.get("cameraFrame", "face") in ("body", "far", "face") and not (
+        REQ.get("fitPackage") and PARAMS.get("fitStyle","comparison") == "comparison"
+    ):
+        # FEditorViewportClient::FocusViewportOnBox, horizontal FOV.
+        dist = radius * max(1., STATE["width"] / STATE["height"]) / math.tan(half_fov)
+        if PARAMS.get("cameraFrame") == "body":
+            dist *= BODY_REVIEW_DISTANCE_SCALE
+    else:
+        dist = radius / math.sin(half_fov) * 1.02
     yaw_rad = math.radians(yaw_deg)
     pitch_rad = math.radians(pitch_deg)
     fx, fy = front_vec
@@ -1145,7 +1162,12 @@ def main() -> None:
     STATE["world"] = world
     STATE["ed_world"] = world
     _log(f"World loaded ({resolved_lighting})")
-    _apply_light_rotation(light_rotation)
+    # Keep Creator's attached light rig intact by turning the subject and its
+    # actor-relative camera together. Never transform fit comparisons or levels.
+    turn_subject = (mode == "still" and light_rotation and not REQ.get("fitPackage")
+                    and source_ext == ".uasset" and isinstance(u.load_asset(package_path), u.MetaHumanCharacter))
+    if not turn_subject:
+        _apply_light_rotation(light_rotation)
     q_info = _apply_creator_quality(world, quality, hair_mode)
 
     if PARAMS.get("poseView") == "baseline":
@@ -1159,6 +1181,9 @@ def main() -> None:
         actor, seq_asset, anim_asset = _resolve_actor_and_sequence(
             source_ext, package_path, skin_mode
         )
+    if turn_subject and camera_frame not in ("body", "far"):
+        rot = actor.get_actor_rotation()
+        actor.set_actor_rotation(u.Rotator(pitch=rot.pitch, yaw=rot.yaw-light_rotation, roll=rot.roll), False)
     actor.set_actor_label("StudioPreviewCharacter")
     STATE["actor"] = actor
     _log(f"Actor spawned: {actor.get_actor_label()} rot={actor.get_actor_rotation()}")
@@ -1167,10 +1192,11 @@ def main() -> None:
     STATE["body"] = body
     _force_lod0(actor, sks)
     if PARAMS.get("poseView") == "initial":
+        # Creator Mesh Import displays evaluated vertices. Draw the already posed
+        # LOD0 buffers directly, without another skinning pass on the level actor.
         for sk in (body, face):
+            sk.set_render_static(True)
             _log(f"Import component {sk.get_name()} {sk.get_skeletal_mesh_asset().get_path_name()}")
-            sk.set_editor_property("disable_post_process_blueprint", True)
-            sk.set_animation_mode(u.AnimationMode.ANIMATION_SINGLE_NODE)
     if skin_mode == "clay" and not PARAMS.get("poseView"):
         _apply_clay_override(sks)
 
@@ -1187,8 +1213,21 @@ def main() -> None:
     STATE["cap_actor"] = cap_actor
     STATE["cap_comp"] = cap_comp
     STATE["rt"] = rt
-    STATE["front_vec"] = _compute_front_vec(actor, face)
+    # Measure in the same unrotated pose for every view. Rotating before this
+    # step changes the world-aligned body bounds and thus the focus distance.
     center, radius = _compute_framing(face, body, camera_frame)
+    if turn_subject and camera_frame in ("body", "far"):
+        rot = actor.get_actor_rotation()
+        pivot = actor.get_actor_location()
+        delta = center - pivot
+        angle = math.radians(-light_rotation)
+        center = pivot + u.Vector(delta.x*math.cos(angle) - delta.y*math.sin(angle),
+                                  delta.x*math.sin(angle) + delta.y*math.cos(angle), delta.z)
+        actor.set_actor_rotation(u.Rotator(pitch=rot.pitch, yaw=rot.yaw-light_rotation, roll=rot.roll), False)
+    STATE["front_vec"] = _compute_front_vec(actor, face)
+    if camera_frame in ("body", "far") and not REQ.get("fitPackage") and source_ext == ".uasset" and isinstance(u.load_asset(package_path), u.MetaHumanCharacter):
+        right = actor.get_actor_right_vector()
+        STATE["front_vec"] = (right.x, right.y)
     STATE["center"] = center
     STATE["radius"] = radius
     _log(
@@ -1202,6 +1241,8 @@ def main() -> None:
     STATE["telemetry_extra"] = {
         "lighting": resolved_lighting,
         "cameraFrame": camera_frame,
+        "focusRadiusCm": radius,
+        "bodyReviewDistanceScale": BODY_REVIEW_DISTANCE_SCALE if camera_frame == "body" else 1.,
         "fov": CREATOR_FOV,
         "actor": actor.get_actor_label(),
         "skinMode": skin_mode,

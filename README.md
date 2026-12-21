@@ -16,6 +16,8 @@ Nano Studio 是一个通用工作流适配器，将项目的流程定义、交�
 
 ### Preview Service 原生渲染约定
 
+MetaHuman 全身三视图验收统一使用 UE 原生预览的 Body 档。读取当前角色，固定姿态、材质、画幅和相对光照，按角色轴取正面 0°、侧面 90°、背面 180°，俯仰角为 0°。单张静帧的 lightRotation 与 yaw 取相同值。转身前按 Creator 的头身合并包围盒、默认视场角和取景半径计算机距，统一后退 4% 留出脚尖空间。检查头顶与脚底完整可见。三张图保持同尺度，不逐张裁切放大。Far 用于补充远景，Face、Hands、Feet 用于局部检查。初始拟合和 Save Pose 对照仍按各自专用规则取景。
+
 视频剪辑任务使用 `preview_timeline_edit` 槽和 `video_preview` 协议。打开任务后点击「查看候选视频」，按取回时间和运行 ID 选择版本，再点「预览候选视频」。列表按文件修改时间倒序排列。候选文件需要先通过生成服务取回到任务的 `Work/<run_id>/candidate.mp4`。预览不会登记源、提交验收或发布。
 
 MCP 客户端通过 `studio_video_candidates(project, task_id)` 查询候选，使用返回的 `assetId`、任务 ID、`source_type="timeline_edit"` 和候选的 `source` 调用 `studio_editable_preview`。也可直接指定当前任务的 `Source/*.mp4`。客户端用返回的 `video.token` 调用 `studio_preview_media_read` 分块读取原片，过期后重新请求预览。播放依赖宿主支持原视频编码。
