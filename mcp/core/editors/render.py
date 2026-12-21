@@ -329,6 +329,17 @@ def render(
     cfg: dict, src: Path, params: dict, context: dict | None = None
 ) -> dict:
     engine = cfg["renderer"]
+    if engine == "media" and (context or {}).get("protocol") == "video_preview":
+        if src.suffix.lower() != ".mp4":
+            raise ValueError("视频预览仅支持 MP4")
+        if src.stat().st_size > temp_media.MAX_TOTAL_BYTES:
+            raise ValueError("视频超过临时预览缓存上限")
+        with src.open("rb") as stream:
+            header = stream.read(12)
+            if len(header) < 12 or header[4:8] != b"ftyp":
+                raise ValueError("缺少 MP4 文件头，无法预览")
+            stream.seek(0)
+            return {"video": temp_media.put(stream.read(), "video/mp4", src.name)}
     if engine == "image":
         return picture(src)
     if engine == "text":

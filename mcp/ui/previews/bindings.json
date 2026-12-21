@@ -19,6 +19,10 @@
     "previewView": "generic_preview",
     "viewProps": {}
   },
+  "video_preview": {
+    "previewView": "ue_preview",
+    "viewProps": {}
+  },
   "media_preview": {
     "previewView": "image_preview",
     "viewProps": {}

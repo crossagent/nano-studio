@@ -40,6 +40,7 @@ EXPECTED_TOOLS = {
     'studio_artifact_export',
     'studio_artifact_preview',
     'studio_editable_preview',
+    'studio_video_candidates',
     'studio_preview_media_read',
     'studio_service_list',
     'studio_credential_begin',

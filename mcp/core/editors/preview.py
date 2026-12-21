@@ -1,6 +1,7 @@
 """Preview a specific editable revision's working source, never an inferred export."""
 
 import hashlib
+import re
 from pathlib import Path
 from threading import BoundedSemaphore
 
@@ -9,12 +10,41 @@ from core.contracts import type_registry
 from core.editors import preview_contract, providers
 from core.editors.members import members
 from core.editors.render import render
+from core.files import safe
 from core.project import root
 from core.references import contained_file
 from core.tasks.store import find_task
 from core.workflow.definition import definition, manifest
 
 NATIVE = BoundedSemaphore(1)
+CANDIDATE = re.compile(r"Work/([a-f0-9]{32})/candidate\.mp4")
+
+
+def video_candidates(project: str, task_id: str) -> dict:
+    """List collected runs on demand without reading video data or selecting a winner."""
+    p = root(project)
+    spec, nodes, _ = definition(p)
+    task = find_task(p, spec, nodes, task_id)
+    if not task or "timeline_edit" not in nodes[task["step"] - 1]["editable"]:
+        raise ValueError("需要当前项目的视频剪辑任务")
+    directory = p / "Tasks" / task_id
+    work = safe(directory / "Work")
+    rows = []
+    if work.is_dir():
+        for run in work.iterdir():
+            source = f"Work/{run.name}/candidate.mp4"
+            if not CANDIDATE.fullmatch(source):
+                continue
+            try:
+                path = contained_file(directory, source, "Work")
+                stat = path.stat()
+            except (OSError, ValueError):
+                continue
+            if stat.st_size:
+                rows.append(dict(runId=run.name, source=source, bytes=stat.st_size,
+                                 modifiedMs=stat.st_mtime_ns // 1_000_000))
+    rows.sort(key=lambda row: row["modifiedMs"], reverse=True)
+    return dict(taskId=task_id, assetId=task["assetId"], candidates=rows)
 
 
 def digest(path: Path) -> str:
@@ -54,7 +84,9 @@ def preview(
     engine = cfg["renderer"]
     workspace = None
     record = {}
-    if source.startswith("native:"):
+    if source_type == "timeline_edit" and CANDIDATE.fullmatch(source):
+        path = contained_file(p / "Tasks" / task_id, source, "Work")
+    elif source.startswith("native:"):
         match = next(
             ((r, f) for r, f in members(p, task) if r["path"] == source[7:]), None
         )
@@ -91,6 +123,7 @@ def preview(
             "project_root": p,
             "task_dir": p / "Tasks" / task_id,
             "workspace": workspace,
+            "protocol": protocol_id,
         }
         if target:
             context["fit_target"] = companion

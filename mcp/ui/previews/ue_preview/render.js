@@ -3,7 +3,8 @@ function render(container, data, { add, click, loadMedia }) {
   const payload = data.payload || null;
   const wrap = add(container, 'div', undefined, 'ue-preview-wrap ue-mode-' + mode);
   if (!payload || (!payload.image && !payload.video)) {
-    add(wrap, 'p', '尚未加载 Unreal 预览画面，点击上方按钮读取当前源。', 'muted');
+    add(wrap, 'p', data.protocolId === 'video_preview' ? '点击加载预览读取原视频。' :
+      '尚未加载 Unreal 预览画面，点击上方按钮读取当前源。', 'muted');
     return;
   }
 
@@ -20,7 +21,7 @@ function render(container, data, { add, click, loadMedia }) {
     if (payload.video) {
       if (payload.video.durationSec !== undefined) items.push(payload.video.durationSec + 's');
       if (payload.video.fps !== undefined) items.push(payload.video.fps + 'fps');
-      items.push(payload.video.hasAudio ? '含音轨' : '无音轨');
+      if (payload.video.hasAudio !== undefined) items.push(payload.video.hasAudio ? '含音轨' : '无音轨');
     }
     if (items.length) add(host, 'small', items.join(' · '), 'muted');
   }
@@ -31,14 +32,16 @@ function render(container, data, { add, click, loadMedia }) {
     video.controls = true;
     video.playsInline = true;
     video.preload = 'metadata';
+    video.setAttribute('aria-label', data.source || '视频预览');
     video.className = mode === 'stage' ? 'ue-video-fit' : 'ue-video-inline';
     if (payload.poster) video.poster = payload.poster;
     const status = add(wrap, 'p', '正在通过只读临时端点准备视频…', 'muted');
+    video.onerror = () => { status.textContent = '视频解码失败，请检查文件或宿主的 MP4 编解码支持。'; };
     if (typeof loadMedia === 'function' && payload.video.token) {
       loadMedia(payload.video)
         .then((blobUrl) => {
           video.src = blobUrl;
-          status.textContent = '视频已就绪（临时只读令牌 · ' + payload.video.bytes + ' 字节）。';
+          status.textContent = '原视频 · ' + (payload.video.bytes / 1048576).toFixed(2) + ' MB';
         })
         .catch((err) => {
           status.textContent = '视频加载失败：' + (err && err.message ? err.message : String(err));

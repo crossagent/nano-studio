@@ -19,15 +19,23 @@ async function loadPreviewMedia(media) {
       { timeoutMs: 120000 },
     );
     const bin = atob(res.dataBase64 || '');
+    if (res.offset !== offset || bin.length !== res.length || !res.length)
+      throw Error('视频分块读取异常，请刷新预览');
     const buf = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
     chunks.push(buf);
     mimeType = res.mimeType || mimeType;
     offset += res.length || 0;
-    if (res.eof || !res.length) break;
+    if (res.eof) break;
   }
+  if (offset !== media.bytes) throw Error('视频不完整，请刷新预览');
   const url = URL.createObjectURL(new Blob(chunks, { type: mimeType }));
   previewMediaCache.set(media.token, url);
+  if (previewMediaCache.size > 4) {
+    const oldest = previewMediaCache.keys().next().value;
+    URL.revokeObjectURL(previewMediaCache.get(oldest));
+    previewMediaCache.delete(oldest);
+  }
   return url;
 }
 
@@ -165,7 +173,7 @@ function renderInlinePreview(container, { task, source, native, adapterIds }) {
         params: payload?.params || readParams(),
       });
     if (cached) renderPayload(cached);
-    click(actions, '预览源 · ' + source, async () => {
+    click(actions, source.startsWith('Work/') ? '预览候选视频' : '预览源 · ' + source, async () => {
       output.replaceChildren();
       add(output, 'p', '正在生成预览…', 'muted');
       try {

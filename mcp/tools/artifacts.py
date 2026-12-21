@@ -2,13 +2,18 @@
 
 from core.artifacts import export, preview
 from core.editors import temp_media
-from core.editors.preview import preview as editable_preview
+from core.editors.preview import preview as editable_preview, video_candidates
 from core.tasks import staging
 
 from tools import RO, RW, VISIBILITY_APP, VISIBILITY_BOTH, VISIBILITY_MODEL
 
 
 def register(app):
+    @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
+    def studio_video_candidates(project: str, task_id: str) -> dict:
+        """列出当前任务已取回的候选视频，按修改时间倒序。将 source 传给 studio_editable_preview，源类型用 timeline_edit。"""
+        return video_candidates(project, task_id)
+
     @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
     def studio_editable_preview(
         project: str,
@@ -18,7 +23,7 @@ def register(app):
         source: str,
         params: dict | None = None,
     ) -> dict:
-        """独立只读预览当前源，无需导出。source 用 Source/文件 或 native:Source/已登记成员；params 按 previewTypes[previewTypeId].paramsSchema 校验。返回协议、载荷、源摘要，不代表已验收。"""
+        """只读预览 Source/文件、native:Source/已登记成员或 studio_video_candidates 返回的候选路径。params 按 previewTypes[previewTypeId].paramsSchema 校验。返回协议、载荷、源摘要，不代表已验收。"""
         return editable_preview(project, asset_id, task_id, source_type, source, params)
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)

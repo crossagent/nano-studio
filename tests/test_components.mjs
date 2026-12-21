@@ -157,6 +157,45 @@ test('previews/ue_preview renders empty state, contact sheet and video with load
   assert.equal(sheetToggle.textContent, '显示关键帧拼图');
 });
 
+test('video candidates load on request and preview only the selected run', async () => {
+  const host = element('div');
+  const candidates = ['a', 'b'].map(key => ({
+    runId: key.repeat(32), source: 'Work/' + key.repeat(32) + '/candidate.mp4',
+    modifiedMs: 123456, bytes: 100,
+  }));
+  const calls = [];
+  const context = {
+    add, click, project: 'demo',
+    editableTypes: () => ({ timeline_edit: { previewSlot: { previewTypeId: 'video_preview' } } }),
+    previewTypes: () => ({ video_preview: { previewView: 'ue_preview' } }),
+    PREVIEW_VIEWS: { ue_preview: load('previews/ue_preview/render.js') },
+    tool: async (name, args) => {
+      calls.push([name, args]);
+      if (name === 'studio_video_candidates') return { candidates };
+      if (name === 'studio_editable_preview') return { video: { token: 'abc', bytes: 3 } };
+      return { dataBase64: 'YWJj', offset: 0, length: 3, eof: true };
+    },
+    atob, Blob, URL: { createObjectURL: () => 'blob:candidate' },
+  };
+  const render = vm.runInNewContext(['tasks.js', 'components/preview.js']
+    .map(file => readFileSync(new URL(file, ui), 'utf8')).join('\n') + '\nrenderVideoCandidates', context);
+  render(host, { id: 'T-test', assetId: 'shot' });
+  assert.equal(calls.length, 0);
+  await byLabel(host, '查看候选视频').onclick();
+  const select = all(host).find(n => n.tag === 'select');
+  select.value = candidates[1].source;
+  select.onchange();
+  assert.equal(calls.length, 1);
+  await byLabel(host, '预览候选视频').onclick();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls[1][1].source, candidates[1].source);
+  assert.equal(calls[1][1].source_type, 'timeline_edit');
+  assert.equal(calls[2][0], 'studio_preview_media_read');
+  const video = all(host).find(n => n.tag === 'video');
+  assert.equal(video.src, 'blob:candidate');
+  assert.equal(video.controls, true);
+});
+
 if (process.argv.includes('--bundle')) {
   test('app opens a project, isolates task sources and falls back on a missing view', async () => {
     const script = readFileSync(0, 'utf8').split('<script>')[1].split('</script>')[0];

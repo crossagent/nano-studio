@@ -1,0 +1,9 @@
+{
+  "label": "视频预览",
+  "payloadKind": "video",
+  "paramsSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  }
+}

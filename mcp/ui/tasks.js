@@ -84,6 +84,7 @@ function renderEditorView({ id }) {
   add(p, 'p', t.id + ' · ' + t.state + (t.version ? ' · v' + t.version : ''), 'muted');
 
   add(p,'p','资产 ' + t.assetId + ' · ' + t.targetGoalIds.join('、'));
+  if (node.editable.includes('timeline_edit')) renderVideoCandidates(p, t);
   for (const cp of t.checkpoints || []) renderCheckpointGuide(p, cp, [t]);
   add(p, 'h3', '可编辑的源文件与工具');
   renderEditableSection(p, node, [t]);
@@ -110,6 +111,41 @@ function renderEditorView({ id }) {
   renderTaskRecord(B,t);
 }
 
+
+function renderVideoCandidates(container, task) {
+  const bar = add(container, 'div', undefined, 'row');
+  const host = add(container, 'div');
+  const refresh = click(bar, '查看候选视频', async () => {
+    host.replaceChildren();
+    add(host, 'p', '正在查找已取回的视频…', 'muted');
+    try {
+      const { candidates } = await tool('studio_video_candidates', { project, task_id: task.id });
+      host.replaceChildren();
+      refresh.textContent = '刷新候选视频';
+      if (!candidates.length) {
+        add(host, 'p', '此任务尚无已取回的候选视频。', 'muted');
+        return;
+      }
+      const select = add(host, 'select');
+      select.setAttribute('aria-label', '选择候选视频');
+      for (const item of candidates) {
+        const when = new Date(item.modifiedMs).toLocaleString('zh-CN');
+        add(select, 'option', when + ' · ' + item.runId.slice(0, 8) + ' · ' +
+          (item.bytes / 1048576).toFixed(2) + ' MB').value = item.source;
+      }
+      select.value = candidates[0].source;
+      const mount = add(host, 'div');
+      select.onchange = () => {
+        mount.replaceChildren();
+        renderInlinePreview(mount, { task, source: select.value, adapterIds: ['timeline_edit'] });
+      };
+      select.onchange();
+    } catch (error) {
+      host.replaceChildren();
+      add(host, 'p', error.message, 'muted');
+    }
+  });
+}
 
 function renderTaskRecord(container,t) {
     const card = add(container, 'section', undefined, 'detail-panel');

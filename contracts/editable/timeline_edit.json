@@ -20,6 +20,6 @@
   "previewSlot": {
     "id": "preview_timeline_edit",
     "title": "视频剪辑工程预览",
-    "previewTypeId": "media_preview"
+    "previewTypeId": "video_preview"
   }
 }
