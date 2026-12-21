@@ -53,6 +53,7 @@ def preview(
     cfg = providers.providers()[key]
     engine = cfg["renderer"]
     workspace = None
+    record = {}
     if source.startswith("native:"):
         match = next(
             ((r, f) for r, f in members(p, task) if r["path"] == source[7:]), None
@@ -64,6 +65,18 @@ def preview(
             workspace = contained_file(p, record["workspace"], "Source")
     else:
         path = contained_file(p / "Tasks" / task_id, source, "Source")
+    target = normalized.get("fitTarget")
+    if any(normalized.get(k) for k in ("fitLayer","fitStyle","poseView")) and not target:
+        raise ValueError("拟合图层需要外部头模")
+    if target:
+        normalized.setdefault("poseView", "initial")
+        if engine != "unreal" or not workspace or path.suffix.lower() != ".uasset" or normalized.get("mode") != "still":
+            raise ValueError("拟合对照需要已登记的 UE 工程和静帧模式")
+        companion = next((f for r,f in members(p, task) if r["path"] == target
+                          and r.get("workspace") == record["workspace"]), None)
+        if not companion or companion.suffix.lower() != ".uasset" or companion == path:
+            raise ValueError("请选择同一任务及工程登记的外部头模")
+        target_hash = digest(companion)
     ext = path.suffix.lower()
     if ext not in contract["extensions"] or ext not in providers.RENDERERS[engine]:
         raise ValueError(
@@ -79,11 +92,19 @@ def preview(
             "task_dir": p / "Tasks" / task_id,
             "workspace": workspace,
         }
+        if target:
+            context["fit_target"] = companion
         data = render(cfg, path, normalized, context=context)
+        if target and not data.get("telemetry", {}).get("fit"):
+            raise ValueError("Unreal 未返回双网格预览记录")
+        if target and digest(companion) != target_hash:
+            raise ValueError("外部头模已变化，请重新预览")
         preview_contract.validate_payload(protocol_id, protocol, data)
         if digest(path) != before:
             raise ValueError(f"{source} 在预览期间发生变化，请重新预览")
         payload = dict(data)
+        if target:
+            payload["targetSha256"] = target_hash
         actual_kind = payload.pop("payloadKind", protocol["payloadKind"])
         return dict(
             protocol=protocol_id,

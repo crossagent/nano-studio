@@ -11,8 +11,9 @@ function Get-StudioListener {
     $owners=@($listener.OwningProcess | Sort-Object -Unique)
     if ($owners.Count -ne 1) { throw "Multiple processes own port $port" }
     $owner=Get-CimInstance Win32_Process -Filter "ProcessId=$($owners[0])"
-    if ($owner.Name -ne 'python.exe' -or
-        !$owner.CommandLine.TrimEnd().EndsWith('"' + $server + '"')) {
+    $scriptPath = [regex]::Escape($server)
+    $expected = '^(?:"[^"]+\.exe"|\S+\.exe)\s+-B\s+(?:"' + $scriptPath + '"|' + $scriptPath + ')\s*$'
+    if ($owner.Name -ne 'python.exe' -or $owner.CommandLine -notmatch $expected) {
         throw "Port $port belongs to another process"
     }
     Get-Process -Id $owner.ProcessId

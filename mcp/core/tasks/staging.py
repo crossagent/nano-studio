@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from core.artifacts.validation import validate_output
+from core.asset_files import require_registered
 from core.contracts import type_registry
 from core.editors.sources import validate_source
 from core.project import root
@@ -112,6 +113,7 @@ def link_native_source(project, task_id, member_path, workspace=""):
             entries = [*entries, item]
         candidate = {**task, "source_members": entries}
         members(p, candidate)
+        require_registered(p, node, [member_path])
         candidate["updated_at"] = utc_now()
         save_task(d, candidate)
         return {"project": project, "task_id": task_id, "source_member": item}

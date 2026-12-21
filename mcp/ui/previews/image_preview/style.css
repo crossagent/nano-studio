@@ -25,3 +25,7 @@
   display: block;
   max-width: none;
 }
+
+.alignment-external { color: #ee933e; }
+.alignment-reference { color: #42bce5; }
+.alignment-warning { color: #fa786d; font-weight: 600; }

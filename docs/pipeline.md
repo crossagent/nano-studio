@@ -1,4 +1,4 @@
-# Pipeline v3 结构审核
+# Pipeline 结构与验收
 
 在 MCP App 用 `studio_workbench_open` 进入项目。打开「交付标准」查阅工程实例和验收规则。打开「进度」查看当前工程的核验和发布状态。展开 UE 数字人下的「服装」，可看到目标、前置条件、检查项、证据要求和每个实例的核验状态。节点可直接查看相关任务和产物。新建、核验和发布由 Agent 通过 MCP 工具执行，人工终审仍遵循原有规则。无项目时用 `studio_pipeline_get(pipeline="metahuman")` 查阅含可选交付的完整模板。
 
@@ -6,9 +6,18 @@
 
 1. 用 `studio_pipeline_get(pipeline="metahuman", source=true)` 读取原始模板。默认查询返回的 `targets`、`types` 和资产契约等派生字段不能写回。
 2. 修改目标、检查项、证据要求或交付定义。将完整对象作为 `template` 调用 `studio_pipeline_update(pipeline="metahuman", template=...)`。模板名必须与已有文件及 `pipelineId` 一致。
-3. 默认查询可复核编译结果。工作台刷新后读取新标准。
+3. 默认查询可复核编译结果。已有工程刷新后仍使用各自的实例。
 
-写入前校验 Pipeline v3、依赖关系和契约引用，通过后原子替换共享模板。仅影响以后基于此模板创建的新工程。并发更新以后一次写入为准。保存时不读取工程，不检查历史兼容性，不改写任务或发布结果。旧数据不匹配时在读取工程时处理，可能需要单独迁移。
+写入前按模板版本校验结构、依赖关系和契约引用，通过后原子替换共享模板。仅影响以后基于此模板创建的新工程。并发更新以后一次写入为准。保存时不读取工程，不检查历史兼容性，不改写任务或发布结果。旧数据不匹配时在读取工程时处理，可能需要单独迁移。
+
+## 数字人模板 v5
+
+工程创建时复制完整模板，包含方法库和验收视图定义。仅在用户明确要求对齐指定工程时才迁移工程。跨版本时同时检查任务版本、目标 ID、依赖和既有证据，不直接覆盖有历史任务的工程清单。
+
+- 每个资产或物理组件的 `checkpoints[]` 定义独立验收单元。`checkpointId` 在整个模板内唯一，`goal` 描述结果。检查点与交付物均用 `prerequisiteCheckpointIds`（前置检查点）列出直接前置关系。根检查点的列表为空。
+- `checklist` 保留检查标准和证据要求。每一项都要有适用的 `skills` 和 `views`，通过本单元的 `checkIds` 关联。具体方法和视图说明由模板顶层目录维护。视图是所需证据的展示约定，实际渲染仍需相应工具。
+- 执行前读取任务返回的 `checkpoints`。未通过时按检查 ID 和 `when` 选择修正方法，记录操作和参数，复验对应检查。嘴部偏差先核对描线与投影，再尝试 Custom Key Points，保留对照。方法不自动执行。
+- 任务接口沿用 `target_goal_ids`，传入 Checkpoint ID。任务可以重复关联同一 Checkpoint，在任务中记录实际输入、操作、候选和验收，不增加 Attempt。编译时生成兼容的 goals、checks 和交付图，仅原始模板用于回写。
 
 ## 工程实例
 
@@ -30,7 +39,7 @@
 
 ## 工程进度
 
-进度按工程标准中的目标和现有资产实例统计，未创建的镜头等实例不计入。节点图从上到下连接前置目标、输入交付和下游目标。选中节点可高亮直接依赖，在详情区查看阻塞原因、核验证据或发布版本。已发布版本保留历史交付事实，新增检查或复核可能使当前目标仍未通过。
+进度按工程标准中的目标和现有资产实例统计，未创建的镜头等实例不计入。v5 节点图直接连接跨资产的前置检查点与后续检查点，交付物位于末端。选中节点可高亮直接依赖，在详情区查看前置检查点的状态、后续检查点、核验证据或发布版本。已发布版本保留历史交付事实，新增检查或复核可能使当前目标仍未通过。
 
 后续如需显示工程完成率，先明确计划交付范围、可选目标和未创建实例的计入规则。当前不将目标通过比例作为工程完成率。
 
@@ -41,28 +50,35 @@
 | [资产类型](../contracts/asset-types/character.json) | `assetTypeId` 定义可编辑资产。列出允许的原生资源适配器、物理组件和导出能力 | `character` 包含头部网格、身体网格、面部绑定、面部材质、毛发和服装 |
 | [资源适配器](../contracts/editable/ue_project.json) | `adapterId` 引用文件格式、操作槽、必填的预览槽（通过 `previewTypeId` 引用预览协议）。提供者在项目中绑定 | `ue_project` |
 | [预览协议](../contracts/previews/viewport_3d_preview.json) | `previewTypeId` 定义预览输入参数 Schema 与返回载荷类型，不含前端组件名；UI 在 `mcp/ui/previews/bindings.json` 单独映射 | `image_preview`、`viewport_3d_preview` |
-| [Pipeline](../pipelines/metahuman.json) | `assets[]` 直接引用资产类型。在资产整体或组件中定义 inputs、goals、checks | 服装贴合属于服装组件，整体组装质量属于资产 |
+| [Pipeline](../pipelines/metahuman.json) | `assets[]` 直接引用资产类型。在资产整体或组件中定义 checkpoints（v3 使用 goals、checks） | 服装贴合属于服装组件，整体组装质量属于资产 |
 | 交付要求 | `deliverables[]` 选择必要目标、导出能力和终审人 | 同一数字人可交付角色包、表演序列及可选的独立程序 |
 | [产物契约](../contracts/artifacts/) | `artifactTypeId` 约束导出文件格式、数量、组合 | `ue_asset_bundle` |
 | [项目资产实例](../mcp/core/editors/assets.py) | `assetId` 汇集跨任务的原生资源引用、检查结果、目标状态和已发布版本 | 同一实例可同时满足多个目标 |
 | [任务](../mcp/core/tasks/lifecycle.py) | 记录实际投入、操作结果和证据，冻结输入版本 | 一个任务可以核验多个组件，也可以交付一个结果 |
 
-组件依据工艺和底层数据划分。组件没有单独的执行顺序或指定 Operator。原始参考照片登记在项目 References，创建任务时通过 `reference_ids` 显式选择。模板中的 `inputs` 专指所需的已发布交付。工作台不会推断参考照片是否已经选好。
+组件依据工艺和底层数据划分。组件没有单独的执行顺序或指定 Operator。原始参考照片登记在项目 References，创建任务时通过 `reference_ids` 显式选择。v5 不声明检查点输入输出文件。任务引用的文件与版本仍由资产、原生工程和任务记录管理。工作台不会推断参考照片是否已经选好。
 
-## 两种依赖
+## 前置检查点与有向无环图
 
-以下是 MetaHuman 的 UE 目标图。箭头从前置目标指向依赖它的目标。
+以下是 MetaHuman 模板的检查点图。箭头从前置目标指向依赖它的目标。
 
 ```mermaid
 graph LR
-  identity[头部身份贴合] --> rig[绑定可驱动并复位]
+  likeness[双版身份一致] & hairless[去毛发达标] --> shape[头部形体] & texture_quality[源贴图与 UV]
+  shape --> alignment[空间对齐]
+  likeness & hairless --> attachment_source[可选附件分离]
+  alignment & texture_quality --> facial_trace
+  facial_trace[面部特征标定] --> identity[头部形体拟合]
+  identity --> dna_anchor[锁存校准快照]
+  dna_anchor --> face_texture_bake[面部贴图UV烘焙]
+  face_texture_bake --> skin[UE覆写与肤色衔接]
+  dna_anchor --> head_attachment_fit[头部附件刚性绑定]
+  identity --> rig[绑定可驱动并复位]
   rig --> expression[表情自然]
   identity --> groom_fit[毛发适配]
-  body_fit[身体比例符合参考] --> outfit_fit[服装贴合]
-  identity --> appearance[外观与组装质量达标]
-  body_fit --> appearance
-  rig --> appearance
-  skin[贴图与妆容符合参考] --> appearance
+  dna_anchor --> body_fit[调整原生身体并核对比例与四肢] --> outfit_fit[服装贴合]
+  rig --> appearance[外观与组装质量达标]
+  skin --> appearance
   groom_fit --> appearance
   outfit_fit --> appearance
   expression --> performance[连续表演自然]
@@ -70,9 +86,11 @@ graph LR
   performance --> standalone[目标平台运行正常]
 ```
 
-- **目标依赖**用 `requiredGoalIds` 表达成立条件。肤色与妆容可独立核验。服装依赖身体贴合，毛发依赖头部贴合。AI 或制作人员选择怎样实现及何时取证。
-- **数据依赖**由 `goal.inputIds → input.deliverableId` 表达。面部材质的 skin 需要 views，头部和身体需要 model。交付连续表演时汇总所有前置目标涉及的输入，锁定 views 和 model。角色包与表演序列均从同一 UE 资产导出。
-- [编译器](../mcp/core/workflow/model.py) 分别对这两张图做引用校验和环检测。列表顺序用于展示。交付自动包含所有前置目标，重复检查只验一次。模板不指定制作动作及工具调用顺序。
+v5 模板只维护一张检查点图。编译器检查全局 ID、缺失引用、自环和跨资产循环，返回拓扑顺序 `checkpointOrder`。进度页按直接关系画箭头，交付物只连接所属资产的检查点。点击节点可查看前置检查点、后续检查点与交付、检查项、证据及相关任务。
+
+例如 `facial_trace` 的前置检查点是 `alignment` 和 `texture_quality`。进度页分别显示它们自己的检查结论，未开始的节点可提示等待前置条件。已有核验结果的节点保留自身结论。前置关系仅供查看，不触发任务、不改变操作权限、不使下游证据自动失效。需要复核时，由操作者明确选择要复核的检查项。审核和发布仍使用已有流程。
+
+任务中的 `inputs` 记录文件来源。v5 的检查点连线不会自动复制文件或锁定交付版本。v3/v4 工程保留原目标图和已发布交付的文件依赖。
 
 ## ID 与引用范围
 
@@ -100,9 +118,9 @@ graph LR
 }
 ```
 
-任务只收集所选目标的直接输入、检查和证据。即使前置目标尚未通过，也可以先记录观察结果。所有检查通过且前置目标成立后，目标才通过。独立核验无须 Output，核验完成后任务状态为「已完成」，核验结论可以是失败。此类任务没有终审和发布。
+任务只收集所选目标的直接输入、检查和证据。v5 按本检查点的 Checklist 计算通过、未通过、待核验或需复核。独立核验无须 Output，核验完成后任务状态为「已完成」，核验结论可以是失败。此类任务没有终审和发布。
 
-交付任务用 `target_id="character_bundle"` 等交付 ID，不能覆盖必选目标，但可通过可选 `extra_goal_ids` 顺手补验指定前置目标。交付任务默认聚焦自身整体目标的检查项（如 `appearance_1~5`），并在提交快照的 `prerequisiteGoals` 中冻结所有前置目标的当前核验状态与历史引用（复用独立目标核验结果）。未通过或已失效的前置目标会在任务与审核区醒目标注风险，由终审人结合实际情况判断是否放行。每次提交冻结标准、文件、证据、前置目标快照及审核角色。核验失败退回制作，通过后需要终审，再单独发布。人工终审由本机操作员执行。
+交付任务用 `target_id="character_bundle"` 等交付 ID，不能覆盖必选目标，但可通过可选 `extra_goal_ids` 顺手补验指定前置目标。交付任务默认聚焦自身整体目标的检查项（如 `appearance_1~5`），提交时冻结标准、文件、证据和审核角色。v3/v4 的前置目标快照机制仅对旧工程生效。核验失败退回制作，通过后需要终审，再单独发布。人工终审由本机操作员执行。
 
 `studio_project_get` 的 `assets[].instances[assetId]` 提供以下投影。
 
@@ -111,7 +129,7 @@ graph LR
 - `goalStatuses[goalId]` 返回 unknown、passed、failed 或 stale，并列出 `blockedByGoalIds`。模板标准变化或显式失效可使旧证据变为 stale。系统不会自动解析 Blender 或 UE 内部的组件差异，制作方需要说明受影响的检查项。
 - `published[deliverableId]` 记录该实例最近发布的任务、版本和锁定输入。采用其他输入版本要建立新任务。
 
-模板和任务格式均为 v3。任务存档按稳定身份解析，响应中的 `step` 只是当前列表序号。旧存档必须显式迁移并复核，不自动推断目标或沿用旧验收结论。外部执行交接使用[契约 v2](external-execution-contract.md)。
+工程与任务的 Pipeline 版本保持一致，支持 v3、v4 和 v5。任务存档按稳定身份解析，响应中的 `step` 只是当前列表序号。旧存档必须显式迁移并复核，不自动推断目标或沿用旧验收结论。外部执行交接使用[契约 v2](external-execution-contract.md)。
 
 ## 预览接口
 
@@ -132,3 +150,7 @@ graph LR
 ```
 
 Agent 通过 `studio_service_bind` 分别绑定操作槽与预览槽。提供者 ID 可以相同。调用 `studio_editable_preview` 时指定项目、资产 ID、任务 ID、源类型、源文件路径和可选 `params` 对象（按 `contracts/previews/<previewTypeId>.json` 中的 `paramsSchema` 校验，例如三维视口支持 `{"yaw": 45}`）。工作副本用 `Source/文件`，登记的原生源用 `native:Source/文件`。只读预览返回协议标识、载荷类型、本次源摘要及画面或文本，不会自动进入 Evidence 或改变审核状态。工作台采用内嵌预览 + 独立 Preview View 双模式，当前先提供图片预览组件与通用壳子。UE 已声明预览槽与 `viewport_3d_preview` 协议，渲染器留待后续接入。
+
+### 头模对齐预览
+
+外部模型的 alignment 任务默认选择 head_alignment。Blender 工程以米为单位，保留两个可渲染网格，包括外部头模和 UE 默认参考头（名称以 _LOD0 结尾，33,845 顶点）。参考头内部零件可预设透明材质 Hidden internal parts。模板在临时进程里统一正交机位、法线照明和橙蓝材质，不移动网格，也不保存源文件。模型位置偏离标准空间时可能出画，应检查源坐标。前端显示世界 Pivot 和缩放；零点和单位缩放不能替代视觉验收。其他拓扑需单独核实参考规格。通用灰模模式使用 yaw，工程相机模式保留活动相机和工程材质。

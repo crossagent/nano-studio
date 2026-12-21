@@ -106,7 +106,8 @@ def evaluate(role, rows, events):
     statuses = {}
     for gid in role["goalOrder"]:
         g = goals[gid]
-        blocked = [k for k in g["requiredGoalIds"] if statuses[k]["status"] != "passed"]
+        # v5 links describe progress only. Each checklist keeps its own verdict.
+        blocked = [k for k in g.get("requiredGoalIds", []) if statuses[k]["status"] != "passed"]
         values = {results.get(k, {}).get("status", "unknown") for k in g["checkIds"]}
         if "failed" in values:
             state = "failed"

@@ -5,6 +5,11 @@
   "paramsSchema": {
     "type": "object",
     "properties": {
+      "fitTarget": {"type": "string", "maxLength": 512},
+      "poseView": {"type":"string","enum":["initial","baseline"]},
+      "fitPoint": {"type":"string","enum":["nose","eyes","mouth","neck"]},
+      "fitStyle": {"type":"string","enum":["comparison","topology","editable","clay"]},
+      "fitLayer": {"type": "string", "enum": ["both", "external", "fitted"]},
       "mode": {
         "type": "string",
         "enum": ["still", "contact_sheet", "video"],
@@ -12,12 +17,12 @@
       },
       "lighting": {
         "type": "string",
-        "enum": ["studio", "texture_booth", "portrait", "split", "level"],
+        "enum": ["studio", "texture_booth", "portrait", "split", "fireside", "moonlight", "tungsten", "red_lantern", "level"],
         "default": "studio"
       },
       "cameraFrame": {
         "type": "string",
-        "enum": ["face", "body", "far", "hands", "feet"],
+        "enum": ["face", "body", "far", "hands", "feet", "auto", "selected_point"],
         "default": "face"
       },
       "yaw": {
@@ -50,7 +55,7 @@
       },
       "skinMode": {
         "type": "string",
-        "enum": ["editable", "clay"],
+        "enum": ["editable", "clay", "topology"],
         "default": "editable"
       },
       "preset": {

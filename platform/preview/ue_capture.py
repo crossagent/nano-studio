@@ -24,6 +24,10 @@ PARAMS = REQ.get("params") or {}
 CREATOR_FOV = 18.001738
 LIGHTING_MAPS = {
     "studio": "/MetaHumanCharacter/LightingEnvironments/Studio",
+    "fireside": "/MetaHumanCharacter/LightingEnvironments/Fireside",
+    "moonlight": "/MetaHumanCharacter/LightingEnvironments/Moonlight",
+    "tungsten": "/MetaHumanCharacter/LightingEnvironments/Tungsten",
+    "red_lantern": "/MetaHumanCharacter/LightingEnvironments/RedLantern",
     "texture_booth": "/MetaHumanCharacter/LightingEnvironments/TextureBooth",
     "portrait": "/MetaHumanCharacter/LightingEnvironments/Portrait",
     "split": "/MetaHumanCharacter/LightingEnvironments/Split",
@@ -67,6 +71,7 @@ STATE = {
     "body": None,
     "cap_actor": None,
     "cap_comp": None,
+    "view_cam": None,
     "rt": None,
     "fps": 24,
     "audio_path": "",
@@ -182,7 +187,7 @@ def _apply_creator_quality(world, quality: str, hair_mode: str) -> dict:
     use_strands = hair_mode == "strands" or (hair_mode == "auto" and quality == "epic")
     cmds = ["r.MotionBlurQuality 0"]
     if use_strands:
-        cmds.extend(["r.HairStrands.Strands 1", "r.HairStrands.Cards 0"])
+        cmds.append("r.HairStrands.Strands 1")
     else:
         cmds.extend(["r.HairStrands.Strands 0", "r.HairStrands.Cards 1"])
     if quality == "epic":
@@ -193,6 +198,8 @@ def _apply_creator_quality(world, quality: str, hair_mode: str) -> dict:
                 "r.ShadowQuality 3",
                 "r.DynamicGlobalIlluminationMethod 1",
                 "r.ReflectionMethod 1",
+                "r.ForceLOD 0",
+                "r.SkeletalMeshLODBias -4",
             ]
         )
     elif quality == "high":
@@ -202,6 +209,8 @@ def _apply_creator_quality(world, quality: str, hair_mode: str) -> dict:
                 "r.ScreenPercentage 70",
                 "r.ShadowQuality 2",
                 "r.DynamicGlobalIlluminationMethod 0",
+                "r.ForceLOD 0",
+                "r.SkeletalMeshLODBias -4",
             ]
         )
     else:
@@ -296,6 +305,8 @@ def _prepare_world(level_ed, lighting: str, source_ext: str, package_path: str):
             _stream_level_into_world(world, BASE_ENV_MAP)
         return world, lighting
     env_map = LIGHTING_MAPS.get(lighting) or LIGHTING_MAPS["studio"]
+    if PARAMS.get("poseView") and (lighting not in LIGHTING_MAPS or not u.EditorAssetLibrary.does_asset_exist(env_map)):
+        raise ValueError("未找到 Creator 原生灯光场景 "+lighting)
     if u.EditorAssetLibrary.does_asset_exist(env_map):
         assert level_ed.load_level(env_map), f"无法加载光照关卡 {env_map}"
         world = u.get_editor_subsystem(u.UnrealEditorSubsystem).get_editor_world()
@@ -377,10 +388,10 @@ def _spawn_blueprint(bp_pkg: str):
 
 def _spawn_mhc(char_asset, skin_mode: str):
     sub = u.get_editor_subsystem(u.MetaHumanCharacterEditorSubsystem)
-    if skin_mode == "clay":
+    if skin_mode in ("clay", "topology"):
         try:
             char_asset.set_editor_property(
-                "preview_material_type", u.MetaHumanCharacterSkinPreviewMaterial.CLAY
+                "preview_material_type", u.MetaHumanCharacterSkinPreviewMaterial.CLAY if skin_mode == "clay" else u.MetaHumanCharacterSkinPreviewMaterial.DEFAULT
             )
         except Exception:
             pass
@@ -390,6 +401,19 @@ def _spawn_mhc(char_asset, skin_mode: str):
     actor = sub.spawn_meta_human_actor(char_asset)
     if not actor:
         raise ValueError("spawn_meta_human_actor 返回空")
+    if REQ.get("fitPackage") and not PARAMS.get("poseView"):
+        raise ValueError("拟合对照必须指定原始姿态或 DNA 基准网格")
+    if PARAMS.get("poseView") == "initial":
+        bridge = getattr(u, "PoseBridgeLibrary", None)
+        if not bridge or not bridge.restore_import_pose(char_asset, u.load_asset(REQ["fitPackage"]), PARAMS.get("fitStyle", "comparison")):
+            raise ValueError("无法恢复原始目标姿态，请检查 PoseBridge 与 Head Mesh。")
+
+    try:
+        actor.set_actor_location_and_rotation(
+            u.Vector(0, 0, 0), u.Rotator(pitch=0.0, yaw=0.0, roll=0.0), False, False
+        )
+    except Exception:
+        pass
     return actor
 
 
@@ -476,8 +500,16 @@ def _resolve_actor_and_sequence(
     return actor, seq_asset, anim_asset
 
 
-def _force_lod0(actor, sks: list) -> None:
+def _force_lod0(actor, sks: list, in_pie: bool = False) -> None:
     # Avoid mutating LODSyncComponent.forced_lod directly; PostEditChange resets bone transform buffers to zero.
+    # In PIE, disabling LODSyncComponent tick prevents automatic downgrade to LOD2 while keeping bones intact.
+    if in_pie:
+        lod_sync = actor.get_component_by_class(u.LODSyncComponent)
+        if lod_sync:
+            try:
+                lod_sync.set_component_tick_enabled(False)
+            except Exception:
+                pass
     for sk in sks:
         try:
             sk.set_forced_lod(1)
@@ -492,7 +524,45 @@ def _force_lod0(actor, sks: list) -> None:
             pass
 
 
-def _compute_front_vec(actor) -> tuple[float, float]:
+def _collect_lod_and_groom_info(actor, face) -> dict:
+    info = {}
+    if face:
+        try:
+            info["faceForcedLod"] = int(face.get_forced_lod())
+            info["facePredictedLod"] = int(face.get_predicted_lod_level())
+        except Exception:
+            pass
+    grooms = []
+    try:
+        for g in actor.get_components_by_class(u.GroomComponent):
+            if g.is_visible() and g.get_editor_property("groom_asset"):
+                grooms.append(str(g.get_name()))
+    except Exception:
+        pass
+    info["activeGrooms"] = grooms
+    return info
+
+
+def _compute_front_vec(actor, face=None) -> tuple[float, float]:
+    # Prefer anatomical facing (FACIAL_C_NoseTip - head) so both BP_* and MetaHumanCharacter preview actors align.
+    if face:
+        try:
+            if (
+                face.get_bone_index("FACIAL_C_NoseTip") >= 0
+                and face.get_bone_index("head") >= 0
+            ):
+                nose = face.get_bone_transform(
+                    "FACIAL_C_NoseTip", u.RelativeTransformSpace.RTS_WORLD
+                ).translation
+                head = face.get_bone_transform(
+                    "head", u.RelativeTransformSpace.RTS_WORLD
+                ).translation
+                fx, fy = float(nose.x - head.x), float(nose.y - head.y)
+                mag = math.hypot(fx, fy)
+                if mag > 0.5:
+                    return (fx / mag, fy / mag)
+        except Exception:
+            pass
     # MetaHuman Blueprints face local +Y (actor right vector).
     try:
         rv = actor.get_actor_right_vector()
@@ -502,7 +572,7 @@ def _compute_front_vec(actor) -> tuple[float, float]:
             return (fx / mag, fy / mag)
     except Exception:
         pass
-    return (1.0, 0.0)
+    return (0.0, 1.0)
 
 
 def _compute_framing(face, body, frame_mode: str) -> tuple[u.Vector, float]:
@@ -511,6 +581,28 @@ def _compute_framing(face, body, frame_mode: str) -> tuple[u.Vector, float]:
         return origin, extent
 
     f_orig, f_ext = _bounds_of(face)
+    if PARAMS.get("poseView") == "initial" and PARAMS.get("fitStyle","comparison") != "comparison":
+        if frame_mode in ("auto","face"):
+            return u.Vector(f_orig.x,f_orig.y,f_orig.z+.58*f_ext.z), .4*math.sqrt(sum(x*x for x in _xyz(f_ext)))
+        if frame_mode == "selected_point":
+            point = PARAMS.get("fitPoint","nose")
+            if point == "neck":
+                return body.get_socket_location("neck_01"), math.sqrt(75.)
+            if point == "eyes":
+                left = face.get_socket_location("FACIAL_L_EyelidUpperA")
+                right = face.get_socket_location("FACIAL_R_EyelidUpperA")
+                return (left + right) * .5, math.sqrt(75.)
+            sub = u.get_editor_subsystem(u.MetaHumanCharacterEditorSubsystem)
+            pts,*_ = sub.get_mesh_data_for_conforming(u.load_asset(REQ["fitPackage"]))
+            tip = max(pts,key=lambda v:v.y)
+            z = tip.z - (3.0 if point == "mouth" else 0.)
+            return u.Vector(tip.x,tip.y,z), math.sqrt(75.)
+        if frame_mode in ("far","body"):
+            bo,be,br = u.SystemLibrary.get_component_bounds(body)
+            lo=[min(a-b,c-d) for a,b,c,d in zip(_xyz(f_orig),_xyz(f_ext),_xyz(bo),_xyz(be))]
+            hi=[max(a+b,c+d) for a,b,c,d in zip(_xyz(f_orig),_xyz(f_ext),_xyz(bo),_xyz(be))]
+            half = max((b-a)/2 for a,b in zip(lo,hi))
+            return u.Vector(*[(a+b)/2 for a,b in zip(lo,hi)]), max(half*1.06,half+br*(.25 if frame_mode=="far" else -.1))
     if frame_mode == "face":
         center = u.Vector(f_orig.x, f_orig.y, f_orig.z + f_ext.z * 0.15)
         radius = max(float(max(f_ext.x, f_ext.y, f_ext.z)) * 0.92, 16.0)
@@ -570,6 +662,12 @@ def _place_camera(
     cam_pos = u.Vector(center.x + dx * dist, center.y + dy * dist, center.z + dz * dist)
     rot = u.MathLibrary.find_look_at_rotation(cam_pos, center)
     cap_actor.set_actor_location_and_rotation(cam_pos, rot, False, False)
+    view_cam = STATE.get("view_cam")
+    if view_cam:
+        try:
+            view_cam.set_actor_location_and_rotation(cam_pos, rot, False, False)
+        except Exception:
+            pass
 
 
 def _configure_capture_comp(cap_comp, rt, fov: float) -> None:
@@ -623,6 +721,17 @@ def _create_capture_camera(world, width: int, height: int, fov: float):
         world, width, height, u.TextureRenderTargetFormat.RTF_RGBA8
     )
     _configure_capture_comp(cap_comp, rt, fov)
+    view_cam = ed_actor.spawn_actor_from_class(
+        u.CameraActor, u.Vector(0, 120, 160), u.Rotator(pitch=0.0, yaw=-90.0, roll=0.0)
+    )
+    view_cam.set_actor_label("StudioPreviewViewCamera")
+    try:
+        cc = view_cam.get_component_by_class(u.CameraComponent)
+        cc.set_editor_property("field_of_view", float(fov))
+        cc.set_editor_property("constrain_aspect_ratio", False)
+    except Exception:
+        pass
+    STATE["view_cam"] = view_cam
     return cap_actor, cap_comp, rt
 
 
@@ -929,14 +1038,19 @@ def _bind_pie_actors() -> bool:
     actors = u.GameplayStatics.get_all_actors_of_class(gw, u.Actor)
     chars = [a for a in actors if a.get_actor_label() == "StudioPreviewCharacter"]
     caps = [a for a in actors if a.get_actor_label() == "StudioPreviewCapture"]
+    vcams = [a for a in actors if a.get_actor_label() == "StudioPreviewViewCamera"]
     if not chars or not caps:
         return False
     char = chars[-1]
     cap = caps[-1]
+    view_cam = vcams[-1] if vcams else None
     face, body, sks = _find_character_components(char)
     if not face:
         return False
-    _force_lod0(char, sks)
+    _apply_creator_quality(
+        gw, PARAMS.get("quality", "epic"), PARAMS.get("hairMode", "auto")
+    )
+    _force_lod0(char, sks, in_pie=True)
     cap_comp = cap.get_component_by_class(u.SceneCaptureComponent2D)
     rt = u.RenderingLibrary.create_render_target2d(
         gw, STATE["width"], STATE["height"], u.TextureRenderTargetFormat.RTF_RGBA8
@@ -948,15 +1062,70 @@ def _bind_pie_actors() -> bool:
     STATE["body"] = body
     STATE["cap_actor"] = cap
     STATE["cap_comp"] = cap_comp
+    STATE["view_cam"] = view_cam
     STATE["rt"] = rt
-    STATE["front_vec"] = _compute_front_vec(char)
+    STATE["front_vec"] = _compute_front_vec(char, face)
     center, radius = _compute_framing(face, body, PARAMS.get("cameraFrame", "face"))
     STATE["center"] = center
     STATE["radius"] = radius
     STATE["active_face_anim"] = object()
     STATE["active_body_anim"] = object()
-    _log(f"PIE world bound: char={char.get_path_name()}, face={face.get_path_name()}")
+    if view_cam:
+        try:
+            pc = u.GameplayStatics.get_player_controller(gw, 0)
+            if pc:
+                pc.set_view_target_with_blend(view_cam, 0.0)
+        except Exception as exc:
+            _log(f"set_view_target_with_blend skipped: {exc}")
+    if STATE["jobs"]:
+        _place_camera(
+            cap,
+            center,
+            radius,
+            STATE["jobs"][0]["yaw"],
+            STATE["jobs"][0]["pitch"],
+            CREATOR_FOV,
+            STATE["front_vec"],
+        )
+    STATE["telemetry_extra"].update(_collect_lod_and_groom_info(char, face))
+    _log(
+        f"PIE world bound: char={char.get_path_name()}, face={face.get_path_name()}, "
+        f"lod={STATE['telemetry_extra'].get('faceForcedLod')}/{STATE['telemetry_extra'].get('facePredictedLod')}, "
+        f"grooms={STATE['telemetry_extra'].get('activeGrooms')}"
+    )
     return True
+
+
+def _fit_view(actor, face, sks, package_path):
+    mesh = u.load_asset(REQ["fitPackage"])
+    expected = u.SkeletalMesh if PARAMS.get("poseView") == "baseline" else u.MetaHumanCharacter
+    if not isinstance(mesh, u.StaticMesh) or not isinstance(u.load_asset(package_path), expected):
+        raise ValueError("拟合对照需要 MetaHumanCharacter 与原始 StaticMesh")
+    ed = u.get_editor_subsystem(u.EditorActorSubsystem)
+    ref = ed.spawn_actor_from_class(u.StaticMeshActor, u.Vector(0,0,0), u.Rotator())
+    comp = ref.get_component_by_class(u.StaticMeshComponent)
+    comp.set_mobility(u.ComponentMobility.MOVABLE)
+    comp.set_static_mesh(mesh)
+    comp.set_editor_property("forced_lod_model", 1)
+    mat = u.load_asset("/Engine/BasicShapes/BasicShapeMaterial")
+    layer = PARAMS.get("fitLayer", "both")
+    style = PARAMS.get("fitStyle","comparison")
+    if style != "comparison":
+        if PARAMS.get("poseView") != "initial":
+            raise ValueError("Creator 材质需要已恢复原始姿态的角色")
+        comp.set_visibility(False, False)
+        return dict(external=mesh.get_path_name(), fitted=package_path, layer="fitted", style=style,
+                    externalTransform=str(comp.get_world_transform()), faceTransform=str(face.get_world_transform()))
+    for sk in sks:
+        if sk != face:
+            sk.set_visibility(False, False)
+    for component, color, hidden in [(comp, (1,.32,.05), "fitted"), (face, (.045,.52,.94), "external")]:
+        component.set_visibility(layer != hidden, False)
+        for slot in range(component.get_num_materials()):
+            mid = component.create_dynamic_material_instance(slot, mat)
+            mid.set_vector_parameter_value("Color", u.LinearColor(*color,1))
+    return dict(external=mesh.get_path_name(), fitted=package_path, layer=layer,
+                externalTransform=str(comp.get_world_transform()), faceTransform=str(face.get_world_transform()))
 
 
 def main() -> None:
@@ -979,9 +1148,17 @@ def main() -> None:
     _apply_light_rotation(light_rotation)
     q_info = _apply_creator_quality(world, quality, hair_mode)
 
-    actor, seq_asset, anim_asset = _resolve_actor_and_sequence(
-        source_ext, package_path, skin_mode
-    )
+    if PARAMS.get("poseView") == "baseline":
+        asset = u.load_asset(package_path)
+        if not isinstance(asset,u.SkeletalMesh):
+            raise ValueError("需要 Save Pose 基准骨骼网格")
+        actor = u.get_editor_subsystem(u.EditorActorSubsystem).spawn_actor_from_class(u.SkeletalMeshActor,u.Vector(0,0,0),u.Rotator())
+        actor.get_component_by_class(u.SkeletalMeshComponent).set_skeletal_mesh_asset(asset)
+        seq_asset = anim_asset = None
+    else:
+        actor, seq_asset, anim_asset = _resolve_actor_and_sequence(
+            source_ext, package_path, skin_mode
+        )
     actor.set_actor_label("StudioPreviewCharacter")
     STATE["actor"] = actor
     _log(f"Actor spawned: {actor.get_actor_label()} rot={actor.get_actor_rotation()}")
@@ -989,7 +1166,12 @@ def main() -> None:
     STATE["face"] = face
     STATE["body"] = body
     _force_lod0(actor, sks)
-    if skin_mode == "clay":
+    if PARAMS.get("poseView") == "initial":
+        for sk in (body, face):
+            _log(f"Import component {sk.get_name()} {sk.get_skeletal_mesh_asset().get_path_name()}")
+            sk.set_editor_property("disable_post_process_blueprint", True)
+            sk.set_animation_mode(u.AnimationMode.ANIMATION_SINGLE_NODE)
+    if skin_mode == "clay" and not PARAMS.get("poseView"):
         _apply_clay_override(sks)
 
     if mode == "still":
@@ -1005,7 +1187,7 @@ def main() -> None:
     STATE["cap_actor"] = cap_actor
     STATE["cap_comp"] = cap_comp
     STATE["rt"] = rt
-    STATE["front_vec"] = _compute_front_vec(actor)
+    STATE["front_vec"] = _compute_front_vec(actor, face)
     center, radius = _compute_framing(face, body, camera_frame)
     STATE["center"] = center
     STATE["radius"] = radius
@@ -1026,7 +1208,20 @@ def main() -> None:
         "preset": PARAMS.get("preset", "none"),
         "pie": use_pie,
         **q_info,
+        **_collect_lod_and_groom_info(actor, face),
     }
+    if REQ.get("fitPackage"):
+        STATE["telemetry_extra"]["poseView"] = PARAMS.get("poseView","reopened")
+        STATE["telemetry_extra"]["fit"] = _fit_view(actor, face, sks, package_path)
+        STATE["front_vec"] = (0.,1.)
+    if REQ.get("fitPackage") and PARAMS.get("fitStyle","comparison") == "comparison":
+        cap_comp.set_editor_property("projection_type", u.CameraProjectionMode.ORTHOGRAPHIC)
+        cap_comp.set_editor_property("ortho_width", 28.0)
+        STATE["telemetry_extra"].pop("fov", None)
+        STATE["telemetry_extra"]["projection"] = "orthographic"
+        STATE["telemetry_extra"]["orthoWidthCm"] = cap_comp.get_editor_property("ortho_width")
+        STATE["front_vec"] = (0., 1.)
+        STATE["center"], STATE["radius"] = u.Vector(0,4,160), 14.
     frames_dir = OUT / "frames"
     if mode != "still":
         frames_dir.mkdir(parents=True, exist_ok=True)

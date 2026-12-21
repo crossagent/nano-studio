@@ -1,6 +1,7 @@
 """Gather candidates once. Validate all contracts before the first snapshot."""
 
 from core.artifacts.validation import validate_outputs
+from core.asset_files import require_registered
 from core.contracts import type_registry
 from core.editors.sources import validate_source
 from core.files import safe
@@ -30,7 +31,9 @@ def submit(p, d, node, task=None):
 
     from core.editors.members import members
 
-    for r, source in members(p, task or {}):
+    native = members(p, task or {})
+    require_registered(p, node, [r["path"] for r, _ in native])
+    for r, source in native:
         candidates.append(
             ({"path": r["path"], "kind": "Source", "project_member": True}, source)
         )

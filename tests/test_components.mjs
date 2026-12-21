@@ -279,3 +279,67 @@ test('download uses exact embedded bytes only when the host advertises support',
     uri:'artifact://studio/face%20image.png',mimeType:'image/png',blob:'AAEC',
   }]}}]);
 });
+
+test('alignment shows measured transforms and warns on nonzero pivots', () => {
+  const render = load('previews/image_preview/render.js');
+  const host = element('section');
+  const mesh = { name: 'Head_LOD0', vertices: 33845, pivot: [0,0,0], scale: [1,1,1] };
+  const payload = { image: 'data:image/png;base64,AA==', params: { preset: 'head_alignment' },
+    scene: { meshes: [mesh, { ...mesh, name: 'External', pivot: [0,0,0.01] }] } };
+  render(host, { payload, mode: 'stage' }, { add, click });
+  assert.ok(all(host).some(n => n.textContent?.includes('33845 顶点')));
+  assert.ok(all(host).some(n => n.textContent?.includes('需复核 · External')));
+  assert.equal(all(host).filter(n => n.tag === 'img').length, 1);
+});
+
+test('progress links cross assets in both directions without changing checklist verdicts', () => {
+  const role = (asset, id, parents, status) => ({
+    assetTypeId: asset, title: asset, components: [], contract: { components: [] },
+    goals: [{ goalId: id, title: id, checkIds: [id], inputIds: [], prerequisiteCheckpointIds: parents }],
+    checkpoints: [{ checkpointId: id, goal: id, prerequisiteCheckpointIds: parents, skills: [], views: [] }],
+    checks: [{ checkId: id, criteria: id, evidenceRequirements: [] }], inputs: [],
+    instances: { [asset]: { goalStatuses: { [id]: { status } }, checkResults: { [id]: { status } }, published: {} } },
+  });
+  const db = {
+    pipeline: 'metahuman', pipelineVersion: 5,
+    assets: [role('character', 'trace', ['align'], 'passed'), role('model', 'align', [], 'stale')],
+    tasks: [{assetTypeId: 'model', targetGoalIds: ['align'], state: '已完成'}],
+    deliverables: [{assetTypeId: 'model', deliverableId: 'bundle', title: 'Bundle',
+      prerequisiteCheckpointIds: ['align'], exportIds: []}],
+  };
+  const before = JSON.stringify(db);
+  const B = element('main');
+  const context = {
+    db, B, project: 'demo', click, progressKey: 'character:trace', artifactEntries: () => [],
+    add(parent, ...args) {
+      return Object.assign(add(parent, ...args), {parentElement: parent, clientWidth: 720, clientHeight: 600});
+    },
+    document: {createElementNS: (_, tag) => Object.assign(element(tag), {classList: {toggle() {}}})},
+  };
+  vm.runInNewContext(readFileSync(new URL('pipeline.js', ui), 'utf8') + '\nrenderPipeline("progress")', context);
+  const node = key => all(B).find(n => n.dataset.key === key);
+  assert.equal(node('character:trace').dataset.state, 'passed');
+  assert.equal(node('model:align').dataset.state, 'stale');
+  assert.equal(all(B).filter(n => n.tag === 'path').length, 2);
+  const follow = name => all(B).find(n => n.tag === 'button' && !n.dataset.key && byLabel(n, name)).onclick();
+  follow('align');
+  assert.equal(node('model:align')['aria-pressed'], 'true');
+  follow('trace');
+  assert.equal(node('character:trace')['aria-pressed'], 'true');
+  assert.equal(JSON.stringify(db), before);
+});
+
+test('Save Pose reports only registered task DNA and distinguishes a missing file', () => {
+  const path = 'Source/DNA/Body.dna';
+  const db = {directory:'D:/Example', assetFiles:[{path},{path:'Source/Other.dna'}], existingAssetPaths:[path]};
+  const render = vm.runInNewContext(readFileSync(new URL('pipeline.js',ui),'utf8')+'\nrenderCheckpointGuide',{db,add});
+  function show(members) {
+    const host = element('div');
+    render(host,{goal:'Save Pose',views:[{viewId:'pose_file'}]},[{source_members:members}]);
+    return host.children[0].children.map(n => n.textContent).join(' ');
+  }
+  assert.match(show([{path}]), /已存在.*D:\/Example\/Source\/DNA\/Body.dna/);
+  db.existingAssetPaths = [];
+  assert.match(show([{path}]), /未找到/);
+  assert.match(show([]), /尚未关联/);
+});

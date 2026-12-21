@@ -39,6 +39,7 @@ def get(project, task_id):
             assetTypeId=task["assetTypeId"],
             deliverableId=task["deliverableId"],
             targetGoalIds=task["targetGoalIds"],
+            **({"checkpoints": node["checkpoints"]} if "checkpoints" in node else {}),
             state=state,
             version=task.get("version"),
             inputs=task["inputs"],

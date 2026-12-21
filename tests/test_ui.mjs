@@ -186,7 +186,13 @@ try {
     await click("进度");
     await see("工程进度");
     await see("尚未开始 · 0 个任务");
-    assert.equal(await app.locator(".flow-node").count(),20);
+    assert.equal(await app.locator(".flow-node").count(),25);
+    await app.locator('button[data-key="character:facial_trace"]').click();
+    const links = app.locator('.flow-info .flow-links:visible');
+    await links.getByRole("button",{name:/空间对齐与变换烘焙达标/}).click();
+    await app.locator('button[data-key="aligned_model:alignment"][aria-pressed="true"]').waitFor();
+    await links.getByRole("button",{name:/面部特征标定完成/}).click();
+    await app.locator('button[data-key="character:facial_trace"][aria-pressed="true"]').waitFor();
     assert.match(await app.locator('button[data-key="turnaround:likeness"]').innerText(), /未开始/);
     assert.match(await app.locator('button[data-key="delivery:views"]').innerText(), /等待前置条件/);
     await app.locator('button[data-key="character:outfit_fit"]').click();

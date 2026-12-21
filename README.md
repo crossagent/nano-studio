@@ -10,9 +10,17 @@ Nano Studio 是一个通用工作流适配器，将项目的流程定义、交�
 
 [Pipeline 结构审核](docs/pipeline.md) · [MetaHuman 流程](pipelines/metahuman.json) · [Video 流程](pipelines/video.json)
 
-新建项目依赖 Git。每个项目使用独立目录与独立 Git 仓库。通过 `studio_project_init` 创建时，项目将全局模板复制到 `project.json` 的 `pipeline` 字段，任务、参考和失效记录初始化为空数组。[可编辑资产类型](contracts/asset-types/) 定义原生资源适配器、物理组件与导出能力。模板在资产及组件上声明输入、目标和检查项，单独列出交付要求。调用 `studio_pipeline_get` 可读取完整模板。在项目「交付标准」查看该工程自己的实例。在工作台「进度」页可检查各目标的依赖、证据要求和实例状态，查看关联任务和已发布产物。Agent 可通过 [studio_pipeline_update 修改共享交付标准](docs/pipeline.md#agent-修改交付标准)，只影响未来创建的工程。当前工程由 Agent 直接编辑工程根目录 `project.json` 的 `pipeline` 字段，不提供工程实例读写接口。v3 不自动迁移旧任务。
+新建项目依赖 Git。每个项目使用独立目录与独立 Git 仓库。通过 `studio_project_init` 创建时，项目将全局模板复制到 `project.json` 的 `pipeline` 字段，任务、参考和失效记录初始化为空数组。[可编辑资产类型](contracts/asset-types/) 定义原生资源适配器、物理组件与导出能力。模板在资产及组件上声明输入、目标和检查项，单独列出交付要求。调用 `studio_pipeline_get` 可读取完整模板。在项目「交付标准」查看该工程自己的实例。在工作台「进度」页可检查各目标的依赖、证据要求和实例状态，查看关联任务和已发布产物。Agent 可通过 [studio_pipeline_update 修改共享交付标准](docs/pipeline.md#agent-修改交付标准)，只影响未来创建的工程。当前工程由 Agent 直接编辑工程根目录 `project.json` 的 `pipeline` 字段，不提供工程实例读写接口。数字人共享模板使用 v5 Checkpoint DAG，已有 v3/v4 工程继续使用原实例。仅在用户明确指令下对齐工程与模板，不自动迁移旧任务。
 
 只有 `contracts/editable/` 可以声明制作槽 `serviceSlots` 和必填的独立预览槽 `previewSlot`。具体提供者由项目 `services` 绑定。预览读取明确指定的工作源，导出、验收和发布各自独立。
+
+### Preview Service 原生渲染约定
+
+所有制作工程的预览必须由源工具原生渲染。工作台提交明确的源文件引用、视图模板及渲染参数。服务在本机解析已授权路径，使用服务配置保存的工具路径调用对应工具，并返回原生画面与来源记录。工作台只展示结果。禁止将工程导出后改用第三方渲染器、网页重建或外部拟合来替代原生预览。缺少工具、源或原生渲染能力时明确报告不可用。现成图片、音视频和文本可直接解码展示，传输转码不得改变场景内容。
+
+UE 自动拟合对照使用 preview_ue_project 的 still 模式。角色与 fitTarget 均须登记在同任务同工程中。fitLayer 选择 both、external 或 fitted。UE 在共同世界坐标中以双色材质做深度遮挡，保留源文件摘要与组件变换。不得为制造穿插效果而移动模型。
+
+初始拟合姿态 View 默认读取已验收任务 Evidence/SolveUE/frames/ 的五张 UE 原生正交帧。Save Pose 基准网格 View 读取 Evidence/AnchorUE/frames/ 和 save_pose.txt。两组帧按 -90、-45、0、45、90 度排序。实时预览使用 poseView=initial，在生成预览角色后按原目标网格键调用 SetEvaluateBodyPose 和 SetToTargetPosedState，再应用 Creator 的 Topology、Skin 或 Clay。该模式需要工程启用匹配 UE 版本的 PoseBridge。缺少缓存姿态或插件时停止，禁止回退到普通重开角色。poseView=baseline 仅用于由原生 DNA 生成的基准骨骼网格。
 
 ## Nano Studio MCP App
 
@@ -76,3 +84,9 @@ MCP App 只用于成果汇报。Agent 通过 `studio_service_manage` 管理接�
 使用本机 CapCut 国际版和 `capcut_local` stdio MCP 操作本地草稿，不使用 CapCut Web 或云端草稿。服务代码及上游说明位于 `platform/capcut-local/`；本机草稿目录为 `D:/CapCut Drafts`。调用前确认草稿版本和锁定状态，先备份，关闭目标草稿后再写入，并在桌面版重新打开验证。文字等素材可能需要已有草稿模板；MCP 的本地列表可用不代表所有剪辑和导出能力已验证。
 
 迁移已发布素材、镜头输入和本机验收，参见 [镜头素材与审核](docs/mcp-shot-sources.md)。
+
+### 按需新增工程资产
+
+初始化不预建文件清单。先从 `studio_project_get` 的 `targets[].assetTypeId` 选择本工程的资产类型，检查 `assetFiles` 是否已有所需文件。首次在工程 `Source/` 下创建原生文件后，调用 `studio_asset_register(project, asset_type_id, file_id, path)`。每个文件使用工程内唯一、稳定的逻辑 ID 和相对路径。已有资产沿用登记路径修改，参数和迭代说明写入任务，禁止用新 ID 为同一资产另起版本名。
+
+登记只对尚未跟踪的指定文件执行 Git 暂存。提交版本时将登记信息所在的 `project.json` 与资产修改一并提交。任务通过 `studio_task_link_native_source` 关联同类型登记文件。旧工程可按需登记原路径，历史快照保持原样。任务内的候选文件、证据与输出沿用原有归档流程。

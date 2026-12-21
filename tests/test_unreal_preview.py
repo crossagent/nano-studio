@@ -169,6 +169,21 @@ class UnrealContractAndRenderTests(unittest.TestCase):
             loaded = providers.providers()
         self.assertIn("local-unreal", loaded)
 
+    def test_fit_requires_native_companion(self):
+        project = self.root / "Demo.uproject"
+        project.write_text("{}")
+        content = self.root / "Content"
+        content.mkdir()
+        role = content / "Character.uasset"
+        role.touch()
+        params = {"mode": "still", "fitTarget": "Source/Head.uasset"}
+        cfg = {"renderer": "unreal", "executable": "UnrealEditor.exe"}
+        with patch.object(render.subprocess, "run") as run:
+            for extra in ({}, {"fit_target": self.root / "Outside.uasset"}):
+                with self.assertRaises(ValueError):
+                    render.render(cfg, role, params, context={"workspace": project, **extra})
+            run.assert_not_called()
+
     def test_mocked_unreal_still_contact_sheet_and_video(self):
         proj_dir = self.root / "Proj"
         ue_dir = proj_dir / "Source" / "Unreal"

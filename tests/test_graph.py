@@ -26,7 +26,7 @@ EXPECTED_TOOLS = {
     'studio_task_link_native_source',
     'studio_project_get',
     'studio_pipeline_get', 'studio_pipeline_update', 'studio_asset_invalidate',
-    'studio_project_init',
+    'studio_project_init', 'studio_asset_register',
     'studio_task_create',
     'studio_task_get',
     'studio_task_pull_inputs',
@@ -289,7 +289,9 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 await session.initialize()
                 spec = await self.call("studio_pipeline_get", pipeline="metahuman")
                 self.assertEqual([a["assetTypeId"] for a in spec["assets"]],["turnaround","aligned_model","character"])
-                self.assertEqual(spec["targets"][2]["requires"], ["model","views"])
+                self.assertEqual(spec["targets"][2]["requires"], [])
+                self.assertEqual(spec["deliverables"][2]["prerequisiteCheckpointIds"], ["appearance"])
+                self.assertLess(spec["checkpointOrder"].index("alignment"), spec["checkpointOrder"].index("facial_trace"))
                 raw = await self.call("studio_pipeline_get", pipeline="metahuman", source=True)
                 self.assertNotIn("targets", raw)
                 self.assertNotIn("contract", raw["assets"][0])

@@ -36,14 +36,25 @@ function renderPreviewParamControls(container, protocol, initialParams = {}) {
   const properties = schema.properties || {};
   const props = protocol?.viewProps || {};
   const readers = [];
+  let preset;
+  let yaw;
   for (const [key, def] of Object.entries(properties)) {
+    if (['fitTarget','fitLayer','poseView','fitStyle','fitPoint'].includes(key)) continue;
     const value = Object.hasOwn(initialParams, key) ? initialParams[key] : def.default;
     if (key === 'yaw' && Array.isArray(props.presetAngles) && props.presetAngles.length) {
       const sel = add(container, 'select');
+      yaw = sel;
       sel.setAttribute('aria-label', '预览角度');
       for (const angle of props.presetAngles) add(sel, 'option', angle + '°').value = String(angle);
       sel.value = String(value ?? 0);
       readers.push(() => [key, Number(sel.value)]);
+    } else if (key === 'preset' && def.enum?.includes('head_alignment')) {
+      preset = add(container, 'select');
+      preset.setAttribute('aria-label', '场景模板');
+      const labels = { viewport: '通用灰模', scene: '工程相机与材质', head_alignment: '头模对齐叠图' };
+      for (const opt of def.enum) add(preset, 'option', labels[opt] || opt).value = opt;
+      preset.value = value;
+      readers.push(() => [key, preset.value]);
     } else if (Array.isArray(def.enum)) {
       const sel = add(container, 'select');
       sel.setAttribute('aria-label', key);
@@ -81,6 +92,10 @@ function renderPreviewParamControls(container, protocol, initialParams = {}) {
       input.value = value !== undefined ? String(value) : '';
       readers.push(() => [key, input.value]);
     }
+  }
+  if (preset && yaw) {
+    preset.onchange = () => { yaw.hidden = preset.value !== 'viewport'; };
+    preset.onchange();
   }
   return () => Object.fromEntries(readers.map((fn) => fn()).filter(Boolean));
 }
@@ -136,7 +151,10 @@ function renderInlinePreview(container, { task, source, native, adapterIds }) {
     const protocol = protocols[protocolId];
     const cacheKey = previewCacheKey(task.id, activeAdapter, source);
     const cached = previewCache.get(cacheKey) || null;
-    const readParams = renderPreviewParamControls(paramHost, protocol, cached?.params || {});
+    const alignment = activeAdapter === 'blender_scene' && task.assetTypeId === 'aligned_model'
+      && task.targetGoalIds?.includes('alignment') && /\.blend$/i.test(source);
+    const defaults = alignment ? { preset: 'head_alignment' } : {};
+    const readParams = renderPreviewParamControls(paramHost, protocol, cached?.params || defaults);
     const renderPayload = (payload) =>
       mountPreviewRenderer(output, {
         protocolId,

@@ -230,4 +230,6 @@ def change(
             t["state"] = next_state
             policy.record(t, action, note, local_review_note)
         save_task(d, t)
+        if "checkpoints" in node:
+            return {**t, "checkpoints": node["checkpoints"]}
         return t

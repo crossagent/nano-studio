@@ -117,7 +117,15 @@ def view(project):
         name = spec["pipelineId"]
         rows = tasks(p, spec, nodes, info)
         sources = adopted(p, info)
+        existing = []
+        for entry in info.get("assetFiles", []):
+            try:
+                references.contained_file(p, entry["path"], "Source")
+            except (ValueError, OSError):
+                continue
+            existing.append(entry["path"])
         result = {
+            "existingAssetPaths": existing,
             "project": project,
             "name": info["name"],
             "description": info.get("description", ""),
@@ -125,6 +133,7 @@ def view(project):
             "pipeline": name,
             "pipelineVersion": spec["version"],
             "targets": nodes,
+            "assetFiles": info.get("assetFiles", []),
             "deliverables": [
                 d
                 for d in spec["deliverables"]
@@ -189,6 +198,8 @@ def view(project):
                 t["current_inputs"] = {}
             node = task_target(spec, nodes, t)
             t["checks"] = node["checks"]
+            if "checkpoints" in node:
+                t["checkpoints"] = node["checkpoints"]
             t["prerequisiteGoalIds"] = node.get("prerequisiteGoalIds", [])
             t["availableActions"] = available_actions(t, node)
             if t.get("submission"):

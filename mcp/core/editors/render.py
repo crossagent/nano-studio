@@ -159,6 +159,12 @@ def _render_unreal(
         "audioPath": audio_path,
         "outputDir": str(work),
     }
+    if context and context.get("fit_target"):
+        job["fitPackage"] = _package_path(uproject, context["fit_target"])
+        if not package_path or not job["fitPackage"]:
+            raise ValueError("双网格源必须位于当前 Unreal 工程 Content 目录")
+    if params.get("fitTarget") and not job.get("fitPackage"):
+        raise ValueError("未解析外部头模，无法生成拟合预览")
     jwrite(work / "request.json", job)
     ue_log = work / "ue.log"
     script_path = (WORKERS / "ue_capture.py").as_posix()
@@ -334,7 +340,7 @@ def render(
         if engine == "unreal":
             return _render_unreal(cfg, src, params, context, work)
         output = work / "render.png"
-        job = {"yaw": params.get("yaw", 0)}
+        job = {"yaw": params.get("yaw", 0), "preset": params.get("preset", "viewport")}
         cmd = [cfg["executable"]]
         if engine == "blender":
             cmd.extend(
@@ -385,4 +391,7 @@ def render(
             raise ValueError(
                 f"{engine} 预览失败 exit={result.returncode}, source={src.name}: {trace[-2000:]}"
             )
-        return picture(output, native=engine == "blender")
+        result = picture(output, native=engine == "blender")
+        if engine == "blender" and job["preset"] != "viewport":
+            result["scene"] = json.loads((work / "scene.json").read_text(encoding="utf8"))
+        return result

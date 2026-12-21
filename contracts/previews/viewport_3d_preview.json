@@ -4,6 +4,7 @@
   "paramsSchema": {
     "type": "object",
     "properties": {
+      "preset": { "type": "string", "enum": ["viewport", "scene", "head_alignment"], "default": "viewport" },
       "yaw": {
         "type": "integer",
         "minimum": -180,

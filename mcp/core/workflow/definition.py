@@ -114,7 +114,8 @@ def task_target(spec, nodes, task):
             if d["deliverableId"] == node["deliverableId"]
         )
         return target(
-            asset, delivery["requiredGoalIds"], delivery, extra_goal_ids=extra
+            asset, delivery.get("prerequisiteCheckpointIds") or delivery["requiredGoalIds"],
+            delivery, extra_goal_ids=extra
         )
     focus = target(asset, task["targetGoalIds"])
     upstream = {n["id"]: n for n in nodes}

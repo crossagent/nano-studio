@@ -17,6 +17,10 @@
     {
       "componentId": "texture",
       "title": "头部贴图"
+    },
+    {
+      "componentId": "head_attachment",
+      "title": "头部附件源网格"
     }
   ],
   "exports": [

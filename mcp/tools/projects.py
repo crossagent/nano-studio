@@ -3,11 +3,11 @@
 import asyncio
 from typing import Literal
 
-from core import card_previews, projects, references
+from core import asset_files, card_previews, projects, references
 from core.contracts import type_registry
 from core.project import root
 from core.workflow.definition import specification, template_source, update_template
-from core.workflow.model import Pipeline
+from core.workflow.model import CheckpointPipeline, GraphPipeline, Pipeline
 from ui.bindings import present
 
 from tools import RO, RW, RW_DESTRUCTIVE, VISIBILITY_APP, VISIBILITY_BOTH, VISIBILITY_MODEL, VISIBILITY_OPEN
@@ -23,7 +23,7 @@ def register(app):
         return {**spec, "types": type_registry(spec["targets"])}
 
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW_DESTRUCTIVE, structured_output=False)
-    def studio_pipeline_update(pipeline: str, template: Pipeline) -> dict:
+    def studio_pipeline_update(pipeline: str, template: Pipeline | CheckpointPipeline | GraphPipeline) -> dict:
         """整体替换全局模板，只影响今后新建的工程。先用 studio_pipeline_get(source=true)
         读取原文并修改。校验当前协议和契约引用，不检查历史兼容性，不迁移工程。
         """
@@ -73,3 +73,10 @@ def register(app):
     ) -> dict:
         """初始化独立 Git 工程，在 project.json 内实例化当前制作标准，初始目标图不预建任务，项目 ID 等于目录名。"""
         return projects.create(name, template, root, enabled or [], description)
+
+    @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
+    def studio_asset_register(project: str, asset_type_id: str, file_id: str, path: str) -> dict:
+        """新增工程资产文件。使用本工程目标的 assetTypeId、稳定文件 ID 和已存在的 Source/ 相对路径。
+        首次登记暂存未跟踪文件，不提交。后续原路径修改，禁止为同一 ID 换名。查询 studio_project_get.assetFiles。
+        """
+        return asset_files.register(project, asset_type_id, file_id, path)

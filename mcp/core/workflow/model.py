@@ -1,4 +1,4 @@
-"""Production goals and data inputs are separate directed acyclic graphs."""
+"""Compile the checkpoint DAG and support older project-local definitions."""
 
 from graphlib import CycleError, TopologicalSorter
 from typing import Annotated, Literal
@@ -74,11 +74,10 @@ class Asset(Requirements):
     scope: Literal["table", "shot"] | None = None
 
 
-class Deliverable(Contract):
+class DeliveryFields(Contract):
     deliverableId: Id
     assetTypeId: Id
     title: Text
-    requiredGoalIds: Ids
     exportIds: Ids
     finalReviewer: Literal["agent", "human"]
     optional: Id | None = None
@@ -86,11 +85,108 @@ class Deliverable(Contract):
     assembly: bool = False
 
 
+class Deliverable(DeliveryFields):
+    requiredGoalIds: Ids
+
+
 class Pipeline(Contract):
     pipelineId: Id
     version: Literal[3]
     assets: list[Asset] = Field(min_length=1)
     deliverables: list[Deliverable]
+    library: list[Text] = Field(default_factory=list)
+
+
+class Skill(Contract):
+    skillId: Id
+    title: Text
+    instructions: Text
+
+
+class SkillUse(Contract):
+    skillId: Id
+    when: Text
+    checkIds: Ids
+
+
+class ReviewView(Contract):
+    viewId: Id
+    title: Text
+    instructions: Text
+
+
+class ViewUse(Contract):
+    viewId: Id
+    checkIds: Ids
+
+
+class CheckpointFields(Contract):
+    checkpointId: Id
+    goal: Text
+    skills: list[SkillUse] = Field(min_length=1)
+    checklist: list[Check] = Field(min_length=1)
+    views: list[ViewUse] = Field(min_length=1)
+
+
+class Checkpoint(CheckpointFields):
+    requiredCheckpointIds: list[Id]
+    inputs: list[Id]
+
+
+class GraphCheckpoint(CheckpointFields):
+    prerequisiteCheckpointIds: list[Id]
+
+
+class GraphComponent(Contract):
+    componentId: Id
+    checkpoints: list[GraphCheckpoint]
+
+
+class GraphAsset(Contract):
+    assetTypeId: Id
+    checkpoints: list[GraphCheckpoint]
+    components: list[GraphComponent]
+
+
+class GraphDelivery(DeliveryFields):
+    prerequisiteCheckpointIds: Ids
+
+
+class GraphPipeline(Contract):
+    pipelineId: Id
+    version: Literal[5]
+    skills: list[Skill]
+    views: list[ReviewView]
+    assets: list[GraphAsset] = Field(min_length=1)
+    deliverables: list[GraphDelivery] = Field(min_length=1)
+
+
+class CheckpointGroup(Contract):
+    inputs: list[Input]
+    checkpoints: list[Checkpoint]
+
+
+class CheckpointComponent(CheckpointGroup):
+    componentId: Id
+
+
+class CheckpointAsset(CheckpointGroup):
+    assetTypeId: Id
+    components: list[CheckpointComponent]
+    scope: Literal["table", "shot"] | None = None
+
+
+class CheckpointDelivery(DeliveryFields):
+    requiredCheckpointIds: Ids
+
+
+class CheckpointPipeline(Contract):
+    pipelineId: Id
+    version: Literal[4]
+    skills: list[Skill]
+    views: list[ReviewView]
+    assets: list[CheckpointAsset] = Field(min_length=1)
+    deliverables: list[CheckpointDelivery] = Field(min_length=1)
     library: list[Text] = Field(default_factory=list)
 
 
@@ -183,9 +279,13 @@ def target(
     if not selected or not selected <= goals.keys():
         raise ValueError(f"{tid}: 无效或空的目标集合 {goal_ids}")
     closure = set(selected)
+    # A task only evaluates checks belonging to its asset. Cross-asset edges
+    # are for progress navigation and never imply a file or a task transition.
     for gid in reversed(asset["goalOrder"]):
         if gid in closure:
-            closure.update(goals[gid]["requiredGoalIds"])
+            goal = goals[gid]
+            parents = goal.get("prerequisiteCheckpointIds", goal.get("requiredGoalIds", []))
+            closure.update(k for k in parents if k in goals)
     if extra_goal_ids:
         if not delivery:
             raise ValueError(f"{tid}: 独立目标核验请直接通过 targetGoalIds 指定目标")
@@ -238,6 +338,11 @@ def target(
         "exports": [exports[e] for e in delivery["exportIds"]] if delivery else [],
         "finalReviewer": delivery["finalReviewer"] if delivery else None,
     }
+    if "checkpoints" in asset:
+        checkpoints = by_id(asset, "checkpoints", "checkpointId")
+        result["checkpoints"] = [checkpoints[g["goalId"]] for g in active_checked]
+    if "prerequisiteCheckpointIds" in active_checked[0]:
+        result.pop("prerequisiteGoalIds")
     if asset.get("scope"):
         result["scope"] = asset["scope"]
     if delivery:
@@ -249,32 +354,97 @@ def target(
     return result
 
 
+def checkpoint_asset(asset, deliveries, skills, views, graph=None):
+    """Compile checkpoints to the existing task graph without changing the source."""
+    data = asset.model_dump(exclude_none=True)
+    resolved = {}
+    for group in [data, *data["components"]]:
+        if graph is not None:
+            group["inputs"] = []
+        group["goals"], group["checks"] = [], []
+        for cp in group.pop("checkpoints"):
+            cid = cp["checkpointId"]
+            ids = [c["checkId"] for c in cp["checklist"]]
+            unique(ids, f"{cid}.checklist")
+            for field, key, catalog in (("skills", "skillId", skills), ("views", "viewId", views)):
+                references([use[key] for use in cp[field]], catalog, f"{cid}.{field}")
+                covered = set()
+                for use in cp[field]:
+                    references(use["checkIds"], ids, f"{cid}.{use[key]}")
+                    covered.update(use["checkIds"])
+                    use.update(catalog[use[key]])
+                if covered != set(ids):
+                    raise ValueError(f"{cid}.{field} 未覆盖检查项 {sorted(set(ids) - covered)}")
+            resolved[cid] = cp
+            group["goals"].append(dict(goalId=cid, title=cp["goal"],
+                                       requiredGoalIds=cp.get("requiredCheckpointIds", []),
+                                       inputIds=cp.get("inputs", []), checkIds=ids))
+            group["checks"].extend(cp["checklist"])
+    result = asset_spec(Asset.model_validate(data), deliveries)
+    for group in [result, *result["components"]]:
+        group["checkpoints"] = [resolved[g["goalId"]] for g in group["goals"]]
+        if graph is not None:
+            for goal in group["goals"]:
+                goal.pop("requiredGoalIds")
+                goal["prerequisiteCheckpointIds"] = graph[goal["goalId"]]
+    if graph is not None:
+        result["goalOrder"] = [cid for cid in graph if cid in resolved]
+    return result
+
+
 def compile_pipeline(raw: dict, name: str) -> dict:
-    p = Pipeline.model_validate(raw)
+    version = raw.get("version") if isinstance(raw, dict) else None
+    model = GraphPipeline if version == 5 else CheckpointPipeline if version == 4 else Pipeline
+    p = model.model_validate(raw)
     if p.pipelineId != name:
         raise ValueError(f"{name}: pipelineId 不匹配")
     ids = unique([a.assetTypeId for a in p.assets], name)
     deliveries = unique([d.deliverableId for d in p.deliverables], name)
-    assets = {a.assetTypeId: asset_spec(a, deliveries) for a in p.assets}
+    graph = None
+    if isinstance(p, GraphPipeline):
+        checkpoints = [cp for a in p.assets for group in [a, *a.components] for cp in group.checkpoints]
+        unique([cp.checkpointId for cp in checkpoints], name)
+        edges = {cp.checkpointId: cp.prerequisiteCheckpointIds for cp in checkpoints}
+        graph = {cid: edges[cid] for cid in ordered(edges, name)}
+    if isinstance(p, (CheckpointPipeline, GraphPipeline)):
+        unique([s.skillId for s in p.skills], "skills")
+        unique([v.viewId for v in p.views], "views")
+        skills = {s.skillId: s.model_dump() for s in p.skills}
+        views = {v.viewId: v.model_dump() for v in p.views}
+        assets = {a.assetTypeId: checkpoint_asset(a, deliveries, skills, views, graph) for a in p.assets}
+    else:
+        assets = {a.assetTypeId: asset_spec(a, deliveries) for a in p.assets}
     nodes = []
     for d in p.deliverables:
         references([d.assetTypeId], ids, d.deliverableId)
+        if isinstance(d, GraphDelivery):
+            selected = d.prerequisiteCheckpointIds
+            references(selected, assets[d.assetTypeId]["goalOrder"], d.deliverableId)
+        else:
+            selected = d.requiredCheckpointIds if isinstance(d, CheckpointDelivery) else d.requiredGoalIds
         nodes.append(
             target(
                 assets[d.assetTypeId],
-                d.requiredGoalIds,
+                selected,
                 d.model_dump(exclude_none=True),
             )
         )
-    ordered({n["id"]: n["requires"] for n in nodes}, name)
+    if graph is None:
+        ordered({n["id"]: n["requires"] for n in nodes}, name)
     shot_ids = {n["id"] for n in nodes if n.get("scope") == "shot"}
     for a in assets.values():
         assessment = target(a, a["goalOrder"])
         if not a.get("scope") and shot_ids.intersection(assessment["requires"]):
             assessment["scope"] = "assembly"
         nodes.append(assessment)
+    compiled = p.model_dump(exclude_none=True)
+    if graph is not None:
+        compiled["checkpointOrder"] = list(graph)
+    if isinstance(p, CheckpointPipeline):
+        for delivery in compiled["deliverables"]:
+            delivery["requiredGoalIds"] = delivery["requiredCheckpointIds"]
     return {
-        **p.model_dump(exclude_none=True),
+        **compiled,
         "assets": list(assets.values()),
         "targets": nodes,
     }

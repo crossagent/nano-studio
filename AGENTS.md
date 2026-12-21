@@ -10,4 +10,6 @@
 
 目录路径和定稿入库按 README.md 与 DIRECTORY.md 执行。任务放在 project/<项目名>/tasks/<主工具>/<task-id>/，按 project/<项目名>/tasks/README.md 查找。project/<项目名>/assets/ 中每项资产只保留供后续流程使用的当前定稿，历史版本保留在任务档案。
 
+所有 Preview Service 必须调用源工具原生渲染，由服务管理工具路径和渲染参数模板。禁止第三方替代渲染及外部重建，原生预览不可用时报告原因。详见 README.md。
+
 仓库的唯一工作台入口是根目录下的 `studio` MCP App（`mcp/server.py`）。打开制作、浏览或审核页面时调用 `studio.studio_workbench_open`，不打开独立网页、不启动旧版 Web/HTTP 或 v1/v2 服务。若 MCP App 侧栏入口未显示，说明当前宿主状态，不得回退到旧网页。
