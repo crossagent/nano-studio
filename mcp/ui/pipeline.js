@@ -25,7 +25,18 @@ function renderCheckpointGuide(host, cp, tasks = []) {
   }
   for (const view of cp.views) {
     add(guide, 'p', view.title + ' · ' + view.instructions);
-    if (['neutral_compare','pose_overlap'].includes(view.viewId)) {
+    if (view.preview) {
+      for (const task of tasks) {
+        const box = add(guide, 'details');
+        add(box, 'summary', view.title + ' · ' + task.id);
+        renderCheckpointPreview(box, task, cp.checkpointId, view);
+        if (view.preview.referenceFileId && view.preview.params.poseView === 'initial') {
+          const creator = add(box,'details');
+          add(creator,'summary','MetaHuman Creator · 自由查看当前登记源');
+          renderFitPreview(creator, task, view.preview.referenceFileId);
+        }
+      }
+    } else if (['neutral_compare','pose_overlap'].includes(view.viewId)) {
       for (const task of tasks) {
         const box = add(guide, 'details');
         const initial = view.viewId === 'neutral_compare';
@@ -40,6 +51,48 @@ function renderCheckpointGuide(host, cp, tasks = []) {
     }
     add(guide, 'small', '对应检查 · ' + view.checkIds.join('、'));
   }
+}
+
+function renderCheckpointPreview(box, task, checkpointId, view) {
+  const bound = project;
+  const row = add(box, 'div', undefined, 'row');
+  const stage = add(box, 'div');
+  let request = 0;
+  let mode = 'auto';
+  let selected = view.preview.angles.includes(0) ? 0 : view.preview.angles[0];
+  const origins = {draft:'任务留证 · 未冻结', frozen:'已冻结留证', live:'当前登记源 · 实时'};
+  async function show(angle, nextMode) {
+    const current = ++request;
+    selected = angle;
+    mode = nextMode;
+    stage.replaceChildren();
+    const status = add(stage,'small','正在读取验收视图…');
+    try {
+      const result = await tool('studio_checkpoint_preview', {
+        project:bound, task_id:task.id, checkpoint_id:checkpointId, view_id:view.viewId, angle, mode,
+      }, {timeoutMs:500000});
+      if (current !== request) return;
+      if (!result.image) throw Error('未返回原生图像');
+      mode = result.origin === 'live' ? 'live' : 'evidence';
+      status.textContent = [origins[result.origin], angle+'°', result.source].join(' · ');
+      const img = add(stage,'img');
+      img.alt = view.title + ' · ' + angle + '°';
+      img.style.cssText='display:block;width:100%;max-width:768px;height:auto';
+      img.src = result.image;
+      const info = add(stage, 'details');
+      add(info, 'summary', '来源与预览参数');
+      const {image, ...metadata} = result;
+      add(info, 'pre', JSON.stringify(metadata, null, 2));
+    } catch (error) {
+      if (current === request) status.textContent = '验收预览失败 · ' + error.message;
+    }
+  }
+  for (const angle of view.preview.angles) {
+    click(row, angle === 0 ? '正面' : angle+'°', () => show(angle, mode));
+  }
+  if (view.preview.evidenceFolder) click(row, '查看任务留证', () => show(selected, 'evidence'));
+  click(row, '实时渲染登记源', () => show(selected, 'live'));
+  box.ontoggle = () => { if (box.open && !request) return show(selected, 'auto'); };
 }
 
 function renderPoseEvidence(box, task, initial) {
@@ -89,9 +142,11 @@ function renderPoseEvidence(box, task, initial) {
   box.ontoggle = () => { if (box.open && !request) show(frames[2]); };
 }
 
-function renderFitPreview(box, task) {
+function renderFitPreview(box, task, referenceId) {
   const bound = project;
-  const assets = (task.source_members || []).filter(m => m.workspace && /\.uasset$/i.test(m.path));
+  const assets = (task.source_members || []).filter(m => (m.workspace || (task.fileId && referenceId)) && /\.uasset$/i.test(m.path));
+  const ref = referenceId && db.assetFiles?.find(f => f.fileId === referenceId && f.assetTypeId === task.assetTypeId);
+  if (task.fileId && ref && !assets.some(m => m.path === ref.path)) assets.push(ref);
   if (assets.length < 2) {
     add(box, 'p', '请先登记同一 UE 工程中的角色与外部头模。');
     return;
@@ -109,6 +164,11 @@ function renderFitPreview(box, task) {
   const target = select('外部头模', options);
   role.value = options.find(([,name]) => /^MHC_/i.test(name))?.[0] || options[0][0];
   target.value = options.find(([path]) => path !== role.value)[0];
+  if (task.fileId && ref) {
+    role.value = task.source_members[0].path;
+    target.value = ref.path;
+    role.disabled = target.disabled = true;
+  }
   const style = select('模型样式', [['comparison','双色验收'],['topology','Topology · 拓扑'],['editable','Skin · 皮肤'],['clay','Clay · 泥塑']]);
   const camera = select('机位', [['auto','Auto · 自动'],['face','Face · 面部'],['body','Body · 全身'],['far','Far · 远景'],['hands','Hands · 双手'],['feet','Feet · 双脚'],['selected_point','Selected Point · 选点']]);
   const light = select('光照', [['studio','Studio'],['split','Split'],['fireside','Fireside'],['moonlight','Moonlight'],['tungsten','Tungsten'],['portrait','Portrait'],['red_lantern','Red Lantern'],['texture_booth','Texture Booth']]);

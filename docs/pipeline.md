@@ -21,6 +21,31 @@
 - 执行前读取任务返回的 `checkpoints`。未通过时按检查 ID 和 `when` 选择修正方法，记录操作和参数，复验对应检查。嘴部偏差先核对描线与投影，再尝试 Custom Key Points，保留对照。方法不自动执行。
 - 任务接口沿用 `target_goal_ids`，传入 Checkpoint ID。任务可以重复关联同一 Checkpoint，在任务中记录实际输入、操作、候选和验收，不增加 Attempt。编译时生成兼容的 goals、checks 和交付图，仅原始模板用于回写。
 
+### 检查点预览协议
+
+Checkpoint 通过 `views[].viewId` 和 `checkIds` 选择验收视图。顶层 `views[]` 可用 `preview` 声明执行方式，不在工程中存放 HTML、脚本、可执行路径或服务地址。只含文字的旧视图继续提供验收说明。
+
+下面是 Auto Solve 的执行绑定，放在 `neutral_compare` 的 `preview` 字段内。
+
+```json
+{
+  "sourceType": "ue_project",
+  "referenceFileId": "head_target",
+  "params": {
+    "mode": "still", "poseView": "initial", "fitStyle": "comparison",
+    "fitLayer": "both", "cameraFrame": "face", "lighting": "studio", "quality": "epic"
+  },
+  "angles": [-90, -45, 0, 45, 90],
+  "evidenceFolder": "SolveUE"
+}
+```
+
+- `sourceType` 必须属于该资产。其 `previewSlot` 决定预览协议和服务槽，`params` 受对应协议的参数模式约束。当前支持静帧。机位由 `angles` 限定，默认正面或首项。
+- V5 用任务的唯一注册源作为主模型。`referenceFileId` 通过项目 `assetFiles` 指向同类型的只读参考。模板约定外部头模登记为 `head_target`，已有项目按实际 fileId 填写。两个不同的 .uasset 必须在同一个已登记 .uproject 的 Content 下。参考不加入任务源成员，不改变提交归属。
+- `studio_task_get` 的 `previews` 列出可直接调用的工具和参数。Web 与 Agent 都用 `studio_checkpoint_preview(project, task_id, checkpoint_id?, view_id?, angle?, mode?)`。只允许当前任务核验的检查点。多个检查点有执行绑定时应明确选择，省略视图时使用所选检查点声明顺序中的第一个可执行视图。
+- `mode=auto` 优先显示该任务的原生留证。制作中和退回任务从工作目录读取，已提交任务从冻结对象读取。`evidenceFolder` 当前支持 UE 双模型正交帧，读取 `Evidence/<目录>/result.json` 中的角度及帧号和对应的 `frames/frame_NNNN.png`。返回的 `origin` 为 `draft` 或 `frozen`，并附图片摘要。留证可来自隔离候选，不能据此推断登记源已更新。
+- 制作中无此留证时自动调用原生预览。`mode=evidence` 只读留证，`mode=live` 明确请求当前登记源并返回源摘要。已冻结任务缺图、记录损坏、参考缺失或服务失败时报告原因，不用其他模型或通用预览补位。预览不写入 Evidence，不改变验收状态。
+
 ### 一实例一注册源文件
 
 在工程 `Source/` 下维护可编辑源。调用 `studio_asset_register` 登记文件，使用返回的 `fileId` 作为 `studio_task_create.asset_id`。实例 ID 在项目内唯一，不能使用保留的类型 ID。已登记文件可在 `studio_project_get.assetFiles` 查询，状态位于对应资产类型的 `instances[fileId]`。同一实例的后续任务沿用原 ID 和源路径。提交冻结当时的文件内容，每个实例的每项交付独立计版。

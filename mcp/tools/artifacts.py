@@ -1,7 +1,7 @@
 """Editable source registration, output staging, evidence attachment, and artifact export tools."""
 
 from core.artifacts import export, preview
-from core.editors import temp_media
+from core.editors import checkpoint, temp_media
 from core.editors.preview import preview as editable_preview, video_candidates
 from core.tasks import staging
 
@@ -9,6 +9,17 @@ from tools import RO, RW, VISIBILITY_APP, VISIBILITY_BOTH, VISIBILITY_MODEL
 
 
 def register(app):
+    @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
+    def studio_checkpoint_preview(
+        project: str, task_id: str, checkpoint_id: str | None = None,
+        view_id: str | None = None, angle: int | None = None, mode: str = "auto",
+    ) -> dict:
+        """检查点验收首选此工具。按任务协议执行指定 View，省略 view_id 时选第一个可执行视图。
+        auto 优先展示本任务留证，制作中无留证时调用原生服务。evidence 只读留证，live 读取当前登记源（可能与候选不同）。
+        angle 按返回的 angles 切换。失败应报告原因，不替换为通用预览。
+        """
+        return checkpoint.run(project, task_id, checkpoint_id, view_id, angle, mode)
+
     @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
     def studio_video_candidates(project: str, task_id: str) -> dict:
         """列出剪辑候选或已发布的 previs 白模完整 MP4。按每项 preview.tool 和 preview.arguments 调用。白模直接读取原片，剪辑候选先预览再按 next 读取。"""
@@ -23,7 +34,7 @@ def register(app):
         source: str,
         params: dict | None = None,
     ) -> dict:
-        """只读预览 Source/文件、native:Source/已登记成员或 studio_video_candidates 返回的候选路径。params 按 previewTypes[previewTypeId].paramsSchema 校验。返回协议、载荷、源摘要，不代表已验收。"""
+        """检查点验收优先用 studio_checkpoint_preview。此工具只读预览 Source/文件、native:Source/已登记成员或 studio_video_candidates 返回的候选路径。params 按 previewTypes[previewTypeId].paramsSchema 校验。"""
         result = editable_preview(project, asset_id, task_id, source_type, source, params)
         if result.get("protocol") == "video_preview" and result.get("video", {}).get("token"):
             result["next"] = {

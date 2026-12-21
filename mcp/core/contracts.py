@@ -68,6 +68,30 @@ def validate_references(nodes, assets):
         ]
     )
     for node in nodes:
+        for cp in node.get("checkpoints", []):
+            for view in cp["views"]:
+                binding = view.get("preview")
+                if not binding:
+                    continue
+                source = binding["sourceType"]
+                if source not in node["editable"]:
+                    raise ValueError(f"{view['viewId']} 未声明可编辑类型 {source}")
+                pid = registry["editableTypes"][source]["previewSlot"]["previewTypeId"]
+                protocol = registry["previewTypes"][pid]
+                params = binding["params"]
+                if protocol["payloadKind"] != "image" or params.get("mode", "still") != "still":
+                    raise ValueError("Checkpoint View 当前仅支持静帧")
+                if binding.get("referenceFileId") and pid != "ue_character_preview":
+                    raise ValueError("双模型参考需要 UE 角色预览协议")
+                if binding.get("evidenceFolder") and (not binding.get("referenceFileId")
+                        or params.get("fitStyle", "comparison") != "comparison"):
+                    raise ValueError("evidenceFolder 当前仅支持 UE 双模型正交留证")
+                if any(k in params for k in ("fitStyle", "fitLayer", "poseView")) and not binding.get("referenceFileId"):
+                    raise ValueError("拟合 View 缺少 referenceFileId")
+                has_yaw = "yaw" in protocol["paramsSchema"].get("properties", {})
+                if not has_yaw and binding["angles"] != [0]:
+                    raise ValueError(f"{pid} 不支持旋转机位")
+                preview_contract.validate_params(pid, protocol, params)
         slots = [
             slot["id"]
             for tid in node["editable"]

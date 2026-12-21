@@ -141,10 +141,28 @@ class SkillUse(Contract):
     checkIds: Ids
 
 
+class ViewPreview(Contract):
+    """The editable slot owns the protocol and provider. The view selects its inputs."""
+    sourceType: Id
+    referenceFileId: Annotated[str, StringConstraints(pattern=r"^[\w-]{1,96}$")] | None = None
+    params: dict = Field(default_factory=dict)
+    angles: list[Annotated[int, Field(ge=-180, le=180)]] = Field(default_factory=lambda: [0], min_length=1, max_length=36)
+    evidenceFolder: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,64}$")] | None = None
+
+    @model_validator(mode="after")
+    def check_inputs(self):
+        if len(self.angles) != len(set(self.angles)):
+            raise ValueError("View 机位重复")
+        if {"fitTarget", "yaw"} & self.params.keys():
+            raise ValueError("使用 referenceFileId 和 angles 指定参考与机位")
+        return self
+
+
 class ReviewView(Contract):
     viewId: Id
     title: Text
     instructions: Text
+    preview: ViewPreview | None = None
 
 
 class ViewUse(Contract):
@@ -461,7 +479,7 @@ def compile_pipeline(raw: dict, name: str) -> dict:
         unique([s.skillId for s in p.skills], "skills")
         unique([v.viewId for v in p.views], "views")
         skills = {s.skillId: s.model_dump() for s in p.skills}
-        views = {v.viewId: v.model_dump() for v in p.views}
+        views = {v.viewId: v.model_dump(exclude_none=True) for v in p.views}
         assets = {a.assetTypeId: checkpoint_asset(a, deliveries, skills, views, graph) for a in p.assets}
     else:
         assets = {a.assetTypeId: asset_spec(a, deliveries) for a in p.assets}

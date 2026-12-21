@@ -2,7 +2,7 @@
 
 import hashlib
 import re
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from threading import BoundedSemaphore
 
 from core import services
@@ -81,6 +81,23 @@ def digest(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def registered_pair(p, files, task, source, target, workspace):
+    """Resolve a read-only companion without granting a second editable membership."""
+    paths = {r["path"] for r in files if r["assetTypeId"] == task["assetTypeId"]}
+    if target not in paths or source not in paths or target == source:
+        raise ValueError("请选择已登记且不同于主资产的外部头模")
+    companion = contained_file(p, target, "Source")
+    projects = [PurePosixPath(path) for path in paths if path.lower().endswith(".uproject")]
+    matches = [path for path in projects if all(
+        PurePosixPath(item).is_relative_to(path.parent / "Content") for item in (source, target)
+    )]
+    if workspace:
+        matches = [path for path in matches if p / path == workspace]
+    if len(matches) != 1:
+        raise ValueError("角色与外部头模需要同一已登记的 UE 工程，且工程必须唯一")
+    return contained_file(p, matches[0].as_posix(), "Source"), companion
+
+
 def preview(
     project: str,
     asset_id: str,
@@ -90,8 +107,9 @@ def preview(
     params: dict | None = None,
 ) -> dict:
     p = root(project)
-    spec, nodes, _ = definition(p)
-    task = find_task(p, spec, nodes, task_id)
+    data = manifest(p)
+    spec, nodes, _ = definition(p, data)
+    task = find_task(p, spec, nodes, task_id, data)
     if not task or task["assetId"] != asset_id:
         raise ValueError(f"任务 {task_id} 不属于资产 {asset_id}")
     node = nodes[task["step"] - 1]
@@ -104,7 +122,7 @@ def preview(
     protocol_id = slot_cfg["previewTypeId"]
     protocol = types["previewTypes"][protocol_id]
     normalized = preview_contract.validate_params(protocol_id, protocol, params)
-    key = manifest(p).get("services", {}).get(slot)
+    key = data.get("services", {}).get(slot)
     if not key:
         raise ValueError(f"{asset_id}: 请先绑定 {slot}")
     registry = services.listing(project)
@@ -131,11 +149,16 @@ def preview(
         raise ValueError("拟合图层需要外部头模")
     if target:
         normalized.setdefault("poseView", "initial")
-        if engine != "unreal" or not workspace or path.suffix.lower() != ".uasset" or normalized.get("mode") != "still":
+        if engine != "unreal" or not record or path.suffix.lower() != ".uasset" or normalized.get("mode") != "still":
             raise ValueError("拟合对照需要已登记的 UE 工程和静帧模式")
-        companion = next((f for r,f in members(p, task) if r["path"] == target
-                          and r.get("workspace") == record["workspace"]), None)
-        if not companion or companion.suffix.lower() != ".uasset" or companion == path:
+        if spec["version"] == 5 and task.get("fileId"):
+            workspace, companion = registered_pair(
+                p, data["assetFiles"], task, record["path"], target, workspace
+            )
+        else:
+            companion = next((f for r,f in members(p, task) if r["path"] == target
+                              and r.get("workspace") == record.get("workspace")), None)
+        if not workspace or not companion or companion.suffix.lower() != ".uasset" or companion == path:
             raise ValueError("请选择同一任务及工程登记的外部头模")
         target_hash = digest(companion)
     ext = path.suffix.lower()

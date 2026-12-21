@@ -37,7 +37,7 @@ const errors = [];
 page.on("request", req => {
     if(req.url()!==mcp || req.method()!=="POST") return;
     const msg=req.postDataJSON();
-    if(msg.method==="tools/call" && !/^studio_(workbench_open|project_get|project_list|reference_preview|artifact_preview|card_preview|editable_preview)$/.test(msg.params.name))
+    if(msg.method==="tools/call" && !/^studio_(workbench_open|project_get|project_list|reference_preview|artifact_preview|card_preview|editable_preview|checkpoint_preview)$/.test(msg.params.name))
       errors.push("unexpected UI tool: "+msg.params.name);
 });
 const thumbnailRequests = [];

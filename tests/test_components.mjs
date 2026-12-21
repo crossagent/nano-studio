@@ -368,6 +368,36 @@ test('progress links cross assets in both directions without changing checklist 
   assert.equal(JSON.stringify(db), before);
 });
 
+test('review view delegates protocol and evidence selection to MCP, preserving task and angle', async () => {
+  const calls = [];
+  const tool = async (name, args) => {
+    calls.push([name, args]);
+    if (args.angle === 30) throw Error('缺少帧');
+    return {origin:args.mode === 'live' ? 'live' : 'draft', source:'pair',
+      image:'data:image/png;base64,AA=='};
+  };
+  const render = vm.runInNewContext(readFileSync(new URL('pipeline.js',ui),'utf8')+'\nrenderCheckpointGuide',
+    {project:'demo', db:{}, add, click, tool});
+  const host = element('div');
+  const view = {viewId:'different_id', title:'双色验收', instructions:'同机位', checkIds:['shape'],
+    preview:{angles:[-30,0,30],evidenceFolder:'Frames',params:{}}};
+  render(host,{checkpointId:'identity',goal:'角色',skills:[],views:[view]},[{id:'t1'}]);
+  const box = all(host).find(e => e.ontoggle);
+  assert.equal(calls.length,0);
+  box.open = true;
+  await box.ontoggle();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[0])), ['studio_checkpoint_preview',
+    {project:'demo',task_id:'t1',checkpoint_id:'identity',view_id:'different_id',angle:0,mode:'auto'}]);
+  assert.equal(all(box).find(e => e.tag === 'img').src,'data:image/png;base64,AA==');
+  await byLabel(box,'30°').onclick();
+  assert.equal(calls[1][1].mode,'evidence');
+  assert.equal(calls.length,2);
+  assert.ok(all(box).some(el => el.textContent?.includes('缺少帧')));
+  await byLabel(box,'实时渲染登记源').onclick();
+  assert.equal(calls[2][1].mode,'live');
+  assert.equal(calls[2][1].angle,30);
+});
+
 test('Save Pose reports only registered task DNA and distinguishes a missing file', () => {
   const path = 'Source/DNA/Body.dna';
   const db = {directory:'D:/Example', assetFiles:[{path},{path:'Source/Other.dna'}], existingAssetPaths:[path]};

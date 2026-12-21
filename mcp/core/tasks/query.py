@@ -30,6 +30,12 @@ def get(project, task_id):
         # These are state-level hints, not a claim that artifacts are current.
         # Do not scan all tasks or open media to predict readiness of an action.
         actions = transitions.available_actions(task, node, state_only=True)
+        previews = [
+            dict(tool="studio_checkpoint_preview", arguments=dict(
+                project=project, task_id=task_id, checkpoint_id=cp["checkpointId"], view_id=view["viewId"],
+            ))
+            for cp in node.get("checkpoints", []) for view in cp["views"] if view.get("preview")
+        ]
         return dict(
             project=project,
             pipeline=spec["pipelineId"],
@@ -42,6 +48,7 @@ def get(project, task_id):
             deliverableId=task["deliverableId"],
             targetGoalIds=task["targetGoalIds"],
             **({"checkpoints": node["checkpoints"]} if "checkpoints" in node else {}),
+            **({"previews": previews} if previews else {}),
             state=state,
             **({"checkResults": task["checkResults"]} if task.get("checkResults") else {}),
             version=task.get("version"),

@@ -180,6 +180,93 @@ class PipelineTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             link_native_source("甲",b,"Source/../project.json")
 
+    def test_checkpoint_view_rejects_invalid_bindings(self):
+        for bad in (dict(sourceType="unknown"), dict(angles=[0, 0]),
+                    dict(params={"fitLayer": "invalid"}), dict(params={"fitTarget": "path"}),
+                    dict(evidenceFolder="../Other")):
+            raw = workflow.template_source("metahuman")
+            view = next(v for v in raw["views"] if v["viewId"] == "neutral_compare")
+            view["preview"].update(bad)
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                workflow.compile_definition("metahuman", raw)
+
+    def test_checkpoint_preview_reads_task_evidence_and_registered_pair(self):
+        from core.asset_files import register
+        from core.editors import checkpoint, preview
+        from core.tasks import query
+        from core.resources import freeze
+
+        folder = p.root("甲")
+        role = "Source/UE/Content/MHC_One.uasset"
+        target = "Source/UE/Content/Head.uasset"
+        workspace = "Source/UE/Game.uproject"
+        for key, path in (("role", role), ("head_target", target), ("ue", workspace)):
+            (folder / path).parent.mkdir(parents=True, exist_ok=True)
+            (folder / path).write_bytes(key.encode())
+            register("甲", "character", key, path)
+        update_project(folder, services={"preview_ue_project": "test-ue"})
+        t = p.change("甲", "asset:character", "create", "Auto Solve",
+                     target_goal_ids=["identity"], asset_id="role")
+        tid = t["id"]
+        call = query.get("甲", tid)["previews"][0]
+        self.assertEqual(call["tool"], "studio_checkpoint_preview")
+        self.assertEqual(call["arguments"]["view_id"], "neutral_compare")
+        telemetry = dict(fit=dict(layer="both"), poseView="initial", projection="orthographic", orthoWidthCm=28)
+        with patch.object(preview.services, "listing", return_value={}), \
+                patch.object(preview.services, "require_service"), \
+                patch.object(preview.providers, "providers", return_value={"test-ue": {"renderer": "unreal"}}), \
+                patch.object(preview, "render", return_value=dict(image="data:image/png;base64,AA==",
+                                                                  telemetry=telemetry)) as render:
+            out = checkpoint.run(**call["arguments"], angle=45)
+            self.assertEqual(out["origin"], "live")
+            self.assertEqual(out["params"]["yaw"], 45)
+            self.assertEqual(out["params"]["fitTarget"], target)
+            self.assertEqual(render.call_args.kwargs["context"]["workspace"], folder / workspace)
+            self.assertEqual(render.call_args.kwargs["context"]["fit_target"], folder / target)
+            self.assertEqual(query.get("甲", tid)["source_members"], [{"path": role}])
+            for kwargs in [dict(view_id="lip_compare"), dict(checkpoint_id="dna_anchor"),
+                           dict(angle=60), dict(mode="evidence")]:
+                with self.assertRaises(ValueError):
+                    checkpoint.run("甲", tid, **kwargs)
+            with self.assertRaises(ValueError):
+                preview.preview("甲", "role", tid, "ue_project", "native:" + role,
+                                dict(fitTarget="Source/UE/Content/Other.uasset"))
+            render.assert_called_once()
+
+        base = folder / "Tasks" / tid
+        ev = base / "Evidence/SolveUE"
+        (ev / "frames").mkdir(parents=True)
+        frame = ev / "frames/frame_0000.png"
+        frame.write_bytes(PNG_BYTES)
+        meta = dict(telemetry=telemetry, frames=[dict(label="yaw 0°", path="outside.png")])
+        (ev / "result.json").write_text(json.dumps(meta))
+        with patch.object(checkpoint, "preview") as live:
+            result = checkpoint.run("甲", tid)
+            self.assertEqual(result["origin"], "draft")
+            with self.assertRaises(ValueError):
+                checkpoint.run("甲", tid, angle=45)
+            stored = stored_task(base)
+            stored.update(state="已完成", files=[dict(path=f.relative_to(base).as_posix(),
+                          key=freeze(folder, f), kind="Evidence") for f in (frame, ev / "result.json")])
+            replace_task(base, stored)
+            frame.write_bytes(b"changed")
+            frozen = checkpoint.run("甲", tid)
+            self.assertEqual(frozen["origin"], "frozen")
+            self.assertEqual(frozen["image"], result["image"])
+            live.assert_not_called()
+
+    def test_cross_workspace_reference_is_not_an_editable_member(self):
+        from core.editors.preview import registered_pair
+        folder = p.root("甲")
+        a, b = "Source/A/Content/M.uasset", "Source/B/Content/Head.uasset"
+        (folder / b).parent.mkdir(parents=True)
+        (folder / b).touch()
+        rows = [dict(assetTypeId="character", path=path)
+                for path in (a, b, "Source/A/Game.uproject", "Source/B/Game.uproject")]
+        for other in (a, b, "Source/A/Content/unregistered.uasset"):
+            with self.assertRaises(ValueError):
+                registered_pair(folder, rows, dict(assetTypeId="character"), a, other, None)
+
     def test_folder_discovery(self):
         folder = self.base / "直接创建"
         folder.mkdir()

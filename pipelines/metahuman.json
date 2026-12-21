@@ -1353,8 +1353,29 @@
     },
     {
       "viewId": "neutral_compare",
-      "title": "中立脸同机位对照",
-      "instructions": "固定正交相机比较外部头和重开后的 LOD0，展示正侧面、上下眼睑、嘴角和唇峰。"
+      "title": "初始拟合 · 双色叠图",
+      "instructions": "UE 原生正交 28 cm，橙色外部头模与蓝色初始拟合 LOD0 在原坐标叠加。检查正面、双侧斜面及侧面。另保留冷重开后的同尺度局部对照。",
+      "preview": {
+        "sourceType": "ue_project",
+        "referenceFileId": "head_target",
+        "params": {
+          "mode": "still",
+          "poseView": "initial",
+          "fitStyle": "comparison",
+          "fitLayer": "both",
+          "cameraFrame": "face",
+          "lighting": "studio",
+          "quality": "epic"
+        },
+        "angles": [
+          -90,
+          -45,
+          0,
+          45,
+          90
+        ],
+        "evidenceFolder": "SolveUE"
+      }
     },
     {
       "viewId": "lip_compare",

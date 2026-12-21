@@ -25,7 +25,7 @@ def register(app):
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
     def studio_task_get(project: str, task_id: str) -> dict:
-        """只读：按 ID 恢复一个任务的状态、输入与当前冻结提交，不读取媒体或全项目。操作提示不代替执行时的上游复核。"""
+        """按 ID 恢复任务状态、输入与冻结提交。验收预览优先按 previews 中的 tool 和 arguments 调用，不自行推断机位或改用通用预览。"""
         return query.get(project, task_id)
 
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
