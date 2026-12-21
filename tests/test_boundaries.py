@@ -19,7 +19,12 @@ from ui.bundle import workbench_html
 
 class BoundaryTests(unittest.TestCase):
     def test_domain_never_imports_app_or_facade(self):
-        pure = {"artifacts/validation.py", "editors/sources.py", "schema.py"}
+        pure = {
+            "artifacts/validation.py",
+            "editors/preview_contract.py",
+            "editors/sources.py",
+            "schema.py",
+        }
         for file in (MCP / "core").rglob("*.py"):
             name = file.relative_to(MCP / "core").as_posix()
             with self.subTest(module=name):
@@ -45,6 +50,7 @@ class BoundaryTests(unittest.TestCase):
         for table, folder, key in [
             ("editableTypes", "editors", "editorView"),
             ("artifactTypes", "views", "artifactView"),
+            ("previewTypes", "previews", "previewView"),
         ]:
             bindings = json.loads((MCP / "ui" / folder / "bindings.json").read_text(encoding="utf8"))
             self.assertEqual(set(bindings), set(types[table]))
@@ -79,11 +85,11 @@ class BoundaryTests(unittest.TestCase):
         from core.tasks.transitions import SUBMITTED, available_actions
         from core.workflow.definition import specification
 
-        self.assertEqual(specification("video")["id"], "video")
+        self.assertEqual(specification("video")["pipelineId"], "video")
         with self.assertRaises(ValueError):
             specification("nano")
-        actions = available_actions(dict(state=SUBMITTED, id="T-test", files=[]),
-                                    dict(finalReviewer="human", checks=["observable"]))
+        actions = available_actions(dict(state=SUBMITTED, id="T-test", files=[],submission=dict(id="fixture",files=[],finalReviewer="human")),
+                                    dict(finalReviewer="human", checks=[dict(id="C1", text="observable",evidence="proof")]))
         self.assertEqual({a["id"]: a["localOnly"] for a in actions},
                          {"validate_pass": False, "validate_fail": False})
 

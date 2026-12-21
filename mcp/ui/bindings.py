@@ -47,7 +47,10 @@ def present(result):
     for folder, table, field in [
         ("editors", "editableTypes", "editorView"),
         ("views", "artifactTypes", "artifactView"),
+        ("previews", "previewTypes", "previewView"),
     ]:
+        if table not in types:
+            continue
         path = ROOT / folder / "bindings.json"
         try:
             bindings = json.loads(path.read_text(encoding="utf8"))

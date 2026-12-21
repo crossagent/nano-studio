@@ -41,7 +41,7 @@ function all(n) {
 }
 const byLabel = (container, text) => all(container).find((n) => n.textContent === text);
 
-for (const folder of ['editors', 'views']) {
+for (const folder of ['editors', 'views', 'previews']) {
   const directory = new URL(folder + '/', ui);
   for (const item of readdirSync(directory, { withFileTypes: true }).filter((entry) =>
     entry.isDirectory(),
@@ -87,6 +87,33 @@ test('image_pair_compare loads two previews and switches to a working opacity sl
   assert.equal(all(container).find((n) => n.className === 'top').style.opacity, '0.75');
 });
 
+test('previews/image_preview renders empty state, inline image and stage zoom toggle', () => {
+  const render = load('previews/image_preview/render.js');
+  const empty = element('section');
+  render(empty, { protocolId: 'image_preview', mode: 'inline', props: {} }, { add, click });
+  assert.ok(all(empty).some((n) => /尚未加载/.test(n.textContent || '')));
+
+  const stage = element('section');
+  render(
+    stage,
+    {
+      protocolId: 'viewport_3d_preview',
+      mode: 'stage',
+      source: 'Source/head.blend',
+      payload: { image: 'data:image/webp;base64,AA==', provider: 'local-blender', sha256: '0123456789abcdef', params: { yaw: 45 } },
+      props: {},
+    },
+    { add, click },
+  );
+  const img = all(stage).find((n) => n.tag === 'img');
+  assert.equal(img.src, 'data:image/webp;base64,AA==');
+  assert.equal(img.className, 'preview-image-fit');
+  const toggle = byLabel(stage, '100% 原始尺寸');
+  toggle.onclick();
+  assert.equal(img.className, 'preview-image-actual');
+  assert.equal(toggle.textContent, '适应画布');
+});
+
 test('review panel uses server actions even for an unfamiliar state', () => {
   const render = load('components/actions.js', 'renderActions');
   const card = element('article');
@@ -95,7 +122,7 @@ test('review panel uses server actions even for an unfamiliar state', () => {
     card,
     {
       id: 'T-demo',
-      step: 1,
+      step: 1, assetId:'story',targetGoalIds:['story_ready'],requiredDeliverableIds:[],checks:[],
       state: 'future',
       availableActions: [
         { id: 'reject', label: '退回', requiresNote: true },
@@ -122,7 +149,7 @@ if (process.argv.includes('--bundle')) {
     const listeners = [];
     const tasks = ['first', 'second'].map((id) => ({
       id,
-      step: 1,
+      step: 1, assetId:'story',targetGoalIds:['story_ready'],requiredDeliverableIds:[],checks:[],
       issue: id,
       state: 'fixture',
       source: [id + '.txt'],
@@ -132,16 +159,18 @@ if (process.argv.includes('--bundle')) {
     }));
     const db = {
       pipeline: 'fixture',
+      assets:[{assetTypeId:'story',title:'Story'}],
       directory: 'demo',
       inputs: [{}],
       tasks,
       adoptedSources: [{id:'adopted-fixture',title:'Imported work',kind:'image',path:'assets/photo.png',sha256:'a'}],
-      checkpoints: [
-        { id: 'write', title: 'Write', editable: ['text'], exports: ['doc'], tools: [], checks: [] },
+      targets: [
+        { id: 'write', assetTypeId:'story', assetTitle:'Story', deliverableId:'write',includedGoalIds:['story_ready'], title: 'Write', editable: ['text'], exports: ['doc'], tools: [], checks: [] },
       ],
       types: {
-        editableTypes: { text: { label: 'Text', extensions: ['.txt'], editorView: 'text_editor' } },
+        editableTypes: { text: { label: 'Text', previewSlot:{id:'preview_text',title:'Text preview',previewTypeId:'text_preview'}, extensions: ['.txt'], editorView: 'text_editor' } },
         artifactTypes: { doc: { label: 'Fixture', shape: 'single', artifactView: 'future_view' } },
+        previewTypes: { text_preview: { label: '文稿预览', payloadKind: 'text', paramsSchema: { type: 'object', properties: {}, additionalProperties: false }, previewView: 'generic_preview', viewProps: {} } },
       },
     };
     const bindings = {};
@@ -196,7 +225,7 @@ if (process.argv.includes('--bundle')) {
     await byLabel(body, '打开工作台 →').onclick();
     assert.equal(status.textContent || '', '');
     const nav = all(body).find((n) => n['aria-label'] === '项目导航');
-    assert.deepEqual(nav.children.map((n) => n.textContent), ['参考','任务','产物']);
+    assert.deepEqual(nav.children.map((n) => n.textContent), ['参考','流程','任务','产物']);
     assert.equal(byLabel(nav, '任务')['aria-current'], 'page');
     const openTask = id => all(body).find((n) => n['aria-label'] === '打开任务：' + id).onclick();
     await openTask('first');
@@ -208,6 +237,10 @@ if (process.argv.includes('--bundle')) {
     assert.ok(!byLabel(body, 'Output/doc/first.txt'));
     assert.equal(status.textContent || '', '');
     assert.ok(byLabel(body, '提交验收'));
+    await byLabel(body, '独立预览').onclick();
+    assert.ok(all(body).some((n) => n.dataset?.view === 'preview'));
+    await byLabel(body, '← 返回任务').onclick();
+    assert.ok(byLabel(body, '任务 second'));
     await byLabel(body,'产物').onclick();
     await byLabel(body,'列表').onclick();
     const archiveRow=all(body).find(n=>n.tag==='tr' && byLabel(n,'adopted-fixture'));

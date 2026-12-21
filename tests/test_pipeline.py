@@ -113,7 +113,7 @@ class PipelineTest(unittest.TestCase):
         (self.base / "说明.txt").touch()
         self.assertIn(folder.name, p.catalog()["errors"])
         p.jwrite(folder / "project.json", dict(name="直接创建", pipeline="metahuman"))
-        self.assertEqual(len(p.view(folder.name)["checkpoints"]), 8)
+        self.assertEqual(len(p.view(folder.name)["deliverables"]), 4)
         folder.rename(self.base / "改名")
         self.assertIn("改名", p.catalog()["projects"])
         self.assertRaises(ValueError, p.view, folder.name)
@@ -139,15 +139,15 @@ class PipelineTest(unittest.TestCase):
         submitted = p.change("甲", 1, "submit", task_id=i)
         old_criteria = submitted["submission"]["criteria"]
         spec = workflow.specification("metahuman")
-        spec["checkpoints"][0]["checks"] = ["new criterion"]
+        spec["targets"][0]["checks"] = [dict(id="identity",text="new criterion",evidence="proof")]
         with patch.object(workflow, "specification", return_value=spec):
             view = p.view("甲")
-            self.assertEqual(view["checkpoints"][0]["checks"], ["new criterion"])
+            self.assertEqual(view["targets"][0]["checks"], [dict(id="identity",text="new criterion",evidence="proof")])
             self.assertEqual(view["tasks"][0]["candidateValidation"]["criteria"], old_criteria)
             result = self._validation("甲", 1, i, "fail")
             self.assertEqual(result["state"], "已退回")
             retry = p.change("甲", 1, "submit", task_id=i)
-            self.assertEqual(retry["submission"]["criteria"], [dict(id="C1", text="new criterion")])
+            self.assertEqual(retry["submission"]["criteria"], [dict(id="identity",text="new criterion",evidence="proof")])
             self.assertEqual(retry["validation_history"][0]["submissionId"], submitted["submission"]["id"])
             self.assertEqual(retry["submission_history"][0], submitted["submission"])
 
@@ -157,13 +157,11 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(p.view("甲")["tasks"][0]["state"], "已发布")
         self.assertEqual(before,(folder / "task.json").read_bytes())
         p.jwrite(folder / "task.json", {**legacy,"state":"已通过"})
-        with self.assertRaisesRegex(ValueError, "必须先通过 Validation"):
-            p.change("甲", 1, "publish", task_id=i)
+        with self.assertRaisesRegex(ValueError,"缺少冻结提交"):
+            p.change("甲",1,"publish",task_id=i)
         p.jwrite(folder / "task.json", legacy)
-        legacy_result = self._validation("甲", 1, i)
-        self.assertRegex(legacy_result["validation"]["submissionId"],r"^legacy-[0-9a-f]{64}$")
-        self.assertEqual(legacy_result["submission"]["provenance"],"legacy_submission")
-        self.assertEqual(legacy_result["files"], legacy["files"])
+        with self.assertRaisesRegex(ValueError,"缺少冻结提交"):
+            p.view("甲")
 
     def test_production_review_gate_rejects_api(self):
         i, d = self.candidate()
@@ -282,8 +280,8 @@ class PipelineTest(unittest.TestCase):
         self.assertIsNone(p.view("甲")["tasks"][0]["published_utc"])
 
     def test_scope(self):
-        self.assertEqual(len(p.view("甲")["checkpoints"]), 8)
-        self.assertEqual(len(p.view("乙")["checkpoints"]), 9)
+        self.assertEqual(len(p.view("甲")["deliverables"]), 4)
+        self.assertEqual(len(p.view("乙")["deliverables"]), 5)
         for name in ("../x", "", "a/b", "x:y"):
             self.assertRaises(ValueError, self.create_project, name, "video")
         i, d = self.candidate(2)
@@ -325,7 +323,7 @@ class PipelineTest(unittest.TestCase):
         self.assertIn("image/png", p.preview("甲", i, key)["image"])
         self.assertRaises(ValueError, p.preview, "乙", i, key)
         act("approve")
-        self.assertIsNone(p.view("甲")["inputs"][1]["1"])
+        self.assertIsNone(p.view("甲")["inputs"][1]["views"])
         (d / "Output" / "turnaround_pair" / "item_1.png").write_bytes(b"\x89PNG\r\n\x1a\nnew")
         old = act("publish")
         obj = next(a["key"] for a in old["files"] if a["kind"] == "turnaround_pair")
@@ -335,13 +333,13 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(
             (folder / "Inputs" / i / "turnaround_pair" / "item_1.png").read_bytes(), PNG_BYTES
         )
-        self.assertEqual(p.change("甲", 2, "submit", task_id=child)["inputs"]["1"], i)
+        self.assertEqual(p.change("甲", 2, "submit", task_id=child)["inputs"]["views"], i)
         self._transition("甲", 2, "approve", task_id=child)
         i, _ = self.candidate()
         act("submit")
         act("approve")
         self.assertEqual(act("publish")["version"], 2)
-        self.assertEqual(p.view("甲")["inputs"][1]["1"], i)
+        self.assertEqual(p.view("甲")["inputs"][1]["views"], i)
         p.change("甲", 2, "publish", task_id=child)
         # mh1 pair PNGs + evidence share identical PNG_BYTES hash (1 object) + mh2 mesh_bundle obj (1 object) = 2 objects
         self.assertEqual(len(list((p.root("甲") / "Objects").iterdir())), 2)
@@ -395,15 +393,15 @@ class PipelineTest(unittest.TestCase):
             draft(7)
         board030 = release(7, scope=s030)
         board040 = release(7, scope=s040)
-        self.assertEqual(draft(8, scope=s030)["inputs"]["7"], board030["id"])
-        self.assertEqual(draft(8, scope=s040)["inputs"]["7"], board040["id"])
-        self.assertIsNone(draft(8, scope=dict(s030, shot_table_version="v002"))["inputs"]["7"])
+        self.assertEqual(draft(8, scope=s030)["inputs"]["board"], board030["id"])
+        self.assertEqual(draft(8, scope=s040)["inputs"]["board"], board040["id"])
+        self.assertIsNone(draft(8, scope=dict(s030, shot_table_version="v002"))["inputs"]["board"])
         release(8, scope=s030)
         with self.assertRaisesRegex(ValueError, "对应范围"):
             action(draft(10, scope=s040), "prepare")
         release(8, scope=s040)
         missing_style = draft(9, scope=s030)
-        self.assertEqual(missing_style["inputs"], {"7": board030["id"], "6": None})
+        self.assertEqual(missing_style["inputs"], {"board": board030["id"], "style": None})
         with self.assertRaisesRegex(ValueError, "请先发布对应范围的上游产物"):
             action(missing_style, "prepare")
         style = draft(6)
@@ -415,21 +413,21 @@ class PipelineTest(unittest.TestCase):
         action(style, "prepare")
         pinned_script = script
         script = release(3)
-        self.assertEqual(action(style, "prepare")["prepared_inputs"], {"3": pinned_script["id"]})
+        self.assertEqual(action(style, "prepare")["prepared_inputs"], {"script": pinned_script["id"]})
         old = action(style, "submit")["submission"]
         script = release(3)
         action(style, "approve")
         release(3)
         style = action(style, "publish")
-        self.assertEqual(style["prepared_inputs"], {"3": pinned_script["id"]})
+        self.assertEqual(style["prepared_inputs"], {"script": pinned_script["id"]})
         self.assertEqual(style["submission"]["id"], old["id"])
         self.assertNotEqual(draft(6)["inputs"], style["prepared_inputs"])
         k030 = release(9, scope=s030)
-        self.assertEqual(k030["prepared_inputs"], {"7": board030["id"], "6": style["id"]})
+        self.assertEqual(k030["prepared_inputs"], {"board": board030["id"], "style": style["id"]})
         k040 = release(9, scope=s040)
         self.assertNotEqual(k030["id"], k040["id"])
         missing = draft(10, scope=dict(s030, shot="060"))
-        self.assertEqual(missing["inputs"], {"8": None, "9": None})
+        self.assertEqual(missing["inputs"], {"previs": None, "key": None})
         shot030 = release(10, scope=s030)
         draft040 = draft(10, scope=s040)
         action(draft040, "prepare")
@@ -506,7 +504,7 @@ class PipelineTest(unittest.TestCase):
     def test_independent_template_and_root(self):
         self.create_project("视频", "video", self.other.as_posix())
         self.assertEqual(p.root("视频"), self.other / "视频")
-        self.assertEqual(len(p.view("视频")["checkpoints"]), 15)
+        self.assertEqual(len(p.view("视频")["deliverables"]), 15)
         self.assertEqual(p.catalog()["projects"]["视频"]["pipeline"], "video")
         self.assertRaises(ValueError, self.create_project, "错误", "video", enabled=["packaging"])
         self.assertRaises(ValueError, p.root, "alt/../甲")
@@ -533,16 +531,182 @@ class PipelineTest(unittest.TestCase):
         p.jwrite(d / "task.json", t)
         self.assertRaises(ValueError, p.view, "甲")
 
+    def test_reordered_assets_keep_identity_and_frozen_upstream(self):
+        parent, _ = self.candidate()
+        for action in ("submit", "approve", "publish"):
+            self._transition("甲", 1, action, task_id=parent)
+        child, folder = self.candidate(2)
+        p.change("甲", 2, "prepare", task_id=child)
+        self.assertNotIn("step",json.loads((folder/"task.json").read_text(encoding="utf8")))
+        raw = json.loads((workflow.DEFINITIONS/"metahuman.json").read_text(encoding="utf8"))
+        raw["assets"].reverse()
+        raw["deliverables"].reverse()
+        directory = self.base/"reordered"
+        directory.mkdir()
+        p.jwrite(directory/"metahuman.json",raw)
+        with patch.object(workflow,"DEFINITIONS",directory):
+            view = p.view("甲")
+            task = next(t for t in view["tasks"] if t["id"] == child)
+            self.assertNotEqual(task["step"],2)
+            self.assertEqual(task["prepared_inputs"],{"views":parent})
+            self.assertEqual(task["assetId"],"aligned_model")
+            self.assertEqual(view["assets"][1]["instances"]["aligned_model"]["tasks"],[child])
+            p.change("甲",task["step"],"submit",task_id=child)
+
+    def test_graph_rejects_cycle_unknown_component_and_duplicate_checks(self):
+        from core.workflow.model import compile_pipeline
+        raw = json.loads((workflow.DEFINITIONS/"metahuman.json").read_text(encoding="utf8"))
+        flow = raw["assets"][0]
+        for ref, message in [("likeness","成环"),("typo","未定义")]:
+            flow["goals"][0]["requiredGoalIds"] = [ref]
+            with self.assertRaisesRegex(ValueError,message):
+                compile_pipeline(raw,"metahuman")
+        flow["goals"][0]["requiredGoalIds"] = []
+        raw["assets"][2]["components"][0]["componentId"]="typo"
+        with self.assertRaisesRegex(ValueError,"未定义"):
+            compile_pipeline(raw,"metahuman")
+        raw["assets"][2]["components"][0]["componentId"]="head_mesh"
+        checks = flow["checks"]
+        checks[1]["checkId"] = checks[0]["checkId"]
+        with self.assertRaisesRegex(ValueError,"重复"):
+            compile_pipeline(raw,"metahuman")
+
+    def test_goal_and_delivery_namespaces(self):
+        from core.workflow.model import compile_pipeline
+
+        def raw():
+            return json.loads((workflow.DEFINITIONS/"metahuman.json").read_text(encoding="utf8"))
+        data=raw()
+        character=data["assets"][2]
+        character["components"][0]["goals"][0]["goalId"]="appearance"
+        with self.assertRaisesRegex(ValueError,"重复"):
+            compile_pipeline(data,"metahuman")
+        data=raw()
+        data["assets"][1]["inputs"][0]["deliverableId"]="character_bundle"
+        with self.assertRaisesRegex(ValueError,"成环"):
+            compile_pipeline(data,"metahuman")
+        data=raw()
+        data["assets"][1]["goals"][0]["requiredGoalIds"]=["identity"]
+        with self.assertRaisesRegex(ValueError,"未定义"):
+            compile_pipeline(data,"metahuman")
+        task=p.change("甲","asset:character","create","单测面部材质",target_goal_ids=["skin"])
+        self.assertEqual(task["requiredDeliverableIds"],["views"])
+        self.assertEqual(task["inputs"],{"views":None})
+        with self.assertRaisesRegex(ValueError,"请先发布"):
+            p.change("甲",None,"prepare",task_id=task["id"])
+
+    def test_component_goals_and_evidence_only_task(self):
+        from core.editors.assets import invalidate
+
+        def assess(goal_ids,outcome):
+            task=p.change("甲","asset:character","create","核验组件",target_goal_ids=goal_ids)
+            self.assertIsNone(task["deliverableId"])
+            d=p.root("甲")/"Pipeline"/task["id"]
+            (d/"Evidence"/"test.txt").write_text("fixture")
+            p.change("甲",None,"submit",task_id=task["id"])
+            result=self._validation("甲",task["step"],task["id"],outcome)
+            self.assertEqual(result["state"],"已完成")
+            self.assertIsNone(result["submission"]["finalReviewer"])
+            with self.assertRaises(ValueError):
+                p.change("甲",None,"publish",task_id=task["id"])
+            return task
+
+        def states():
+            return p.view("甲")["assets"][2]["instances"]["character"]["goalStatuses"]
+
+        self.assertEqual(states()["expression"]["status"],"unknown")
+        assess(["expression","outfit_fit"],"fail")
+        self.assertEqual(states()["expression"]["status"],"failed")
+        assess(["expression","rig"],"pass")
+        self.assertEqual(states()["rig"]["blockedByGoalIds"],["identity"])
+        self.assertEqual(states()["rig"]["status"],"unknown")
+        self.assertNotEqual(states()["expression"]["status"],"passed")
+        invalidate("甲","character",["expression_1"],"眼睑修改")
+        self.assertEqual(states()["expression"]["status"],"stale")
+        self.assertEqual(states()["outfit_fit"]["status"],"failed")
+        with self.assertRaisesRegex(ValueError,"无效"):
+            p.change("甲","asset:character","create","unknown",target_goal_ids=["bad"])
+        with self.assertRaisesRegex(ValueError,"不允许覆盖"):
+            p.change("甲","character_bundle","create","subset",target_goal_ids=["appearance"])
+
+    def test_delivery_closure_and_stale_approval(self):
+        from core.editors.assets import invalidate
+        data=p.view("甲")
+        bundle=data["targets"][2]
+        self.assertEqual(bundle["id"],"character_bundle")
+        self.assertEqual([c["id"] for c in bundle["checks"]],["appearance_1","appearance_2","appearance_3","appearance_4","appearance_5"])
+        self.assertEqual(set(bundle["prerequisiteGoalIds"]),{"identity","body_fit","skin","rig","groom_fit","outfit_fit"})
+        self.assertEqual(bundle["requires"],["model","views"])
+        goal_ids=data["targets"][3]["includedGoalIds"]
+        self.assertTrue({"body_fit","identity","skin","rig","appearance","outfit_fit","expression"}<=set(goal_ids))
+        parent,_=self.candidate()
+        for action in ("submit","approve"):
+            self._transition("甲",1,action,task_id=parent)
+        invalidate("甲","turnaround",["likeness_1"],"输入有误")
+        with self.assertRaisesRegex(ValueError,"失效"):
+            p.change("甲",None,"publish",task_id=parent)
+        view=p.view("甲")
+        self.assertTrue(next(a for a in view["tasks"][0]["availableActions"] if a["id"]=="publish")["disabled"])
+        states=view["assets"][0]["instances"]["turnaround"]["goalStatuses"]
+        self.assertEqual(states["likeness"]["status"],"stale")
+        self.assertEqual(states["hairless"]["status"],"passed")
+
+    def test_delivery_reuses_independent_verification_and_allows_extra_goals(self):
+        # Publish upstream views and model so character_bundle can pull inputs.
+        views_id, _ = self.candidate(1)
+        for action in ("submit", "approve", "publish"):
+            self._transition("甲", 1, action, task_id=views_id)
+        model_id, _ = self.candidate(2)
+        p.change("甲", None, "prepare", task_id=model_id)
+        for action in ("submit", "approve", "publish"):
+            self._transition("甲", 2, action, task_id=model_id)
+
+        # Complete an independent goal check for skin (which only needs views).
+        skin_task = p.change("甲", "asset:character", "create", "单测妆容", target_goal_ids=["skin"])
+        p.change("甲", None, "prepare", task_id=skin_task["id"])
+        (p.root("甲") / "Pipeline" / skin_task["id"] / "Evidence" / "skin.txt").write_text("ok")
+        skin_sub = p.change("甲", None, "submit", task_id=skin_task["id"])
+        self._validation("甲", skin_task["step"], skin_task["id"], "pass")
+
+        # Create character_bundle delivery with extra_goal_ids=["outfit_fit"].
+        bundle = p.change("甲", "character_bundle", "create", "交付角色包", extra_goal_ids=["outfit_fit"])
+        self.assertEqual(bundle["targetGoalIds"], ["appearance", "outfit_fit"])
+        p.change("甲", None, "prepare", task_id=bundle["id"])
+        bundle_dir = p.root("甲") / "Pipeline" / bundle["id"]
+        _, nodes, _ = p.definition(p.root("甲"))
+        _stage_valid_outputs(bundle_dir, nodes[bundle["step"] - 1], p.type_registry(), payload="ue")
+        (bundle_dir / "Evidence" / "check.txt").write_text("ok")
+        submitted = p.change("甲", None, "submit", task_id=bundle["id"])
+        criteria_ids = [c["id"] for c in submitted["submission"]["criteria"]]
+        self.assertIn("appearance_1", criteria_ids)
+        self.assertIn("outfit_fit_1", criteria_ids)
+        self.assertNotIn("skin_1", criteria_ids)
+        prereqs = submitted["submission"]["prerequisiteGoals"]
+        self.assertNotIn("outfit_fit", prereqs)
+        self.assertEqual(prereqs["skin"]["status"], "passed")
+        self.assertEqual(prereqs["skin"]["checks"]["skin_1"]["taskId"], skin_task["id"])
+        self.assertEqual(prereqs["skin"]["checks"]["skin_1"]["submissionId"], skin_sub["submission"]["id"])
+        self.assertEqual(prereqs["identity"]["status"], "unknown")
+        # Flexible Rule 2: missing prerequisites surface as risks but do not hard-block delivery.
+        view = p.view("甲")
+        row = next(r for r in view["tasks"] if r["id"] == bundle["id"])
+        self.assertEqual(row["prerequisiteRisks"]["identity"], "unknown")
+        self.assertNotIn("skin", row["prerequisiteRisks"])
+        for action in ("approve", "publish"):
+            self._transition("甲", bundle["step"], action, task_id=bundle["id"])
+        with self.assertRaisesRegex(ValueError, "前置目标"):
+            p.change("甲", "character_bundle", "create", "bad extra", extra_goal_ids=["appearance"])
+
     def test_new_pipeline(self):
-        spec = p.specification("video")
-        spec.update(id="third", checkpoints=spec["checkpoints"][:1])
+        spec = json.loads((workflow.DEFINITIONS / "video.json").read_text(encoding="utf8"))
+        spec.update(pipelineId="third", assets=spec["assets"][:1],deliverables=spec["deliverables"][:1])
         directory = self.base / "specs"
         directory.mkdir()
         with patch.object(workflow, "DEFINITIONS", directory):
             p.jwrite(directory / "third.json", spec)
             self.create_project("demo", "third")
             self.assertEqual(p.view("demo")["pipeline"], "third")
-            spec["checkpoints"][0]["requires"] = ["unknown"]
+            spec["assets"][0]["goals"][0]["requiredGoalIds"] = ["unknown"]
             p.jwrite(directory / "third.json", spec)
             self.assertRaises(ValueError, p.view, "demo")
 
@@ -551,6 +715,9 @@ class PipelineTest(unittest.TestCase):
         self.assertIn("types", info)
         self.assertIn("editableTypes", info["types"])
         self.assertIn("artifactTypes", info["types"])
+        self.assertIn("previewTypes", info["types"])
+        self.assertEqual(info["types"]["previewTypes"]["image_preview"]["previewView"], "image_preview")
+        self.assertNotIn("previewView", p.type_registry()["previewTypes"]["image_preview"])
         self.assertEqual(info["types"]["artifactTypes"]["turnaround_pair"]["shape"], "pair")
         self.assertEqual(
             info["types"]["artifactTypes"]["turnaround_pair"]["artifactView"], "image_pair_compare"
@@ -561,31 +728,25 @@ class PipelineTest(unittest.TestCase):
         # Reject checkpoint viewOverrides / UI fields and unknown type references
         directory = self.base / "bad_specs"
         directory.mkdir()
-        base_spec = p.specification("video")
+        base_spec = json.loads((workflow.DEFINITIONS / "video.json").read_text(encoding="utf8"))
         with patch.object(workflow, "DEFINITIONS", directory):
             bad_ui = json.loads(json.dumps(base_spec))
-            bad_ui["id"] = "bad_ui"
-            bad_ui["checkpoints"] = [
-                dict(bad_ui["checkpoints"][0], viewOverrides={"editorView": "text_editor"})
-            ]
+            bad_ui["pipelineId"] = "bad_ui"
+            bad_ui["assets"][0]["viewOverrides"]={"editorView":"text_editor"}
             p.jwrite(directory / "bad_ui.json", bad_ui)
-            with self.assertRaisesRegex(ValueError, "禁止的前端 UI 或覆写字段"):
+            with self.assertRaisesRegex(ValueError, "viewOverrides"):
                 p.specification("bad_ui")
 
             bad_editable = json.loads(json.dumps(base_spec))
-            bad_editable["id"] = "bad_ed"
-            bad_editable["checkpoints"] = [
-                dict(bad_editable["checkpoints"][0], editable=["nonexistent_type"])
-            ]
+            bad_editable["pipelineId"] = "bad_ed"
+            bad_editable["assets"][0]["assetTypeId"]="nonexistent_type"
             p.jwrite(directory / "bad_ed.json", bad_editable)
-            with self.assertRaisesRegex(ValueError, "editable"):
+            with self.assertRaisesRegex(ValueError, "assetTypeId"):
                 p.specification("bad_ed")
 
             bad_export = json.loads(json.dumps(base_spec))
-            bad_export["id"] = "bad_ex"
-            bad_export["checkpoints"] = [
-                dict(bad_export["checkpoints"][0], exports=["nonexistent_artifact"])
-            ]
+            bad_export["pipelineId"] = "bad_ex"
+            bad_export["deliverables"][0]["exportIds"]=["nonexistent_artifact"]
             p.jwrite(directory / "bad_ex.json", bad_export)
             with self.assertRaisesRegex(ValueError, "exports"):
                 p.specification("bad_ex")
@@ -612,20 +773,20 @@ class PipelineTest(unittest.TestCase):
         for name in ("editors", "views"):
             (local / name).mkdir(parents=True)
             p.jwrite(local / name / "bindings.json", {})
-        p.jwrite(local / "views" / "bindings.json", {"look_pair": {"artifactView": "brand_new_view"}})
+        p.jwrite(local / "views" / "bindings.json", {"turnaround_pair": {"artifactView": "brand_new_view"}})
         with patch.object(bindings, "ROOT", local):
             original = p.catalog()
             projected = present(original)
             self.assertEqual(
-                projected["types"]["artifactTypes"]["look_pair"]["artifactView"], "brand_new_view"
+                projected["types"]["artifactTypes"]["turnaround_pair"]["artifactView"], "brand_new_view"
             )
-            self.assertNotIn("artifactView", original["types"]["artifactTypes"]["look_pair"])
+            self.assertNotIn("artifactView", original["types"]["artifactTypes"]["turnaround_pair"])
             (local / "views" / "bindings.json").write_text("{")
             with self.assertLogs("ui.bindings", level="WARNING"):
                 self.assertIn("film", present(p.catalog())["projects"])
             self.assertEqual(p.change("film", 1, "submit", task_id=task["id"])["state"], "待验收")
         broken = Path(shutil.copytree(contracts.ROOT, self.base / "contracts"))
-        (broken / "artifacts" / "look_pair.json").write_text("{")
+        (broken / "artifacts" / "turnaround_pair.json").write_text("{")
         with patch.object(contracts, "ROOT", broken):
             catalog = p.catalog()
             self.assertIn("metahuman.json", catalog["errors"])
@@ -723,7 +884,7 @@ class PipelineTest(unittest.TestCase):
         md2.write_text("# outline 2", encoding="utf8")
         bad_ext.write_bytes(PNG_BYTES)
 
-        with self.assertRaisesRegex(ValueError, "不在本关卡声明的交付列表"):
+        with self.assertRaisesRegex(ValueError, "不在本交付项声明的交付列表"):
             p.stage_output("film_check", t_nano["id"], "image_single", str(bad_ext))
         with self.assertRaisesRegex(ValueError, "扩展名"):
             p.stage_output("film_check", t_nano["id"], "markdown_doc", str(bad_ext))

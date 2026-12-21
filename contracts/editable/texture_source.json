@@ -12,5 +12,10 @@
       "id": "texture",
       "title": "贴图编辑"
     }
-  ]
+  ],
+  "previewSlot": {
+    "id": "preview_texture_source",
+    "title": "贴图与材质工程预览",
+    "previewTypeId": "image_preview"
+  }
 }

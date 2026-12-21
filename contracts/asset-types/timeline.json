@@ -1,0 +1,20 @@
+{
+  "assetTypeId": "timeline",
+  "title": "剪辑工程",
+  "nativeResources": [
+    {
+      "adapterId": "timeline_edit"
+    }
+  ],
+  "components": [],
+  "exports": [
+    {
+      "exportId": "timeline_bundle",
+      "artifactTypeId": "timeline_bundle"
+    },
+    {
+      "exportId": "video_clip",
+      "artifactTypeId": "video_clip"
+    }
+  ]
+}

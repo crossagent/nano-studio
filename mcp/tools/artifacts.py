@@ -1,12 +1,25 @@
 """Editable source registration, output staging, evidence attachment, and artifact export tools."""
 
 from core.artifacts import export, preview
+from core.editors.preview import preview as editable_preview
 from core.tasks import staging
 
 from tools import RO, RW, VISIBILITY_APP, VISIBILITY_BOTH
 
 
 def register(app):
+    @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
+    def studio_editable_preview(
+        project: str,
+        asset_id: str,
+        task_id: str,
+        source_type: str,
+        source: str,
+        params: dict | None = None,
+    ) -> dict:
+        """独立只读预览当前源，无需导出。source 用 Source/文件 或 native:Source/已登记成员；params 按 previewTypes[previewTypeId].paramsSchema 校验。返回协议、载荷、源摘要，不代表已验收。"""
+        return editable_preview(project, asset_id, task_id, source_type, source, params)
+
     @app.tool(meta=VISIBILITY_BOTH, annotations=RW, structured_output=False)
     def studio_task_register_source(
         project: str,
@@ -17,17 +30,26 @@ def register(app):
         expected_sha256: str | None = None,
         content_base64: str | None = None,
     ) -> dict:
-        """按关卡 editableTypes 扩展名契约，将本机可编辑源文件拷贝登记到任务的 Source/ 目录。
+        """按资产 editableTypes 扩展名契约，将本机可编辑源文件拷贝登记到任务的 Source/ 目录。
 
         Remote text: pass content and target_name (.md/.txt, 256 KiB UTF-8) instead of source_path.
         Remote images: pass content_base64 and target_name (.png/.jpg/.jpeg/.webp, max 2.75 MiB and 16 MP).
         Revisions of existing inline files require expected_sha256. Staging does not submit or publish.
         """
-        return staging.register_source(project, task_id, source_path, target_name,
-                                      content=content, expected_sha256=expected_sha256, content_base64=content_base64)
+        return staging.register_source(
+            project,
+            task_id,
+            source_path,
+            target_name,
+            content=content,
+            expected_sha256=expected_sha256,
+            content_base64=content_base64,
+        )
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RW, structured_output=False)
-    def studio_task_link_native_source(project: str, task_id: str, member_path: str, workspace: str = "") -> dict:
+    def studio_task_link_native_source(
+        project: str, task_id: str, member_path: str, workspace: str = ""
+    ) -> dict:
         """在任务内明确关联本项目 Source/ 中的原生工程文件，不移动 UE 包。"""
         return staging.link_native_source(project, task_id, member_path, workspace)
 
@@ -42,14 +64,22 @@ def register(app):
         expected_sha256: str | None = None,
         content_base64: str | None = None,
     ) -> dict:
-        """按关卡声明的 artifactTypes ID 与扩展名契约，将候选交付文件拷贝放入任务的 Output/<asset_kind>/ 目录。
+        """按交付项声明的 artifactTypes ID 与扩展名契约，将候选交付文件拷贝放入任务的 Output/<asset_kind>/ 目录。
 
         Remote text: pass content and target_name (.md/.txt, 256 KiB UTF-8) instead of source_path.
         Remote images: pass content_base64 and target_name (.png/.jpg/.jpeg/.webp, max 2.75 MiB and 16 MP).
         Revisions of existing inline files require expected_sha256. Staging does not submit or publish.
         """
-        return staging.stage_output(project, task_id, asset_kind, source_path, target_name,
-                                      content=content, expected_sha256=expected_sha256, content_base64=content_base64)
+        return staging.stage_output(
+            project,
+            task_id,
+            asset_kind,
+            source_path,
+            target_name,
+            content=content,
+            expected_sha256=expected_sha256,
+            content_base64=content_base64,
+        )
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RW, structured_output=False)
     def studio_task_attach_evidence(
@@ -67,20 +97,31 @@ def register(app):
         Remote images: pass content_base64 and target_name (.png/.jpg/.jpeg/.webp, max 2.75 MiB and 16 MP).
         Revisions of existing inline files require expected_sha256. Staging does not submit or publish.
         """
-        return staging.attach_evidence(project, task_id, source_path, target_name,
-                                      content=content, expected_sha256=expected_sha256, content_base64=content_base64)
+        return staging.attach_evidence(
+            project,
+            task_id,
+            source_path,
+            target_name,
+            content=content,
+            expected_sha256=expected_sha256,
+            content_base64=content_base64,
+        )
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RW, structured_output=False)
     def studio_artifact_export(
         project: str,
         target_dir: str,
-        step: int = 0,
+        deliverable_id: str = "",
         task_id: str = "",
         asset_kind: str = "",
     ) -> dict:
         """校验 Objects/ 快照完整性，将已发布交付物与 export-manifest.json 导出到外部目标目录。"""
         return export.export_artifact(
-            project, target_dir, step=step, task_id=task_id, asset_kind=asset_kind
+            project,
+            target_dir,
+            deliverable_id=deliverable_id,
+            task_id=task_id,
+            asset_kind=asset_kind,
         )
 
     @app.tool(meta=VISIBILITY_APP, annotations=RO, structured_output=False)

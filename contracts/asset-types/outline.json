@@ -1,0 +1,16 @@
+{
+  "assetTypeId": "outline",
+  "title": "故事大纲",
+  "nativeResources": [
+    {
+      "adapterId": "markdown_source"
+    }
+  ],
+  "components": [],
+  "exports": [
+    {
+      "exportId": "markdown_doc",
+      "artifactTypeId": "markdown_doc"
+    }
+  ]
+}

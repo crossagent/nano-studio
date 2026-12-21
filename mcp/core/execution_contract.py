@@ -1,4 +1,4 @@
-"""Version 1 external execution wire records and pure authority checks.
+"""Version 2 external execution wire records and pure authority checks.
 
 No IO or service calls. A future adapter supplies authoritative records and
 persists a validated handoff before accepting a receipt for that attempt.
@@ -61,7 +61,7 @@ ExecutionRoute = Annotated[DirectExecution | ExternalExecution, Field(discrimina
 
 
 class ServiceExecution(Record):
-    schema_version: Literal[1]
+    schema_version: Literal[2]
     record_type: Literal["service_execution"]
     service_id: TypeId
     capability: TypeId
@@ -88,7 +88,7 @@ class ExecutionAnchor(Record):
     project: ProjectId
     task_id: TaskId
     pipeline: TypeId
-    checkpoint: TypeId
+    deliverableId: TypeId
     service_id: TypeId
     capability: TypeId
 
@@ -150,7 +150,7 @@ class CandidateOutput(Record):
 
 
 class Handoff(Record):
-    schema_version: Literal[1]
+    schema_version: Literal[2]
     record_type: Literal["external_handoff"]
     anchor: ExecutionAnchor
     prompt: Annotated[str, Field(min_length=1, max_length=16000)]
@@ -170,7 +170,7 @@ class Handoff(Record):
 
 
 class ResultReceipt(Record):
-    schema_version: Literal[1]
+    schema_version: Literal[2]
     record_type: Literal["external_result"]
     anchor: ExecutionAnchor
     outcome: Literal["completed", "failed", "cancelled"]
@@ -194,7 +194,7 @@ WIRE = TypeAdapter(WireRecord)
 def wire_schema():
     return {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "$id": "urn:studio:execution:v1",
+        "$id": "urn:studio:execution:v2",
         **WIRE.json_schema(),
     }
 
@@ -209,7 +209,7 @@ class TaskExecutionContext:
     """
     project: str
     task: Mapping
-    checkpoint: Mapping
+    delivery: Mapping
     service: ServiceExecution
     artifact_types: Mapping
     frozen_inputs: Collection[FrozenReference | FrozenUpstreamArtifact]
@@ -218,11 +218,11 @@ class TaskExecutionContext:
 
 def _assert_handoff(handoff, ctx):
     a = handoff.anchor
-    t, n, s = ctx.task, ctx.checkpoint, ctx.service
-    if (a.project, a.task_id, a.pipeline, a.checkpoint) != (
-        ctx.project, t.get("id"), t.get("pipeline"), t.get("checkpoint")
-    ) or a.checkpoint != n.get("id"):
-        raise ValueError("交接与当前项目、任务或制作关卡不一致")
+    t, n, s = ctx.task, ctx.delivery, ctx.service
+    if (a.project, a.task_id, a.pipeline, a.deliverableId) != (
+        ctx.project, t.get("id"), t.get("pipeline"), t.get("deliverableId")
+    ) or a.deliverableId != n.get("id"):
+        raise ValueError("交接与当前项目、任务或制作交付项不一致")
     if not editable(t):
         raise ValueError("仅现有可编辑任务可交接外部制作")
     if not isinstance(s.execution, ExternalExecution) or (
@@ -235,7 +235,7 @@ def _assert_handoff(handoff, ctx):
     for output in handoff.required_outputs:
         tid = output.artifact_type
         if tid not in n["exports"] or tid not in ctx.artifact_types:
-            raise ValueError("要求的产物不属于本关卡契约")
+            raise ValueError("要求的产物不属于本交付项契约")
         cfg = ctx.artifact_types[tid]
         shape = cfg["shape"]
         fixed = {"single": 1, "pair": 2}.get(shape)
@@ -247,9 +247,9 @@ def _assert_handoff(handoff, ctx):
         if output.shape != shape or (
             output.coverage == "whole" and (output.shape, output.min_files, output.max_files) != required
         ):
-            raise ValueError("交接产物形状与当前关卡契约不一致")
+            raise ValueError("交接产物形状与当前交付项契约不一致")
         if output.coverage == "part" and required[2] is not None and output.max_files > required[2]:
-            raise ValueError("本次分段数量超过关卡契约容量")
+            raise ValueError("本次分段数量超过交付项契约容量")
 
 
 def validate_handoff(data, ctx: TaskExecutionContext) -> Handoff:
@@ -279,7 +279,7 @@ def validate_receipt(data, saved_handoff: Handoff, ctx: TaskExecutionContext) ->
             if kind not in requirements:
                 raise ValueError("回传包含未要求的产物")
             if kind in part_counts:
-                validate_output(ctx.checkpoint, registry, kind, filename)
+                validate_output(ctx.delivery, registry, kind, filename)
                 part_counts[kind] += 1
             else:
                 whole_files.append({"kind": kind, "path": filename})

@@ -68,6 +68,42 @@ class ProjectServices(unittest.TestCase):
         self.assertEqual(services.bind("alpha", "blender", "unbound")["bindings"], {})
         self.assertEqual(services.manifest(project.root("alpha"))["preserved"], 42)
 
+    def test_readonly_preview_can_share_provider_without_operator_dispatch(self):
+        from core.editors.preview import preview
+        from core.tasks.staging import register_source
+        cfg = Path(os.environ["STUDIO_CONFIG"])
+        data = json.loads(cfg.read_text())
+        data["previewProviders"] = {
+            "text": {"renderer":"text","slots":["preview_markdown_source"]},
+            "viewer": {"renderer":"text","slots":["preview_markdown_source"]},
+        }
+        cfg.write_text(json.dumps(data))
+        task=change("alpha",1,"create","read current source")
+        path=register_source("alpha",task["id"],target_name="scene.md",content="first")
+        args=("alpha","outline",task["id"],"markdown_source")
+        with self.assertRaisesRegex(ValueError,"绑定"):
+            preview(*args,"Source/scene.md")
+        services.bind("alpha","generate_text","text")
+        for key in ("viewer","text"):
+            services.bind("alpha","preview_markdown_source",key)
+            result=preview(*args,"Source/scene.md")
+            self.assertEqual(result["protocol"],"text_preview")
+            self.assertEqual(result["payloadKind"],"text")
+            self.assertEqual(result["params"],{})
+            self.assertEqual(result["provider"],key)
+            self.assertEqual(result["sha256"],path["sha256"])
+            self.assertEqual(result["text"],"first")
+        with self.assertRaisesRegex(ValueError, "预览参数无效"):
+            preview(*args,"Source/scene.md",{"yaw":45})
+        with self.assertRaises(ValueError):
+            preview(*args,"Source/../task.json")
+        with self.assertRaises(ValueError):
+            preview("alpha","script",task["id"],"markdown_source","Source/scene.md")
+        with self.assertRaises(ValueError):
+            services.dispatch("alpha","preview_markdown_source",{})
+        with self.assertRaises(ValueError):
+            services.bind("alpha","generate_text","viewer")
+
     def test_no_fallback_or_raw_dispatch(self):
         services.bind("alpha", "blender", "two")
         with patch.object(service_client, "execute", return_value={"ok": True}) as execute:

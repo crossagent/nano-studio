@@ -1,0 +1,16 @@
+{
+  "assetTypeId": "voice",
+  "title": "配音与对白",
+  "nativeResources": [
+    {
+      "adapterId": "audio_project"
+    }
+  ],
+  "components": [],
+  "exports": [
+    {
+      "exportId": "audio_track",
+      "artifactTypeId": "audio_track"
+    }
+  ]
+}

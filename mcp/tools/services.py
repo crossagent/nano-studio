@@ -36,7 +36,7 @@ def register(app):
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RW, structured_output=False)
     def studio_service_bind(project: str, slot: str, service_key: str) -> dict:
-        """为单个项目绑定工具 ID（如 blender）到 choices 中的服务，传 unbound 解绑。本项目各关卡共享。"""
+        """为单个项目绑定工具 ID（如 blender）到 choices 中的服务，传 unbound 解绑。本项目各资产共享。"""
         return services.bind(project, slot, service_key)
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RW, structured_output=False)

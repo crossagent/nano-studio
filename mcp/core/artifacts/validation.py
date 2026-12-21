@@ -20,7 +20,7 @@ def validate(tid, cfg):
 
 def validate_output(node, registry, kind, filename):
     if kind not in node["exports"]:
-        raise ValueError(f"产物类型 {kind} 不在本关卡声明的交付列表")
+        raise ValueError(f"产物类型 {kind} 不在本交付项声明的交付列表")
     exts = registry["artifactTypes"][kind]["extensions"]
     if exts and Path(filename).suffix.lower() not in exts:
         raise ValueError(f"产物 {filename} 的扩展名不符合 {kind} 允许的格式（{'、'.join(exts)}）")
@@ -35,7 +35,7 @@ def validate_outputs(node, files, registry):
             by_kind.setdefault(item["kind"], []).append(item)
     extra = sorted(set(by_kind) - set(declared))
     if extra:
-        raise ValueError("包含未在本关卡声明的产物类型：" + "、".join(extra))
+        raise ValueError("包含未在本交付项声明的产物类型：" + "、".join(extra))
     for art_id in declared:
         cfg = artifact_types[art_id]
         group = by_kind.get(art_id, [])

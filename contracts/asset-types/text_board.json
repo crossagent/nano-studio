@@ -1,0 +1,16 @@
+{
+  "assetTypeId": "text_board",
+  "title": "文字分镜",
+  "nativeResources": [
+    {
+      "adapterId": "markdown_source"
+    }
+  ],
+  "components": [],
+  "exports": [
+    {
+      "exportId": "markdown_doc",
+      "artifactTypeId": "markdown_doc"
+    }
+  ]
+}

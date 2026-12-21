@@ -63,7 +63,7 @@ class RemoteImageTest(unittest.IsolatedAsyncioTestCase):
                     b = make("JPEG","blue")
                     c = make("WEBP","green")
                     enc = lambda v: base64.b64encode(v).decode("ascii")
-                    task = await rpc("create",step=1,issue="isolated reference drawing")
+                    task = await rpc("create",target_id="views",issue="isolated reference drawing")
                     ident = {"task_id":task["id"]}
                     wd = project / "Pipeline" / task["id"]
                     args = {**ident,"target_name":"front.png","content_base64":enc(a)}
@@ -83,7 +83,7 @@ class RemoteImageTest(unittest.IsolatedAsyncioTestCase):
                     second = await rpc("stage_output",asset_kind="turnaround_pair",**{**args,"target_name":"side.jpg","content_base64":enc(b)})
                     self.assertEqual((wd/second["path"]).read_bytes(),b)
                     await rpc("attach_evidence",**{**args,"target_name":"checks.webp","content_base64":enc(c)})
-                    await rpc("submit",step=1,**ident)
+                    await rpc("submit",**ident)
                     await rpc("stage_output",fail=True,asset_kind="turnaround_pair",**args)
                     preview = await session.call_tool("studio_artifact_preview",{"project":"smoke",**ident,"key":second["sha256"]})
                     self.assertFalse(preview.isError,preview.content)

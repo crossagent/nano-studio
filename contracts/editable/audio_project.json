@@ -17,5 +17,10 @@
       "id": "mix_audio",
       "title": "混音处理"
     }
-  ]
+  ],
+  "previewSlot": {
+    "id": "preview_audio_project",
+    "title": "音频工程预览",
+    "previewTypeId": "media_preview"
+  }
 }

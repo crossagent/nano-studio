@@ -20,7 +20,7 @@ def service(mode="external"):
     route = {"mode": mode}
     if mode == "external":
         route["executor"] = "orchestrator"
-    return {"schema_version": 1, "record_type": "service_execution", "service_id": "chatgpt-image",
+    return {"schema_version": 2, "record_type": "service_execution", "service_id": "chatgpt-image",
             "capability": "image_generation", "execution": route,
             "input_schema": {"type": "object", "properties": {"prompt": {"type": "string"}},
                              "required": ["prompt"], "additionalProperties": False}}
@@ -28,12 +28,12 @@ def service(mode="external"):
 
 def anchor():
     return {"attempt_id": "H-" + "0" * 32, "project": "角色试制", "task_id": "T-" + "1" * 16,
-            "pipeline": "metahuman", "checkpoint": "mh1", "service_id": "chatgpt-image",
+            "pipeline": "metahuman", "deliverableId": "views", "service_id": "chatgpt-image",
             "capability": "image_generation"}
 
 
 def request():
-    return {"schema_version": 1, "record_type": "external_handoff", "anchor": anchor(),
+    return {"schema_version": 2, "record_type": "external_handoff", "anchor": anchor(),
             "prompt": "同一个角色分别制作带发型和无发型两版三视图。",
             "inputs": [{"kind":"reference","reference_id":"R-front","object_key":"a"*64}],
             "required_outputs": [{"artifact_type":"turnaround_pair","shape":"pair","coverage":"whole",
@@ -41,7 +41,7 @@ def request():
 
 
 def result():
-    return {"schema_version": 1, "record_type": "external_result", "anchor": anchor(),
+    return {"schema_version": 2, "record_type": "external_result", "anchor": anchor(),
             "outcome": "completed", "candidates": [
                 {"artifact_type":"turnaround_pair","task_path":"Output/turnaround_pair/无毛发.png"},
                 {"artifact_type":"turnaround_pair","task_path":"Output/turnaround_pair/带毛发.png"},
@@ -51,11 +51,11 @@ def result():
 class ExternalExecutionContractTest(unittest.TestCase):
     def setUp(self):
         self.paths = frozenset(c["task_path"] for c in result()["candidates"])
-        self.node = {"id":"mh1", "editable":["image_source"], "exports":["turnaround_pair"]}
+        self.node = {"id":"views", "editable":["image_source"], "exports":["turnaround_pair"]}
         self.ctx = TaskExecutionContext(
             project=anchor()["project"],
-            task={"id":anchor()["task_id"],"pipeline":"metahuman","checkpoint":"mh1","state":DRAFT},
-            checkpoint=self.node,
+            task={"id":anchor()["task_id"],"pipeline":"metahuman","deliverableId":"views","state":DRAFT},
+            delivery=self.node,
             service=ServiceExecution.model_validate(service()),
             artifact_types=type_registry([self.node])["artifactTypes"],
             frozen_inputs=(FrozenReference.model_validate(request()["inputs"][0]),),
@@ -63,10 +63,10 @@ class ExternalExecutionContractTest(unittest.TestCase):
         )
 
     def test_wire_schema_matches_types_and_strict_versions(self):
-        self.assertEqual(wire_schema(),json.loads((ROOT/"contracts/execution/v1.schema.json").read_text("utf-8")))
+        self.assertEqual(wire_schema(),json.loads((ROOT/"contracts/execution/v2.schema.json").read_text("utf-8")))
         for data in (service(),request(),result()):
             self.assertEqual(WIRE.validate_python(data).model_dump(mode="json",exclude_defaults=True),data)
-            for version in (None, 2, True, "1"):
+            for version in (None, 1, True, "1"):
                 with self.subTest(version=version), self.assertRaises(ValueError):
                     WIRE.validate_python({**data,"schema_version":version})
 
@@ -96,7 +96,7 @@ class ExternalExecutionContractTest(unittest.TestCase):
         self.assertEqual(self.ctx.task,before)
         with self.assertRaises(ValueError):
             validate_receipt(result(),persisted.model_dump(),self.ctx)
-        values = {"project":"其他项目","task_id":"T-"+"2"*16,"pipeline":"video","checkpoint":"mh2",
+        values = {"project":"其他项目","task_id":"T-"+"2"*16,"pipeline":"video","deliverableId":"model",
                   "service_id":"other","capability":"image_editing","attempt_id":"H-"+"9"*32}
         for key, value in values.items():
             with self.subTest(field=key):
@@ -147,7 +147,7 @@ class ExternalExecutionContractTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"仅成功"):
             validate_receipt({**result(),"outcome":"cancelled"},saved,self.ctx)
 
-    def test_partial_attempt_is_not_whole_pair_or_checkpoint_completion(self):
+    def test_partial_attempt_is_not_whole_pair_or_deliverableId_completion(self):
         partial={**request()["required_outputs"][0],"coverage":"part","min_files":1,"max_files":1}
         saved=validate_handoff({**request(),"required_outputs":[partial]},self.ctx)
         self.assertEqual(len(validate_receipt({**result(),"candidates":result()["candidates"][:1]},

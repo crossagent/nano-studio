@@ -1,6 +1,6 @@
 # Nano Studio 设计概念与执行边界
 
-Nano Studio 把「要交付什么」和「由谁、在哪里执行」分开管理，用稳定的类型 ID 连接可独立维护的流程、编辑器、产物与视图。制作人员在项目里选择关卡，按照强类型产物契约与验收标准判断交付；维护人员在设置里管理可调用的服务，给可编辑类型声明的服务槽绑定执行方式。
+Nano Studio 把「要交付什么」和「由谁、在哪里执行」分开管理，用稳定的类型 ID 连接可独立维护的流程、编辑器、产物与视图。制作人员在项目里选择生产目标或交付，按照强类型产物契约与验收标准判断交付；维护人员在设置里管理可调用的服务，给可编辑类型声明的服务槽绑定执行方式。
 
 ## 0. 业务术语：数据类别、呈现模式、卡片与详情分开
 
@@ -15,7 +15,7 @@ Nano Studio 把「要交付什么」和「由谁、在哪里执行」分开管�
 | **Editor View · 任务编辑** | 打开选定 Task 后进入的详情；展示该任务的可编辑源、工具、候选与证据，并按服务器许可提供制作与验收操作。不是单个文件的编辑器组件，创建任务也不是一个已存在任务的 Editor View。 |
 | **Artifact View · 产物查看** | 打开已发布产物后的独立只读详情，读取发布时冻结的数据。可以查看或下载支持的文件，不跳到 Editor View，也不开放修改和审核操作。 |
 
-工作台入口仍为同级「参考｜任务｜产物」，初次进入项目选中任务。各详情可复用图像、文稿或模型展示组件；复用展示技术不改变数据归属和权限。
+工作台入口仍为同级「参考｜流程｜任务｜产物」，初次进入项目选中任务。各详情可复用图像、文稿或模型展示组件；复用展示技术不改变数据归属和权限。
 
 ### 命名映射与接口边界
 
@@ -26,37 +26,26 @@ Nano Studio 把「要交付什么」和「由谁、在哪里执行」分开管�
 - `studio_reference_preview` 和 `studio_artifact_preview` 返回受权限限制的媒体数据，不打开 View，未来也可由 Card Preview 复用；沿用已有名称与参数。`studio_workbench_open` 仍打开工作台资源，不代表某一种详情。`studio_card_preview` 是只读 App 工具，按项目和实体 ID 取得派生的缩略内容；详情保留原接口。
 
 
-## 一张图看懂两个方向
+## 从资产到发布
 
 ```mermaid
-flowchart LR
-  TR[contracts 业务契约] -->|定义| ET[EditableType 可编辑源类型]
-  TR -->|定义| AT[ArtifactType 交付产物类型]
-  P[Project 项目] -->|选择| L[Pipeline 流程]
-  L --> C[Checkpoint 关卡 · 零 UI 字段]
-  C -->|editable| ET
-  C -->|exports| AT
-  ET -.->|UI 按 ID 选择| EV[可编辑源白名单组件]
-  ET -->|声明| SL[serviceSlots 服务槽]
-  SL -->|project.json 的 services 静态绑定| S[Service 制作服务]
-  S -->|归属| EP[Endpoint 接入点]
-  EP -->|默认| K[Credential 凭证]
-  S -->|可覆盖| K
-  AOwner[Account 管理员] -->|拥有| K
-  K -->|属于| T
-  AT -->|定义形状与校验| SH[single / pair / set]
-  AT -.->|UI 按 ID 选择| AV[交付物白名单组件]
-  C -->|发起| J[Task 任务]
-  J --> E[Editable Source 可编辑源]
-  ET -->|约束| E
-  S -->|制作或修改| E
-  E -->|Export 导出| W[候选交付文件]
-  AT -->|约束| W
-  W --> R{核验与验收}
-  R -->|退回| J
-  R -->|通过| A[已通过]
-  A -->|单独发布| D[已发布版本]
-  D -->|按依赖提取| N[下游关卡]
+graph TD
+  T[资产类型] --> C[物理组件]
+  T --> R[原生资源适配器]
+  R --> S[操作槽与预览槽]
+  P[Pipeline] --> A[资产与组件要求]
+  C --> A
+  A --> G[目标依赖和输入]
+  G --> V[检查与证据要求]
+  P --> D[交付要求]
+  G --> D
+  V --> Q[目标核验任务]
+  D --> W[交付任务]
+  W --> F[核验和终审]
+  F --> O[已发布产物]
+  O --> I[下游锁定的输入]
+  Q --> X[资产目标状态]
+  W --> X
 ```
 
 ## 1. 按修改目的查找模块
@@ -65,12 +54,13 @@ flowchart LR
 
 | 需求 | 修改入口 | 该模块拥有的决定 |
 |---|---|---|
-| 增加关卡或调整依赖 | [pipelines/](../pipelines/) | 关卡引用的类型 ID、上游、验收说明、可选项 |
+| 增加目标或交付或调整依赖 | [pipelines/](../pipelines/) | 资产引用的类型 ID、上游、验收说明、可选项 |
 | 改上游选择、镜号和剪辑顺序 | [workflow/dependencies.py](../mcp/core/workflow/dependencies.py) | 从已发布任务中解析输入版本 |
 | 修改单个源类型 | [contracts/editable/](../contracts/editable/) | 源文件扩展名和服务槽。通用规则在 [sources.py](../mcp/core/editors/sources.py) |
 | 修改单个交付要求 | [contracts/artifacts/](../contracts/artifacts/) | 文件数量和扩展名。通用形状规则在 [validation.py](../mcp/core/artifacts/validation.py) |
-| 修改现有 Editor 或 View | [editors/](../mcp/ui/editors/) 或 [views/](../mcp/ui/views/) 下对应目录 | 组件私有的 render.js 和可选 style.css |
-| 为类型换展示组件或调整展示选项 | [Editor 绑定](../mcp/ui/editors/bindings.json)、[View 绑定](../mcp/ui/views/bindings.json) | 一个类型只选一个默认组件，多个类型可以复用同一个组件 |
+| 修改现有 Editor、Preview 或 View | [editors/](../mcp/ui/editors/)、[previews/](../mcp/ui/previews/) 或 [views/](../mcp/ui/views/) 下对应目录 | 组件私有的 render.js 和可选 style.css |
+| 修改预览协议 | [contracts/previews/](../contracts/previews/) | 预览参数 JSON Schema 与载荷类型。通用规则在 [preview_contract.py](../mcp/core/editors/preview_contract.py) |
+| 为类型换展示组件或调整展示选项 | [Editor 绑定](../mcp/ui/editors/bindings.json)、[Preview 绑定](../mcp/ui/previews/bindings.json)、[View 绑定](../mcp/ui/views/bindings.json) | 一个类型只选一个默认组件，多个类型可以复用同一个组件 |
 | 修改审核证据、权限、意见要求 | [review/policy.py](../mcp/core/review/policy.py) | 审核授权、说明、证据与审计记录 |
 | 修改任务状态及允许的操作 | [tasks/transitions.py](../mcp/core/tasks/transitions.py) | 合法流转和可用操作。执行编排在 [lifecycle.py](../mcp/core/tasks/lifecycle.py) |
 | 修改存储实现 | [files.py](../mcp/core/files.py)、[resources.py](../mcp/core/resources.py) | 路径、原子写入、哈希、快照 |
@@ -78,38 +68,24 @@ flowchart LR
 
 ### 模块间的约定
 
-- 类型文件名去掉 `.json` 后就是类型 ID。流程用 `editable` 和 `exports` 引用类型，禁止关卡覆盖 UI。源和产物均使用小写扩展名。产物的空扩展名列表允许任意后缀。
-- 工作流和任务执行只读取业务契约。项目读取接口通过 [bindings.py](../mcp/ui/bindings.py) 给返回副本增加展示信息，维持 `types.editableTypes` 与 `types.artifactTypes` 的结构。工作台按类型 ID 查找数据，不依赖注册表顺序。无效绑定降级为普通文件列表或通用编辑器。
-- [审核面板](../mcp/ui/components/actions.js) 读取每个任务的 `availableActions`。每项包含 `id`、`label`、`disabled`，审核操作另有 `localOnly` 和 `requiresNote`。例如要强制 API 退回时填写理由，只需将 `reject` 加入审核策略的 `REQUIRE_NOTE`。前端据此展示输入框，后端独立校验。任务文件中不保存这些运行时权限。
+- 类型文件名去掉 `.json` 后就是类型 ID。资产类型用 `adapterId` 和 `artifactTypeId` 引用契约，模板不覆盖 UI。源和产物均使用小写扩展名。产物的空扩展名列表允许任意后缀。
+- 工作流和任务执行只读取业务契约。项目读取接口通过 [bindings.py](../mcp/ui/bindings.py) 给返回副本增加展示信息，维持 `types.editableTypes`、`types.artifactTypes` 与 `types.previewTypes` 的结构。工作台按类型 ID 查找数据，不依赖注册表顺序。无效绑定降级为普通文件列表或通用编辑器/预览壳子。
+- [审核面板](../mcp/ui/components/actions.js) 读取每个任务的 `availableActions`。每项包含 `id`、`label`、`disabled`，审核操作另有 `localOnly` 和 `requiresNote`。前端据此展示输入框，后端独立校验。任务文件中不保存这些运行时权限。
 - 新模块直接引用职责所属模块。`core/pipeline.py` 仅为旧脚本保留常用导入。业务层不能引用工作台、工具、MCP SDK 或兼容入口。
 - 改变接口语义时要单独考虑存量任务。例如更改节点 ID、类型 ID 或将六张图改为两张图，需要迁移或采用新的流程版本。当前实现不会改写旧任务。
 
-## 2. 项目和生产流程
+## 2. 项目和生产目标
 
-| 概念 | 职责 | 存放位置或标识 |
-|---|---|---|
-| Type Registry · 类型注册表 | 按类型 ID 定义源文件和产物的业务规则 | [contracts/](../contracts/) |
-| Project · 项目 | 隔离一个制作对象的源文件、任务、证据与版本。MetaHuman 中一个项目对应一个人，Video 中可以对应一部影片 | 配置根目录下的一级目录；目录名就是项目 ID，所有根目录之间不得同名 |
-| Pipeline · 流程 | 定义可复用的制作顺序、依赖和可选环节 | [pipelines](../pipelines) 下的 JSON 文件，使用稳定的流程 ID |
-| Checkpoint · 关卡 | 在一类错误还容易定位和返工时独立验收，明确下游可以依赖什么（零 UI 字段） | 流程内唯一的节点 ID，通过 `editable` 与 `exports` 引用强类型 ID |
-| Task · 任务 | 记录为完成该关而进行的一次具体工作 | 项目内的任务 ID、上游版本、工作源、候选和状态 |
-| Artifact · 产物 | 可供下游引用的已发布交付结果及其版本 | 交付清单记录强类型 ID、来源和内容标识，共享内容可复用 |
-| Evidence · 验收证据 | 说明产物在何种条件下通过了哪些检查 | 截图、对照图、录屏、测量报告等 |
+项目用 `project.json.pipeline` 选择模板。模板在资产整体及其组件下分别列出输入、目标与检查条件，交付要求单独声明。组件反映工艺及保存形式。具体操作由制作人员或 Agent 决定。
 
-**目录负责发现，项目声明负责选择流程。** 在独立 Nano Studio 中，扫描配置根目录即可发现项目，无需另建项目登记表。项目目录中的 `project.json` 用 `pipeline` 选择流程，`enabled` 启用可选节点。声明不完整时应显示修复提示。目录中已有文件不代表履行过验收和发布手续。
-
-### 每个 Checkpoint 必须回答的问题
-
-| 页面内容 | 定义时要回答的问题 |
+| 模块 | 职责 |
 |---|---|
-| 节点目的 | 这一步消除什么不确定性？失败时应回到哪一关？ |
-| 上游输入 | 使用哪些已发布版本？哪些照片、参考头或台词由外部提供？ |
-| 可编辑源类型 (`editable`) | 退回后使用哪些 `editableTypes` 继续修改？对应哪些服务槽？ |
-| 返工说明 (`tools`) | 没有自动化执行器时怎样人工返工？ |
-| 验收标准与验证方式 (`checks`) | 用哪个工具、在什么机位或条件下检查，留下什么证据？ |
-| 通过后发布 (`exports`) | 交付哪些 `artifactTypes`（`single` / `pair` / `set`）供下游依赖？ |
+| [asset-types](../contracts/asset-types/) | 物理组件、原生资源适配器和导出能力 |
+| [model.py](../mcp/core/workflow/model.py) | 校验模板、目标图和交付依赖，计算核验范围 |
+| [definition.py](../mcp/core/workflow/definition.py) | 选择启用的交付，解析指定任务目标 |
+| [assets.py](../mcp/core/editors/assets.py) | 汇总资产实例、目标状态及失效记录 |
 
-`checkpoints` 决定页面顺序，`requires` 引用直接上游 ID，允许跨关依赖。变更流程时保留已有节点的 ID 和序号。需要改变历史任务语义时，新建流程版本并制定迁移方案。
+详见 [Pipeline 结构审核](pipeline.md)，包括 ID 范围、实例约束及建任务示例。
 
 ## 3. 账户、凭证、接入点与服务
 
@@ -132,13 +108,13 @@ flowchart LR
 
 ### Service 只服务于 Editable Source
 
-**只有可编辑源契约可以声明 `serviceSlots`。** Service 用于制作或修改 Editable Source。Export 将可编辑源导出为候选文件。通过验收并发布后，Artifact 供下游引用。
+可编辑源契约声明操作槽 `serviceSlots` 和独立的只读预览槽 `previewSlot`，两者可以共用提供者。Export 将可编辑源导出为候选文件。通过验收并发布后，Artifact 供下游引用。
 
 | 层级 | 负责的内容 |
 |---|---|
-| Pipeline | 关卡通过 `editable` 引用可编辑源类型，通过 `exports` 引用交付类型。关卡不指定服务 ID 或接入点。 |
+| Pipeline | 资产通过 `assetTypeId` 引用可编辑资产类型，交付通过 `exportIds` 选择导出能力。模板不指定服务 ID 或接入点。 |
 | Editable Source | 在 `contracts/editable/` 声明源文件格式和所需工具能力。特殊制作需求通过新增或细分可编辑源类型表达。 |
-| Project | 在 `project.json` 中将工具能力 ID 静态绑定到服务 ID。同一能力在本项目各关卡复用。 |
+| Project | 在 `project.json` 中将工具能力 ID 静态绑定到服务 ID。同一能力在本项目各资产复用。 |
 | Artifact | 在 `contracts/artifacts/` 声明导出文件的格式、数量和组合规则。禁止声明服务槽或绑定服务。 |
 
 例如，白模预演编辑 `blender_scene`，项目将其中的 `blender` 能力绑定到 `blender-mcp`。剪辑使用 `timeline_edit` 的 `edit_timeline` 能力。两者都能导出 `video_clip`。无需根据 MP4 文件反推服务，也无需为更换服务而拆分交付类型。
@@ -169,12 +145,11 @@ Codex、Muse 等 Agent 可在全局设置中注册，能力可填工具 ID 列�
 
 ## 4. 一次修改怎样成为交付
 
-1. 在关卡创建任务，记录要改什么和预期验证结果。首关使用原始参考，后续任务记录上游发布版本。
-2. 提取输入，按需调用服务槽或人工制作。通过 `studio_task_register_source` 登记符合 `editableTypes` 扩展名契约的可编辑源。
-3. 导出候选交付物，通过 `studio_task_stage_output` 放入 `Output/<artifact_type_id>/`（校验类型 ID 与扩展名）。
-4. 提交整关候选（`studio_task_submit`）。后端按 `artifactTypes` 校验所有声明的产物形状（`single` 恰好 1 个、`pair` 恰好 2 个、`set` 满足最小/最大数量）与扩展名，确认 `Evidence/` 非空后按 SHA-256 冻结到 `Objects/`，进入人工验收。
-5. 通过后单独发布（`studio_task_publish`）。直接上游在制作期间更新时，核对新版本并重新验收。历史发布保留原有引用。
-6. 下游提取已发布产物。后续对工作源的修改不应改变已经发布的内容。
+1. 通过 `studio_task_create` 选择交付 ID 或独立核验目标。选择需要冻结的参考，按需提取并锁定上游。
+2. 制作方选择工具。用 `studio_task_register_source` 登记工作副本，或用 `studio_task_link_native_source` 引用原生工程成员。
+3. 交付任务通过 `studio_task_stage_output` 暂存文件。两类任务都用 `studio_task_attach_evidence` 提供证据。
+4. 提交冻结快照，按本次标准逐条核验。独立核验至此结束。交付任务通过终审后可单独发布。
+5. 下游提取已发布版本。需要切换输入版本时新建任务。
 
 | 项目内路径 | 作用 |
 |---|---|
@@ -189,17 +164,15 @@ Codex、Muse 等 Agent 可在全局设置中注册，能力可填工具 ID 列�
 
 ### [MetaHuman 数字人](../pipelines/metahuman.json)
 
-| 关卡 | 可编辑源类型 (`editable`) | 交付产物类型 (`exports`) | 形状与视图 |
+| 资产类型 | 交付 ID | 目标 | 终审 |
 |---|---|---|---|
-| ① 双版三视图 (`mh1`) | `image_source` | `turnaround_pair` | `pair` → `image_pair_compare` |
-| ② 无毛发 3D 头模 (`mh2`) | `blender_scene`, `texture_source` | `mesh_bundle` | `set` → `static_glb` |
-| ③ Blender 尺寸与对位 (`mh3`) | `blender_scene` | `mesh_bundle` | `set` → `static_glb` |
-| ④ UE 中立脸贴合 (`mh4`) | `ue_project` | `ue_asset_bundle` | `set` → `file_bundle_preview` |
-| ⑤ 面部绑定与表情校正 (`mh5`) | `ue_project` | `ue_asset_bundle` | `set` → `file_bundle_preview` |
-| ⑥ 皮肤、妆容与毛发 (`mh6`) | `ue_project`, `texture_source`, `groom_source` | `look_pair`, `groom_bundle` | `pair` → `image_pair_compare`, `set` → `file_bundle_preview` |
-| ⑦ UE Assembly (`mh7`) | `ue_project` | `ue_asset_bundle` | `set` → `file_bundle_preview` |
-| ⑧ 连续表演验收 (`mh8`) | `level_sequence_source` | `sequence_bundle` | `set` → `file_bundle_preview` |
-| ⑨ Packaging (`mh9`) | `ue_project` | `packaged_build` | `set` → `file_bundle_preview` |
+| turnaround | views | likeness、hairless | Agent |
+| aligned_model | model | alignment、texture_quality | Agent |
+| character | character_bundle | appearance | Agent |
+| character | performance_sequence | performance | 人工 |
+| character | build（可选） | standalone | 人工 |
+
+每项交付还会纳入所有前置目标。
 
 ### [Video 影视制作](../pipelines/video.json)
 
@@ -233,7 +206,7 @@ node --test tests/test_components.mjs
 {"version":1,"items":[{"id":"R-front","title":"人物正面","path":"References/photos/front.png","origin":"拍摄资料","category":"人物","description":"正面中性表情"}]}
 ```
 
-Task 创建时可显式提供 reference_ids。每份选中的原件在当时冻结到本项目 Objects 并复制到本任务 Inputs/References/<id>/。task.json.reference_inputs 记录来源、原路径、不可变对象键、任务内输入路径。原件后续修改不会污染旧任务。参考输入不能替代关卡要求的上游已发布 Artifact。大文件仍能选择和核验；内嵌预览仅限支持的类型与大小。
+Task 创建时可显式提供 reference_ids。每份选中的原件在当时冻结到本项目 Objects 并复制到本任务 Inputs/References/<id>/。task.json.reference_inputs 记录来源、原路径、不可变对象键、任务内输入路径。原件后续修改不会污染旧任务。参考输入不能替代目标要求的上游已发布 Artifact。大文件仍能选择和核验；内嵌预览仅限支持的类型与大小。
 
 对于不能搬散的 UE 包，可由迁移程序在具体 Task 显式登记 source_members，每项为 {path,workspace?}。path 是完整原生工程中、项目 Source/ 下的相对文件，workspace 是其可选 .uproject。仍只有该 Task 的 Editor 展示这些成员，同一原生工程可被多个任务使用；发布只包括 Output 的冻结文件，不发布可编辑源。孤立原生包不是独立可运行的 UE 工程。没有可靠依赖或验收记录的任务保留待补齐状态。
 
@@ -243,19 +216,17 @@ Task 创建时可显式提供 reference_ids。每份选中的原件在当时冻�
 
 List 是真正的表格，Gallery 仍是画廊卡片。名称、稳定 ID、时间及适用的状态可分别排序；没有日期的条目始终排在日期末尾。窄窗口只横向滚动表格本身。时间按设备时区显示；悬停可查原 UTC，排序使用同一个可校验的时间值。列表仍不发起 Card Preview 请求。
 
-- Task 列表按任务 ID、任务名称、任务记录更新、状态、操作排列。「制作阶段」只在列表上方筛选，不另占一列；实际关卡约束仍可在 Editor View 查阅。Task 的「任务记录更新」是任务记录文件 `task.json` 的最后写入时间；不代表制作发生的时间，也不会从历史补录倒推日期。
+- Task 列表按任务 ID、任务名称、任务记录更新、状态、操作排列。「任务目标」只在列表上方筛选，不另占一列；目标或交付约束仍可在 Editor View 查阅。Task 的「任务记录更新」是任务记录文件 `task.json` 的最后写入时间；不代表制作发生的时间，也不会从历史补录倒推日期。
 - Reference 的「文件更新」是该登记文件的真实修改时间；不能当作拍摄、上传或采纳时间。
 - Artifact 的「发布时间」只采信原生任务已发布状态和确切的发布审核记录。没有可信发布时间的产物（包括目前的已采用历史成果）显示「—」；不借用文件修改时间。
 
 
-### Checkpoint 审查边界
+### 核验与终审
 
-同类型项目共享 pipelines/video.json 或 pipelines/metahuman.json；暂不生成 Project Pipeline Instance。checks 定义可观察、可逐条判断的 Validation 标准，finalReviewer 定义最终验收职责：agent 或 human。只有 video.final（成片）及 metahuman.mh8（连续数字人表演）是 human。旧全局/项目 review_policy 不参与授权。
-
-1. **提交**作文件/依赖契约检查，冻结 Source、Output、Evidence，分配提交 ID、固定此版标准及角色。提交本身不作质量判断。
-2. **Validation**：通过 studio_task_validate，逐条给出通过/失败、理由、对应冻结证据路径；服务核验路径、快照完整性和提交 ID，不替代对内容的专业判断。失败退回制作；重提分配新的提交 ID，旧检查保留历史但不能沿用。通过仍然待最终验收。
-3. **Final Review**：按关卡由 Agent 走 MCP 或交互式本机操作员作正式决定，须给理由。人工角色不能从 MCP 验收；正在审查时角色收紧，本次提交取更严格的角色。两步分开记录，但 Agent 关卡不声称验证者与最终验收者具有独立认证的主体身份。
-4. **发布**是单独操作，要求同一提交通过上述两项，重验输入依赖与冻结快照。人工关卡完成本机最终批准后，可以由 Agent 独立操作发布。已发布历史只读；历史待验收记录首次显式 Validation 绑定现有快照和届时标准，历史已通过但未发布须退回重提，不会捏造核验或验收。
+1. `studio_task_submit` 校验文件和锁定输入，冻结本次文件、标准及角色。缺少提交记录时明确报错。
+2. `studio_task_validate` 逐项记录结论、理由和冻结证据。服务核对提交 ID、文件完整性和证据引用。内容质量由核验者判断。独立核验记录结果后完成。交付核验失败退回制作，重提分配新提交 ID。
+3. 交付的 `finalReviewer` 规定终审权限。Video 成片、MetaHuman 表演序列及独立程序需要本机人工批准。角色调整后按更严格的要求执行。
+4. 发布前核验同一次提交的通过记录、终审、输入链和证据有效性。人工批准后也可由 Agent 发布。已发布文件保留历史快照。
 
 ## 单任务查询与 Video 输入契约
 

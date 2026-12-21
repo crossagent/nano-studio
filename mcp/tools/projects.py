@@ -4,13 +4,21 @@ import asyncio
 from typing import Literal
 
 from core import card_previews, projects, references
+from core.contracts import type_registry
 from core.project import root
+from core.workflow.definition import specification
 from ui.bindings import present
 
 from tools import RO, RW, VISIBILITY_APP, VISIBILITY_BOTH, VISIBILITY_OPEN
 
 
 def register(app):
+    @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
+    def studio_pipeline_get(pipeline: str) -> dict:
+        """读取资产和组件的输入、目标依赖、验收条件及独立交付要求。"""
+        spec = specification(pipeline)
+        return {**spec, "types": type_registry(spec["targets"])}
+
     @app.tool(meta=VISIBILITY_OPEN, annotations=RO, structured_output=False)
     def studio_workbench_open(project: str = "") -> dict:
         """打开 Nano Studio 工作台界面。传入项目标识可直达该项目，留空显示项目列表。"""
@@ -23,7 +31,7 @@ def register(app):
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
     def studio_project_get(project: str) -> dict:
-        """读取单个项目的流程关卡、上游发布输入、任务及其最新可编辑源、参考目录与正式交付记录。"""
+        """读取单个项目的资产目标与交付要求、上游发布输入、任务及其最新可编辑源、参考目录与正式交付记录。"""
         if not project.strip():
             raise ValueError("请提供项目标识 project")
         return present(projects.view(project))
@@ -35,10 +43,15 @@ def register(app):
 
     @app.tool(meta=VISIBILITY_APP, annotations=RO, structured_output=False)
     async def studio_card_preview(
-        project: str, category: Literal["reference", "task", "artifact"], id: str, artifact_kind: str = ""
+        project: str,
+        category: Literal["reference", "task", "artifact"],
+        id: str,
+        artifact_kind: str = "",
     ) -> dict:
         """仅按项目与实体 ID 获取小型真实卡片预览，不返回原图、模型或完整视频。"""
-        return await asyncio.to_thread(card_previews.preview, project, category, id, artifact_kind)
+        return await asyncio.to_thread(
+            card_previews.preview, project, category, id, artifact_kind
+        )
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RW, structured_output=False)
     def studio_project_init(

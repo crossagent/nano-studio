@@ -1,0 +1,16 @@
+{
+  "assetTypeId": "script",
+  "title": "剧本",
+  "nativeResources": [
+    {
+      "adapterId": "markdown_source"
+    }
+  ],
+  "components": [],
+  "exports": [
+    {
+      "exportId": "markdown_doc",
+      "artifactTypeId": "markdown_doc"
+    }
+  ]
+}

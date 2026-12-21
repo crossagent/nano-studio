@@ -1,0 +1,16 @@
+{
+  "assetTypeId": "shot",
+  "title": "镜头视频",
+  "nativeResources": [
+    {
+      "adapterId": "timeline_edit"
+    }
+  ],
+  "components": [],
+  "exports": [
+    {
+      "exportId": "video_clip",
+      "artifactTypeId": "video_clip"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "assetTypeId": "sfx",
+  "title": "音效",
+  "nativeResources": [
+    {
+      "adapterId": "audio_project"
+    }
+  ],
+  "components": [],
+  "exports": [
+    {
+      "exportId": "audio_track",
+      "artifactTypeId": "audio_track"
+    }
+  ]
+}

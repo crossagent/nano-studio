@@ -1,0 +1,16 @@
+{
+  "assetTypeId": "character_design",
+  "title": "角色设定",
+  "nativeResources": [
+    {
+      "adapterId": "image_source"
+    }
+  ],
+  "components": [],
+  "exports": [
+    {
+      "exportId": "image_single",
+      "artifactTypeId": "image_single"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "assetTypeId": "music",
+  "title": "配乐",
+  "nativeResources": [
+    {
+      "adapterId": "audio_project"
+    }
+  ],
+  "components": [],
+  "exports": [
+    {
+      "exportId": "audio_track",
+      "artifactTypeId": "audio_track"
+    }
+  ]
+}

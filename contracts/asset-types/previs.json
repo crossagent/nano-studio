@@ -1,0 +1,16 @@
+{
+  "assetTypeId": "previs",
+  "title": "白模预演",
+  "nativeResources": [
+    {
+      "adapterId": "blender_scene"
+    }
+  ],
+  "components": [],
+  "exports": [
+    {
+      "exportId": "video_clip",
+      "artifactTypeId": "video_clip"
+    }
+  ]
+}

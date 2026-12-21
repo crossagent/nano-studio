@@ -11,5 +11,10 @@
       "id": "retarget",
       "title": "表演解算与调序"
     }
-  ]
+  ],
+  "previewSlot": {
+    "id": "preview_level_sequence_source",
+    "title": "Level Sequence 表演工程预览",
+    "previewTypeId": "media_preview"
+  }
 }

@@ -14,7 +14,9 @@ SHELL = (
     "assets",
     "collections",
     "references",
+    "pipeline",
     "tasks",
+    "components/preview",
     "components/editable",
     "components/artifacts",
     "main",
@@ -43,16 +45,19 @@ def workbench_html():
     styles = [_read(ROOT / "base.css")]
     editors = _registry("editors", styles)
     views = _registry("views", styles)
+    previews = _registry("previews", styles)
     actions = _read(ROOT / "components/actions.js")
     shell = "\n".join(_read(ROOT / (name + ".js")) for name in SHELL)
     script = (
         '"use strict";\n'
-        "(function(EDITOR_VIEWS, ARTIFACT_VIEWS, renderActions){\n"
+        "(function(EDITOR_VIEWS, ARTIFACT_VIEWS, PREVIEW_VIEWS, renderActions){\n"
         + shell
         + "\n})(\n"
         + editors
         + ",\n"
         + views
+        + ",\n"
+        + previews
         + ",\n"
         + actions
         + "\n);"

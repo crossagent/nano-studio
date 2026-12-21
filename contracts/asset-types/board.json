@@ -1,0 +1,16 @@
+{
+  "assetTypeId": "board",
+  "title": "分镜图",
+  "nativeResources": [
+    {
+      "adapterId": "image_source"
+    }
+  ],
+  "components": [],
+  "exports": [
+    {
+      "exportId": "image_single",
+      "artifactTypeId": "image_single"
+    }
+  ]
+}

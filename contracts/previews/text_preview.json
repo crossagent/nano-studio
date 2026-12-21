@@ -1,0 +1,9 @@
+{
+  "label": "文稿预览",
+  "payloadKind": "text",
+  "paramsSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  }
+}

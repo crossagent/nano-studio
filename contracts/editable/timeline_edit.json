@@ -16,5 +16,10 @@
       "id": "edit_timeline",
       "title": "时间线剪辑"
     }
-  ]
+  ],
+  "previewSlot": {
+    "id": "preview_timeline_edit",
+    "title": "视频剪辑工程预览",
+    "previewTypeId": "media_preview"
+  }
 }

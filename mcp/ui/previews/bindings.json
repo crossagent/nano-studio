@@ -1,0 +1,20 @@
+{
+  "image_preview": {
+    "previewView": "image_preview",
+    "viewProps": {}
+  },
+  "viewport_3d_preview": {
+    "previewView": "image_preview",
+    "viewProps": {
+      "presetAngles": [0, 45, 90, 135, 180, -45, -90]
+    }
+  },
+  "text_preview": {
+    "previewView": "generic_preview",
+    "viewProps": {}
+  },
+  "media_preview": {
+    "previewView": "image_preview",
+    "viewProps": {}
+  }
+}

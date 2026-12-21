@@ -7,9 +7,7 @@ function refs(p, map) {
     add(
       d,
       'summary',
-      '第 ' +
-        node +
-        ' 关 ' +
+      db.targets.find(c => c.id === node).title +
         (order ? ' · 剪辑顺位 ' + order : '') +
         ' · ' +
         (t ? 'v' + t.version + ' · ' + id : legacy ? legacy.title : '未发布'),
@@ -105,7 +103,7 @@ function renderArtifactCollection() {
     const b = click(grid, '', () => open(e), false, 'gallery-card');
     if (mode === 'gallery' && e.files.some(f=>previewablePath(f.path)))
       queueCardPreview(b,{category:'artifact',id:e.taskId,artifact_kind:e.kind});
-    add(b, 'small', e.t ? '关卡 ' + e.t.step + ' · v' + e.t.version : '已采用正式成果');
+    add(b, 'small', e.t ? '交付 ' + e.t.deliverableId + ' · v' + e.t.version : '已采用正式成果');
     add(b, 'strong', e.title);
     if (e.t?.issue) add(b,'small',e.t.issue);
     add(b, 'span', e.files.length + ' 文件', 'badge');
@@ -173,8 +171,8 @@ function renderArtifactView({taskId,kind}) {
     const info = add(stage,'details',undefined,'artifact-meta');
     add(info,'summary','交付信息');
     if (t) {
-      add(info,'p','来源任务：'+t.id+' · 关卡 '+t.step);
-      const reviewed = [...(t.reviews || [])].reverse().find(r=>r.decision==='approve');
+      add(info,'p','来源任务：'+t.id+' · 交付 '+t.deliverableId);
+      const reviewed = [...(t.reviews || [])].reverse().find(r=>r.action==='approve');
       if (reviewed?.note) add(info,'p','验收说明：'+reviewed.note);
     }
     add(info,'code',path);

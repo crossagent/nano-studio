@@ -25,6 +25,7 @@ EXPECTED_TOOLS = {
     'studio_card_preview',
     'studio_task_link_native_source',
     'studio_project_get',
+    'studio_pipeline_get','studio_asset_invalidate',
     'studio_project_init',
     'studio_task_create',
     'studio_task_get',
@@ -38,6 +39,7 @@ EXPECTED_TOOLS = {
     'studio_task_attach_evidence',
     'studio_artifact_export',
     'studio_artifact_preview',
+    'studio_editable_preview',
     'studio_service_list',
     'studio_credential_begin',
     'studio_credential_save',
@@ -92,13 +94,13 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('sources',view)
         self.assertEqual([r['id'] for r in view['references']],['R-brief'])
         self.assertEqual((await self.call('studio_reference_preview',project=key,reference_id='R-brief'))['text'],'original')
-        invalid=await self.session.call_tool('studio_task_create',{'project':key,'step':1,'issue':'invalid','reference_ids':['R-missing']})
+        invalid=await self.session.call_tool('studio_task_create',{'project':key,'target_id':view['targets'][0]['id'],'issue':'invalid','reference_ids':['R-missing']})
         self.assertTrue(invalid.isError)
         self.assertEqual(view['description'], key)
         self.assertEqual(Path(view['directory']), folder)
         self.assertNotIn('steps', view)
         self.assertIn('types', view)
-        self.assertEqual(len(view['checkpoints']), size)
+        self.assertEqual(len(view['deliverables']), size)
         self.assertEqual(view['tasks'], [])
         editable_types = view['types']['editableTypes']
         artifact_types = view['types']['artifactTypes']
@@ -107,7 +109,7 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
         for item in artifact_types.values():
             self.assertIn('artifactView', item)
         published = {}
-        for step, node in enumerate(view['checkpoints'], 1):
+        for step, node in enumerate((t for t in view['targets'] if t['deliverableId']), 1):
             scope = dict(act='act01', scene='scene01', shot_table='script', shot_table_version='v001')
             mode = node.get('scope')
             extra = {'scope': scope} if mode == 'table' else (
@@ -116,10 +118,10 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
             task = await self.call(
                 'studio_task_create',
                 project=key,
-                step=step,
+                target_id=node['id'],
                 issue=node['title'], reference_ids=['R-brief'] if step==1 else [], **extra,
             )
-            self.assertEqual(task['checkpoint'], node['id'])
+            self.assertEqual(task['deliverableId'], node['id'])
             summary = await self.call('studio_task_get', project=key, task_id=task['id'])
             self.assertEqual(summary['inputs'], task['inputs'])
             self.assertIsNone(summary['submission'])
@@ -133,13 +135,13 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 (refdir/'brief.txt').write_bytes(b'new reference')
                 self.assertEqual((folder/'Objects'/pin['key']).read_bytes(),b'original')
                 (work/pin['input_path']).unlink()
-                await self.call('studio_task_pull_inputs',project=key,step=step,task_id=task['id'])
+                await self.call('studio_task_pull_inputs',project=key,task_id=task['id'])
                 self.assertEqual((work/pin['input_path']).read_bytes(),b'original')
-                await self.call('studio_task_pull_inputs',project=key,step=step,task_id=task['id'])
+                await self.call('studio_task_pull_inputs',project=key,task_id=task['id'])
                 (work/pin['input_path']).write_bytes(b'damaged')
-                denied = await self.session.call_tool('studio_task_pull_inputs',{'project':key,'step':step,'task_id':task['id']})
+                denied = await self.session.call_tool('studio_task_pull_inputs',{'project':key,'task_id':task['id']})
                 self.assertTrue(denied.isError)
-                bad=await self.session.call_tool('studio_task_submit',{'project':key,'step':step,'task_id':task['id']})
+                bad=await self.session.call_tool('studio_task_submit',{'project':key,'task_id':task['id']})
                 self.assertTrue(bad.isError)
                 self.assertIn('输入副本',bad.content[0].text)
                 (work/pin['input_path']).write_bytes(b'original')
@@ -147,7 +149,6 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 await self.call(
                     'studio_task_pull_inputs',
                     project=key,
-                    step=step,
                     task_id=task['id'],
                 )
                 copied_dirs = {p.name for p in (work / 'Inputs').iterdir() if p.is_dir()}
@@ -190,9 +191,9 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 target_name='review.txt',
             )
 
-            submitted = await self.call('studio_task_submit', project=key, step=step, task_id=task['id'])
+            submitted = await self.call('studio_task_submit', project=key, task_id=task['id'])
             self.assertEqual(submitted['state'], '待验收')
-            ident = dict(project=key, step=step, task_id=task['id'])
+            ident = dict(project=key, task_id=task['id'])
             approve = dict(decision='approve', note='ok', **ident)
             await self.refused('studio_task_review', **approve)
             await self.refused('studio_task_publish', **ident)
@@ -241,7 +242,7 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({t['id'] for t in final['tasks']}, set(published.values()))
         return final['tasks']
 
-    async def test_all_32_checkpoints(self):
+    async def test_all_deliverables(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp).resolve()
             first, second, scratch, exported = base / 'a', base / 'b', base / 'scratch', base / 'export'
@@ -283,6 +284,9 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
             async with streamable_http_client(url) as (rd, wr, _), ClientSession(rd, wr) as session:
                 self.session = session
                 await session.initialize()
+                spec = await self.call("studio_pipeline_get", pipeline="metahuman")
+                self.assertEqual([a["assetTypeId"] for a in spec["assets"]],["turnaround","aligned_model","character"])
+                self.assertEqual(spec["targets"][2]["requires"], ["model","views"])
                 tools = await session.list_tools()
                 self.assertEqual({t.name for t in tools.tools}, EXPECTED_TOOLS)
                 for tool in tools.tools:
@@ -316,10 +320,29 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn('/* STUDIO_APP */', resource.contents[0].text)
 
                 film = await self.exercise(first, scratch, 'demo', 'video', [], 15)
-                await self.exercise(second, scratch, 'optional', 'metahuman', ['packaging'], 9)
-                await self.exercise(first, scratch, 'normal', 'metahuman', [], 8)
+                await self.exercise(second, scratch, 'optional', 'metahuman', ['packaging'], 5)
+                await self.exercise(first, scratch, 'normal', 'metahuman', [], 4)
 
-                export_res = await self.call('studio_artifact_export', project='demo', target_dir=str(exported), step=1)
+                assessment = await self.call("studio_task_create", project="normal", target_id="asset:turnaround",
+                                             target_goal_ids=["hairless"], issue="Review hairline")
+                ident = {"project":"normal", "task_id":assessment["id"]}
+                await self.call("studio_task_attach_evidence", **ident, target_name="proof.md", content="hair visible")
+                submitted = await self.call("studio_task_submit", **ident)
+                result = await self.call("studio_task_validate", **ident, submission_id=submitted["submission"]["id"],
+                                         decision="fail", note="review", results={"hairless_1":dict(
+                                             outcome="fail", reason="hair visible", evidence=["Evidence/proof.md"])})
+                self.assertEqual(result["state"], "已完成")
+                await self.refused("studio_task_publish", **ident)
+                for status in ("failed","stale"):
+                    if status=="stale":
+                        await self.call("studio_asset_invalidate", project="normal", asset_id="turnaround",
+                                        check_ids=["hairless_1"], reason="source updated")
+                    view = await self.call("studio_project_get", project="normal")
+                    states = view["assets"][0]["instances"]["turnaround"]["goalStatuses"]
+                    self.assertEqual(states["hairless"]["status"], status)
+                    self.assertEqual(states["likeness"]["status"], "passed")
+
+                export_res = await self.call('studio_artifact_export', project='demo', target_dir=str(exported), deliverable_id='outline')
                 self.assertEqual(export_res['count'], 1)
                 self.assertTrue((exported / 'export-manifest.json').is_file())
 

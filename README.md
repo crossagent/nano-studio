@@ -6,11 +6,13 @@ Nano Studio 是一个通用工作流适配器，将项目的流程定义、交�
 
 `pipelines/` 定义 `video`（影视）和 `metahuman`（角色制作），`contracts/` 定义可编辑源与交付类型，`platform/` 提供共享工具。项目根目录由本机配置；项目 ID 就是该目录下的项目文件夹名，例如 `starcraft`。Nano Studio 管理项目中的 `References/`、`Pipeline/` 和 `Objects/`。旧项目的已采用文件按原清单只读查阅，不把旧目录或名称当成新建任务的规范。详见[目录与归档规则](DIRECTORY.md)。
 
-## 制作服务与导出
+## 制作流程和服务
 
-**Service 只服务于 Editable Source（可编辑源）。** 只有 `contracts/editable/` 可以声明 `serviceSlots`，项目在 `project.json` 的 `services` 中按工具能力选择服务提供者。需要特殊制作能力时，优先细分可编辑源类型。
+[Pipeline 结构审核](docs/pipeline.md) · [MetaHuman 流程](pipelines/metahuman.json) · [Video 流程](pipelines/video.json)
 
-Pipeline 通过 `editable` 和 `exports` 指定源类型与交付类型，不直接指定服务。Artifact 文件是从可编辑源 Export 导出的结果，交付契约只约束文件格式、数量和组合，不参与服务绑定。详见[服务绑定规则](docs/studio-design.md#service-只服务于-editable-source)。
+项目选择一套 Pipeline。[可编辑资产类型](contracts/asset-types/) 定义原生资源适配器、物理组件与导出能力。模板在资产及组件上声明输入、目标和检查项，单独列出交付要求。调用 `studio_pipeline_get` 可读取完整模板。在工作台「流程」页可检查各目标的依赖、证据要求和实例状态，选择独立核验或创建交付任务。v3 不自动迁移旧任务。
+
+只有 `contracts/editable/` 可以声明制作槽 `serviceSlots` 和必填的独立预览槽 `previewSlot`。具体提供者由项目 `services` 绑定。预览读取明确指定的工作源，导出、验收和发布各自独立。
 
 ## Nano Studio MCP App
 

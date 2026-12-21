@@ -9,7 +9,7 @@ from core.tasks.store import LOCK, mutation_lock, tasks, utc_now
 from core.workflow.definition import definition
 
 
-def export_artifact(project, target_dir, step=0, task_id="", asset_kind=""):
+def export_artifact(project, target_dir, deliverable_id="", task_id="", asset_kind=""):
     p = root(project)
     target = Path(target_dir)
     if not target.is_absolute():
@@ -28,22 +28,25 @@ def export_artifact(project, target_dir, step=0, task_id="", asset_kind=""):
     with LOCK, mutation_lock(p):
         spec, nodes, _ = definition(p)
         rows = [t for t in tasks(p, spec, nodes) if t["state"] == "已发布"]
+        if task_id and deliverable_id:
+            raise ValueError("task_id 与 deliverable_id 只能指定一项")
         if task_id:
             selected = [t for t in rows if t["id"] == task_id]
             if not selected:
                 raise ValueError("未找到该已发布任务")
-        elif step > 0:
-            if not 1 <= step <= len(nodes):
-                raise ValueError("节点不可用")
-            step_rows = [t for t in rows if t["step"] == step]
-            selected = [max(step_rows, key=lambda t: t["version"])] if step_rows else []
         else:
+            if deliverable_id and not any(
+                n["deliverableId"] == deliverable_id for n in nodes
+            ):
+                raise ValueError(f"未启用交付 {deliverable_id}")
             latest = {}
             for t in rows:
-                s = t["step"]
-                if s not in latest or t["version"] > latest[s]["version"]:
-                    latest[s] = t
-            selected = [latest[s] for s in sorted(latest)]
+                if deliverable_id and t["deliverableId"] != deliverable_id:
+                    continue
+                key = (t["assetId"], t["deliverableId"])
+                if key not in latest or t["version"] > latest[key]["version"]:
+                    latest[key] = t
+            selected = [latest[key] for key in sorted(latest)]
 
         if not selected:
             raise ValueError("当前没有可导出的已发布资产")
@@ -57,13 +60,17 @@ def export_artifact(project, target_dir, step=0, task_id="", asset_kind=""):
                 if asset_kind and item["kind"] != asset_kind:
                     continue
                 src = verify(p, item["key"])
-                dest = safe(target / f"{t['checkpoint']}-v{t['version']}" / rel.relative_to("Output"))
+                dest = safe(
+                    target
+                    / f"{t['deliverableId']}-v{t['version']}"
+                    / rel.relative_to("Output")
+                )
                 sha256, size = copy_atomic(src, dest)
                 exported.append(
                     dict(
                         task_id=t["id"],
-                        step=t["step"],
-                        checkpoint=t["checkpoint"],
+                        assetId=t["assetId"],
+                        deliverableId=t["deliverableId"],
                         version=t["version"],
                         kind=item["kind"],
                         source_path=item["path"],
@@ -78,7 +85,7 @@ def export_artifact(project, target_dir, step=0, task_id="", asset_kind=""):
 
         manifest_out = dict(
             project=project,
-            pipeline=spec["id"],
+            pipeline=spec["pipelineId"],
             exported_at=utc_now(),
             target_dir=target.as_posix(),
             count=len(exported),

@@ -1,0 +1,58 @@
+{
+  "assetTypeId": "character",
+  "title": "UE 数字人",
+  "nativeResources": [
+    {
+      "adapterId": "ue_project"
+    },
+    {
+      "adapterId": "texture_source"
+    },
+    {
+      "adapterId": "groom_source"
+    },
+    {
+      "adapterId": "level_sequence_source"
+    }
+  ],
+  "components": [
+    {
+      "componentId": "head_mesh",
+      "title": "头部网格"
+    },
+    {
+      "componentId": "body_mesh",
+      "title": "身体网格"
+    },
+    {
+      "componentId": "facial_rig",
+      "title": "面部绑定"
+    },
+    {
+      "componentId": "face_material",
+      "title": "面部材质"
+    },
+    {
+      "componentId": "groom",
+      "title": "毛发"
+    },
+    {
+      "componentId": "outfit",
+      "title": "服装"
+    }
+  ],
+  "exports": [
+    {
+      "exportId": "ue_asset_bundle",
+      "artifactTypeId": "ue_asset_bundle"
+    },
+    {
+      "exportId": "sequence_bundle",
+      "artifactTypeId": "sequence_bundle"
+    },
+    {
+      "exportId": "packaged_build",
+      "artifactTypeId": "packaged_build"
+    }
+  ]
+}

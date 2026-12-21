@@ -5,6 +5,7 @@ let project = '', step = 1, page = 'tasks', detail = null, draft = '';
 let registry, endpointFilter = '';
 const editableTypes = () => db?.types?.editableTypes || {};
 const artifactTypes = () => db?.types?.artifactTypes || {};
+const previewTypes = () => db?.types?.previewTypes || {};
 
 function selectProject(name) {
   project = name;
@@ -45,7 +46,7 @@ function draw() {
   add(left, 'strong', project);
   const nav = add(h, 'nav', undefined, 'studio-tabs');
   nav.setAttribute('aria-label', '项目导航');
-  for (const [id, label] of [['references','参考'], ['tasks','任务'], ['artifacts','产物']]) {
+  for (const [id, label] of [['references','参考'], ['pipeline','流程'], ['tasks','任务'], ['artifacts','产物']]) {
     const current = page === id;
     const b = click(nav, label, () => showPage(id), current);
     if (current) b.setAttribute('aria-current', 'page');
@@ -53,9 +54,11 @@ function draw() {
   const right = add(h, 'div', undefined, 'row studio-controls');
   click(right, '刷新', load);
   click(right, '设置', () => { endpointFilter = ''; return managePage('制作服务'); });
+  if (page === 'pipeline') return renderPipeline();
   if (page === 'references') return detail ? renderReferenceView(detail) : renderReferenceCollection();
   if (page === 'artifacts') return detail ? renderArtifactView(detail) : renderArtifactCollection();
   if (detail?.create) return renderTaskCreateForm();
+  if (detail?.preview) return renderPreviewView(detail);
   if (detail) return renderEditorView(detail);
   return renderTaskCollection();
 }

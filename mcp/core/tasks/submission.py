@@ -19,18 +19,29 @@ def submit(p, d, node, task=None):
             if folder == "Output" and len(rel.parts) < 3:
                 raise ValueError("请按 Output/资产类型/文件 放置交付物")
             candidates.append(
-                (dict(path=rel.as_posix(), kind=rel.parts[1] if folder == "Output" else folder), f)
+                (
+                    dict(
+                        path=rel.as_posix(),
+                        kind=rel.parts[1] if folder == "Output" else folder,
+                    ),
+                    f,
+                )
             )
 
     from core.editors.members import members
-    for r, source in members(p,task or {}):
-        candidates.append(({"path":r["path"],"kind":"Source", "project_member":True},source))
+
+    for r, source in members(p, task or {}):
+        candidates.append(
+            ({"path": r["path"], "kind": "Source", "project_member": True}, source)
+        )
 
     files = [meta for meta, _ in candidates]
     for item in files:
         if item["kind"] == "Source":
             validate_source(node, registry, item["path"])
-    if not any(item["path"].startswith("Output/") for item in files):
+    if node["exports"] and not any(
+        item["path"].startswith("Output/") for item in files
+    ):
         raise ValueError("请放入交付文件和验收证据")
     validate_outputs(node, files, registry)
     policy.validate_evidence(files)

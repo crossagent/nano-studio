@@ -5,6 +5,21 @@ function renderActions(card, task, project, { add, click, change }) {
   const local = actions.filter((a) => a.localOnly);
   const buttons = add(card, 'div', null, 'row');
   const validations = remote.filter((a) => a.id.startsWith('validate_'));
+  if (task.staleCheckIds?.length)
+    add(card,'p','本次提交的证据已失效 · '+task.staleCheckIds.join('、'),'muted');
+  const prereqSnapshot = task.submission?.prerequisiteGoals || task.candidateValidation?.prerequisiteGoals;
+  if (prereqSnapshot && Object.keys(prereqSnapshot).length) {
+    const labels = { unknown: '待核验', passed: '通过', failed: '未通过', stale: '需复核' };
+    const entries = Object.entries(prereqSnapshot);
+    const reused = entries.filter(([, v]) => v.status === 'passed').map(([k]) => k);
+    const risks = entries
+      .filter(([, v]) => v.status !== 'passed')
+      .map(([k, v]) => k + '(' + (labels[v.status] || v.status) + ')');
+    if (reused.length)
+      add(card, 'p', '复用已通过的前置目标 · ' + reused.join('、'), 'muted');
+    if (risks.length)
+      add(card, 'p', '前置目标风险（不阻断，由终审确认）· ' + risks.join('、'), 'accent');
+  }
   if (task.validation) {
     add(card,'p','本次 Validation：' + (task.validation.outcome === 'pass' ? '已通过' : '未通过'));
     add(card,'p',task.validation.note,'muted');
@@ -16,6 +31,7 @@ function renderActions(card, task, project, { add, click, change }) {
     const fields = candidate.criteria.map((criterion) => {
       const row = add(section,'div');
       add(row,'p',criterion.id + ' · ' + criterion.text);
+      add(row,'small','所需证据 · ' + criterion.evidence);
       const result = add(row,'select');
       result.setAttribute('aria-label',criterion.id + ' 结果');
       for (const [value,title] of [['','选择结论'],['pass','通过'],['fail','失败']])
@@ -62,9 +78,7 @@ function renderActions(card, task, project, { add, click, change }) {
         'code',
         ".venv/Scripts/python.exe -B mcp/review_local.py '" +
           safeProject +
-          "' " +
-          task.step +
-          " '" +
+          "' '" +
           task.id +
           "' " +
           action.id,

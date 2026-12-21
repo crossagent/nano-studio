@@ -16,5 +16,10 @@
       "id": "edit",
       "title": "图像编辑"
     }
-  ]
+  ],
+  "previewSlot": {
+    "id": "preview_image_source",
+    "title": "分层图像工程预览",
+    "previewTypeId": "image_preview"
+  }
 }

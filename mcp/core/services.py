@@ -3,6 +3,7 @@ import threading
 
 from core import service_client, service_http, service_h3
 from core.service_registry import snapshot as registry
+from core.editors import providers
 from core.contracts import type_registry
 from core.files import jwrite
 from core.project import root, projects
@@ -15,8 +16,13 @@ REGISTRY_LOCK = threading.RLock()
 
 def slots(nodes):
     types = type_registry(nodes)["editableTypes"]
-    return {slot["id"]: {"title": slot["title"]}
-            for cfg in types.values() for slot in cfg.get("serviceSlots", [])}
+    result = {}
+    for cfg in types.values():
+        for slot in cfg["serviceSlots"]:
+            result[slot["id"]] = dict(title=slot["title"],kind="operator")
+        slot = cfg["previewSlot"]
+        result[slot["id"]] = dict(title=slot["title"],kind="preview")
+    return result
 
 
 def selectable(unit):
@@ -24,6 +30,10 @@ def selectable(unit):
 
 
 def compatible(unit, slot, project):
+    if slot.startswith("preview_"):
+        return slot in unit.get("previewSlots", [])
+    if unit.get("provider") == "preview":
+        return False
     if unit.get("provider") == "agent":
         return unit["capability"] == "*" or slot in [v.strip() for v in unit["capability"].split(",")]
     field = unit.get("schema", {}).get("properties", {}).get("project", {})
@@ -39,18 +49,20 @@ def require_service(result, key, slot, project):
         raise ValueError(f"服务 {key} 不支持项目 {project} 的 {slot}")
     if not unit["enabled"]:
         raise ValueError(f"服务 {key} 已停用")
-    if not selectable(unit):
+    if not slot.startswith("preview_") and not selectable(unit):
         raise ValueError(f"服务 {key} 尚未接入执行器")
     return unit
 
 
 def describe(result, project, p):
+    providers.attach(result)
     _, nodes, _ = definition(p)
     bindings = manifest(p).get("services", {})
     tools = slots(nodes)
     for slot, info in tools.items():
         info["choices"] = [k for k, unit in result["services"].items()
-                           if compatible(unit, slot, project) and selectable(unit)]
+                           if compatible(unit, slot, project) and unit["enabled"]
+                           and (info["kind"]=="preview" or selectable(unit))]
     return dict(result, project=project, slots=tools, bindings=bindings)
 
 
@@ -72,6 +84,7 @@ def bind(project, slot, service_key):
     p = root(project)
     with REGISTRY_LOCK:
         result = registry()
+        providers.attach(result)
         with LOCK, mutation_lock(p):
             data = manifest(p)
             _, nodes, _ = definition(p)
@@ -110,6 +123,8 @@ def dispatch(project, key, inputs, probe=False):
 
     p = root(project)
     spec, nodes, _ = definition(p)
+    if key.startswith("preview_"):
+        raise ValueError("预览请使用 studio_editable_preview，禁止直接派发")
     if key not in slots(nodes):
         raise ValueError(f"项目未声明工具 {key}")
     service = manifest(p).get("services", {}).get(key)

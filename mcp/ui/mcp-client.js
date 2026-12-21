@@ -42,16 +42,16 @@ async function tool(name, args = {}, {timeoutMs} = {}) {
 }
 async function change(action, task_id = '', extra = {}) {
   if (action === 'create') {
-    const created = await tool('studio_task_create', { project, step, issue: draft, ...extra });
+    const created = await tool('studio_task_create', { project, target_id:db.targets[step-1].id, issue: draft, ...extra });
     if (created.id) detail = { id: created.id };
     draft = '';
-  } else if (action === 'prepare') await tool('studio_task_pull_inputs', { project, step, task_id });
-  else if (action === 'submit') await tool('studio_task_submit', { project, step, task_id });
+  } else if (action === 'prepare') await tool('studio_task_pull_inputs', { project, task_id });
+  else if (action === 'submit') await tool('studio_task_submit', { project, task_id });
   else if (action === 'validate_pass' || action === 'validate_fail')
-    await tool('studio_task_validate', { project, step, task_id, decision: action.slice(9), ...extra });
+    await tool('studio_task_validate', { project, task_id, decision: action.slice(9), ...extra });
   else if (action === 'approve' || action === 'reject')
-    await tool('studio_task_review', { project, step, task_id, decision: action, ...extra });
-  else if (action === 'publish') await tool('studio_task_publish', { project, step, task_id, ...extra });
+    await tool('studio_task_review', { project, task_id, decision: action, ...extra });
+  else if (action === 'publish') await tool('studio_task_publish', { project, task_id, ...extra });
   else throw Error('不支持的任务操作 ' + action);
   await load();
 }

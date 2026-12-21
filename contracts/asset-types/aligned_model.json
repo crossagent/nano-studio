@@ -1,0 +1,28 @@
+{
+  "assetTypeId": "aligned_model",
+  "title": "Blender 比例对齐模型",
+  "nativeResources": [
+    {
+      "adapterId": "blender_scene"
+    },
+    {
+      "adapterId": "texture_source"
+    }
+  ],
+  "components": [
+    {
+      "componentId": "head_mesh",
+      "title": "头部网格"
+    },
+    {
+      "componentId": "texture",
+      "title": "头部贴图"
+    }
+  ],
+  "exports": [
+    {
+      "exportId": "mesh_bundle",
+      "artifactTypeId": "mesh_bundle"
+    }
+  ]
+}

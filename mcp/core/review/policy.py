@@ -1,7 +1,5 @@
-"""Checkpoint quality gate and audit; the task lifecycle owns all transitions."""
+"""Evidence validation and audit; the task lifecycle owns all transitions."""
 
-import hashlib
-import json
 import uuid
 from datetime import datetime, timezone
 
@@ -17,45 +15,52 @@ def validate_evidence(files):
         raise ValueError("请放入验收证据")
 
 
-def new_submission(task, node, *, legacy=False):
+def new_submission(task, node, prerequisite_goals=None):
     snapshot = dict(
-        criteria=[dict(id=f"C{i}", text=text) for i, text in enumerate(node["checks"], 1)],
+        capturedAt=datetime.now(timezone.utc).isoformat(),
+        criteria=[dict(check) for check in node["checks"]],
         finalReviewer=node["finalReviewer"],
         files=[dict(item) for item in task["files"]],
     )
-    if legacy:
-        payload = json.dumps([task["id"], snapshot], sort_keys=True, ensure_ascii=False).encode("utf8")
-        snapshot["id"] = "legacy-" + hashlib.sha256(payload).hexdigest()
-        snapshot["provenance"] = "legacy_submission"
-    else:
-        snapshot["id"] = uuid.uuid4().hex
+    if prerequisite_goals:
+        snapshot["prerequisiteGoals"] = prerequisite_goals
+    snapshot["id"] = uuid.uuid4().hex
     return snapshot
 
 
 def candidate(task, node):
-    # No fabricated validation for older submissions. The first explicit result pins
-    # today's criteria to the already-frozen candidate and records legacy provenance.
-    return task.get("submission") or new_submission(task, node, legacy=True)
+    if not task.get("submission"):
+        raise ValueError(f"{task['id']}: 缺少冻结提交，不能推断验收标准")
+    return task["submission"]
 
 
 def describe(action, reviewer):
     if action in VALIDATE:
         return {"localOnly": False, "requiresNote": True}
     if action in ACTIONS:
-        return {"localOnly": reviewer == "human" and action != "publish", "requiresNote": action != "publish"}
+        return {
+            "localOnly": reviewer == "human" and action != "publish",
+            "requiresNote": action != "publish",
+        }
     return {}
 
 
 def effective_reviewer(submission, node):
+    if node["finalReviewer"] is None:
+        return None
     # A rules edit must not open an in-flight candidate to a broader authority.
-    return "human" if "human" in (submission["finalReviewer"], node["finalReviewer"]) else "agent"
+    return (
+        "human"
+        if "human" in (submission["finalReviewer"], node["finalReviewer"])
+        else "agent"
+    )
 
 
 def authorize(action, reviewer, note, local_note):
     if local_note is not None and action not in ACTIONS:
         raise ValueError("本机最终验收不代替 Validation")
     if action in {"approve", "reject"} and reviewer == "human" and local_note is None:
-        raise ValueError("本关卡只允许本机人工最终验收与发布")
+        raise ValueError("本交付只允许本机操作员终审")
     if action in VALIDATE or action in {"approve", "reject"} or local_note is not None:
         reason = local_note if local_note is not None else note
         if not isinstance(reason, str) or not 1 <= len(reason.strip()) <= 1000:
@@ -73,7 +78,8 @@ def matching_pass(task, submission):
 
 def final_approval(task, submission, reviewer):
     return any(
-        event.get("action") == "approve" and event.get("submissionId") == submission["id"]
+        event.get("action") == "approve"
+        and event.get("submissionId") == submission["id"]
         and (reviewer == "agent" or event.get("mode") == "local_operator")
         for event in task.get("reviews", [])
     )
@@ -96,7 +102,11 @@ def validate(p, task, submission, expected, action, note, results):
     if matching_pass(task, submission) and action == "validate_pass":
         raise ValueError("本次提交已通过 Validation")
     verified = check_candidate(p, task, submission)
-    evidence = {item["path"]: item["key"] for item in submission["files"] if item["path"].startswith("Evidence/")}
+    evidence = {
+        item["path"]: item["key"]
+        for item in submission["files"]
+        if item["path"].startswith("Evidence/")
+    }
     ids = [entry["id"] for entry in submission["criteria"]]
     if not isinstance(results, dict) or set(results) != set(ids):
         raise ValueError("须逐条提交冻结标准的核验结果")
@@ -106,25 +116,45 @@ def validate(p, task, submission, expected, action, note, results):
         if not isinstance(item, dict) or set(item) != {"outcome", "reason", "evidence"}:
             raise ValueError("每条标准须填写结果、理由、证据")
         outcome, reason, paths = item["outcome"], item["reason"], item["evidence"]
-        if outcome not in ("pass", "fail") or not isinstance(reason, str) or not 1 <= len(reason.strip()) <= 1000:
+        if (
+            outcome not in ("pass", "fail")
+            or not isinstance(reason, str)
+            or not 1 <= len(reason.strip()) <= 1000
+        ):
             raise ValueError("核验结果无效或缺少理由")
-        if not isinstance(paths, list) or not paths or not all(isinstance(path, str) and path in evidence for path in paths):
+        if (
+            not isinstance(paths, list)
+            or not paths
+            or not all(isinstance(path, str) and path in evidence for path in paths)
+        ):
             raise ValueError("核验只能引用本次冻结提交的 Evidence 文件")
         for path in paths:
             if not verified[evidence[path]].stat().st_size:
                 raise ValueError("核验证据不能为空")
-        checked[criterion] = dict(outcome=outcome, reason=reason.strip(), evidence=[dict(path=path, key=evidence[path]) for path in dict.fromkeys(paths)])
+        checked[criterion] = dict(
+            outcome=outcome,
+            reason=reason.strip(),
+            evidence=[
+                dict(path=path, key=evidence[path]) for path in dict.fromkeys(paths)
+            ],
+        )
     passed = all(result["outcome"] == "pass" for result in checked.values())
     if passed != (action == "validate_pass"):
         raise ValueError("核验总结论与逐条结果不一致")
     task["submission"] = submission
-    result = dict(submissionId=submission["id"], outcome="pass" if passed else "fail", note=note.strip(), results=checked, utc=utc())
+    result = dict(
+        submissionId=submission["id"],
+        outcome="pass" if passed else "fail",
+        note=note.strip(),
+        results=checked,
+        utc=utc(),
+    )
     task["validation"] = result
     task.setdefault("validation_history", []).append(result)
 
 
 def utc():
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(timezone.utc).isoformat()
 
 
 def record(task, action, note, local_note):
@@ -135,6 +165,11 @@ def record(task, action, note, local_note):
     if action != "publish":
         task["review_note"] = reason
     task.setdefault("reviews", []).append(
-        dict(action=action, mode="local_operator" if local else "automation",
-             note=reason, submissionId=(task.get("submission") or {}).get("id"), utc=utc())
+        dict(
+            action=action,
+            mode="local_operator" if local else "automation",
+            note=reason,
+            submissionId=(task.get("submission") or {}).get("id"),
+            utc=utc(),
+        )
     )

@@ -13,5 +13,10 @@
       "id": "revise",
       "title": "文稿修订"
     }
-  ]
+  ],
+  "previewSlot": {
+    "id": "preview_markdown_source",
+    "title": "Markdown 文稿预览",
+    "previewTypeId": "text_preview"
+  }
 }

@@ -23,13 +23,14 @@ function renderServiceSlotRow(container, slotKey, slotTitle) {
 }
 function renderBoundServiceSlot(container, slotKey, slotTitle, settings = false) {
   const row = add(container, 'article');
+  const preview = registry?.slots?.[slotKey]?.kind === 'preview';
   const key = registry?.bindings?.[slotKey];
   const unit = key ? registry?.services?.[key] : null;
   const head = add(row, 'header');
   add(head, 'strong', slotTitle);
   const choices = registry.slots?.[slotKey]?.choices || [];
   const state = !unit
-    ? key ? '服务不存在' : '未绑定 · 人工制作'
+    ? key ? '服务不存在' : (preview ? '未绑定 · 预览不可用' : '未绑定 · 人工制作')
     : choices.includes(key) ? '已绑定'
     : !unit.enabled
       ? '已停用'
@@ -43,7 +44,7 @@ function renderBoundServiceSlot(container, slotKey, slotTitle, settings = false)
     const endpointName = registry?.endpoints?.[unit.endpoint]?.name || unit.endpoint;
     if (unit.provider === 'agent') add(row, 'div', '外部 Agent · 项目绑定', 'muted');
     else add(row, 'div', '接入点 · ' + endpointName + ' / ' + unit.operation, 'muted');
-    if (choices.includes(key) && unit.provider !== 'agent') {
+    if (!preview && choices.includes(key) && unit.provider !== 'agent') {
       const probeOut = add(row, 'p', undefined, 'accent');
       click(row, '检查服务连接', async () => {
         const r = await tool('studio_service_dispatch', { project, key: slotKey, inputs: {}, probe: true });
@@ -103,7 +104,7 @@ function showServices(page) {
   for (const name of ['接入点', '服务', '凭证', '账户']) click(nav, name, () => managePage(name), page === name);
   if (page === '制作服务') {
     add(B, 'h1', project + ' · 制作服务');
-    add(B, 'p', '绑定只对当前项目生效。所有关卡共用所选服务，离线时不会自动切换。', 'muted');
+    add(B, 'p', '绑定只对当前项目生效。所有资产共用所选服务，离线时不会自动切换。', 'muted');
     for (const [slot, info] of Object.entries(registry.slots))
       renderBoundServiceSlot(B, slot, info.title, true);
     for (const slot of Object.keys(registry.bindings))

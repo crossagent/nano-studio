@@ -56,7 +56,7 @@ class RemoteTextTest(unittest.IsolatedAsyncioTestCase):
                         spec = tools["studio_task_" + tool]
                         self.assertIn("content", spec["properties"])
                         self.assertNotIn("source_path", spec.get("required", []))
-                    task = await rpc("create", step=1, issue="remote outline test")
+                    task = await rpc("create", target_id="outline", issue="remote outline test")
                     ident = {"task_id":task["id"]}
                     name = "outline.md"
                     text = "# \u7b2c\u4e00\u5e55\r\n\u98ce\u66b4\u2192\u4fe1\u6807\n"
@@ -87,19 +87,19 @@ class RemoteTextTest(unittest.IsolatedAsyncioTestCase):
                     b = await rpc("stage_output", **out)
                     self.assertEqual(b["path"],"Output/markdown_doc/" + name)
                     self.assertEqual((work / b["path"]).read_bytes(), revised.encode())
-                    await rpc("submit", fail=True, step=1, **ident)  # Separate evidence is still mandatory.
+                    await rpc("submit", fail=True,  **ident)  # Separate evidence is still mandatory.
                     ev = {**ident, "target_name":"review.md", "content":"Compared candidate and source bytes."}
                     await rpc("attach_evidence", **ev)
-                    submission = (await rpc("submit", step=1, **ident))["submission"]
-                    await rpc("validate", step=1, submission_id=submission["id"],
+                    submission = (await rpc("submit",  **ident))["submission"]
+                    await rpc("validate",  submission_id=submission["id"],
                               decision="pass", note="checked", results={
                                   c["id"]: dict(outcome="pass", reason="fixture", evidence=["Evidence/review.md"])
                                   for c in submission["criteria"]
                               }, **ident)
                     for fn, fields in [("register_source",src), ("stage_output",out), ("attach_evidence",ev)]:
                         await rpc(fn, fail=True, **fields)
-                    await rpc("review", step=1, decision="approve", note="isolated fixture", **ident)
-                    await rpc("publish", step=1, **ident)
+                    await rpc("review",  decision="approve", note="isolated fixture", **ident)
+                    await rpc("publish",  **ident)
                     self.assertEqual((project / "Objects" / a2["sha256"]).read_bytes(),revised.encode())
             finally:
                 proc.terminate()

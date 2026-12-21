@@ -8,10 +8,18 @@ SUBMITTED = "待验收"
 APPROVED = "已通过"
 PUBLISHED = "已发布"
 
+COMPLETED = "已完成"
+
 TRANSITIONS = {
+    COMPLETED: {},
     DRAFT: {"prepare": DRAFT, "submit": SUBMITTED},
     RETURNED: {"prepare": DRAFT, "submit": SUBMITTED},
-    SUBMITTED: {"validate_pass": SUBMITTED, "validate_fail": RETURNED, "approve": APPROVED, "reject": RETURNED},
+    SUBMITTED: {
+        "validate_pass": SUBMITTED,
+        "validate_fail": RETURNED,
+        "approve": APPROVED,
+        "reject": RETURNED,
+    },
     APPROVED: {"publish": PUBLISHED, "reject": RETURNED},
     PUBLISHED: {},
 }
@@ -41,6 +49,8 @@ def available_actions(task, node, *, state_only=False):
     actions = []
     for action in TRANSITIONS.get(task["state"], {}):
         label = LABELS[action]
+        if task.get("deliverableId") is None and action == "validate_fail":
+            label = "记录未通过并完成核验"
         disabled = False
         if action in policy.ACTIONS | policy.VALIDATE:
             submission = policy.candidate(task, node)
@@ -48,9 +58,14 @@ def available_actions(task, node, *, state_only=False):
             passed = policy.matching_pass(task, submission)
             if action == "validate_pass" and passed:
                 continue
-            if (action in {"approve", "publish"} or (action == "reject" and task["state"] == SUBMITTED)) and not passed:
+            if (
+                action in {"approve", "publish"}
+                or (action == "reject" and task["state"] == SUBMITTED)
+            ) and not passed:
                 continue
-            if action == "publish" and not policy.final_approval(task, submission, mode):
+            if action == "publish" and not policy.final_approval(
+                task, submission, mode
+            ):
                 continue
             if action == "reject" and task["state"] == APPROVED and not passed:
                 label = "退回历史验收并重新提交"
@@ -59,11 +74,15 @@ def available_actions(task, node, *, state_only=False):
         if action == "prepare":
             # The lightweight query describes transitions without resolving live upstream.
             locked = task.get("prepared_inputs")
-            upstream = locked or (node.get("requires") if state_only else task.get("current_inputs"))
+            upstream = locked or (
+                node.get("requires") if state_only else task.get("current_inputs")
+            )
             if not upstream and not task.get("reference_inputs"):
                 continue
             if not state_only:
-                disabled = not all((upstream or {}).values()) or bool(task.get("input_blocker"))
+                disabled = not all((upstream or {}).values()) or bool(
+                    task.get("input_blocker")
+                )
             if not upstream:
                 label = "核对并提取已选参考输入"
             if node.get("scope"):
@@ -72,5 +91,12 @@ def available_actions(task, node, *, state_only=False):
                 label = "核对或恢复已锁定的输入"
         if action == "submit" and task["state"] == RETURNED:
             label = "重新提交"
-        actions.append(dict(id=action, label=label, disabled=disabled, **policy.describe(action, mode)))
+        actions.append(
+            dict(
+                id=action,
+                label=label,
+                disabled=disabled,
+                **policy.describe(action, mode),
+            )
+        )
     return actions

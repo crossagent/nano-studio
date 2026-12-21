@@ -4,7 +4,7 @@ from core.project import root
 from core.review import policy
 from core.tasks import transitions
 from core.tasks.store import LOCK, find_task
-from core.workflow.definition import definition
+from core.workflow.definition import definition, task_target
 
 
 def get(project, task_id):
@@ -14,27 +14,73 @@ def get(project, task_id):
         task = find_task(p, spec, nodes, task_id)
         if not task:
             raise ValueError("未找到本项目任务")
-        node = nodes[task["step"] - 1]
+        node = task_target(spec, nodes, task)
         state = task["state"]
         submission = None
         if state in (transitions.SUBMITTED, transitions.APPROVED):
             submission = policy.candidate(task, node)
-        elif state == transitions.PUBLISHED:
+        elif state in (transitions.PUBLISHED, transitions.COMPLETED):
             submission = task.get("submission")  # Do not invent history.
-        reviewer = policy.effective_reviewer(submission, node) if submission else node["finalReviewer"]
+        reviewer = (
+            policy.effective_reviewer(submission, node)
+            if submission
+            else node["finalReviewer"]
+        )
         # These are state-level hints, not a claim that artifacts are current.
         # Do not scan all tasks or open media to predict readiness of an action.
         actions = transitions.available_actions(task, node, state_only=True)
         return dict(
-            project=project, pipeline=spec["id"], id=task["id"], step=task["step"],
-            checkpoint=node["id"], state=state, version=task.get("version"),
-            inputs=task["inputs"], prepared_inputs=task.get("prepared_inputs", {}),
-            reference_inputs=[{"id": r["id"], "key": r["key"]} for r in task.get("reference_inputs", [])],
-            requires=node["requires"], finalReviewer=reviewer,
-            submission=({"id": submission["id"], "criteria": submission["criteria"],
-                         "evidence": [f["path"] for f in submission["files"] if f["path"].startswith("Evidence/")]}
-                        if submission else None),
-            validation=(task["validation"]["outcome"] if submission and
-                        (task.get("validation") or {}).get("submissionId") == submission["id"] else None),
-            stateActions=[{"id": a["id"], "localOnly": bool(a.get("localOnly"))} for a in actions],
+            project=project,
+            pipeline=spec["pipelineId"],
+            id=task["id"],
+            step=task["step"],
+            assetId=task["assetId"],
+            assetTypeId=task["assetTypeId"],
+            deliverableId=task["deliverableId"],
+            targetGoalIds=task["targetGoalIds"],
+            state=state,
+            version=task.get("version"),
+            inputs=task["inputs"],
+            prepared_inputs=task.get("prepared_inputs", {}),
+            reference_inputs=[
+                {"id": r["id"], "key": r["key"]}
+                for r in task.get("reference_inputs", [])
+            ],
+            requires=node["requires"],
+            finalReviewer=reviewer,
+            submission=(
+                {
+                    "id": submission["id"],
+                    "criteria": submission["criteria"],
+                    "evidence": [
+                        f["path"]
+                        for f in submission["files"]
+                        if f["path"].startswith("Evidence/")
+                    ],
+                    **(
+                        {
+                            "prerequisiteGoals": submission["prerequisiteGoals"],
+                            "missingPrerequisiteGoalIds": [
+                                gid
+                                for gid, info in submission["prerequisiteGoals"].items()
+                                if info["status"] != "passed"
+                            ],
+                        }
+                        if submission.get("prerequisiteGoals")
+                        else {}
+                    ),
+                }
+                if submission
+                else None
+            ),
+            validation=(
+                task["validation"]["outcome"]
+                if submission
+                and (task.get("validation") or {}).get("submissionId")
+                == submission["id"]
+                else None
+            ),
+            stateActions=[
+                {"id": a["id"], "localOnly": bool(a.get("localOnly"))} for a in actions
+            ],
         )

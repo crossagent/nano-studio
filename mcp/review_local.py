@@ -10,9 +10,10 @@ from core.tasks import lifecycle
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Nano Studio 本机人工审核（不作为身份认证）")
+    parser = argparse.ArgumentParser(
+        description="Nano Studio 本机人工审核（不作为身份认证）"
+    )
     parser.add_argument("project")
-    parser.add_argument("step", type=int)
     parser.add_argument("task_id")
     parser.add_argument("action", choices=sorted(ACTIONS))
     args = parser.parse_args()
@@ -20,16 +21,14 @@ def main():
         parser.exit(2, "请由操作员在本机交互式终端执行，不能从管道批量提交。\n")
     try:
         result = projects.view(args.project)
-        task = next(
-            (t for t in result["tasks"] if t["id"] == args.task_id and t["step"] == args.step), None
-        )
+        task = next((t for t in result["tasks"] if t["id"] == args.task_id), None)
         if task is None:
-            parser.exit(2, "未找到该项目、节点及任务。\n")
+            parser.exit(2, "未找到该项目及任务。\n")
         print(
             json.dumps(
                 {
                     "project": args.project,
-                    "step": args.step,
+                    "deliverableId": task["deliverableId"],
                     "task_id": args.task_id,
                     "state": task["state"],
                     "scope": task.get("scope"),
@@ -49,7 +48,11 @@ def main():
             parser.exit(2, "未确认，没有改动。\n")
         submission = task.get("submission") or task.get("candidateValidation")
         changed = lifecycle.change(
-            args.project, args.step, args.action, task_id=args.task_id, local_review_note=note,
+            args.project,
+            None,
+            args.action,
+            task_id=args.task_id,
+            local_review_note=note,
             submission_id=submission["id"] if submission else None,
         )
         print(changed["state"])

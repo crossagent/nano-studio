@@ -146,7 +146,7 @@ function glbFixture(){
 }
 const initialMain = async()=>{
   const nav=app.getByRole("navigation",{name:"项目导航"});
-  assert.deepEqual(await nav.getByRole("button").allTextContents(),["参考","任务","产物"]);
+  assert.deepEqual(await nav.getByRole("button").allTextContents(),["参考","流程","任务","产物"]);
   assert.equal(await nav.locator("[aria-current='page']").textContent(),"任务");
   assert.equal(await app.locator("aside").count(),0);
 };
@@ -165,7 +165,7 @@ const buildOutput=async(folder,kind,files,img)=>{
 };
 const newTask=async(step,issue,scope={})=>{
   await click("＋ 新建任务");
-  if(step!==1)await app.getByLabel("新建任务关卡").selectOption(String(step));
+  if(step!==1)await app.getByLabel("新建任务交付或目标").selectOption(String(step));
   await task(issue,scope);
 };
 const card=(title)=>app.locator("button.gallery-card").filter({has:app.getByText(title,{exact:true})});
@@ -221,7 +221,30 @@ try {
     await create("Optional","metahuman","films",true);
     await open("Optional");
     await initialMain();
-    assert.equal(await app.getByLabel("制作阶段",{exact:true}).locator("option").count(),10);
+    await click("流程");
+    assert.equal(await app.locator("section[data-asset]").count(),3);
+    await app.locator('details[data-goal="outfit_fit"] summary').click();
+    await see("服装 · outfit");
+    await see("所需证据 · 肩带侧面特写和皮肤距离记录");
+    await app.locator('details[data-goal="outfit_fit"]').getByText("核验此目标").click();
+    await see("选择核验目标。只需提交证据，无需导出文件。");
+    assert.equal(await app.locator('input[value="outfit_fit"]').isChecked(),true);
+    assert.equal(await app.locator('input[value="rig"]').isChecked(),false);
+    const prerequisite=app.getByText(/上游尚未发布/);
+    assert.equal(await prerequisite.isVisible(),false);
+    await app.locator('input[value="skin"]').check();
+    assert.equal(await prerequisite.isVisible(),true);
+    await app.locator('input[value="skin"]').uncheck();
+    await task("Check garment fit");
+    await see("将核验材料放入 Evidence。目标核验不产生交付文件。");
+    const assessment=await folderFor(join(root,"films","Optional"),"Check garment fit");
+    const record=JSON.parse(await readFile(join(assessment,"task.json"),"utf8"));
+    assert.deepEqual(record.targetGoalIds,["outfit_fit"]);
+    assert.equal(record.deliverableId,null);
+    assert.deepEqual(record.inputs,{});
+    console.log("PASS component goal selection and independent task without unrelated inputs");
+    await click("任务");
+    assert.equal(await app.getByLabel("任务目标",{exact:true}).locator("option").count(),9);
     await click("切换项目");
     const nano=join(root,"films","Film");
     const refFolder=join(nano,"References");
@@ -246,7 +269,7 @@ try {
     await writeFile(join(refFolder,"index.json"),JSON.stringify({version:1,items}));
     await open("Film");
     await initialMain();
-    assert.equal(await app.getByLabel("制作阶段",{exact:true}).locator("option").count(),16);
+    assert.equal(await app.getByLabel("任务目标",{exact:true}).locator("option").count(),30);
     slowThumbnails = 5000;
     const galleryStart=performance.now();
     await click("参考");
@@ -329,10 +352,13 @@ try {
     const validateAndApprove = async (outcome="pass") => {
       assert.equal(await button("通过最终验收").count(),0);
       await app.getByLabel("Validation 总结").fill("Checked the frozen fixture");
-      for (let i=1;i<=await app.getByLabel(/^C\d+ 结果$/).count();i++) {
-        await app.getByLabel("C"+i+" 结果").selectOption(outcome);
-        await app.getByLabel("C"+i+" 理由").fill("Verified");
-        await app.getByLabel("C"+i+" 冻结证据").selectOption("Evidence/check.png");
+      const results=app.getByLabel(/ 结果$/);
+      assert(await results.count()>0);
+      for(let i=0;i<await results.count();i++) {
+        const id=(await results.nth(i).getAttribute("aria-label")).split(" ")[0];
+        await results.nth(i).selectOption(outcome);
+        await app.getByLabel(id+" 理由",{exact:true}).fill("Verified");
+        await app.getByLabel(id+" 冻结证据",{exact:true}).selectOption("Evidence/check.png");
       }
       if(outcome === "fail") return click("核验失败并退回");
       await click("核验通过");
@@ -440,7 +466,7 @@ try {
     await click("任务");
     assert.deepEqual(await headings("任务"),["任务 ID","任务名称","任务记录更新","状态","操作"]);
     assert.equal(await table("任务").locator("[data-column=checkpoint]").count(),0);
-    const stageFilter=app.getByLabel("制作阶段",{exact:true});
+    const stageFilter=app.getByLabel("任务目标",{exact:true});
     assert.equal(await stageFilter.inputValue(),"");
     const taskRequestCount=()=>thumbnailRequests.filter(item=>item.category==="task").length;
     const listPreviewBefore=taskRequestCount();

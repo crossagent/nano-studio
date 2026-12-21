@@ -1,5 +1,5 @@
 function renderEditorShell(container, ctx, metaTags) {
-  const { typeId, typeDef, checkpoint, sources } = ctx;
+  const { typeId, typeDef, target, sources } = ctx;
   const card = add(container, 'article');
   const head = add(card, 'header');
   add(head, 'strong', typeDef.label + ' (' + typeId + ')');
@@ -29,7 +29,7 @@ function renderEditorShell(container, ctx, metaTags) {
   }
 }
 
-function renderEditableSection(container, checkpoint, rows) {
+function renderEditableSection(container, target, rows) {
   const types = editableTypes();
   const selector = rows.length > 1 ? add(container, 'select') : null;
   const body = add(container, 'div');
@@ -42,7 +42,23 @@ function renderEditableSection(container, checkpoint, rows) {
     body.replaceChildren();
     const paths = task?.source || [];
     if (task) add(body, 'small', '任务 ' + task.id);
-    for (const typeId of checkpoint.editable) {
+    const matchingAdapters = (path) =>
+      target.editable.filter((tid) => {
+        const def = types[tid];
+        return def && def.extensions.some((ext) => path.toLowerCase().endsWith(ext));
+      });
+    if (task && paths.length) {
+      const seen = new Set();
+      for (const path of paths) {
+        if (seen.has(path)) continue;
+        seen.add(path);
+        const adapterIds = matchingAdapters(path);
+        if (!adapterIds.length) continue;
+        const native = Boolean(task.source_members?.some((item) => item.path === path));
+        renderInlinePreview(body, { task, source: path, native, adapterIds });
+      }
+    }
+    for (const typeId of target.editable) {
       const typeDef = types[typeId];
       if (!typeDef) {
         add(body, 'p', '未注册的可编辑类型：' + typeId, 'muted');
@@ -51,9 +67,12 @@ function renderEditableSection(container, checkpoint, rows) {
       const sources = paths.filter((path) =>
         typeDef.extensions.some((ext) => path.toLowerCase().endsWith(ext)),
       );
+      if (typeDef.previewSlot) {
+        renderServiceSlotRow(body, typeDef.previewSlot.id, typeDef.previewSlot.title);
+      }
       const renderer = EDITOR_VIEWS[typeDef.editorView];
       const mount = add(body, 'div');
-      const shell = (tags) => renderEditorShell(mount, { typeId, typeDef, checkpoint, sources }, tags);
+      const shell = (tags) => renderEditorShell(mount, { typeId, typeDef, target, sources }, tags);
       if (!renderer) {
         shell(['通用展示']);
         continue;

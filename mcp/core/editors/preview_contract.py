@@ -1,0 +1,50 @@
+"""Preview protocol contract. Pure validation, no filesystem or UI dependencies."""
+
+from jsonschema import Draft202012Validator
+from jsonschema.exceptions import SchemaError
+
+from core.schema import TYPE_ID_RE
+
+PAYLOAD_KINDS = frozenset({"image", "text", "video", "audio"})
+
+
+def validate(tid: str, cfg: dict) -> None:
+    if not TYPE_ID_RE.fullmatch(tid) or not isinstance(cfg, dict):
+        raise ValueError(f"无效预览协议 {tid}")
+    unknown = set(cfg) - {"label", "payloadKind", "paramsSchema"}
+    if unknown:
+        raise ValueError(f"{tid} 包含不允许的字段 {sorted(unknown)}")
+    if not isinstance(cfg.get("label"), str) or not cfg["label"].strip():
+        raise ValueError(f"{tid} 缺少 label")
+    if cfg.get("payloadKind") not in PAYLOAD_KINDS:
+        raise ValueError(f"{tid} 的 payloadKind 须为 {sorted(PAYLOAD_KINDS)}")
+    schema = cfg.get("paramsSchema")
+    if not isinstance(schema, dict) or schema.get("type") != "object":
+        raise ValueError(f"{tid} 的 paramsSchema 须为 object JSON Schema")
+    try:
+        Draft202012Validator.check_schema(schema)
+    except SchemaError as exc:
+        raise ValueError(f"{tid} 的 paramsSchema 无效: {exc.message}") from exc
+
+
+def validate_params(tid: str, cfg: dict, params: dict | None = None) -> dict:
+    raw = {} if params is None else params
+    if not isinstance(raw, dict):
+        raise ValueError(f"{tid}: 预览参数必须是对象")
+    normalized = dict(raw)
+    properties = cfg["paramsSchema"].get("properties", {})
+    if isinstance(properties, dict):
+        for key, prop in properties.items():
+            if key not in normalized and isinstance(prop, dict) and "default" in prop:
+                normalized[key] = prop["default"]
+    validator = Draft202012Validator(cfg["paramsSchema"])
+    error = next(validator.iter_errors(normalized), None)
+    if error is not None:
+        raise ValueError(f"{tid}: 预览参数无效: {error.message}")
+    return normalized
+
+
+def validate_payload(tid: str, cfg: dict, payload: dict) -> None:
+    kind = cfg["payloadKind"]
+    if not isinstance(payload, dict) or kind not in payload:
+        raise ValueError(f"{tid}: 预览器未返回契约要求的 {kind} 载荷")
