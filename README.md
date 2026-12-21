@@ -1,10 +1,10 @@
-# nano-video-studio
+# Nano Studio
 
-工程按资产与任务管理。`project/<项目名>/` 分别保存各创作项目的小说、资产和任务；当前项目为 `project/starcraft/`。`platform/` 和技能由各项目共享。各工种依据实际输入和交付物协作。
+Nano Studio 是一个通用工作流适配器，将项目的流程定义、交付要求与执行工具连接起来。各项目可按需选择流程，绑定本机工具、远程服务或外部 Agent。
 
 ## 目录结构
 
-`pipelines/` 定义 `video`（影视）和 `metahuman`（角色制作），`contracts/` 定义可编辑源与交付类型，`platform/` 提供共享工具。项目根目录由本机配置；项目 ID 就是该目录下的项目文件夹名，例如 `starcraft`。Studio 管理项目中的 `References/`、`Pipeline/` 和 `Objects/`。旧项目的已采用文件按原清单只读查阅，不把旧目录或名称当成新建任务的规范。详见[目录与归档规则](DIRECTORY.md)。
+`pipelines/` 定义 `video`（影视）和 `metahuman`（角色制作），`contracts/` 定义可编辑源与交付类型，`platform/` 提供共享工具。项目根目录由本机配置；项目 ID 就是该目录下的项目文件夹名，例如 `starcraft`。Nano Studio 管理项目中的 `References/`、`Pipeline/` 和 `Objects/`。旧项目的已采用文件按原清单只读查阅，不把旧目录或名称当成新建任务的规范。详见[目录与归档规则](DIRECTORY.md)。
 
 ## 制作服务与导出
 
@@ -12,7 +12,7 @@
 
 Pipeline 通过 `editable` 和 `exports` 指定源类型与交付类型，不直接指定服务。Artifact 文件是从可编辑源 Export 导出的结果，交付契约只约束文件格式、数量和组合，不参与服务绑定。详见[服务绑定规则](docs/studio-design.md#service-只服务于-editable-source)。
 
-## Studio MCP App
+## Nano Studio MCP App
 
 `mcp/server.py` 是仓库内唯一的 MCP 服务与工作台入口，流程定义位于 `pipelines/`，源文件和交付物契约位于 `contracts/`。修改前可按需求查阅 [模块索引](docs/studio-design.md) 和 [Editor 与 View 开发示例](mcp/ui/README.md)。复制 `studio.example.json` 为 `studio.local.json` 并配置本机项目根目录后，注册 MCP：
 
@@ -24,7 +24,7 @@ Copy-Item studio.example.json studio.local.json
 codex mcp add studio --url http://127.0.0.1:14659/mcp
 ```
 
-Studio 通过 Streamable HTTP 独立运行。Codex 只需注册一次 URL。更新代码后执行 `./Studio.ps1 restart`，用 `./Studio.ps1 status` 查看监听，`./Studio.ps1 stop` 停止。电脑重启后需要再次 start。已有安装通过 `serviceManagerPort` 连接旧管理器（通常为 14658），用于首次导入及原有执行适配器。新安装可省略。
+Nano Studio 通过 Streamable HTTP 独立运行。Codex 只需注册一次 URL。更新代码后执行 `./Studio.ps1 restart`，用 `./Studio.ps1 status` 查看监听，`./Studio.ps1 stop` 停止。电脑重启后需要再次 start。已有安装通过 `serviceManagerPort` 连接旧管理器（通常为 14658），用于首次导入及原有执行适配器。新安装可省略。
 
 ### 管理接入点和 API Key
 
@@ -37,7 +37,7 @@ Studio 通过 Streamable HTTP 独立运行。Codex 只需注册一次 URL。更�
 
 表单要求支持 Web Crypto 的安全上下文和可信 MCP App 宿主。远端请使用经过身份验证的加密通道（例如 SSH 隧道连回 127.0.0.1）。直接通过局域网明文 HTTP 加载工作台无法防止页面或公钥遭替换。不要把密钥发到聊天、普通 MCP 工具、URL、命令参数或项目文件。
 
-可选的本机录入命令为 `.venv/Scripts/python.exe mcp/credential.py <凭证ID> <HTTPS地址>`，通过不回显的提示输入。环境变量型凭证通过同一命令在本机确认授权，变量须对 Studio 进程可见。
+可选的本机录入命令为 `.venv/Scripts/python.exe mcp/credential.py <凭证ID> <HTTPS地址>`，通过不回显的提示输入。环境变量型凭证通过同一命令在本机确认授权，变量须对 Nano Studio 进程可见。
 
 ### 网络访问白名单
 

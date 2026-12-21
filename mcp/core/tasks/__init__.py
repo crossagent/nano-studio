@@ -1,1 +1,1 @@
-"""Studio tasks."""
+"""Nano Studio tasks."""

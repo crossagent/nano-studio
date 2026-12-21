@@ -1,1 +1,1 @@
-"""Studio review."""
+"""Nano Studio review."""

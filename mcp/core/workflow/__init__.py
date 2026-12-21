@@ -1,1 +1,1 @@
-"""Studio workflow."""
+"""Nano Studio workflow."""

@@ -136,7 +136,7 @@ def build_openrouter_payload(
 
 def download_with_optional_auth(url: str, target_path: Path, api_key: str | None = None, timeout: int = 180) -> Path:
     target_path.parent.mkdir(parents=True, exist_ok=True)
-    headers = {"User-Agent": "nano-video-studio/1.0"}
+    headers = {"User-Agent": "nano-studio/1.0"}
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
     req = urllib.request.Request(url, headers=headers, method="GET")

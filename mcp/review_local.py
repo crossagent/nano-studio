@@ -1,4 +1,4 @@
-"""Interactive local review workflow; never exposed as a Studio MCP tool."""
+"""Interactive local review workflow; never exposed as a Nano Studio MCP tool."""
 
 import argparse
 import json
@@ -10,7 +10,7 @@ from core.tasks import lifecycle
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Studio 本机人工审核（不作为身份认证）")
+    parser = argparse.ArgumentParser(description="Nano Studio 本机人工审核（不作为身份认证）")
     parser.add_argument("project")
     parser.add_argument("step", type=int)
     parser.add_argument("task_id")

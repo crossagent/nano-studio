@@ -2,7 +2,7 @@
 
 `platform/` 统一管理影视工程对接的底层生成与制作引擎，提供标准化的自动化执行接口与调用适配器。
 
-项目任务通过 [Studio MCP App](../docs/studio-design.md) 定位路径和调用工具。工具位置与服务地址由执行机的 YAML 配置管理。平台接口也供维护人员独立排查。
+项目任务通过 [Nano Studio MCP App](../docs/studio-design.md) 定位路径和调用工具。工具位置与服务地址由执行机的 YAML 配置管理。平台接口也供维护人员独立排查。
 
 ---
 

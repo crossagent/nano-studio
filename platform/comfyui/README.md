@@ -4,7 +4,7 @@
 
 ## 连接
 
-项目任务通过 [Studio MCP App](../../docs/studio-design.md) 提交和收集，`COMFYUI_URL` 在服务端 YAML 配置。任务 ID 对应显式指定的项目，服务复用已建档的任务并登记收集结果。以下平台命令可用于独立排查，直接执行时默认使用 `starcraft`。
+项目任务通过 [Nano Studio MCP App](../../docs/studio-design.md) 提交和收集，`COMFYUI_URL` 在服务端 YAML 配置。任务 ID 对应显式指定的项目，服务复用已建档的任务并登记收集结果。以下平台命令可用于独立排查，直接执行时默认使用 `starcraft`。
 
 先通过现有 ComfyUI Desktop 或启动器启动实例。默认地址为 http://127.0.0.1:8188；若桌面版使用其他端口，在当前终端设置：
 
@@ -119,9 +119,9 @@ node --test platform/comfyui/tests/*.test.mjs
 
 本地文件测试无需 ComfyUI 或 GPU。实际生成需要运行实例、已安装模型以及用户调试好的工作流。
 
-### Studio MCP 调用本机 H3
+### Nano Studio MCP 调用本机 H3
 
-旧管理器导入的 `minimax-h3`（空地址、无凭证、`POST /prompt`）由 Studio 服务级适配器 `comfy-h3` 直连 `127.0.0.1:8188`。在项目中将 `generate_video` 绑定到该服务。调用 `studio_service_dispatch`，传入以下参数，文件路径从当前可编辑任务目录起算，仅接受 Inputs 或 Work 文件。
+旧管理器导入的 `minimax-h3`（空地址、无凭证、`POST /prompt`）由 Nano Studio 服务级适配器 `comfy-h3` 直连 `127.0.0.1:8188`。在项目中将 `generate_video` 绑定到该服务。调用 `studio_service_dispatch`，传入以下参数，文件路径从当前可编辑任务目录起算，仅接受 Inputs 或 Work 文件。
 
 ```json
 {

@@ -13,7 +13,7 @@ from tools import RO, RW, VISIBILITY_APP, VISIBILITY_BOTH, VISIBILITY_OPEN
 def register(app):
     @app.tool(meta=VISIBILITY_OPEN, annotations=RO, structured_output=False)
     def studio_workbench_open(project: str = "") -> dict:
-        """打开 Studio 工作台界面。传入项目标识可直达该项目，留空显示项目列表。"""
+        """打开 Nano Studio 工作台界面。传入项目标识可直达该项目，留空显示项目列表。"""
         return present(projects.catalog(project))
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)

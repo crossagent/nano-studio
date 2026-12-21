@@ -63,9 +63,9 @@ async function downloadArtifact(name, content) {
     ? ['model/gltf-binary',content.model]
     : (/^data:([^;]+);base64,([A-Za-z0-9+/=]+)$/.exec(content.image || '') || []).slice(1);
   if (!mimeType || !bytes || !Object.hasOwn(hostCapabilities,'downloadFile'))
-    throw Error('当前宿主不支持下载，请使用 Studio 本机产物导出。');
+    throw Error('当前宿主不支持下载，请使用 Nano Studio 本机产物导出。');
   const reply = await rpc('ui/download-file',{contents:[{
     uri:'artifact://studio/'+encodeURIComponent(name), mimeType, blob:bytes,
   }]});
-  if (reply?.isError) throw Error('宿主没有完成下载，请重试或使用 Studio 本机产物导出。');
+  if (reply?.isError) throw Error('宿主没有完成下载，请重试或使用 Nano Studio 本机产物导出。');
 }

@@ -36,7 +36,7 @@ function draw() {
   B.replaceChildren();
   const h = add(B, 'header', undefined, 'studio-bar');
   if (!project) {
-    add(h, 'strong', 'Studio');
+    add(h, 'strong', 'Nano Studio');
     click(h, '设置', () => { endpointFilter = ''; return managePage('服务'); });
     return home();
   }
@@ -66,7 +66,7 @@ window.addEventListener('message', (e) => {
     selectProject(target).catch((e) => { S.textContent = e.message; });
 });
 rpc('ui/initialize', {
-  appInfo: { name: 'Studio', version: '0.1.0' },
+  appInfo: { name: 'Nano Studio', version: '0.1.0' },
   appCapabilities: {},
   protocolVersion: '2026-01-26',
 })

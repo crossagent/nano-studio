@@ -226,7 +226,7 @@ try {
     const nano=join(root,"films","Film");
     const refFolder=join(nano,"References");
     await mkdir(refFolder);
-    await writeFile(join(refFolder,"brief.txt"),"Fixture brief for Studio");
+    await writeFile(join(refFolder,"brief.txt"),"Fixture brief for Nano Studio");
     const thumbPng=await page.evaluate(()=>{
       const c=document.createElement("canvas");c.width=960;c.height=540;
       const ctx=c.getContext("2d");ctx.fillStyle="#3377bb";ctx.fillRect(20,10,910,520);
@@ -264,7 +264,7 @@ try {
     await until(()=>activePreviews>0);
     assert.equal(await app.locator("body").getAttribute("aria-busy"),null);
     await app.locator("article").filter({has:app.getByText("Fixture reference",{exact:true})}).getByRole("button",{name:"打开参考"}).click();
-    await see("Fixture brief for Studio");
+    await see("Fixture brief for Nano Studio");
     assert(activePreviews>0,"reference detail works before held background response");
     await click("← 返回参考");
     await app.getByText("Preview model",{exact:true}).scrollIntoViewIfNeeded();
@@ -315,7 +315,7 @@ try {
     await dateSort.click(); assert.equal(await missingLast(),"R-missing");
     await app.getByRole("button",{name:"打开参考：Fixture reference",exact:true}).press("Enter");
     await app.locator('[data-view="reference"]').waitFor();
-    await see("Fixture brief for Studio");
+    await see("Fixture brief for Nano Studio");
     assert.equal(await app.locator('[data-collection="reference"], [data-view="editor"], [data-view="artifact"]').count(),0);
     await click("← 返回参考");
     await app.locator('[data-collection="reference"]').waitFor();
@@ -342,7 +342,7 @@ try {
     await click("提交验收");
     assert.match(await app.locator("#status").innerText(), /证据|交付/);
     const folder = await folderFor(nano,"UI review");
-    assert.equal(await readFile(join(folder,"Inputs","References","R-brief","brief.txt"),"utf8"),"Fixture brief for Studio");
+    assert.equal(await readFile(join(folder,"Inputs","References","R-brief","brief.txt"),"utf8"),"Fixture brief for Nano Studio");
     const img64=await page.evaluate(()=>{
       const c=document.createElement("canvas");c.width=480;c.height=360;
       const ctx=c.getContext("2d");ctx.fillStyle="#3377bb";ctx.fillRect(20,10,430,330);
@@ -400,7 +400,7 @@ try {
     const fit=await size(); await click("放大"); assert(await size()>fit);
     await click("适应窗口"); assert.equal(await size(),fit);
     await click("全屏"); await button("退出全屏").waitFor(); await click("退出全屏");
-    const downloadFallback="当前宿主不支持下载，请使用 Studio 本机产物导出。";
+    const downloadFallback="当前宿主不支持下载，请使用 Nano Studio 本机产物导出。";
     await see(downloadFallback);
     assert.equal(await button("下载原文件").count(),0);
     assert.equal(await image.getAttribute("src"),"data:image/png;base64,"+img64);
@@ -433,7 +433,7 @@ try {
     assert(img0.equals(await canvas.screenshot()),"reset restores initial geometry view");
     await see(downloadFallback);
     await app.getByLabel("选择交付文件").selectOption("1");
-    await see("此文件需用原生工具打开，Studio 不提供交互预览。");
+    await see("此文件需用原生工具打开，Nano Studio 不提供交互预览。");
     assert.equal(await app.getByText(downloadFallback,{exact:true}).count(),0);
     console.log("PASS genuinely published isolated GLB raster, orbit, zoom, reset and native fallback");
 

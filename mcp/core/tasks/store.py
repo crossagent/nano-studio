@@ -52,7 +52,7 @@ def mutation_lock(p):
         raise ValueError("该项目正在修改；稍后刷新再试。若上次进程崩溃，请联系本机维护者核实锁。") from e
     try:
         with handle:
-            handle.write("Studio task mutation\n")
+            handle.write("Nano Studio task mutation\n")
         yield
     finally:
         path.unlink()

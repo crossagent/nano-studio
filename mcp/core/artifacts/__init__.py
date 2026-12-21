@@ -1,1 +1,1 @@
-"""Studio artifacts."""
+"""Nano Studio artifacts."""

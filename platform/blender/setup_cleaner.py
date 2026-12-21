@@ -110,8 +110,8 @@ print(' ', ps1_path)
 print(' ', bat_path)
 
 # Also write to platform/blender
-pf_ps1 = r'd:\nano-video-studio\platform\blender\clean_blender.ps1'
-pf_bat = r'd:\nano-video-studio\platform\blender\clean_blender_4.2.bat'
+pf_ps1 = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'clean_blender.ps1')
+pf_bat = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'clean_blender_4.2.bat')
 with open(pf_ps1, 'wb') as f:
     f.write(b'\xef\xbb\xbf' + ps1_content.replace('\r\n', '\n').replace('\n', '\r\n').encode('utf-8'))
 with open(pf_bat, 'wb') as f:

@@ -114,7 +114,7 @@ function showServices(page) {
   add(B, 'h1', '全局设置 · ' + page);
   if (page === '账户') {
     add(B, 'h2', account.name + ' · ' + account.id);
-    add(B, 'p', '单管理员模式。所有获准访问 Studio 的客户端共享管理员权限。');
+    add(B, 'p', '单管理员模式。所有获准访问 Nano Studio 的客户端共享管理员权限。');
     return;
   }
   const settings = page === '接入点', cred = page === '凭证', service = page === '服务';

@@ -21,7 +21,7 @@ function Get-StudioListener {
 $current=Get-StudioListener
 if ($current -and $Action -in 'stop','restart') {
     Stop-Process -InputObject $current -Force
-    if (!$current.WaitForExit(10000)) { throw 'Studio stop timed out' }
+    if (!$current.WaitForExit(10000)) { throw 'Nano Studio stop timed out' }
     $current=$null
 }
 if (!$current -and $Action -in 'start','restart') {
@@ -29,14 +29,14 @@ if (!$current -and $Action -in 'start','restart') {
     $child=Start-Process -FilePath $python -ArgumentList '-B',('"'+$server+'"') -WindowStyle Hidden -WorkingDirectory $PSScriptRoot -PassThru -RedirectStandardError "$PSScriptRoot/studio-error.local.log" -RedirectStandardOutput "$PSScriptRoot/studio-run.local.log"
     for ($i=0; $i -lt 30; $i++) {
         Start-Sleep -Milliseconds 400
-        if ($child.HasExited) { throw 'Studio exited. Check studio-error.local.log' }
+        if ($child.HasExited) { throw 'Nano Studio exited. Check studio-error.local.log' }
         $current=Get-StudioListener
         if ($current) { break }
     }
-    if (!$current) { throw 'Studio startup timed out' }
+    if (!$current) { throw 'Nano Studio startup timed out' }
 }
 if ($current) {
     Get-NetTCPConnection -LocalPort $port -State Listen -OwningProcess $current.Id | ForEach-Object {
-        "Studio http://$($_.LocalAddress):$port/mcp PID $($current.Id)"
+        "Nano Studio http://$($_.LocalAddress):$port/mcp PID $($current.Id)"
     }
-} else { 'Studio stopped' }
+} else { 'Nano Studio stopped' }

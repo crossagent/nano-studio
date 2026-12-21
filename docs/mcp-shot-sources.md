@@ -51,7 +51,7 @@
 
 通过 `studio_task_create` 在 Video 流程的镜头视频节点建任务，`scope` 使用 `adoptedSources` 条目里的完整幕/场/镜表 ID/镜表版本/镜号。没有新发布的任务时只接受已验证的历史同镜白模与首帧对，两者不能与新任务混配。`prepare` 将真实 MP4/PNG 拷入新任务的 `Inputs/`；`submit` 校验实物与版本。上游过期、缺失或修改时拒绝。剪辑另要求显式传入本项目已发布镜头任务的有序列表。
 
-提取不修改正式媒体、不运行 Blender 或 H3、不代表新镜头生成。正式写入前另加人工审核；Studio 的内部 checkpoint 发布不等同于复制进项目正式资产目录。
+提取不修改正式媒体、不运行 Blender 或 H3、不代表新镜头生成。正式写入前另加人工审核；Nano Studio 的内部 checkpoint 发布不等同于复制进项目正式资产目录。
 
 ## 本机人工审核
 
@@ -63,4 +63,4 @@
 
 可选动作 `approve`、`reject`、`publish`。终端会列项目、任务、范围、上游和冻结文件；写核验意见，并照提示输入动作和完整任务 ID。提交和发布是两步。只有写任务状态/记录，不替换原项目资产。若显示项目正在修改，先刷新并重试；若进程确已退出仍被阻塞，由维护者查清无其他工作再处理残留锁。该方式限制 MCP 的入口，不是通用身份认证；应由有权操作该本机项目的人运行。
 
-逐关卡核验与最终验收见 [Studio 设计](studio-design.md#checkpoint-审查边界)。隔离集成测试运行 tests/test_graph.py；浏览器回归见 tests/test_ui.py。
+逐关卡核验与最终验收见 [Nano Studio 设计](studio-design.md#checkpoint-审查边界)。隔离集成测试运行 tests/test_graph.py；浏览器回归见 tests/test_ui.py。

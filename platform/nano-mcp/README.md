@@ -1,6 +1,6 @@
 # Nano Studio MCP
 
-This directory is retained as a migration and maintenance reference for previous releases. Do not start its service for the new Studio. The only supported workbench entry is [the root Studio MCP App](../../README.md).
+This directory is retained as a migration and maintenance reference for previous releases. Do not start its service for the new Nano Studio. The only supported workbench entry is [the root Nano Studio MCP App](../../README.md).
 
 ## Windows clean checkout
 

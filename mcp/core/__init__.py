@@ -1,1 +1,1 @@
-"""Core domain logic for Studio MCP (framework-agnostic)."""
+"""Core domain logic for Nano Studio MCP (framework-agnostic)."""

@@ -129,16 +129,16 @@ const recordedCalls = [];
 let simState = {
   settings: {
     revision: 0,
-    project: 'C:/nano-video-studio',
-    output: 'C:/nano-video-studio/local/nano-mcp/output-A',
+    project: 'C:/nano-studio',
+    output: 'C:/nano-studio/local/nano-mcp/output-A',
     blender: '',
     comfy: 'http://127.0.0.1:8188',
   },
   choices: {
-    projects: ['C:/nano-video-studio'],
+    projects: ['C:/nano-studio'],
     outputs: [
-      'C:/nano-video-studio/local/nano-mcp/output-A',
-      'C:/nano-video-studio/local/nano-mcp/output-B',
+      'C:/nano-studio/local/nano-mcp/output-A',
+      'C:/nano-studio/local/nano-mcp/output-B',
     ],
     blenders: ['C:/Program Files/Blender Foundation/Blender 5.2/blender.exe'],
     comfy: ['http://127.0.0.1:8188'],
@@ -356,10 +356,10 @@ async function click(dataA) {
   assert.match(currentHtml, /sk-o\*\*\*8899/);
   assert.doesNotMatch(currentHtml, /sk-or-ui-live-secret-8899/);
 
-  mainEl.querySelector('#s-output').value = 'C:/nano-video-studio/local/nano-mcp/output-B';
+  mainEl.querySelector('#s-output').value = 'C:/nano-studio/local/nano-mcp/output-B';
   await click('save-storage');
   const stCall = recordedCalls.find((c) => c.args.action === 'save_storage');
-  assert.equal(stCall.args.output, 'C:/nano-video-studio/local/nano-mcp/output-B');
+  assert.equal(stCall.args.output, 'C:/nano-studio/local/nano-mcp/output-B');
 
   // 7. Templates tab: edit existing template & verify editable_source is preserved, then export/import with rebind
   await click('stab:templates');

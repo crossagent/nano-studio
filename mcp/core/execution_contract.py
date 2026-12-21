@@ -201,7 +201,7 @@ def wire_schema():
 
 @dataclass(frozen=True)
 class TaskExecutionContext:
-    """Trusted records supplied by Studio, never data asserted by the caller.
+    """Trusted records supplied by Nano Studio, never data asserted by the caller.
 
     frozen_inputs: current authorized and verified pins for this existing task.
     staged_outputs: real canonical paths already staged under this same Task.
@@ -261,7 +261,7 @@ def validate_handoff(data, ctx: TaskExecutionContext) -> Handoff:
 def validate_receipt(data, saved_handoff: Handoff, ctx: TaskExecutionContext) -> ResultReceipt:
     """Validate the same durable handoff; never stage, submit, approve or publish."""
     if not isinstance(saved_handoff, Handoff):
-        raise ValueError("回传需要由 Studio 读取的既有交接")
+        raise ValueError("回传需要由 Nano Studio 读取的既有交接")
     receipt = ResultReceipt.model_validate(data)
     if receipt.anchor != saved_handoff.anchor:
         raise ValueError("回传不属于该次交接")

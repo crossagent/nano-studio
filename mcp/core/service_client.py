@@ -1,4 +1,4 @@
-"""Use the operator-configured local Studio service manager."""
+"""Use the operator-configured local Nano Studio service manager."""
 from http.client import HTTPConnection
 from importlib.util import module_from_spec, spec_from_file_location
 import json
@@ -41,7 +41,7 @@ def call(name, args, timeout=None):
     port = int(port)
     self_port = int(os.getenv('STUDIO_MCP_PORT', '14659'))
     if port == self_port:
-        raise ValueError(f'serviceManagerPort ({port}) 与当前 Studio MCP HTTP 端口冲突，请修改配置')
+        raise ValueError(f'serviceManagerPort ({port}) 与当前 Nano Studio MCP HTTP 端口冲突，请修改配置')
     effective_timeout = timeout or int(config.get('serviceManagerTimeout', 120))
     conn = HTTPConnection('127.0.0.1', port, timeout=effective_timeout)
     try:

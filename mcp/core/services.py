@@ -118,7 +118,7 @@ def dispatch(project, key, inputs, probe=False):
     result = registry()
     unit = require_service(result, service, key, project)
     if unit.get("provider") == "agent":
-        raise ValueError(f"{service} 是项目绑定的外部 Agent，Studio 不直接调用该服务")
+        raise ValueError(f"{service} 是项目绑定的外部 Agent，Nano Studio 不直接调用该服务")
     args = {} if probe else dict(inputs)
     if "project" in args and args["project"] != project:
         raise ValueError("服务参数中的项目与当前项目不符")

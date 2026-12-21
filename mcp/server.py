@@ -1,4 +1,4 @@
-"""Studio MCP Server entrypoint. Thin bootstrap: FastMCP + UI resource + modular tools."""
+"""Nano Studio MCP Server entrypoint. Thin bootstrap: FastMCP + UI resource + modular tools."""
 
 import os
 import sys
@@ -13,7 +13,7 @@ from tools import URI, register_all
 from ui.bundle import workbench_html
 
 app = FastMCP(
-    "Studio",
+    "Nano Studio",
     host="127.0.0.1",
     port=int(os.getenv("STUDIO_MCP_PORT", "14659")),
     stateless_http=True,

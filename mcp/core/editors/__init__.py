@@ -1,1 +1,1 @@
-"""Studio editors."""
+"""Nano Studio editors."""

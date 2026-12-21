@@ -156,7 +156,7 @@ function renderArtifactView({taskId,kind}) {
           if (Object.hasOwn(hostCapabilities,'downloadFile')) {
             click(downloads,'下载原文件',()=>downloadArtifact(fileName,r));
           } else {
-            add(downloads,'small','当前宿主不支持下载，请使用 Studio 本机产物导出。','muted');
+            add(downloads,'small','当前宿主不支持下载，请使用 Nano Studio 本机产物导出。','muted');
           }
         }
         return r;
@@ -169,7 +169,7 @@ function renderArtifactView({taskId,kind}) {
           const v=add(mount,'video'); v.controls=true; v.playsInline=true; v.src=r.video;
         }
       });
-    } else add(mount,'p','此文件需用原生工具打开，Studio 不提供交互预览。','muted');
+    } else add(mount,'p','此文件需用原生工具打开，Nano Studio 不提供交互预览。','muted');
     const info = add(stage,'details',undefined,'artifact-meta');
     add(info,'summary','交付信息');
     if (t) {
@@ -178,7 +178,7 @@ function renderArtifactView({taskId,kind}) {
       if (reviewed?.note) add(info,'p','验收说明：'+reviewed.note);
     }
     add(info,'code',path);
-    if (!adopted) add(info,'p','无法在线完整下载的文件，可由操作员使用 Studio 已有的本机产物导出。','muted');
+    if (!adopted) add(info,'p','无法在线完整下载的文件，可由操作员使用 Nano Studio 已有的本机产物导出。','muted');
   };
   if (chooser) chooser.onchange=display;
   display();
