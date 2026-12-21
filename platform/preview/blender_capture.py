@@ -36,13 +36,16 @@ data.ortho_scale = radius * 2.1
 data.clip_start = radius * 0.001
 data.clip_end = radius * 6
 scene.camera = camera
-scene.use_nodes = False
+scene.render.use_compositing = False
+scene.render.use_sequencer = False
 scene.render.engine = "BLENDER_WORKBENCH"
 scene.display.shading.light = "STUDIO"
 scene.display.shading.color_type = "SINGLE"
 scene.display.shading.single_color = (0.65, 0.65, 0.65)
 scene.render.resolution_x = scene.render.resolution_y = 768
 scene.render.resolution_percentage = 100
+if hasattr(scene.render.image_settings, "media_type"):
+    scene.render.image_settings.media_type = "IMAGE"
 scene.render.image_settings.file_format = "PNG"
 scene.render.filepath = str(out / "render.png")
 bpy.ops.render.render(write_still=True)
