@@ -34,7 +34,8 @@ window.addEventListener('message', (e) => {
 });
 async function tool(name, args = {}, {timeoutMs} = {}) {
   const readable = ['studio_project_list','studio_project_get','studio_reference_preview',
-    'studio_card_preview','studio_artifact_preview','studio_editable_preview'];
+    'studio_card_preview','studio_artifact_preview','studio_editable_preview',
+    'studio_preview_media_read'];
   if (!readable.includes(name)) throw Error('工作台仅支持查阅与预览');
   const params = { name, arguments: args };
   const r = await rpc('tools/call', params, timeoutMs);

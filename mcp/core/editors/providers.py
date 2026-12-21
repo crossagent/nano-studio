@@ -11,6 +11,7 @@ RENDERERS = {
     "text": {".md", ".txt", ".xml", ".fcpxml", ".edl"},
     "blender": {".blend"},
     "media": {".mp4", ".wav", ".flac", ".mp3"},
+    "unreal": {".uproject", ".uasset", ".umap"},
 }
 
 
@@ -23,7 +24,7 @@ def providers() -> dict:
             not re.fullmatch("[a-z][a-z0-9_-]{0,47}", key)
             or key == "unbound"
             or not isinstance(cfg, dict)
-            or set(cfg) - {"renderer", "executable", "slots"}
+            or set(cfg) - {"renderer", "executable", "slots", "ffmpeg"}
             or not isinstance(cfg.get("renderer"), str)
             or cfg["renderer"] not in RENDERERS
             or not isinstance(cfg.get("slots"), list)
@@ -52,10 +53,14 @@ def providers() -> dict:
                 raise ValueError(
                     f"previewProviders.{key}: {cfg['renderer']} 无法预览 {slot}"
                 )
-        if cfg["renderer"] in ("blender", "media"):
+        if cfg["renderer"] in ("blender", "media", "unreal"):
             exe = Path(cfg.get("executable", ""))
             if not exe.is_absolute() or not exe.is_file():
                 raise ValueError(f"previewProviders.{key}.executable 不存在: {exe}")
+        if "ffmpeg" in cfg:
+            ff = Path(cfg["ffmpeg"] or "")
+            if not ff.is_absolute() or not ff.is_file():
+                raise ValueError(f"previewProviders.{key}.ffmpeg 不存在: {ff}")
     return data
 
 

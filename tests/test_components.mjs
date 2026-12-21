@@ -114,6 +114,49 @@ test('previews/image_preview renders empty state, inline image and stage zoom to
   assert.equal(toggle.textContent, '适应画布');
 });
 
+test('previews/ue_preview renders empty state, contact sheet and video with loadMedia', async () => {
+  const render = load('previews/ue_preview/render.js');
+  const empty = element('section');
+  render(empty, { protocolId: 'ue_character_preview', mode: 'inline', props: {} }, { add, click });
+  assert.ok(all(empty).some((n) => /尚未加载/.test(n.textContent || '')));
+
+  const stage = element('section');
+  let calledWith = null;
+  render(
+    stage,
+    {
+      protocolId: 'ue_character_preview',
+      mode: 'stage',
+      source: 'native:Source/Unreal/Demo.uproject',
+      payload: {
+        video: { token: 'abc', url: '/preview-media/abc', bytes: 1234, durationSec: 2, fps: 24, hasAudio: true },
+        poster: 'data:image/webp;base64,AA==',
+        contactSheet: 'data:image/webp;base64,BB==',
+        provider: 'local-unreal',
+        sha256: '0123456789abcdef',
+        telemetry: { lighting: 'studio', quality: 'epic', hairStrands: true, jawRangeCm: 1.4 },
+      },
+      props: {},
+    },
+    {
+      add,
+      click,
+      loadMedia: async (media) => {
+        calledWith = media.token;
+        return 'blob:mock-video';
+      },
+    },
+  );
+  await Promise.resolve();
+  const video = all(stage).find((n) => n.tag === 'video');
+  assert.equal(video.src, 'blob:mock-video');
+  assert.equal(calledWith, 'abc');
+  const sheetToggle = byLabel(stage, '隐藏关键帧拼图');
+  assert.ok(sheetToggle);
+  sheetToggle.onclick();
+  assert.equal(sheetToggle.textContent, '显示关键帧拼图');
+});
+
 if (process.argv.includes('--bundle')) {
   test('app opens a project, isolates task sources and falls back on a missing view', async () => {
     const script = readFileSync(0, 'utf8').split('<script>')[1].split('</script>')[0];

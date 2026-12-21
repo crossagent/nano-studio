@@ -52,13 +52,16 @@ def preview(
     services.require_service(registry, key, slot, project)
     cfg = providers.providers()[key]
     engine = cfg["renderer"]
+    workspace = None
     if source.startswith("native:"):
         match = next(
             ((r, f) for r, f in members(p, task) if r["path"] == source[7:]), None
         )
         if not match:
             raise ValueError("原生源文件未登记在此任务")
-        _, path = match
+        record, path = match
+        if "workspace" in record:
+            workspace = contained_file(p, record["workspace"], "Source")
     else:
         path = contained_file(p / "Tasks" / task_id, source, "Source")
     ext = path.suffix.lower()
@@ -66,25 +69,32 @@ def preview(
         raise ValueError(
             f"{source_type}/{key}: 不支持直接预览 {ext}，支持 {sorted(set(contract['extensions']) & providers.RENDERERS[engine])}"
         )
-    native = engine == "blender"
+    native = engine in ("blender", "unreal")
     if native and not NATIVE.acquire(blocking=False):
         raise ValueError("本机三维预览正在运行，请等待结束")
     try:
         before = digest(path)
-        data = render(cfg, path, normalized)
+        context = {
+            "project_root": p,
+            "task_dir": p / "Tasks" / task_id,
+            "workspace": workspace,
+        }
+        data = render(cfg, path, normalized, context=context)
         preview_contract.validate_payload(protocol_id, protocol, data)
         if digest(path) != before:
             raise ValueError(f"{source} 在预览期间发生变化，请重新预览")
+        payload = dict(data)
+        actual_kind = payload.pop("payloadKind", protocol["payloadKind"])
         return dict(
             protocol=protocol_id,
-            payloadKind=protocol["payloadKind"],
+            payloadKind=actual_kind,
             assetId=asset_id,
             taskId=task_id,
             source=source,
             sha256=before,
             provider=key,
             params=normalized,
-            **data,
+            **payload,
         )
     finally:
         if native:

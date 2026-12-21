@@ -11,13 +11,24 @@ PAYLOAD_KINDS = frozenset({"image", "text", "video", "audio"})
 def validate(tid: str, cfg: dict) -> None:
     if not TYPE_ID_RE.fullmatch(tid) or not isinstance(cfg, dict):
         raise ValueError(f"无效预览协议 {tid}")
-    unknown = set(cfg) - {"label", "payloadKind", "paramsSchema"}
+    unknown = set(cfg) - {"label", "payloadKind", "payloadKinds", "paramsSchema"}
     if unknown:
         raise ValueError(f"{tid} 包含不允许的字段 {sorted(unknown)}")
     if not isinstance(cfg.get("label"), str) or not cfg["label"].strip():
         raise ValueError(f"{tid} 缺少 label")
     if cfg.get("payloadKind") not in PAYLOAD_KINDS:
         raise ValueError(f"{tid} 的 payloadKind 须为 {sorted(PAYLOAD_KINDS)}")
+    if "payloadKinds" in cfg:
+        kinds = cfg["payloadKinds"]
+        if (
+            not isinstance(kinds, list)
+            or not kinds
+            or not all(isinstance(k, str) and k in PAYLOAD_KINDS for k in kinds)
+            or cfg["payloadKind"] not in kinds
+        ):
+            raise ValueError(
+                f"{tid} 的 payloadKinds 须为包含 payloadKind 的非空数组，元素属于 {sorted(PAYLOAD_KINDS)}"
+            )
     schema = cfg.get("paramsSchema")
     if not isinstance(schema, dict) or schema.get("type") != "object":
         raise ValueError(f"{tid} 的 paramsSchema 须为 object JSON Schema")
@@ -45,6 +56,14 @@ def validate_params(tid: str, cfg: dict, params: dict | None = None) -> dict:
 
 
 def validate_payload(tid: str, cfg: dict, payload: dict) -> None:
-    kind = cfg["payloadKind"]
-    if not isinstance(payload, dict) or kind not in payload:
-        raise ValueError(f"{tid}: 预览器未返回契约要求的 {kind} 载荷")
+    allowed = cfg.get("payloadKinds") or [cfg["payloadKind"]]
+    if not isinstance(payload, dict):
+        raise ValueError(f"{tid}: 预览器未返回合法载荷对象")
+    kind = payload.get("payloadKind")
+    if kind is None:
+        if cfg["payloadKind"] in payload:
+            kind = cfg["payloadKind"]
+        else:
+            kind = next((k for k in allowed if k in payload), cfg["payloadKind"])
+    if kind not in allowed or kind not in payload:
+        raise ValueError(f"{tid}: 预览器未返回契约要求的 {allowed} 载荷")

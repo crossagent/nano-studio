@@ -9,6 +9,12 @@
       "presetAngles": [0, 45, 90, 135, 180, -45, -90]
     }
   },
+  "ue_character_preview": {
+    "previewView": "ue_preview",
+    "viewProps": {
+      "presetAngles": [0, 45, 90, 135, 180, -45, -90]
+    }
+  },
   "text_preview": {
     "previewView": "generic_preview",
     "viewProps": {}

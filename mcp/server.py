@@ -1,6 +1,7 @@
 """Nano Studio MCP Server entrypoint. Thin bootstrap: FastMCP + UI resource + modular tools."""
 
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -8,9 +9,14 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
+from core.editors import temp_media
 from mcp.server.fastmcp import FastMCP
+from starlette.requests import Request
+from starlette.responses import Response
 from tools import URI, register_all
 from ui.bundle import workbench_html
+
+_RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
 
 app = FastMCP(
     "Nano Studio",
@@ -19,6 +25,62 @@ app = FastMCP(
     stateless_http=True,
     json_response=True,
 )
+
+
+def _parse_range(header: str, total: int) -> tuple[int, int] | None:
+    match = _RANGE_RE.match(header.strip())
+    if not match or total <= 0:
+        return None
+    raw_start, raw_end = match.groups()
+    if not raw_start and not raw_end:
+        return None
+    if not raw_start:
+        suffix = int(raw_end)
+        if suffix <= 0:
+            return None
+        return max(0, total - suffix), total - 1
+    start = int(raw_start)
+    end = int(raw_end) if raw_end else total - 1
+    if start >= total or end < start:
+        return None
+    return start, min(end, total - 1)
+
+
+@app.custom_route("/preview-media/{token}", methods=["GET", "HEAD"])
+async def preview_media_route(request: Request) -> Response:
+    token = request.path_params.get("token", "")
+    try:
+        meta, bin_path = temp_media.lookup(token)
+    except (ValueError, FileNotFoundError):
+        return Response("Not Found", status_code=404)
+    total = bin_path.stat().st_size
+    headers = {
+        "Content-Type": meta["mimeType"],
+        "Accept-Ranges": "bytes",
+        "Cache-Control": "private, max-age=300",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Disposition": f'inline; filename="{meta["filename"]}"',
+    }
+    is_head = request.method == "HEAD"
+    range_header = request.headers.get("range")
+    if range_header:
+        span = _parse_range(range_header, total)
+        if span is None:
+            headers["Content-Range"] = f"bytes */{total}"
+            return Response(b"", status_code=416, headers=headers)
+        start, end = span
+        length = end - start + 1
+        headers["Content-Range"] = f"bytes {start}-{end}/{total}"
+        headers["Content-Length"] = str(length)
+        if is_head:
+            return Response(b"", status_code=206, headers=headers)
+        with bin_path.open("rb") as stream:
+            stream.seek(start)
+            body = stream.read(length)
+        return Response(body, status_code=206, headers=headers)
+    headers["Content-Length"] = str(total)
+    body = b"" if is_head else bin_path.read_bytes()
+    return Response(body, status_code=200, headers=headers)
 
 
 @app.resource(

@@ -1,8 +1,34 @@
 // Form C preview shell: inline preview inside Editor View + dedicated Preview View stage.
 const previewCache = new Map();
+const previewMediaCache = new Map();
 
 function previewCacheKey(taskId, sourceType, source) {
   return [project, taskId, sourceType, source].join('::');
+}
+
+async function loadPreviewMedia(media) {
+  if (!media || !media.token) throw Error('缺少临时媒体令牌');
+  if (previewMediaCache.has(media.token)) return previewMediaCache.get(media.token);
+  const chunks = [];
+  let offset = 0;
+  let mimeType = media.mimeType || 'application/octet-stream';
+  while (true) {
+    const res = await tool(
+      'studio_preview_media_read',
+      { token: media.token, offset, max_bytes: 1572864 },
+      { timeoutMs: 120000 },
+    );
+    const bin = atob(res.dataBase64 || '');
+    const buf = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+    chunks.push(buf);
+    mimeType = res.mimeType || mimeType;
+    offset += res.length || 0;
+    if (res.eof || !res.length) break;
+  }
+  const url = URL.createObjectURL(new Blob(chunks, { type: mimeType }));
+  previewMediaCache.set(media.token, url);
+  return url;
 }
 
 function renderPreviewParamControls(container, protocol, initialParams = {}) {
@@ -39,6 +65,16 @@ function renderPreviewParamControls(container, protocol, initialParams = {}) {
       input.checked = Boolean(value);
       add(label, 'span', key);
       readers.push(() => [key, Boolean(input.checked)]);
+    } else if (def.type === 'array') {
+      const input = add(container, 'input');
+      input.setAttribute('aria-label', key);
+      input.placeholder = key + ' (e.g. 0,10,20)';
+      input.value = Array.isArray(value) ? value.join(',') : '';
+      readers.push(() => {
+        const raw = input.value.trim();
+        if (!raw) return null;
+        return [key, raw.split(',').map((s) => Number(s.trim())).filter((n) => Number.isFinite(n))];
+      });
     } else {
       const input = add(container, 'input');
       input.setAttribute('aria-label', key);
@@ -46,7 +82,7 @@ function renderPreviewParamControls(container, protocol, initialParams = {}) {
       readers.push(() => [key, input.value]);
     }
   }
-  return () => Object.fromEntries(readers.map((fn) => fn()));
+  return () => Object.fromEntries(readers.map((fn) => fn()).filter(Boolean));
 }
 
 function mountPreviewRenderer(mount, { protocolId, protocol, mode, source, payload, params }) {
@@ -67,7 +103,7 @@ function mountPreviewRenderer(mount, { protocolId, protocol, mode, source, paylo
     return;
   }
   try {
-    renderer(mount, data, { add, click });
+    renderer(mount, data, { add, click, loadMedia: loadPreviewMedia });
   } catch (error) {
     mount.replaceChildren();
     add(mount, 'p', '预览组件渲染失败：' + error.message, 'muted');

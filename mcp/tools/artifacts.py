@@ -1,6 +1,7 @@
 """Editable source registration, output staging, evidence attachment, and artifact export tools."""
 
 from core.artifacts import export, preview
+from core.editors import temp_media
 from core.editors.preview import preview as editable_preview
 from core.tasks import staging
 
@@ -19,6 +20,13 @@ def register(app):
     ) -> dict:
         """独立只读预览当前源，无需导出。source 用 Source/文件 或 native:Source/已登记成员；params 按 previewTypes[previewTypeId].paramsSchema 校验。返回协议、载荷、源摘要，不代表已验收。"""
         return editable_preview(project, asset_id, task_id, source_type, source, params)
+
+    @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
+    def studio_preview_media_read(
+        token: str, offset: int = 0, max_bytes: int = 1572864
+    ) -> dict:
+        """只读分块读取临时预览媒体（如 MP4/WebP），供工作台或远程客户端使用。"""
+        return temp_media.read_chunk(token, offset, max_bytes)
 
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
     def studio_task_register_source(

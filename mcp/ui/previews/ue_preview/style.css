@@ -1,0 +1,37 @@
+.ue-preview-wrap {
+  margin-top: 8px;
+}
+.ue-image-frame,
+.ue-video-stage {
+  overflow: auto;
+  border: 1px solid #263042;
+  border-radius: 6px;
+  background: #0c1017;
+  padding: 8px;
+}
+.ue-image-inline,
+.ue-video-inline {
+  display: block;
+  max-width: 100%;
+  max-height: 280px;
+  object-fit: contain;
+}
+.ue-image-fit,
+.ue-video-fit {
+  display: block;
+  max-width: 100%;
+  max-height: 70vh;
+  object-fit: contain;
+  margin: 0 auto;
+}
+.ue-image-actual {
+  display: block;
+  max-width: none;
+}
+.ue-sheet-wrap {
+  margin-top: 8px;
+  border: 1px solid #263042;
+  border-radius: 6px;
+  background: #0c1017;
+  padding: 8px;
+}

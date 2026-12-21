@@ -15,6 +15,6 @@
   "previewSlot": {
     "id": "preview_ue_project",
     "title": "Unreal Engine 工程预览",
-    "previewTypeId": "viewport_3d_preview"
+    "previewTypeId": "ue_character_preview"
   }
 }
