@@ -6,6 +6,8 @@
 
 ## Agent 修改交付标准
 
+可以先在工程内验证制作方案，无须先改共享模板。流程跑通后，如需让新工程复用这套经验，可直接取 `project.json` 中的 `pipeline` 完整对象作为下方第 2 步的 `template`。回填前核对项目专用设置，例如联调时临时改为 Agent 的人工终审。任务、文件登记和服务绑定留在工程内。
+
 1. 用 `studio_pipeline_get(pipeline="metahuman", source=true)` 读取原始模板。默认查询返回的 `targets`、`types` 和资产契约等派生字段不能写回。
 2. 修改目标、检查项、证据要求或交付定义。将完整对象作为 `template` 调用 `studio_pipeline_update(pipeline="metahuman", template=...)`。模板名必须与已有文件及 `pipelineId` 一致。
 3. 默认查询可复核编译结果。已有工程刷新后仍使用各自的实例。
