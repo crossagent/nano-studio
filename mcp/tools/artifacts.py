@@ -11,7 +11,7 @@ from tools import RO, RW, VISIBILITY_APP, VISIBILITY_BOTH, VISIBILITY_MODEL
 def register(app):
     @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
     def studio_video_candidates(project: str, task_id: str) -> dict:
-        """列出当前任务已取回的候选视频，按修改时间倒序。将 source 传给 studio_editable_preview，源类型用 timeline_edit。"""
+        """按修改时间倒序列出候选视频。用所选候选的 preview.arguments 调用 studio_editable_preview，取得 video.token 后调用 studio_preview_media_read。"""
         return video_candidates(project, task_id)
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
@@ -24,13 +24,19 @@ def register(app):
         params: dict | None = None,
     ) -> dict:
         """只读预览 Source/文件、native:Source/已登记成员或 studio_video_candidates 返回的候选路径。params 按 previewTypes[previewTypeId].paramsSchema 校验。返回协议、载荷、源摘要，不代表已验收。"""
-        return editable_preview(project, asset_id, task_id, source_type, source, params)
+        result = editable_preview(project, asset_id, task_id, source_type, source, params)
+        if result.get("protocol") == "video_preview" and result.get("video", {}).get("token"):
+            result["next"] = {
+                "tool": "studio_preview_media_read",
+                "arguments": {"token": result["video"]["token"], "offset": 0},
+            }
+        return result
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
     def studio_preview_media_read(
         token: str, offset: int = 0, max_bytes: int = 1572864
     ) -> dict:
-        """只读分块读取临时预览媒体（如 MP4/WebP），供工作台或远程客户端使用。"""
+        """用 studio_editable_preview 返回的临时媒体 token 读取 dataBase64。若 eof 为 false，将 offset 加上 length 后继续读取。"""
         return temp_media.read_chunk(token, offset, max_bytes)
 
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)

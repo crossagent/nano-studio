@@ -50,6 +50,9 @@ class VideoPreviewTest(unittest.TestCase):
         (self.folder / "Work/bad/candidate.mp4").write_bytes(self.data)
         rows = preview.video_candidates("demo", self.task)["candidates"]
         self.assertEqual([r["source"] for r in rows], [self.source])
+        call = rows[0]["preview"]
+        self.assertEqual(call["tool"], "studio_editable_preview")
+        self.assertEqual(preview.preview(**call["arguments"])["sha256"], hashlib.sha256(self.data).hexdigest())
         (self.folder / "Source").mkdir()
         (self.folder / "Source/clip.mp4").write_bytes(self.data)
         for source in (self.source, "Source/clip.mp4"):

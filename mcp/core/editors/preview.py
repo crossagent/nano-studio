@@ -41,10 +41,19 @@ def video_candidates(project: str, task_id: str) -> dict:
             except (OSError, ValueError):
                 continue
             if stat.st_size:
-                rows.append(dict(runId=run.name, source=source, bytes=stat.st_size,
-                                 modifiedMs=stat.st_mtime_ns // 1_000_000))
+                rows.append(dict(
+                    runId=run.name, source=source, bytes=stat.st_size,
+                    modifiedMs=stat.st_mtime_ns // 1_000_000,
+                    preview={
+                        "tool": "studio_editable_preview",
+                        "arguments": dict(project=project, asset_id=task["assetId"], task_id=task_id,
+                                          source_type="timeline_edit", source=source),
+                    },
+                ))
     rows.sort(key=lambda row: row["modifiedMs"], reverse=True)
-    return dict(taskId=task_id, assetId=task["assetId"], candidates=rows)
+    return dict(taskId=task_id, assetId=task["assetId"], candidates=rows,
+                previewHelp="选中候选后用 preview.arguments 调用 preview.tool，再用返回的 video.token "
+                            "调用 studio_preview_media_read。runId 仅标识生成记录，候选视频不使用 studio_artifact_preview。")
 
 
 def digest(path: Path) -> str:
