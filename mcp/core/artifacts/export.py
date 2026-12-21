@@ -62,7 +62,8 @@ def export_artifact(project, target_dir, deliverable_id="", task_id="", asset_ki
                 src = verify(p, item["key"])
                 dest = safe(
                     target
-                    / f"{t['deliverableId']}-v{t['version']}"
+                    / (f"{t['deliverableId']}-{t['fileId']}-v{t['version']}" if t.get("fileId")
+                       else f"{t['deliverableId']}-v{t['version']}")
                     / rel.relative_to("Output")
                 )
                 sha256, size = copy_atomic(src, dest)

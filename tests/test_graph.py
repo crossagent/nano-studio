@@ -10,6 +10,8 @@ import asyncio
 from test_ui import start_server
 import tempfile
 import unittest
+import av
+from PIL import Image
 
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
@@ -121,6 +123,20 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
             extra = {'scope': scope} if mode == 'table' else (
                 {'scope': dict(scope, shot='010')} if mode == 'shot' else
                 {'shot_inputs': [published['shot']]} if mode == 'assembly' else {})
+            if template == 'video':
+                kind = node['assetTypeId']
+                file_id = kind + '-demo'
+                filename = 'Source/' + file_id + editable_types[node['editable'][0]]['extensions'][0]
+                (folder / 'Source').mkdir(exist_ok=True)
+                if not (folder / filename).exists():
+                    (folder / filename).write_bytes(b'fixture')
+                    await self.call('studio_asset_register', project=key, asset_type_id=kind,
+                                    file_id=file_id, path=filename)
+                extra['asset_id'] = file_id
+                if node['id'] == 'shot':
+                    extra['input_task_ids'] = [published['previs'], published['key']]
+                if node['id'] == 'edit':
+                    extra['input_task_ids'] = [published['shot'], published['sfx']]
             task = await self.call(
                 'studio_task_create',
                 project=key,
@@ -133,6 +149,9 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(summary['submission'])
             self.assertNotIn('library', summary)
             required = {published[ref] for ref in node['requires']}
+            if template == 'video':
+                self.assertEqual(task['assetId'], file_id)
+                required = set(extra.get('input_task_ids', []))
             self.assertEqual(set(task['inputs'].values()), required)
             work = folder / 'Tasks' / task['id']
             if step == 1:
@@ -163,7 +182,8 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
             src_ext = editable_types[node['editable'][0]]['extensions'][0]
             src_file = scratch / f'{task["id"]}-src{src_ext}'
             src_file.write_bytes(PNG_BYTES if src_ext == '.png' else ('editable-' + task['id']).encode('utf8'))
-            await self.call(
+            register = self.refused if template == 'video' else self.call
+            await register(
                 'studio_task_register_source',
                 project=key,
                 task_id=task['id'],
@@ -171,6 +191,7 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 target_name='work' + src_ext,
             )
 
+            measurements = {}
             for art_id in node['exports']:
                 art_cfg = artifact_types[art_id]
                 art_ext = art_cfg['extensions'][0] if art_cfg.get('extensions') else '.bin'
@@ -178,6 +199,20 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 for idx in range(count):
                     out_file = scratch / f'{task["id"]}-{art_id}-{idx + 1}{art_ext}'
                     out_file.write_bytes(PNG_BYTES if art_ext == '.png' else f'{task["id"]}-{idx + 1}'.encode('utf8'))
+                    if template == 'video' and art_id in ('image_single', 'video_clip'):
+                        field = 'image' if art_id == 'image_single' else 'video'
+                        measurements[field] = f'Output/{art_id}/item_{idx + 1}{art_ext}'
+                        picture = Image.new('RGB', (160, 80))
+                        picture.paste('white', (0, 0, 80, 80))
+                        if field == 'image':
+                            picture.save(out_file)
+                        else:
+                            with av.open(str(out_file), 'w') as movie:
+                                stream = movie.add_stream('mpeg4', rate=24)
+                                stream.width, stream.height = picture.size
+                                for _ in range(3):
+                                    movie.mux(stream.encode(av.VideoFrame.from_image(picture)))
+                                movie.mux(stream.encode())
                     await self.call(
                         'studio_task_stage_output',
                         project=key,
@@ -197,6 +232,20 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 target_name='review.txt',
             )
 
+            if template == 'video':
+                ident = dict(project=key, task_id=task['id'])
+                if measurements:
+                    await self.refused('studio_task_submit', **ident)
+                    report = await self.call('studio_task_check_run', inputs=measurements, **ident)
+                    self.assertIn('passed', [r['status'] for r in report['results'].values()])
+                for check in node['checks']:
+                    if check.get('reviewer') == 'human':
+                        await self.refused('studio_task_submit', **ident)
+                        subprocess.run([sys.executable, '-c',
+                            "import sys,json; from core.tasks.checks import record_human; "
+                            "record_human(sys.argv[1],sys.argv[2],json.loads(sys.argv[3]),True,'fixture',['Evidence/review.txt'])",
+                            key, task['id'], json.dumps(check)], cwd=BASE / 'mcp',
+                            env={**os.environ, 'STUDIO_CONFIG': str(self.config)}, check=True)
             submitted = await self.call('studio_task_submit', project=key, task_id=task['id'])
             self.assertEqual(submitted['state'], '待验收')
             ident = dict(project=key, task_id=task['id'])
@@ -207,7 +256,8 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
             def validation(snapshot, outcome='pass'):
                 return dict(submission_id=snapshot['id'], decision=outcome, note='fixture checks',
                             results={c['id']: dict(outcome=outcome, reason='fixture evidence examined',
-                                                  evidence=['Evidence/review.txt']) for c in snapshot['criteria']}, **ident)
+                                                  evidence=['Evidence/review.txt']) for c in snapshot['criteria']
+                                     if c['id'] not in snapshot.get('checkResults', {})}, **ident)
             if step == 1:
                 wrong = validation(submission)
                 next(iter(wrong['results'].values()))['evidence'] = ['Output/fake.png']

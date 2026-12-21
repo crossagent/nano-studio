@@ -42,7 +42,7 @@ def save_task(directory, task):
     jwrite(p / "project.json", data)
 
 
-def _read_task(record, spec, nodes):
+def _read_task(record, spec, nodes, files=()):
     task = dict(record)
     if task.get("pipelineVersion") != spec["version"]:
         raise ValueError(f"{task['id']}: 任务格式不匹配，需要显式迁移到 Pipeline v{spec['version']}")
@@ -69,6 +69,12 @@ def _read_task(record, spec, nodes):
         or set(task["targetGoalIds"]) != set(projection["targetGoalIds"])
     ):
         raise ValueError(f"{task['id']}: 目标或输入契约已变化，请显式迁移任务")
+    if "fileId" in task:
+        entry = next((f for f in files if f["fileId"] == task["fileId"]), None)
+        members = task.get("source_members", [])
+        if (spec["version"] != 5 or not entry or entry["assetTypeId"] != task["assetTypeId"]
+                or len(members) != 1 or members[0].get("path") != entry["path"]):
+            raise ValueError(f"{task['id']}: 资产实例与注册源文件不匹配")
     expected = asset_id(nodes[step], task)
     if task.get("assetId") != expected:
         raise ValueError(
@@ -78,13 +84,14 @@ def _read_task(record, spec, nodes):
 
 
 def tasks(p, spec, nodes, data=None):
-    records = _records(manifest(p) if data is None else data)
-    return [_read_task(record, spec, nodes) for record in records.values()]
+    data = manifest(p) if data is None else data
+    return [_read_task(record, spec, nodes, data.get("assetFiles", [])) for record in _records(data).values()]
 
 
 def find_task(p, spec, nodes, task_id, data=None):
-    record = _records(manifest(p) if data is None else data).get(task_id)
-    return _read_task(record, spec, nodes) if record else None
+    data = manifest(p) if data is None else data
+    record = _records(data).get(task_id)
+    return _read_task(record, spec, nodes, data.get("assetFiles", [])) if record else None
 
 
 @contextmanager

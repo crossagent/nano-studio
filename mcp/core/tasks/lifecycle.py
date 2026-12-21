@@ -4,9 +4,9 @@ import uuid
 
 from legacy_assets import adopted
 
-from core import references
+from core import references, asset_files
 from core.editors.assets import (
-    asset_id,
+    asset_id as resolve_asset_id,
     invalidations,
     prerequisite_snapshot,
     stale_checks,
@@ -31,6 +31,8 @@ def change(
     scope=None,
     shot_inputs=None,
     *,
+    asset_id=None,
+    input_task_ids=None,
     reference_ids=None,
     note="",
     local_review_note=None,
@@ -64,6 +66,8 @@ def change(
             step = existing["step"]
         sources = adopted(p, data) if any(n.get("scope") for n in nodes) else ()
         if action == "create":
+            if (asset_id is not None or input_task_ids is not None) and spec["version"] != 5:
+                raise ValueError("指定注册实例或发布任务输入需要 V5")
             if not 1 <= len(issue.strip()) <= 2000:
                 raise ValueError("请填写 1–2000 字任务说明")
             task_id = "T-" + uuid.uuid4().hex[:16]
@@ -98,7 +102,17 @@ def change(
                 t["shot_inputs"] = shot_inputs
             node = task_target(spec, nodes, t)
             t["targetGoalIds"] = node["targetGoalIds"]
-            t["assetId"] = asset_id(node, t)
+            files = [f for f in data.get("assetFiles", []) if f["assetTypeId"] == t["assetTypeId"]]
+            if spec["version"] == 5 and (files or asset_id is not None):
+                entry = next((f for f in files if f["fileId"] == asset_id), None)
+                if not entry:
+                    raise ValueError("请用 asset_id 指定同类型的已登记 fileId，见 studio_project_get.assetFiles")
+                references.contained_file(p, entry["path"], "Source")
+                asset_files.require_registered(p, node, [entry["path"]])
+                t.update(fileId=asset_id, source_members=[{"path": entry["path"]}])
+            if input_task_ids is not None:
+                t["input_task_ids"] = input_task_ids
+            t["assetId"] = resolve_asset_id(node, t)
             t["requiredDeliverableIds"] = node["requires"]
             t["inputMode"] = node.get("scope")
             t["inputs"] = scoped_inputs(rows, step, deps, nodes, t, sources)
@@ -115,6 +129,8 @@ def change(
                 references.extract(p, d, pins, create=True)
                 t["reference_inputs"] = pins
         else:
+            if asset_id is not None or input_task_ids is not None:
+                raise ValueError("实例和输入任务在创建时确定")
             if reference_ids is not None:
                 raise ValueError("参考输入在创建任务时固定")
             t = next(
@@ -193,6 +209,11 @@ def change(
             elif action == "submit":
                 recorded = policy.recorded_checks(t, node)
                 t["files"] = submit(p, d, node, t)
+                for cid, result in recorded.items():
+                    measured = result.get("measuredOutput")
+                    if measured and not any(f["path"] == measured["path"] and f["key"] == measured["key"]
+                                            for f in t["files"]):
+                        raise ValueError(f"{cid} 交付文件已变化，请重新检查")
                 if "submission" in t:
                     t.setdefault("submission_history", []).append(t["submission"])
                 prereqs = {}
@@ -226,6 +247,7 @@ def change(
             elif action == "publish":
                 t["version"] = 1 + sum(
                     r["step"] == step and r["state"] == transitions.PUBLISHED
+                    and (spec["version"] != 5 or r["assetId"] == t["assetId"])
                     for r in rows
                 )
             t["state"] = next_state

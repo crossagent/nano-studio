@@ -1,5 +1,7 @@
 # 项目 Agent 指南
 
+设计或修改生产协议、流程模板、资产类型、检查点及工具操作范围时，在 README.md 后阅读 [协议设计总纲](docs/protocol-design.md)。
+
 项目技能位于 ".agents/skills/<skill-name>/SKILL.md"，执行相关任务时读取对应技能。全部路径以项目根目录为基准，先阅读 README.md 了解资产与任务结构。
 
 技能统一描述以下内容：产物与用途、输入与依赖、生产软件、制作流程、格式与验收、存放与归档。新增或更新技能时保留 YAML frontmatter 中的 name 和 description；名称使用小写字母、数字和连字符，description 说明实际能力与适用任务。

@@ -12,6 +12,8 @@ from core.workflow.model import by_id, check_options
 
 def asset_id(node: dict, task: dict) -> str:
     scope = scope_for(node, task.get("scope"))
+    if task.get("fileId"):
+        return task["fileId"]
     if scope is not None:
         fields = SCOPE_FIELDS if node["scope"] == "shot" else SCOPE_FIELDS[:-1]
         return "/".join([node["assetTypeId"], *(scope[k] for k in fields)])
@@ -154,21 +156,28 @@ def prerequisite_snapshot(role, rows, events, goal_ids):
     return snapshot
 
 
-def inventory(spec, tasks, events):
+def inventory(spec, tasks, events, files=()):
     grouped = defaultdict(lambda: defaultdict(list))
+    registered = {}
+    if spec["version"] == 5:
+        for entry in files:
+            tid, aid = entry["assetTypeId"], entry["fileId"]
+            grouped[tid][aid] = []
+            registered[aid] = entry
     for t in tasks:
         grouped[t["assetTypeId"]][t["assetId"]].append(t)
     roles = []
     for asset in spec["assets"]:
         tid = asset["assetTypeId"]
         instances = grouped[tid]
-        if not asset.get("scope"):
+        if not asset.get("scope") and not instances:
             instances.setdefault(tid, [])
         role = {**asset, "title": asset["contract"]["title"], "instances": {}}
         for aid, rows in instances.items():
             states, results = evaluate(asset, rows, events)
             item = {
                 "assetId": aid,
+                **({"registeredFile": registered[aid]} if aid in registered else {}),
                 "tasks": [r["id"] for r in rows],
                 "published": {},
                 "goalStatuses": states,

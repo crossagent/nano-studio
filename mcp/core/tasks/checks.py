@@ -1,4 +1,5 @@
 """Run production checks before submission and retain their evidence on the task."""
+import hashlib
 import uuid
 
 from core.files import jwrite, safe
@@ -59,7 +60,20 @@ def run(project, task_id, inputs, check_ids=None):
         directory = safe(p / "Tasks" / task_id)
         run_id = uuid.uuid4().hex
         for cid in keys:
+            validator = rules[cid]["validator"]["validatorId"]
+            media = {"video_spec": ("video", "video_clip"), "image_spec": ("image", "image_single")}.get(validator)
+            target = None
+            if media and media[1] in node["exports"]:
+                field, kind = media
+                name = inputs.get(field, "")
+                target = task_file(directory, name, ("Output",))
+                if target.parent != directory / "Output" / kind:
+                    raise ValueError(f"请检查实际交付文件 Output/{kind}/")
+                with target.open("rb") as stream:
+                    digest = hashlib.file_digest(stream, "sha256").hexdigest()
             result = inspect_check(directory, rules[cid], inputs)
+            if target:
+                result["measuredOutput"] = {"path": name, "key": digest}
             path = f"Evidence/Checks/{run_id}/{cid}.json"
             result.update(runId=run_id, utc=utc_now(), evidence=[path])
             file = safe(directory / path)

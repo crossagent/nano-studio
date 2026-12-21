@@ -75,7 +75,7 @@ def available_actions(task, node, *, state_only=False):
             # The lightweight query describes transitions without resolving live upstream.
             locked = task.get("prepared_inputs")
             upstream = locked or (
-                node.get("requires") if state_only else task.get("current_inputs")
+                (task.get("inputs") or node.get("requires")) if state_only else task.get("current_inputs")
             )
             if not upstream and not task.get("reference_inputs"):
                 continue

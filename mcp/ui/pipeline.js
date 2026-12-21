@@ -177,7 +177,9 @@ function renderPipeline(view) {
       for (const cp of group.checkpoints || []) {
         if (cp.prerequisiteCheckpointIds) checkpoints.set(cp.checkpointId, {
           asset: asset.assetTypeId, title: cp.goal,
-          status: asset.instances?.[asset.assetTypeId]?.goalStatuses[cp.checkpointId]?.status,
+          status: Object.values(asset.instances || {}).length &&
+            Object.values(asset.instances).every(i => i.goalStatuses[cp.checkpointId]?.status === 'passed')
+              ? 'passed' : 'unknown',
         });
       }
     }
@@ -219,7 +221,7 @@ function renderPipeline(view) {
           ? mandatory.filter(id => instances[0]?.checkResults[id]?.status === 'passed').length : 0;
         details.dataset.goal=goal.goalId;
         const summary=add(details,'summary',goal.title+' · '+goal.checkIds.length+' 项检查');
-        if(progress && cp) add(summary,'span',completed+' / '+mandatory.length+' 项通过','badge');
+        if(progress && cp && instances.length===1) add(summary,'span',completed+' / '+mandatory.length+' 项通过','badge');
         else if(progress && !db.tasks.length) add(summary,'span',initial,'badge');
         else if(instances.length===1) add(summary,'span',statusNames[instances[0].goalStatuses[goal.goalId].status],'badge');
         if(instances.length>1) {
@@ -231,7 +233,7 @@ function renderPipeline(view) {
           const passed=states.filter(s=>s.status==='passed').length;
           const state=['failed','stale','unknown','passed'].find(k=>states.some(s=>s.status===k));
           let label=!db.tasks.length?initial:!state?'暂无实例':statusNames[state]+(states.length>1?' · '+passed+'/'+states.length+' 通过':'');
-          if (cp && state === 'unknown') {
+          if (cp && state === 'unknown' && instances.length===1) {
             const active = db.tasks.find(t => t.assetTypeId === cp.asset && t.targetGoalIds.includes(goal.goalId)
               && !t.published && t.state !== '已完成');
             label = active?.state || (completed ? '待核验' : pending.length ? '等待前置条件' : '未开始');
@@ -246,10 +248,10 @@ function renderPipeline(view) {
           add(details,'p',(cp ? '前置检查点 · ' : '前置目标 · ')+names(parents));
         if(goal.inputIds.length) add(details,'p','依赖交付 · '+goal.inputIds.map(id=>inputs.get(id)).join('、'));
         for(const instance of instances) {
-          if(!db.tasks.length || cp) continue;
+          if(!db.tasks.length || (cp && instances.length===1)) continue;
           const status=instance.goalStatuses[goal.goalId];
           add(details,'p',instance.assetId+' · '+statusNames[status.status]+
-            (status.blockedByGoalIds.length?' · 等待 '+names(status.blockedByGoalIds):''));
+            (status.blockedByGoalIds?.length?' · 等待 '+names(status.blockedByGoalIds):''));
         }
         for(const mode of ['automatic','subjective',undefined]) {
           const ids=goal.checkIds.filter(id=>checks.get(id).mode===mode);

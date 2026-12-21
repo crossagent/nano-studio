@@ -32,6 +32,8 @@ def submit(p, d, node, task=None):
     from core.editors.members import members
 
     native = members(p, task or {})
+    if task and task.get("fileId") and any(m["kind"] == "Source" for m, _ in candidates):
+        raise ValueError("已绑定实例的任务不能另附第二个源文件")
     require_registered(p, node, [r["path"] for r, _ in native])
     for r, source in native:
         candidates.append(

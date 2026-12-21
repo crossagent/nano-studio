@@ -375,6 +375,8 @@ class PipelineTest(unittest.TestCase):
     def test_focused_task_query_and_readonly_historical_style(self):
         from core.tasks import query
         self.create_project("audit", "video")
+        update_project(self.base / "audit", pipeline=json.loads(
+            (Path(__file__).parent / "fixtures/video-v3.json").read_text(encoding="utf8")))
         t = p.change("audit", 6, "create", "old style")
         f = p.root("audit") / "project.json"
         # Deliberately model an older published record without a submission ID.
@@ -447,8 +449,97 @@ class PipelineTest(unittest.TestCase):
         p.change("甲", 2, "prepare", task_id=child)
         self.assertEqual(p.change("甲", 2, "submit", task_id=child)["state"], "待验收")
 
-    def test_shot_identity_and_ordered_assembly(self):
+    def test_v5_registered_instances_and_explicit_publications(self):
+        from core.asset_files import register
+        from core.artifacts.export import export_artifact
+        from core.tasks.staging import link_native_source
         self.create_project("film", "video")
+        root = p.root("film")
+        (root / "Source").mkdir()
+        for fid in ("first", "second"):
+            path = f"Source/{fid}.md"
+            (root / path).write_text(fid)
+            register("film", "outline", fid, path)
+        instances = p.view("film")["assets"][0]["instances"]
+        self.assertEqual(set(instances), {"first", "second"})
+        with self.assertRaisesRegex(ValueError, "asset_id"):
+            p.change("film", "outline", "create", "no selection")
+        with self.assertRaisesRegex(ValueError, "asset_id"):
+            p.change("film", "script", "create", "wrong type", asset_id="first")
+
+        def publish(fid):
+            task = p.change("film", "outline", "create", "draft", asset_id=fid)
+            tid = task["id"]
+            self.assertEqual(task["assetId"], fid)
+            if fid == "first":
+                with self.assertRaisesRegex(ValueError, "绑定"):
+                    link_native_source("film", tid, "Source/second.md")
+            d = root / "Tasks" / tid
+            (d / "Output/markdown_doc").mkdir()
+            (d / "Output/markdown_doc/story.md").write_text(tid)
+            (d / "Evidence/check.txt").write_text("checked")
+            for action in ("submit", "approve", "publish"):
+                result = self._transition("film", 1, action, task_id=tid)
+            return result
+
+        a, b = publish("first"), publish("second")
+        self.assertEqual([a["version"], b["version"]], [1, 1])
+        result = export_artifact("film", str(self.base / "output"))
+        self.assertEqual({Path(f["exported_path"]).read_text() for f in result["files"]}, {a["id"], b["id"]})
+        for bad in ([a["id"], a["id"]], ["T-" + "0"*16]):
+            with self.assertRaises(ValueError):
+                p.change("film", "script", "create", "invalid", input_task_ids=bad)
+        chosen = [b["id"], a["id"]]
+        script = p.change("film", "script", "create", "compare", input_task_ids=chosen)
+        self.assertEqual(publish("first")["version"], 2)
+        pulled = p.change("film", None, "prepare", task_id=script["id"])
+        self.assertEqual(list(pulled["prepared_inputs"].values()), chosen)
+        for tid in chosen:
+            self.assertEqual((root / "Tasks" / script["id"] / "Inputs" / tid /
+                              "markdown_doc/story.md").read_text(), tid)
+        instances = p.view("film")["assets"][0]["instances"]
+        self.assertEqual(instances["first"]["published"]["outline"]["version"], 2)
+        self.assertEqual(instances["second"]["tasks"], [b["id"]])
+
+    def test_v5_video_checks_bind_to_actual_output(self):
+        import av
+        from PIL import Image
+        from core.tasks import checks
+        self.create_project("film", "video")
+        task = p.change("film", "previs", "create", "decode")
+        d = p.root("film") / "Tasks" / task["id"]
+        out = d / "Output/video_clip/test.mp4"
+        out.parent.mkdir()
+        with av.open(str(out), "w") as container:
+            stream = container.add_stream("mpeg4", rate=24)
+            stream.width, stream.height = 160, 80
+            frame = Image.new("RGB", (160, 80), "gray")
+            for _ in range(18):
+                container.mux(stream.encode(av.VideoFrame.from_image(frame)))
+            container.mux(stream.encode())
+        name = out.relative_to(d).as_posix()
+        report = checks.run("film", task["id"], {"video": name})["results"]["previs_motion_decode"]
+        self.assertEqual(report["metrics"]["flat_run"], 18)
+        self.assertEqual(report["metrics"]["frames"], 18)
+        self.assertTrue(report["findings"])
+        self.assertEqual(report["measuredOutput"]["key"], hashlib.sha256(out.read_bytes()).hexdigest())
+        with self.assertRaisesRegex(ValueError, "人工|检查记录"):
+            p.change("film", None, "submit", task_id=task["id"])
+        (d / "Evidence/check.md").write_text("fixture")
+        _, node = checks.context(p.root("film"), task["id"])
+        for check in node["checks"]:
+            if check.get("reviewer") == "human":
+                checks.record_human("film", task["id"], check, True, "fixture", ["Evidence/check.md"])
+        out.write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "交付文件已变化"):
+            p.change("film", None, "submit", task_id=task["id"])
+        result = checks.run("film", task["id"], {"video": name})["results"]["previs_motion_decode"]
+        self.assertEqual(result["status"], "error")
+
+    def test_v3_shot_identity_and_ordered_assembly(self):
+        self.create_project("film", "video")
+        update_project(self.base / "film", pipeline=json.loads(
+            (Path(__file__).parent / "fixtures/video-v3.json").read_text(encoding="utf8")))
         scope = dict(act="act01", scene="scene01", shot_table="script", shot_table_version="v001")
         s030, s040 = (dict(scope, shot=x) for x in ("030", "040"))
         _, nodes, _ = p.definition(p.root("film"))
@@ -947,7 +1038,7 @@ class PipelineTest(unittest.TestCase):
                 workflow.compile_definition("metahuman", raw)
 
     def test_v3_instance_ignores_v5_template(self):
-        old = workflow.template_source("video")
+        old = json.loads((Path(__file__).parent / "fixtures/video-v3.json").read_text(encoding="utf8"))
         old["pipelineId"] = "metahuman"
         folder = self.base / "甲"
         update_project(folder, pipeline=old)
@@ -987,7 +1078,7 @@ class PipelineTest(unittest.TestCase):
             p.jwrite(directory / "third.json", spec)
             self.create_project("demo", "third")
             self.assertEqual(p.view("demo")["pipeline"], "third")
-            spec["assets"][0]["goals"][0]["requiredGoalIds"] = ["unknown"]
+            spec["assets"][0]["checkpoints"][0]["prerequisiteCheckpointIds"] = ["unknown"]
             p.jwrite(directory / "third.json", spec)
             self.assertEqual(p.view("demo")["pipeline"], "third")
             update_project(self.base / "demo", pipeline=spec)

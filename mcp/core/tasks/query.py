@@ -36,6 +36,8 @@ def get(project, task_id):
             id=task["id"],
             step=task["step"],
             assetId=task["assetId"],
+            **({"fileId": task["fileId"], "source_members": task["source_members"]} if task.get("fileId") else {}),
+            **({"input_task_ids": task["input_task_ids"]} if "input_task_ids" in task else {}),
             assetTypeId=task["assetTypeId"],
             deliverableId=task["deliverableId"],
             targetGoalIds=task["targetGoalIds"],

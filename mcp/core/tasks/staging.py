@@ -40,6 +40,8 @@ def _stage_into_task(
         _, t, d = locate_task(p, spec, nodes, task_id)
         if not editable(t):
             raise ValueError("仅「制作中」或「已退回」状态的任务允许登记文件")
+        if subdir == "Source" and t.get("fileId"):
+            raise ValueError("该实例已有唯一注册源，请沿用项目源路径修改")
         if validator is not None:
             node = nodes[t["step"] - 1]
             validator(node, type_registry([node]))
@@ -113,11 +115,21 @@ def link_native_source(project, task_id, member_path, workspace=""):
         validate_source(node, type_registry([node]), member_path)
         item = {"path": member_path, **({"workspace": workspace} if workspace else {})}
         entries = task.get("source_members", [])
+        if task.get("fileId"):
+            if entries[0]["path"] != member_path:
+                raise ValueError("该实例只允许使用已绑定的注册源文件")
+            entries = [item]
         if item not in entries:
             entries = [*entries, item]
         candidate = {**task, "source_members": entries}
         members(p, candidate)
         require_registered(p, node, [member_path])
+        if spec["version"] == 5 and not task.get("fileId"):
+            from core.workflow.definition import manifest
+            if len(entries) != 1 or task.get("submission") or any(f.is_file() for f in (d / "Source").rglob("*")):
+                raise ValueError("已有源文件或提交历史，请另建任务并指定 asset_id")
+            entry = next(f for f in manifest(p)["assetFiles"] if f["path"] == member_path)
+            candidate.update(fileId=entry["fileId"], assetId=entry["fileId"])
         candidate["updated_at"] = utc_now()
         save_task(d, candidate)
         return {"project": project, "task_id": task_id, "source_member": item}

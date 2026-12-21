@@ -58,6 +58,16 @@ def scoped_inputs(rows, step, deps, nodes, task, adopted_sources=()):
     mode = task["inputMode"]
     target = scope_for(nodes[step - 1], task.get("scope"))
     selection = task.get("shot_inputs")
+    if "input_task_ids" in task:
+        selected = task["input_task_ids"]
+        if (task["pipelineVersion"] != 5 or selection is not None
+                or not isinstance(selected, list) or not all(isinstance(t, str) for t in selected)
+                or len(set(selected)) != len(selected)):
+            raise ValueError("input_task_ids 需要有序且不重复的 V5 发布任务列表")
+        available = {r["id"] for r in rows if r["state"] == "已发布" and r["id"] != task["id"]}
+        if not set(selected) <= available:
+            raise ValueError("只能选择本项目已经发布的任务作为输入")
+        return {f"input:{i}": tid for i, tid in enumerate(selected)}
     result = {}
     used_selection = False
     indices = {n["id"]: index for index, n in enumerate(nodes, 1)}

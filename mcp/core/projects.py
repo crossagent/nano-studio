@@ -229,7 +229,7 @@ def view(project):
             t["published"] = t["state"] == PUBLISHED
             t.setdefault("record_updated_utc", None)
             t["published_utc"] = _published_utc(t)
-        result["assets"] = inventory(spec, rows, result["invalidations"])
+        result["assets"] = inventory(spec, rows, result["invalidations"], result["assetFiles"])
         if spec.get("library") or any(n.get("libraryDirectory") for n in nodes):
             result["library"] = {}
             for directory in sorted(

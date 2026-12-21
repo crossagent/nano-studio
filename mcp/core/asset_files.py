@@ -50,6 +50,10 @@ def register(project, asset_type_id, file_id, path):
                 return old
             if old["fileId"].casefold() == file_id.casefold() or old["path"].casefold() == path.casefold():
                 raise ValueError("文件 ID 或路径已登记，请沿用原有绑定")
+        if data["pipeline"]["version"] == 5 and any(
+            n["assetTypeId"].casefold() == file_id.casefold() for n in nodes
+        ):
+            raise ValueError("文件 ID 不能与保留的资产类型 ID 重名")
         tracked = _tracked(p, path)
         jwrite(p / "project.json", {**data, "assetFiles": [*files, record]})
         if not tracked:

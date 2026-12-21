@@ -32,7 +32,7 @@ def register(app):
     def studio_task_check_run(
         project: str, task_id: str, inputs: dict[str, str], check_ids: list[str] | None = None,
     ) -> dict:
-        """制作期执行指定或全部自动检查。inputs 给任务相对路径 scene (.blend)、image 及独立网格名 source、target（仅皮肤）、reference（原 UV）。结果自动留证，提交不重跑。"""
+        """制作期执行指定或全部自动检查。视频模板用 video 或 image 传实际 Output 相对路径。网格检查传 scene (.blend)、source、target、reference。结果自动留证。"""
         return checks.run(project, task_id, inputs, check_ids)
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
@@ -50,8 +50,10 @@ def register(app):
         reference_ids: list[str] | None = None,
         target_goal_ids: list[str] | None = None,
         extra_goal_ids: list[str] | None = None,
+        asset_id: str | None = None,
+        input_task_ids: list[str] | None = None,
     ) -> dict:
-        """target_id 取项目 targets[].id。目标核验须给 target_goal_ids；交付任务默认核验自身整体目标并复用前置目标结果，可选 extra_goal_ids 顺手补验前置目标。"""
+        """target_id 取项目 targets[].id。V5 用 asset_id 选择同类型已注册 fileId，用 input_task_ids 按顺序指定本项目发布任务，再 pull_inputs。独立核验用 target_goal_ids 选择检查点。"""
         return lifecycle.change(
             project,
             target_id,
@@ -62,6 +64,8 @@ def register(app):
             reference_ids=reference_ids,
             target_goal_ids=target_goal_ids,
             extra_goal_ids=extra_goal_ids,
+            asset_id=asset_id,
+            input_task_ids=input_task_ids,
         )
 
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW_IDEMPOTENT, structured_output=False)
