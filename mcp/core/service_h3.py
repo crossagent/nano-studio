@@ -16,6 +16,8 @@ SCHEMA = {
     "properties": {
         "task_id": STRING, "video": STRING, "first_frame": STRING, "prompt": STRING,
         "frames": POSITIVE, "width": POSITIVE, "height": POSITIVE, "steps": POSITIVE,
+        "turbo": {"type": "boolean", "default": False,
+                  "description": "使用 Ref2V Turbo LoRA，默认 4 步。单独指定 steps 不切换工作流。"},
         "seed": {"type": "integer", "minimum": 0, "maximum": 2**64-1},
         "run_id": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
     },
@@ -50,7 +52,18 @@ def submit(client, task, args):
         "first_frame": source(task, args["first_frame"], {".png", ".jpg", ".jpeg", ".webp"}),
     }
     definition = jread(GRAPH.with_suffix(".definition.json"))
-    graph = jread(GRAPH.with_suffix(".api.json"))
+    turbo = args.get("turbo", False)
+    template = GRAPH.with_name(GRAPH.name + "-turbo") if turbo else GRAPH
+    graph = jread(template.with_suffix(".api.json"))
+    if turbo:
+        loader = graph["7"]["inputs"]["model"]
+        node = graph[loader[0]]
+        if (loader != graph["9"]["inputs"]["model"]
+                or node["class_type"] != "LoraLoaderModelOnly"
+                or "ref2v_turbo" not in node["inputs"]["lora_name"]
+                or not node["inputs"]["strength_model"]):
+            raise ValueError("Turbo 工作流未正确连接 Ref2V Turbo LoRA")
+        definition["defaults"]["steps"] = graph["9"]["inputs"]["steps"]
     run = uuid.uuid4().hex
     values = {**definition["defaults"], **args, "prefix": f"studio/{run}"}
     if values["frames"] % 17 != 5:

@@ -43,6 +43,7 @@ class TestH3(unittest.TestCase):
                     h3.execute(project, args | bad, False)
             result = h3.execute(project, args, False)
             graph, = queue
+            self.assertEqual(graph["9"]["inputs"]["steps"], 20)
             for node, field, expected in [("19", "image", "key.webp"), ("22", "file", "clay.mp4"),
                                            ("5", "prompt", "camera"), ("5", "length", 141),
                                            ("23", "length", 141)]:
@@ -58,3 +59,16 @@ class TestH3(unittest.TestCase):
                 path, = h3.execute(project, poll, False)["files"]
                 self.assertEqual(Path(path).read_bytes(), b"0000ftypTEST")
             self.assertEqual(len(queue), 1)
+            for turbo, steps, expected in [(False, 8, 8), (True, None, 4), (True, 8, 8)]:
+                options = dict(turbo=turbo)
+                if steps:
+                    options["steps"] = steps
+                h3.execute(project, args | options, False)
+                sent = queue[-1]
+                self.assertEqual(sent["9"]["inputs"]["steps"], expected)
+                for key in ("7", "9"):
+                    self.assertEqual(sent[key]["inputs"]["model"], ["26" if turbo else "1", 0])
+                if turbo:
+                    self.assertEqual(sent["26"]["class_type"], "LoraLoaderModelOnly")
+                    self.assertEqual(sent["26"]["inputs"]["model"], ["1", 0])
+                    self.assertIn("ref2v_turbo", sent["26"]["inputs"]["lora_name"])
