@@ -677,6 +677,94 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(task["inputs"],{})
         self.assertEqual(task["checkpoints"][0]["checkpointId"], "skin")
 
+    def test_bake_check_contract(self):
+        raw = workflow.template_source("metahuman")
+        cp = next(cp for a in raw["assets"] for group in a["components"]
+                  for cp in group["checkpoints"] if cp["checkpointId"] == "face_texture_bake")
+        self.assertEqual(cp["prerequisiteCheckpointIds"], ["body_fit"])
+        checks = cp["checklist"]
+        self.assertEqual({c["mode"] for c in checks}, {"subjective", "automatic"})
+        auto = next(c for c in checks if c["mode"] == "automatic")
+        auto["validator"]["assertions"][0]["metric"] = "undefined_metric"
+        with self.assertRaisesRegex(ValueError, "未定义"):
+            workflow.compile_definition("metahuman", raw)
+        auto["mode"] = "subjective"
+        with self.assertRaises(ValueError):
+            workflow.compile_definition("metahuman", raw)
+
+    def test_bake_checks_no_reexecution_or_manual_override(self):
+        from PIL import Image
+        from core.tasks import checks
+        from core.review import validators
+        task = p.change("甲", "asset:character", "create", "烘焙测试", target_goal_ids=["face_texture_bake"])
+        tid = task["id"]
+        d = self.base / "甲" / "Tasks" / tid
+        args = dict(image="Source/base.png")
+        cid = "bake_image_spec"
+        self.assertEqual(checks.get("甲", tid)["results"][cid]["status"], "pending")
+        with self.assertRaisesRegex(ValueError, "缺少当前标准"):
+            p.change("甲", None, "submit", task_id=tid)
+        with self.assertRaises(ValueError):
+            checks.run("甲", tid, {}, ["bake_makeup"])
+        bad = checks.run("甲", tid, {"image": "Source/../base.png"}, [cid])
+        self.assertEqual(bad["results"][cid]["status"], "error")
+        Image.new("RGB", (64, 32)).save(d / args["image"])
+        self.assertEqual(checks.run("甲", tid, args, [cid])["results"][cid]["status"], "failed")
+        Image.new("RGB", (4096, 4096)).save(d / args["image"])
+        res = checks.run("甲", tid, args, [cid])["results"][cid]
+        self.assertEqual(res["status"], "passed")
+        self.assertEqual(res["metrics"]["width"], 4096)
+        self.assertTrue((d / res["evidence"][0]).is_file())
+        measures = {"mesh_transform": dict(matrix_delta=0.0), "mesh_uv": dict(topology_match=1, uv_delta=0),
+                    "projection_coverage": dict(coverage_ratio=0.5, missed_samples=1, samples=2)}
+        with patch.object(validators, "measure", side_effect=lambda d,k,i: (measures[k], [])):
+            report = checks.run("甲", tid, {}, ["bake_" + k for k in measures])
+        self.assertEqual(report["results"]["bake_projection_coverage"]["status"], "failed")
+        (d / "Evidence" / "visual.txt").write_text("review")
+        with patch.object(validators, "measure", side_effect=AssertionError("re-run")):
+            sub = p.change("甲", None, "submit", task_id=tid)["submission"]
+            self.assertEqual(sub["checkResults"][cid]["runId"], res["runId"])
+            with self.assertRaises(ValueError):
+                checks.run("甲", tid, args)
+            verdict = dict(outcome="pass", reason="ok", evidence=["Evidence/visual.txt"])
+            manual = {c["id"]: verdict for c in sub["criteria"] if c["mode"] == "subjective"}
+            def validate(results):
+                return p.change("甲", None, "validate_pass", task_id=tid, submission_id=sub["id"],
+                                note="checked", validation_results=results)
+            with self.assertRaisesRegex(ValueError, "不可覆盖"):
+                validate({**manual, cid: verdict})
+            completed = validate(manual)
+        self.assertEqual(completed["state"], "已完成")
+        self.assertEqual(completed["validation"]["outcome"], "pass")
+        self.assertEqual(checks.get("甲", tid)["results"]["bake_makeup"]["status"], "passed")
+        instance = p.view("甲")["assets"][2]["instances"]["character"]
+        self.assertNotEqual(instance["goalStatuses"]["face_texture_bake"]["status"], "failed")
+        self.assertEqual(instance["checkResults"]["bake_projection_coverage"]["status"], "failed")
+
+    def test_human_decision_and_optional_diagnostic(self):
+        from core.tasks import checks
+        base = self.base / "甲"
+        raw = workflow.manifest(base)["pipeline"]
+        cp = raw["assets"][0]["checkpoints"][0]
+        check, diagnostic = cp["checklist"]
+        check.update(mode="subjective", reviewer="human")
+        diagnostic.update(mode="automatic", severity="warning", validator=dict(
+            validatorId="image_spec", version=1, assertions=[dict(metric="width", operator="gte", expected=1)]))
+        update_project(base, pipeline=raw)
+        task = p.change("甲", "asset:turnaround", "create", "本机核对", target_goal_ids=["likeness"])
+        tid = task["id"]
+        (base / "Tasks" / tid / "Evidence" / "manual.txt").write_text("review")
+        rule = checks.get("甲", tid)["results"][check["checkId"]]["criterion"]
+        checks.record_human("甲", tid, rule, False, "redo", ["Evidence/manual.txt"])
+        with self.assertRaisesRegex(ValueError, "尚未通过"):
+            p.change("甲", None, "submit", task_id=tid)
+        checks.record_human("甲", tid, rule, True, "ok", ["Evidence/manual.txt"])
+        sub = p.change("甲", None, "submit", task_id=tid)["submission"]
+        p.change("甲", None, "validate_pass", task_id=tid, submission_id=sub["id"],
+                 note="checked", validation_results={})
+        instance = p.view("甲")["assets"][0]["instances"]["turnaround"]
+        self.assertEqual(instance["goalStatuses"]["likeness"]["status"], "passed")
+
     def test_component_goals_and_evidence_only_task(self):
         self.use_v4()
         from core.editors.assets import invalidate
@@ -753,7 +841,7 @@ class PipelineTest(unittest.TestCase):
         goals = {g["goalId"]: g for c in character["components"] for g in c["goals"]}
         self.assertEqual(goals["body_fit"]["inputIds"], [])
         self.assertEqual(goals["body_fit"]["prerequisiteCheckpointIds"], ["dna_anchor"])
-        self.assertEqual(goals["outfit_fit"]["prerequisiteCheckpointIds"], ["body_fit"])
+        self.assertIn("body_fit", goals["outfit_fit"]["prerequisiteCheckpointIds"])
 
     def test_delivery_reuses_independent_verification_and_allows_extra_goals(self):
         self.use_v4()

@@ -99,8 +99,27 @@ function renderEditorView({ id }) {
     for (const a of db.adoptedSources || []) if (!a.kind || a.kind === 'text') adoptedCard(contract, a);
   add(contract,'h3','验收标准与证据方式');
   add(contract,'strong','Validation 标准');
-  const criteria = add(contract,'ol');
-  for (const item of t.checks) add(criteria,'li',item.text + '。证据 · ' + item.evidence);
+  for (const mode of ['automatic','subjective',undefined]) {
+    const items = t.checks.filter(c => c.mode === mode);
+    if (!items.length) continue;
+    if (mode) add(contract,'h4',mode === 'automatic' ? '自动检查' : '主观检查');
+    const criteria = add(contract,'ol');
+    for (const item of items) {
+      const row = add(criteria,'li',(item.severity === 'warning' ? '提示 · ' : '') + item.text + '。证据 · ' + item.evidence);
+      if (!mode) continue;
+      const result = t.checkResults?.[item.id];
+      const labels = {passed:'通过',failed:'未通过',error:'执行异常',pending:'待检查',stale:'已失效'};
+      add(row,'p',(labels[result?.status] || '待检查') + (result?.reason ? ' · '+result.reason : ''));
+      if (!result) continue;
+      for (const [name,value] of Object.entries(result.metrics || {})) add(row,'div',name+' = '+value,'muted');
+      if (result.findings?.length) {
+        const list = add(row,'details');
+        add(list,'summary','查看异常位置');
+        for (const f of result.findings)
+          add(list,'p',f.issue + (f.world ? ' · 面 '+f.face+' · ('+f.world.join(', ')+')' : ''));
+      }
+    }
+  }
   if (node.deliverableId) {
     add(contract,'p','最终验收：' + (node.finalReviewer === 'human' ? '本机人工' : 'Agent'));
     add(contract,'h3','交付契约');

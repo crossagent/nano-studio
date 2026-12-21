@@ -19,6 +19,46 @@
 - 执行前读取任务返回的 `checkpoints`。未通过时按检查 ID 和 `when` 选择修正方法，记录操作和参数，复验对应检查。嘴部偏差先核对描线与投影，再尝试 Custom Key Points，保留对照。方法不自动执行。
 - 任务接口沿用 `target_goal_ids`，传入 Checkpoint ID。任务可以重复关联同一 Checkpoint，在任务中记录实际输入、操作、候选和验收，不增加 Attempt。编译时生成兼容的 goals、checks 和交付图，仅原始模板用于回写。
 
+## v5 自动检查与主观检查
+
+一个 Checkpoint 共用一份 `checklist`。每项保留稳定的 `checkId`、`criteria` 和 `evidenceRequirements`，继续由 Skill 与 View 引用。没有声明 `mode` 的旧项沿用原核验方式。首次使用分组检查的工程需要支持此扩展的 Studio 服务。
+
+| 字段 | 约定 |
+| --- | --- |
+| `mode: automatic` | 必须给出 `validator`。检查器读取制作数据，服务端按全部断言判定。 |
+| `mode: subjective` | 默认由 Agent 记录看图或查阅记录的结论。指定 `reviewer: human` 时由操作员在制作期运行 `.venv/Scripts/python.exe mcp/review_local.py <项目> <任务> check`，与交付终审分开。 |
+| `severity` | 默认 `blocking`，影响通过结论。`warning` 只提示。每个检查点至少有一项必检。 |
+| `validator` | `validatorId` 引用工程 `validators` 目录。v1 支持数值断言 `eq`、`gte`、`lte`。注册表限定可用指标和执行程序。模板不接受脚本或命令路径。 |
+
+烘焙时在任务目录准备 Blender 工作场景和实际底色图。场景内保留已应用变换和修改器的独立网格。源头为带妆原头，目标仅含 MetaHuman 皮肤，基准为按相同步骤分离、保留原 UV 的独立副本。原始工程引用沿用登记路径。本检查不重做资产登记、快照或版本管理。
+
+调用 `studio_task_check_run`，参数示例如下。省略 `check_ids` 执行全部自动项，需要复查时可指定检查 ID 数组。
+
+```json
+{
+  "project": "Tripo",
+  "task_id": "<实际任务 ID>",
+  "inputs": {
+    "scene": "Work/bake.blend",
+    "source": "SourceHead",
+    "target": "TargetSkin",
+    "reference": "BaselineSkin",
+    "image": "Source/BaseColor.png"
+  }
+}
+```
+
+| 检查器 | 数据和限制 |
+| --- | --- |
+| `mesh_transform` | 世界矩阵元素最大绝对差，平移按 Blender 场景内部单位。形状偏差另看原生叠图。 |
+| `mesh_uv` | 要求目标和基准共享面、顶点顺序，比较活动 UV 每个面角的最大坐标距离。 |
+| `image_spec` | 解码任务内图像，测量宽、高、通道数和 RGB/RGBA 模式。色彩空间与实际烘焙设置查阅原始记录。 |
+| `projection_coverage` | 读场景的挤出量和最远射线距离，从目标每个三角面中心沿反法线采样。输出未命中数量及前 20 个面号与世界坐标。99.9% 是诊断提示线，不能用作像素覆盖率。暂不支持自定义笼。 |
+
+通过 `studio_task_check_get` 读取任务的 `results`。未检查为 `pending`，已测量为 `passed` 或 `failed`，运行异常为 `error`，标准变化为 `stale`。报告在 `Evidence/Checks/<runId>/`。直接在制作软件中更改工作文件后应主动重跑受影响项。
+
+提交直接归档已有结果，不再运行检查器。自动项和指定本机人工的必检项须事先通过。调用 `studio_task_validate` 时只填写 `submission.criteria` 中尚未包含在 `submission.checkResults` 的项，无剩余项则传 `results={}`。引用同次提交的证据，不能用手填值覆盖已记录项。独立任务仍按已有流程完成，交付任务另走终审。
+
 ## 工程实例
 
 创建工程统一使用现有 MCP 工具 `studio_project_init(name, template, root, enabled, description)`。其中 `root` 使用 `studio_project_list` 返回的根目录键，`enabled` 和 `description` 可省略。
@@ -70,7 +110,7 @@ graph LR
   alignment & texture_quality --> facial_trace
   facial_trace[面部特征标定] --> identity[头部形体拟合]
   identity --> dna_anchor[锁存校准快照]
-  dna_anchor --> face_texture_bake[面部贴图UV烘焙]
+  body_fit --> face_texture_bake[面部贴图UV烘焙]
   face_texture_bake --> skin[UE覆写与肤色衔接]
   dna_anchor --> head_attachment_fit[头部附件刚性绑定]
   identity --> rig[绑定可驱动并复位]

@@ -3,7 +3,7 @@
 from typing import Literal
 
 from core.editors.assets import invalidate
-from core.tasks import lifecycle, query
+from core.tasks import checks, lifecycle, query
 from typing_extensions import TypedDict
 
 from tools import RO, RW, RW_IDEMPOTENT, VISIBILITY_BOTH, VISIBILITY_MODEL
@@ -27,6 +27,18 @@ def register(app):
     def studio_task_get(project: str, task_id: str) -> dict:
         """只读：按 ID 恢复一个任务的状态、输入与当前冻结提交，不读取媒体或全项目。操作提示不代替执行时的上游复核。"""
         return query.get(project, task_id)
+
+    @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
+    def studio_task_check_run(
+        project: str, task_id: str, inputs: dict[str, str], check_ids: list[str] | None = None,
+    ) -> dict:
+        """制作期执行指定或全部自动检查。inputs 给任务相对路径 scene (.blend)、image 及独立网格名 source、target（仅皮肤）、reference（原 UV）。结果自动留证，提交不重跑。"""
+        return checks.run(project, task_id, inputs, check_ids)
+
+    @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
+    def studio_task_check_get(project: str, task_id: str) -> dict:
+        """只读查询检查标准、测量值、问题位置及证据。"""
+        return checks.get(project, task_id)
 
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
     def studio_task_create(
@@ -71,7 +83,7 @@ def register(app):
         note: str,
         results: dict[str, CriterionResult],
     ) -> dict:
-        """按冻结标准逐条核验并引用 Evidence/ 相对路径。独立目标核验直接完成，交付任务另需终审。"""
+        """只填 submission.criteria 中未在 submission.checkResults 记录的项，引用 Evidence/ 相对路径。全部已记录则传 {}。独立目标核验直接完成，交付任务另需终审。"""
         return lifecycle.change(
             project,
             None,

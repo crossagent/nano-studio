@@ -214,11 +214,12 @@ function renderPipeline(view) {
         const initial=parents.length || goal.inputIds.length ? '等待前置条件' : '未开始';
         const cp = checkpoints.get(goal.goalId);
         const pending = cp && parents.filter(id => checkpoints.get(id)?.status !== 'passed');
+        const mandatory = goal.checkIds.filter(id => checks.get(id).severity !== 'warning');
         const completed = cp && progress
-          ? goal.checkIds.filter(id => instances[0]?.checkResults[id]?.status === 'passed').length : 0;
+          ? mandatory.filter(id => instances[0]?.checkResults[id]?.status === 'passed').length : 0;
         details.dataset.goal=goal.goalId;
         const summary=add(details,'summary',goal.title+' · '+goal.checkIds.length+' 项检查');
-        if(progress && cp) add(summary,'span',completed+' / '+goal.checkIds.length+' 项通过','badge');
+        if(progress && cp) add(summary,'span',completed+' / '+mandatory.length+' 项通过','badge');
         else if(progress && !db.tasks.length) add(summary,'span',initial,'badge');
         else if(instances.length===1) add(summary,'span',statusNames[instances[0].goalStatuses[goal.goalId].status],'badge');
         if(instances.length>1) {
@@ -250,14 +251,21 @@ function renderPipeline(view) {
           add(details,'p',instance.assetId+' · '+statusNames[status.status]+
             (status.blockedByGoalIds.length?' · 等待 '+names(status.blockedByGoalIds):''));
         }
-        for(const id of goal.checkIds) {
-          const check=checks.get(id);
-          add(details,'p',id+' · '+check.criteria);
-          for(const req of check.evidenceRequirements) add(details,'div','所需证据 · '+req,'muted');
-          for(const instance of instances) {
-            const result=instance.checkResults[id];
-            if(result) click(details,instance.assetId+' · '+statusNames[result.status]+' · '+result.reason,
-              ()=>openReport('tasks',{id:result.taskId}));
+        for(const mode of ['automatic','subjective',undefined]) {
+          const ids=goal.checkIds.filter(id=>checks.get(id).mode===mode);
+          if(!ids.length) continue;
+          if(mode) add(details,'h4',mode==='automatic'?'自动检查':'主观检查');
+          for(const id of ids) {
+            const check=checks.get(id);
+            add(details,'p',(check.severity==='warning'?'提示 · ':'')+id+' · '+check.criteria);
+            if(check.validator) add(details,'small',check.validator.validatorId+' · v'+check.validator.version);
+            if(check.reviewer) add(details,'small',check.reviewer==='human'?'本机人工核对':'Agent 核对');
+            for(const req of check.evidenceRequirements) add(details,'div','所需证据 · '+req,'muted');
+            for(const instance of instances) {
+              const result=instance.checkResults[id];
+              if(result) click(details,instance.assetId+' · '+statusNames[result.status]+' · '+result.reason,
+                ()=>openReport('tasks',{id:result.taskId}));
+            }
           }
         }
       }

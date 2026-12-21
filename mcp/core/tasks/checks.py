@@ -1,0 +1,89 @@
+"""Run production checks before submission and retain their evidence on the task."""
+import uuid
+
+from core.files import jwrite, safe
+from core.project import root
+from core.review.validators import inspect_check, task_file
+from core.tasks import transitions
+from core.tasks.store import LOCK, find_task, mutation_lock, save_task, utc_now
+from core.workflow.definition import definition, manifest, task_target
+
+
+def context(p, task_id):
+    data = manifest(p)
+    spec, nodes, _ = definition(p, data)
+    task = find_task(p, spec, nodes, task_id, data)
+    if task is None:
+        raise ValueError("未找到任务")
+    return task, task_target(spec, nodes, task)
+
+
+def current(task, node):
+    results = {}
+    for check in node["checks"]:
+        if not check.get("mode"):
+            continue
+        cid = check["id"]
+        result = task.get("checkResults", {}).get(cid)
+        verdict = task.get("validation") or {}
+        submission = task.get("submission") or {}
+        if not result and verdict.get("submissionId") == submission.get("id") and cid in verdict.get("results", {}):
+            item = verdict["results"][cid]
+            rule = next(c for c in submission["criteria"] if c["id"] == cid)
+            result = dict(criterion=rule, status="passed" if item["outcome"] == "pass" else "failed",
+                          reason=item["reason"], evidence=[e["path"] for e in item["evidence"]])
+        if not result:
+            result = dict(status="pending", criterion=check)
+        elif result["criterion"] != check:
+            result = dict(status="stale", criterion=check)
+        results[cid] = result
+    return results
+
+
+def get(project, task_id):
+    with LOCK:
+        task, node = context(root(project), task_id)
+        return dict(taskId=task_id, state=task["state"], results=current(task, node))
+
+
+def run(project, task_id, inputs, check_ids=None):
+    p = root(project)
+    with LOCK, mutation_lock(p):
+        task, node = context(p, task_id)
+        if not transitions.editable(task):
+            raise ValueError("只可在制作中或已退回任务上执行检查")
+        rules = {c["id"]: c for c in node["checks"] if c.get("mode") == "automatic"}
+        keys = list(rules) if check_ids is None else check_ids
+        if not keys or len(set(keys)) != len(keys) or set(keys) - rules.keys():
+            raise ValueError(f"请选择本任务自动检查项 {list(rules)}")
+        directory = safe(p / "Tasks" / task_id)
+        run_id = uuid.uuid4().hex
+        for cid in keys:
+            result = inspect_check(directory, rules[cid], inputs)
+            path = f"Evidence/Checks/{run_id}/{cid}.json"
+            result.update(runId=run_id, utc=utc_now(), evidence=[path])
+            file = safe(directory / path)
+            file.parent.mkdir(parents=True, exist_ok=True)
+            jwrite(file, result)
+            task.setdefault("checkResults", {})[cid] = result
+        save_task(directory, task)
+        return dict(taskId=task_id, runId=run_id, results=current(task, node))
+
+
+def record_human(project, task_id, check, passed, reason, evidence):
+    """Only called from the interactive local operator command."""
+    p = root(project)
+    with LOCK, mutation_lock(p):
+        task, node = context(p, task_id)
+        if not transitions.editable(task) or check not in node["checks"] or check.get("reviewer") != "human":
+            raise ValueError("请重新确认任务状态和人工检查项")
+        if not 1 <= len(reason.strip()) <= 1000 or not evidence:
+            raise ValueError("需要理由和证据")
+        directory = safe(p / "Tasks" / task_id)
+        for path in evidence:
+            if not task_file(directory, path, ("Evidence",)).stat().st_size:
+                raise ValueError("证据不能为空")
+        task.setdefault("checkResults", {})[check["id"]] = dict(
+            criterion=check, status="passed" if passed else "failed", reason=reason.strip(),
+            evidence=evidence, utc=utc_now(), reviewer="human")
+        save_task(directory, task)

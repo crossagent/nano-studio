@@ -191,6 +191,7 @@ def change(
                 input_files(p, d, rows, refs, sources, copy=True)
                 t.update(inputs=refs, prepared_inputs=refs, files=[])
             elif action == "submit":
+                recorded = policy.recorded_checks(t, node)
                 t["files"] = submit(p, d, node, t)
                 if "submission" in t:
                     t.setdefault("submission_history", []).append(t["submission"])
@@ -213,7 +214,7 @@ def change(
                         node["prerequisiteGoalIds"],
                     )
                 t["submission"] = policy.new_submission(
-                    t, node, prerequisite_goals=prereqs
+                    t, node, prerequisite_goals=prereqs, recorded=recorded
                 )
                 t.pop("validation", None)
             elif action in policy.VALIDATE:

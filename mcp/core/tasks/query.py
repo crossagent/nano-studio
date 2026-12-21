@@ -41,6 +41,7 @@ def get(project, task_id):
             targetGoalIds=task["targetGoalIds"],
             **({"checkpoints": node["checkpoints"]} if "checkpoints" in node else {}),
             state=state,
+            **({"checkResults": task["checkResults"]} if task.get("checkResults") else {}),
             version=task.get("version"),
             inputs=task["inputs"],
             prepared_inputs=task.get("prepared_inputs", {}),
@@ -54,6 +55,7 @@ def get(project, task_id):
                 {
                     "id": submission["id"],
                     "criteria": submission["criteria"],
+                    **({"checkResults": submission["checkResults"]} if submission.get("checkResults") else {}),
                     "evidence": [
                         f["path"]
                         for f in submission["files"]

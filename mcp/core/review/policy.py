@@ -15,13 +15,34 @@ def validate_evidence(files):
         raise ValueError("请放入验收证据")
 
 
-def new_submission(task, node, prerequisite_goals=None):
+def recorded_checks(task, node):
+    """Use existing decisions. Never launch validators during submit or review."""
+    selected = {}
+    for check in node["checks"]:
+        if check.get("mode") != "automatic" and check.get("reviewer") != "human":
+            continue
+        cid = check["id"]
+        result = task.get("checkResults", {}).get(cid)
+        if not result or result["criterion"] != check:
+            if check.get("severity") == "warning":
+                selected[cid] = dict(status="pending", criterion=check)
+                continue
+            raise ValueError(f"{cid} 缺少当前标准的检查记录")
+        if result["status"] != "passed" and check.get("severity") != "warning":
+            raise ValueError(f"{cid} 尚未通过：{result['reason']}")
+        selected[cid] = result
+    return selected
+
+
+def new_submission(task, node, prerequisite_goals=None, recorded=None):
     snapshot = dict(
         capturedAt=datetime.now(timezone.utc).isoformat(),
         criteria=[dict(check) for check in node["checks"]],
         finalReviewer=node["finalReviewer"],
         files=[dict(item) for item in task["files"]],
     )
+    if recorded:
+        snapshot["checkResults"] = recorded
     if prerequisite_goals:
         snapshot["prerequisiteGoals"] = prerequisite_goals
     snapshot["id"] = uuid.uuid4().hex
@@ -107,11 +128,21 @@ def validate(p, task, submission, expected, action, note, results):
         for item in submission["files"]
         if item["path"].startswith("Evidence/")
     }
-    ids = [entry["id"] for entry in submission["criteria"]]
-    if not isinstance(results, dict) or set(results) != set(ids):
-        raise ValueError("须逐条提交冻结标准的核验结果")
+    rules = {entry["id"]: entry for entry in submission["criteria"]}
+    recorded = submission.get("checkResults", {})
+    required = rules.keys() - recorded.keys()
+    if not isinstance(results, dict) or set(results) != required:
+        raise ValueError(f"须逐条提交冻结标准的核验结果，仅填写 {sorted(required)}，不可覆盖已记录检查")
+    results = dict(results)
+    for cid, result in recorded.items():
+        if result["status"] == "pending":
+            continue
+        results[cid] = dict(outcome="pass" if result["status"] == "passed" else "fail",
+                            reason=result["reason"], evidence=result["evidence"])
     checked = {}
-    for criterion in ids:
+    for criterion in rules:
+        if recorded.get(criterion, {}).get("status") == "pending":
+            continue
         item = results[criterion]
         if not isinstance(item, dict) or set(item) != {"outcome", "reason", "evidence"}:
             raise ValueError("每条标准须填写结果、理由、证据")
@@ -138,7 +169,8 @@ def validate(p, task, submission, expected, action, note, results):
                 dict(path=path, key=evidence[path]) for path in dict.fromkeys(paths)
             ],
         )
-    passed = all(result["outcome"] == "pass" for result in checked.values())
+    passed = all(result["outcome"] == "pass" or rules[cid].get("severity") == "warning"
+                 for cid, result in checked.items())
     if passed != (action == "validate_pass"):
         raise ValueError("核验总结论与逐条结果不一致")
     task["submission"] = submission

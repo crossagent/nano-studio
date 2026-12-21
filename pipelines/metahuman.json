@@ -262,33 +262,160 @@
           "checkpoints": [
             {
               "checkpointId": "face_texture_bake",
-              "goal": "面部贴图 UV 烘焙完成",
+              "goal": "原始头模贴图转移与 UV 烘焙",
               "prerequisiteCheckpointIds": [
-                "dna_anchor"
+                "body_fit"
               ],
               "skills": [
                 {
                   "skillId": "bake_color",
-                  "when": "锁存初始 DNA 后或投射异常时",
+                  "when": "身体比例确认后，使用 Save Pose 留存的基准头",
                   "checkIds": [
-                    "face_texture_bake_1",
-                    "face_texture_bake_2"
+                    "bake_mesh_transform",
+                    "bake_mesh_uv",
+                    "bake_image_spec",
+                    "bake_projection_coverage",
+                    "bake_export",
+                    "bake_settings",
+                    "bake_makeup",
+                    "bake_surface"
                   ]
                 }
               ],
               "checklist": [
                 {
-                  "checkId": "face_texture_bake_1",
-                  "criteria": "导出外部模型头部与 .dna 生成的 UE MetaHuman 基准头部均满足 Export LOD = False 且 Export Collision = False；在 Blender 世界空间中两份头部网格零偏差叠合",
+                  "checkId": "bake_mesh_transform",
+                  "mode": "automatic",
+                  "severity": "blocking",
+                  "criteria": "原头与 Save Pose 基准头的世界变换一致，矩阵元素最大绝对差不超过 0.000001。",
                   "evidenceRequirements": [
-                    "导出参数与 Blender 世界空间叠合截图"
+                    "世界变换检查报告"
+                  ],
+                  "validator": {
+                    "validatorId": "mesh_transform",
+                    "version": 1,
+                    "assertions": [
+                      {
+                        "metric": "matrix_delta",
+                        "operator": "lte",
+                        "expected": 1e-06
+                      }
+                    ]
+                  }
+                },
+                {
+                  "checkId": "bake_mesh_uv",
+                  "mode": "automatic",
+                  "severity": "blocking",
+                  "criteria": "目标皮肤的面、顶点顺序与独立基准副本一致，活动 UV 逐面角最大偏差不超过 0.000001。",
+                  "evidenceRequirements": [
+                    "目标 UV检查报告"
+                  ],
+                  "validator": {
+                    "validatorId": "mesh_uv",
+                    "version": 1,
+                    "assertions": [
+                      {
+                        "metric": "topology_match",
+                        "operator": "eq",
+                        "expected": 1
+                      },
+                      {
+                        "metric": "uv_delta",
+                        "operator": "lte",
+                        "expected": 1e-06
+                      }
+                    ]
+                  }
+                },
+                {
+                  "checkId": "bake_image_spec",
+                  "mode": "automatic",
+                  "severity": "blocking",
+                  "criteria": "Base Color 为 4096 × 4096 的 RGB 或 RGBA 图像。",
+                  "evidenceRequirements": [
+                    "贴图规格检查报告"
+                  ],
+                  "validator": {
+                    "validatorId": "image_spec",
+                    "version": 1,
+                    "assertions": [
+                      {
+                        "metric": "width",
+                        "operator": "eq",
+                        "expected": 4096
+                      },
+                      {
+                        "metric": "height",
+                        "operator": "eq",
+                        "expected": 4096
+                      },
+                      {
+                        "metric": "rgb",
+                        "operator": "eq",
+                        "expected": 1
+                      }
+                    ]
+                  }
+                },
+                {
+                  "checkId": "bake_projection_coverage",
+                  "mode": "automatic",
+                  "severity": "warning",
+                  "criteria": "按皮肤三角面中心沿法线反向采样，命中率低于 99.9% 时提示复核未命中位置。该数值不代表实际像素覆盖率。",
+                  "evidenceRequirements": [
+                    "投射采样检查报告"
+                  ],
+                  "validator": {
+                    "validatorId": "projection_coverage",
+                    "version": 1,
+                    "assertions": [
+                      {
+                        "metric": "coverage_ratio",
+                        "operator": "gte",
+                        "expected": 0.999
+                      }
+                    ]
+                  }
+                },
+                {
+                  "checkId": "bake_export",
+                  "mode": "subjective",
+                  "severity": "blocking",
+                  "reviewer": "agent",
+                  "criteria": "核对外部头与 Save Pose DNA 基准头的两份导出记录，均为 Export LOD = False、Export Collision = False。仅使用面部皮肤，确认未手动补偿位置。",
+                  "evidenceRequirements": [
+                    "导出设置与 Blender 同原点叠合图"
                   ]
                 },
                 {
-                  "checkId": "face_texture_bake_2",
-                  "criteria": "Blender Cycles Diffuse 无光照烘焙（Direct = False、Indirect = False、Selected to Active = True、Extrusion ∈ [0.1, 0.5]），输出 4096×4096 Base Color 贴图，无大面积拉丝、黑洞或光照阴影残影",
+                  "checkId": "bake_settings",
+                  "mode": "subjective",
+                  "severity": "blocking",
+                  "reviewer": "agent",
+                  "criteria": "核对实际 Cycles Diffuse 烘焙记录。仅 Color，Direct 与 Indirect 关闭，Selected to Active 开启，Extrusion 在 0.1–0.5 之间并记录单位。",
                   "evidenceRequirements": [
-                    "烘焙参数记录与 4096×4096 贴图原图"
+                    "烘焙执行记录与 4096 × 4096 原图"
+                  ]
+                },
+                {
+                  "checkId": "bake_makeup",
+                  "mode": "subjective",
+                  "severity": "blocking",
+                  "reviewer": "agent",
+                  "criteria": "对照带妆原图，核实眼线、双眼皮、唇线及嘴角无明显漂移，妆容和底色保真。",
+                  "evidenceRequirements": [
+                    "原头与投射后正面、眼周与唇部同机位近景"
+                  ]
+                },
+                {
+                  "checkId": "bake_surface",
+                  "mode": "subjective",
+                  "severity": "blocking",
+                  "reviewer": "agent",
+                  "criteria": "检查侧面、边缘与采样异常位置，无大面积拉丝、黑洞、重影或新增光照阴影。",
+                  "evidenceRequirements": [
+                    "侧面、边缘及异常位置原生对照图"
                   ]
                 }
               ],
@@ -296,8 +423,14 @@
                 {
                   "viewId": "bake_review",
                   "checkIds": [
-                    "face_texture_bake_1",
-                    "face_texture_bake_2"
+                    "bake_mesh_transform",
+                    "bake_mesh_uv",
+                    "bake_image_spec",
+                    "bake_projection_coverage",
+                    "bake_export",
+                    "bake_settings",
+                    "bake_makeup",
+                    "bake_surface"
                   ]
                 }
               ]
@@ -1079,7 +1212,7 @@
     {
       "skillId": "bake_color",
       "title": "Cycles 底色烘焙",
-      "instructions": "关掉 LOD 和碰撞导出，检查基准头与源头空间一致，再烘焙无光照 4096×4096 底色。"
+      "instructions": "关闭 LOD、碰撞导出。保留独立的 Save Pose 皮肤基准副本，目标与基准按相同方式分离皮肤，不改 UV。用 Cycles 将原始妆容无光照投射到 4096 × 4096 Base Color。检查时指定 scene、source、target、reference、image。"
     },
     {
       "skillId": "override_color",
@@ -1206,7 +1339,7 @@
     {
       "viewId": "bake_review",
       "title": "烘焙检查",
-      "instructions": "查看同原点叠图、导出与 Cycles 参数、原尺寸贴图。"
+      "instructions": "展示原生同原点叠图、导出与烘焙记录、原尺寸贴图及源图与投射后的眼唇对照。结合自动检查报告复核异常面。"
     },
     {
       "viewId": "skin_review",
@@ -1267,6 +1400,28 @@
       "viewId": "attachment_review",
       "title": "附件跟随",
       "instructions": "正侧动画抽帧，配合权重及骨架还原数据。"
+    }
+  ],
+  "validators": [
+    {
+      "validatorId": "mesh_transform",
+      "title": "世界变换",
+      "version": 1
+    },
+    {
+      "validatorId": "mesh_uv",
+      "title": "目标 UV",
+      "version": 1
+    },
+    {
+      "validatorId": "image_spec",
+      "title": "贴图规格",
+      "version": 1
+    },
+    {
+      "validatorId": "projection_coverage",
+      "title": "投射采样",
+      "version": 1
     }
   ]
 }

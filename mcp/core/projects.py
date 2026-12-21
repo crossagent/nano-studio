@@ -13,6 +13,7 @@ from core.files import safe
 from core.project import ROOTS, create_folder, projects, root
 from core.review import policy
 from core.tasks.store import LOCK, tasks
+from core.tasks.checks import current
 from core.tasks.transitions import PUBLISHED, SUBMITTED, available_actions
 from core.workflow import definition as workflow
 from core.workflow.definition import (
@@ -198,6 +199,8 @@ def view(project):
                 t["current_inputs"] = {}
             node = task_target(spec, nodes, t)
             t["checks"] = node["checks"]
+            if any(c.get("mode") for c in node["checks"]):
+                t["checkResults"] = current(t, node)
             if "checkpoints" in node:
                 t["checkpoints"] = node["checkpoints"]
             t["prerequisiteGoalIds"] = node.get("prerequisiteGoalIds", [])

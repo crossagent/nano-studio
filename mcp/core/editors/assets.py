@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from core.files import jwrite
 from core.workflow.definition import manifest
 from core.workflow.dependencies import SCOPE_FIELDS, scope_for
-from core.workflow.model import by_id
+from core.workflow.model import by_id, check_options
 
 
 def asset_id(node: dict, task: dict) -> str:
@@ -83,12 +83,15 @@ def evaluate(role, rows, events):
             ):
                 continue
             check = checks[cid]
+            if cid not in verdict["results"] and criterion.get("severity") == "warning":
+                continue
             result = verdict["results"][cid]
             expired = (
                 cid in invalid
                 or t["state"] == "已退回"
                 and verdict["outcome"] == "pass"
                 or criterion["text"] != check["criteria"]
+                or check_options(criterion) != check_options(check)
                 or criterion["evidence"] != "、".join(check["evidenceRequirements"])
             )
             results[cid] = {
@@ -108,7 +111,8 @@ def evaluate(role, rows, events):
         g = goals[gid]
         # v5 links describe progress only. Each checklist keeps its own verdict.
         blocked = [k for k in g.get("requiredGoalIds", []) if statuses[k]["status"] != "passed"]
-        values = {results.get(k, {}).get("status", "unknown") for k in g["checkIds"]}
+        values = {results.get(k, {}).get("status", "unknown") for k in g["checkIds"]
+                  if checks[k].get("severity") != "warning"}
         if "failed" in values:
             state = "failed"
         elif "stale" in values or (

@@ -3,7 +3,7 @@
 from graphlib import CycleError, TopologicalSorter
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from core import contracts
 from core.files import jread
@@ -44,10 +44,42 @@ class Input(Contract):
     deliverableId: Id
 
 
+class Assertion(Contract):
+    metric: Id
+    operator: Literal["eq", "gte", "lte"]
+    expected: int | float = Field(allow_inf_nan=False)
+
+
+class ValidatorUse(Contract):
+    validatorId: Id
+    version: Literal[1]
+    assertions: list[Assertion] = Field(min_length=1)
+
+
+class Validator(Contract):
+    validatorId: Id
+    title: Text
+    version: Literal[1]
+
+
 class Check(Contract):
     checkId: Id
     criteria: Text
     evidenceRequirements: list[Text] = Field(min_length=1)
+    mode: Literal["automatic", "subjective"] | None = None
+    severity: Literal["blocking", "warning"] | None = None
+    validator: ValidatorUse | None = None
+    reviewer: Literal["agent", "human"] | None = None
+
+    @model_validator(mode="after")
+    def valid_mode(self):
+        if (self.mode == "automatic") != bool(self.validator):
+            raise ValueError("仅自动检查必须指定 validator")
+        if self.reviewer and self.mode != "subjective":
+            raise ValueError("仅主观检查可指定 reviewer")
+        if self.severity and not self.mode:
+            raise ValueError("指定 severity 时必须声明 mode")
+        return self
 
 
 class Goal(Contract):
@@ -155,6 +187,7 @@ class GraphDelivery(DeliveryFields):
 class GraphPipeline(Contract):
     pipelineId: Id
     version: Literal[5]
+    validators: list[Validator] | None = None
     skills: list[Skill]
     views: list[ReviewView]
     assets: list[GraphAsset] = Field(min_length=1)
@@ -263,6 +296,10 @@ def by_id(asset: dict, collection: str, key: str) -> dict:
     }
 
 
+def check_options(check):
+    return {k: check[k] for k in ("mode", "severity", "validator", "reviewer") if k in check}
+
+
 def target(
     asset: dict,
     goal_ids: list[str],
@@ -332,6 +369,7 @@ def target(
                 "id": c,
                 "text": checks[c]["criteria"],
                 "evidence": "、".join(checks[c]["evidenceRequirements"]),
+                **check_options(checks[c]),
             }
             for c in required_checks
         ],
@@ -403,6 +441,19 @@ def compile_pipeline(raw: dict, name: str) -> dict:
     graph = None
     if isinstance(p, GraphPipeline):
         checkpoints = [cp for a in p.assets for group in [a, *a.components] for cp in group.checkpoints]
+        from core.review.validators import METRICS
+
+        catalog = [v.validatorId for v in p.validators or []]
+        references(catalog, METRICS, "validators")
+        for cp in checkpoints:
+            if all(c.severity == "warning" for c in cp.checklist):
+                raise ValueError(f"{cp.checkpointId} 缺少必检项")
+            for check in cp.checklist:
+                use = check.validator
+                if use:
+                    references([use.validatorId], catalog, check.checkId)
+                    for rule in use.assertions:
+                        references([rule.metric], METRICS[use.validatorId], check.checkId)
         unique([cp.checkpointId for cp in checkpoints], name)
         edges = {cp.checkpointId: cp.prerequisiteCheckpointIds for cp in checkpoints}
         graph = {cid: edges[cid] for cid in ordered(edges, name)}
@@ -443,6 +494,8 @@ def compile_pipeline(raw: dict, name: str) -> dict:
     if isinstance(p, CheckpointPipeline):
         for delivery in compiled["deliverables"]:
             delivery["requiredGoalIds"] = delivery["requiredCheckpointIds"]
+    if graph is None and any(c.get("mode") for a in assets.values() for c in by_id(a, "checks", "checkId").values()):
+        raise ValueError("分组检查仅支持 v5")
     return {
         **compiled,
         "assets": list(assets.values()),

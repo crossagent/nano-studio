@@ -29,6 +29,8 @@ EXPECTED_TOOLS = {
     'studio_project_init', 'studio_asset_register',
     'studio_task_create',
     'studio_task_get',
+    'studio_task_check_run',
+    'studio_task_check_get',
     'studio_task_pull_inputs',
     'studio_task_submit',
     'studio_task_review',
@@ -335,6 +337,16 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 film = await self.exercise(first, scratch, 'demo', 'video', [], 15)
                 await self.exercise(second, scratch, 'optional', 'metahuman', ['packaging'], 5)
                 await self.exercise(first, scratch, 'normal', 'metahuman', [], 4)
+
+                bake = await self.call("studio_task_create", project="normal", target_id="asset:character",
+                                       target_goal_ids=["face_texture_bake"], issue="Test check tools")
+                params = dict(project="normal", task_id=bake["id"])
+                status = await self.call("studio_task_check_get", **params)
+                self.assertEqual(status["results"]["bake_image_spec"]["status"], "pending")
+                report = await self.call("studio_task_check_run", **params, inputs={"image": "Source/missing.png"},
+                                         check_ids=["bake_image_spec"])
+                self.assertEqual(report["results"]["bake_image_spec"]["status"], "error")
+                await self.refused("studio_task_submit", **params)
 
                 assessment = await self.call("studio_task_create", project="normal", target_id="asset:turnaround",
                                              target_goal_ids=["hairless"], issue="Review hairline")

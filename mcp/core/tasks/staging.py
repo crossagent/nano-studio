@@ -57,6 +57,10 @@ def _stage_into_task(
                 d / subdir, target_name, content, expected_sha256
             )
         if changed:
+            relative = dest.relative_to(d).as_posix()
+            for cid, result in list(t.get("checkResults", {}).items()):
+                if relative in result.get("inputs", {}).values() or relative in result["evidence"]:
+                    del t["checkResults"][cid]
             t["updated_at"] = utc_now()
             save_task(d, t)
         return dict(
