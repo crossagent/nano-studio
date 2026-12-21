@@ -9,7 +9,9 @@ from core import services
 from core.contracts import type_registry
 from core.editors import preview_contract, providers
 from core.editors.members import members
-from core.editors.render import render
+from core.editors.render import original_mp4, render
+from core.resources import verify
+from core.tasks.transitions import PUBLISHED
 from core.files import safe
 from core.project import root
 from core.references import contained_file
@@ -21,12 +23,30 @@ CANDIDATE = re.compile(r"Work/([a-f0-9]{32})/candidate\.mp4")
 
 
 def video_candidates(project: str, task_id: str) -> dict:
-    """List collected runs on demand without reading video data or selecting a winner."""
+    """Expose published previs originals or list collected timeline runs."""
     p = root(project)
     spec, nodes, _ = definition(p)
     task = find_task(p, spec, nodes, task_id)
-    if not task or "timeline_edit" not in nodes[task["step"] - 1]["editable"]:
-        raise ValueError("需要当前项目的视频剪辑任务")
+    if not task:
+        raise ValueError("找不到当前项目的任务")
+    node = nodes[task["step"] - 1]
+    if node.get("assetTypeId") == "previs":
+        if task["state"] != PUBLISHED:
+            raise ValueError("白模任务尚未发布，无法读取已发布原片")
+        rows = []
+        for item in task["files"]:
+            source = item["path"]
+            if item["kind"] != "video_clip" or not re.fullmatch(r"Output/video_clip/[^/]+\.[mM][pP]4", source):
+                continue
+            video = original_mp4(verify(p, item["key"]), Path(source).name)
+            rows.append(dict(source=source, sha256=item["key"], bytes=video["bytes"], video=video,
+                             preview={"tool": "studio_preview_media_read",
+                                      "arguments": {"token": video["token"], "offset": 0}}))
+        return dict(taskId=task_id, assetId=task["assetId"], candidates=rows,
+                    previewHelp="已发布白模原片。直接按 preview.tool 和 preview.arguments 分块读取至 eof=true。"
+                                if rows else "该任务没有已发布的 MP4 白模原片。")
+    if "timeline_edit" not in node["editable"]:
+        raise ValueError("需要视频剪辑或白模预演任务")
     directory = p / "Tasks" / task_id
     work = safe(directory / "Work")
     rows = []

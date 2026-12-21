@@ -20,7 +20,18 @@ MetaHuman 全身三视图验收统一使用 UE 原生预览的 Body 档。读取
 
 视频剪辑任务使用 `preview_timeline_edit` 槽和 `video_preview` 协议。打开任务后点击「查看候选视频」，按取回时间和运行 ID 选择版本，再点「预览候选视频」。列表按文件修改时间倒序排列。候选文件需要先通过生成服务取回到任务的 `Work/<run_id>/candidate.mp4`。预览不会登记源、提交验收或发布。
 
-MCP 客户端通过 `studio_video_candidates(project, task_id)` 查询候选，使用返回的 `assetId`、任务 ID、`source_type="timeline_edit"` 和候选的 `source` 调用 `studio_editable_preview`。也可直接指定当前任务的 `Source/*.mp4`。客户端用返回的 `video.token` 调用 `studio_preview_media_read` 分块读取原片，过期后重新请求预览。播放依赖宿主支持原视频编码。
+### MCP 读取白模原片和镜头候选
+
+调用 `studio_video_candidates(project, task_id)`，传入视频所属任务的 ID。检查 `candidates`，按 `source` 选中一项，将该项的 `preview.arguments` 原样传给 `preview.tool` 指定的工具。列表为空时查看 `previewHelp`。视频读取无需调用 `studio_artifact_preview`。
+
+| 目标 | 传入的任务 | 选中后如何读取 |
+|---|---|---|
+| 白模原片 | 已发布的 previs 任务 | `preview.tool` 直接指向 `studio_preview_media_read`，读取经校验的 `Output/video_clip/*.mp4` 发布快照 |
+| 镜头候选 | 已取回候选的 shot 任务 | `preview.tool` 指向 `studio_editable_preview`。再将返回的 `next.arguments` 传给 `next.tool` 指定的 `studio_preview_media_read` |
+
+每次将 `dataBase64` 单独解码为字节，按顺序追加到同一 MP4。若 `eof=false`，沿用本次读取的 token，将 `offset` 设为响应中的 `offset + length`，继续调用 `studio_preview_media_read`。当 `eof=true` 时，核对累计字节数与 `totalBytes` 一致。token 过期后重新查询并选中同一原片，从头读取。播放依赖宿主支持原视频编码。
+
+剪辑任务也可用 `studio_editable_preview` 直接预览当前任务的 `Source/*.mp4`，传入项目、资产 ID、任务 ID、`source_type="timeline_edit"` 和源文件相对路径。
 
 所有制作工程的预览必须由源工具原生渲染。工作台提交明确的源文件引用、视图模板及渲染参数。服务在本机解析已授权路径，使用服务配置保存的工具路径调用对应工具，并返回原生画面与来源记录。工作台只展示结果。禁止将工程导出后改用第三方渲染器、网页重建或外部拟合来替代原生预览。缺少工具、源或原生渲染能力时明确报告不可用。现成图片、音视频和文本可直接解码展示，传输转码不得改变场景内容。
 

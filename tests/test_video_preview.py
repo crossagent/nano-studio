@@ -65,6 +65,29 @@ class VideoPreviewTest(unittest.TestCase):
                               for i in range(0, len(self.data), 17))
             self.assertEqual(actual, self.data)
 
+    def test_published_previs_reads_only_verified_output(self):
+        key = hashlib.sha256(self.data).hexdigest()
+        obj = self.root / "Objects" / key
+        obj.parent.mkdir()
+        obj.write_bytes(self.data)
+        task = dict(assetId="previs/demo", step=1, state=preview.PUBLISHED, files=[
+            dict(kind="video_clip", path="Output/video_clip/clay.mp4", key=key),
+            dict(kind="Evidence", path="Evidence/test.mp4", key=key),
+        ])
+        preview.definition.return_value = ({}, [{"assetTypeId": "previs", "editable": ["blender_scene"]}], None)
+        preview.find_task.return_value = task
+        row, = preview.video_candidates("demo", self.task)["candidates"]
+        self.assertEqual(row["preview"]["tool"], "studio_preview_media_read")
+        chunk = temp_media.read_chunk(**row["preview"]["arguments"])
+        self.assertEqual(base64.b64decode(chunk["dataBase64"]), self.data)
+        self.assertTrue(chunk["eof"])
+        obj.write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "校验失败"):
+            preview.video_candidates("demo", self.task)
+        task["state"] = "制作中"
+        with self.assertRaisesRegex(ValueError, "尚未发布"):
+            preview.video_candidates("demo", self.task)
+
     def test_reject_unrelated_paths_and_invalid_media(self):
         for source in ("Work/bad/candidate.mp4", f"Work/{self.run}/other.mp4",
                        f"Work/../Work/{self.run}/candidate.mp4", str(self.path)):

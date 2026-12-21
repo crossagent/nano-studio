@@ -11,7 +11,7 @@ from tools import RO, RW, VISIBILITY_APP, VISIBILITY_BOTH, VISIBILITY_MODEL
 def register(app):
     @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
     def studio_video_candidates(project: str, task_id: str) -> dict:
-        """按修改时间倒序列出候选视频。用所选候选的 preview.arguments 调用 studio_editable_preview，取得 video.token 后调用 studio_preview_media_read。"""
+        """列出剪辑候选或已发布的 previs 白模完整 MP4。按每项 preview.tool 和 preview.arguments 调用。白模直接读取原片，剪辑候选先预览再按 next 读取。"""
         return video_candidates(project, task_id)
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
