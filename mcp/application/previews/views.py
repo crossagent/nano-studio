@@ -13,9 +13,9 @@ from infrastructure.storage.roots import root
 from Schema import preview_params
 
 from application.pipelines import type_registry
-from application.previews.artifact import at_validation, file_evidence
-from application.previews.editable import preview
-from application.previews.registry import adapter, evidence_reader
+from application.previews.artifact import at_validation
+from application.previews.evidence import artifact_frame
+from application.previews.registry import adapter
 from application.task_store import find_task
 from application.workspace import definition, manifest
 
@@ -58,14 +58,7 @@ def artifact_view(
     p, _, _, task, binding, result, options = resolve(
         project, task_id, checkpoint_id, view_id, params, "artifactPreview", validation_id
     )
-    layout = binding["layout"]
-    if layout == "file":
-        apply_options(binding, {}, options)
-        frame = file_evidence(p, task, binding)
-    else:
-        frame = evidence_reader(layout)(p, task, binding, result["angle"], options)
-    if not frame:
-        raise ValueError("预览留证缺失 · 请明确选择可编辑源实时预览")
+    frame = artifact_frame(p, task, binding, result["angle"], options)
     if not editable(task):
         result["validationId"] = task["validation"]["id"]
         result["gitCommit"] = next(f["gitCommit"] for f in task["files"] if f["path"] == frame["source"])
@@ -73,6 +66,9 @@ def artifact_view(
 
 
 def editable_view(project, task_id, checkpoint_id=None, view_id=None, *, params=None):
+    # Live providers are unnecessary for snapshot reads and task validation.
+    from application.previews.editable import preview
+
     _, data, node, task, binding, result, options = resolve(
         project, task_id, checkpoint_id, view_id, params, "editablePreview"
     )

@@ -1,6 +1,5 @@
 """Architecture checks run without a studio.local.json, host or running project."""
 
-import ast
 import json
 import os
 import shutil
@@ -8,119 +7,33 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from graphlib import CycleError, TopologicalSorter
-from importlib.util import resolve_name
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parents[1]
 MCP = BASE / "mcp"
+sys.path.insert(0, str(BASE))
 sys.path.insert(0, str(MCP))
+from architecture import checks, diagrams
 from domain.artifacts.validation import validate_outputs
 from infrastructure.storage import catalog
 from ui.bindings import present
 from ui.bundle import workbench_html
 
 
-def module_name(path):
-    parts = path.relative_to(MCP).with_suffix("").parts
-    return ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
-
-
-def imports(path, modules):
-    """Resolve explicit imports, including aliases, relative imports and local imports."""
-    package = module_name(path) if path.name == "__init__.py" else module_name(path).rpartition(".")[0]
-    tree = ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(path))
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                yield alias.name, node.lineno
-        elif isinstance(node, ast.ImportFrom):
-            source = node.module or ""
-            if node.level:
-                source = resolve_name("." * node.level + source, package)
-            for alias in node.names:
-                child = f"{source}.{alias.name}"
-                yield child if child in modules else source, node.lineno
-
-
-def package(name):
-    # Keep standalone modules distinct. In particular, contracts is not the old pipeline facade.
-    if name.startswith(("domain.", "infrastructure.", "application.")):
-        return ".".join(name.split(".")[:2])
-    return name.split(".")[0]
-
-
-def layer(name):
-    if name == "core.pipeline":
-        return "facade"
-    return name.split(".")[0]
-
-
-ALLOWED = {
-    "Schema": {"Schema"},
-    "ui": {"ui"},
-    "tools": {"tools", "Schema", "application", "mcp"},
-    "domain": {"domain", "Schema"},
-    "infrastructure": {"infrastructure", "Schema"},
-    "application": {"application", "domain", "infrastructure", "Schema", "compat"},
-    "compat": {"compat", "infrastructure"},
-    "core": set(),
-    "facade": {"application", "domain", "infrastructure"},
-}
-
-
 class BoundaryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        modules = {module_name(p): p for p in MCP.rglob("*.py")}
-        cls.dependencies = []
-        for name, path in sorted(modules.items()):
-            for dep, line in imports(path, modules):
-                if dep in modules or layer(dep) in ALLOWED or layer(dep) in {"mcp", "legacy_assets"}:
-                    cls.dependencies.append((name, dep, line))
-
-    def test_no_module_or_package_cycles(self):
-        for level, key in (("module", str), ("package", package)):
-            with self.subTest(level=level):
-                graph = TopologicalSorter()
-                for name, dep, _ in self.dependencies:
-                    if key(name) != key(dep):
-                        graph.add(key(name), key(dep))
-                try:
-                    graph.prepare()
-                except CycleError as exc:
-                    self.fail(" -> ".join(exc.args[1]))
+        cls.rules = checks.read_rules()
+        cls.modules, cls.dependencies = checks.scan()
 
     def test_layers_and_domain_boundaries(self):
-        for name, dep, line in self.dependencies:
-            where = f"{name}:{line} imports {dep}"
-            self.assertNotEqual(dep, "core.pipeline", where)
-            if layer(name) in ALLOWED:
-                self.assertIn(layer(dep), ALLOWED[layer(name)], where)
-            if layer(dep) == "infrastructure":
-                if layer(name) == "compat" or package(name) == "infrastructure.storage":
-                    self.assertEqual(package(dep), "infrastructure.storage", where)
-                elif layer(name) == "infrastructure":
-                    self.assertIn(package(dep), {package(name), "infrastructure.storage"}, where)
-            if layer(dep) != "domain":
-                continue
-            if name in {"domain.artifacts.validation", "domain.assets.sources",
-                        "domain.acceptance.capabilities", "domain.previews.selection"}:
-                self.fail(where)
-            if package(name) == "domain.checkpoints":
-                self.assertIn(package(dep), {"domain.checkpoints", "domain.contracts"}, where)
-            if package(name) in {"domain.acceptance", "domain.pipelines", "domain.checkpoints"}:
-                self.assertNotIn(package(dep), {"domain.tasks", "domain.projects"}, where)
-            if package(name) == "domain.pipelines" and package(dep) == "domain.acceptance":
-                self.assertEqual(dep, "domain.acceptance.capabilities", where)
+        errors = list(checks.check(self.modules, self.dependencies, self.rules))
+        self.assertFalse(errors, "\n".join(errors))
 
-    def test_domain_has_no_runtime_adapters(self):
-        for path in (MCP / "domain").rglob("*.py"):
-            for dep, line in imports(path, {}):
-                self.assertNotIn(layer(dep), {
-                    "os", "subprocess", "shutil", "tempfile", "socket", "sqlite3",
-                    "httpx", "requests", "av", "PIL", "bpy", "git",
-                }, f"{path}:{line} imports {dep}")
+    def test_diagrams_match_source_and_rules(self):
+        outputs = diagrams.render(self.modules, self.dependencies, self.rules)
+        errors = list(diagrams.sync(outputs))
+        self.assertFalse(errors, "\n".join(errors))
 
     def test_compile_without_service_adapters_or_validator_runtime(self):
         code = """
@@ -149,6 +62,8 @@ for module in sys.argv[2:]:
                 ("application.projects", "application.tasks"),
                 ("application.tasks.lifecycle", "application.projects"),
                 ("application.tasks.query", "application.projects"),
+                ("application.previews.evidence", "application.previews.editable"),
+                ("application.previews.views", "application.previews.editable"),
             ]:
                 with self.subTest(entry=entry):
                     subprocess.run(

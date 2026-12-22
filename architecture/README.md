@@ -1,0 +1,39 @@
+# Nano Studio 架构检查
+
+[架构设计](../docs/studio-design.md#运行时依赖方向)解释模块职责。[依赖规则](dependencies.toml)声明允许的直接导入。[顶层依赖图](generated/layers.md)和[一级模块图](generated/modules.md)展示代码实际使用的依赖。规则变更需要评审，生成器不会根据已有导入自动放宽规则。
+
+## 在仓库根目录运行
+
+Python 3.11 及以上版本可直接执行静态检查，无需启动 MCP 或读取工程。运行测试还需要安装仓库依赖。安装 Node.js 可执行工作台组装检查。
+
+```powershell
+# 只读检查。违规、缺少声明、存在环或图表过期时返回非零状态。
+python -B -m architecture
+
+# 通过依赖检查后更新图表
+python -B -m architecture --write
+
+# 用独立进程检查入口实际加载的模块，并验证业务隔离
+python -B -m unittest discover -s tests -p test_boundaries.py -v
+python -B -m unittest discover -s tests -p 'test_business*.py' -v
+```
+
+## 如何修改依赖
+
+1. 先确定模块职责。新增顶层包或脚本时登记到 `layers`。在 `application`、`domain` 或 `infrastructure` 下新增一级模块时，在对应的 `siblings` 表中声明允许直接导入的同层模块。包内文件拆分通常无需改声明。
+2. 检查权限范围。例如 `domain.pipelines` 可以依赖 `domain.acceptance`，但 `only` 限定它只能使用 `capabilities`。如果入口只需要读取历史证据，应复用 `application.previews.evidence`，避免加载实时渲染和服务。需要完全禁止的依赖在 `forbidden` 中声明。
+3. 检查输出中的文件、行号和导入路径。先解决越界或循环依赖，再用 `--write` 刷新图表。提交前查看 `git diff -- architecture`。若职责边界有变化，同步更新架构设计并记录[架构决策](decisions/0001-dependency-checks.md)。
+
+静态分析覆盖显式导入、相对导入、别名与函数内导入。按文件、一级模块和层分别检测循环。动态注册、运行时插件和浏览器通信由隔离测试及集成测试覆盖。图中的 `mcp/` 是 Python 导入根目录，代码中导入的 `mcp` SDK 属于外部依赖。
+
+## Structurizr 与持续集成
+
+[workspace.dsl](workspace.dsl) 维护人员、调度者、工作台、MCP 和外部系统的关系。组件视图引用由规则生成的 `generated/components.dsl` 和 `generated/views.dsl`，分别展示顶层和三个分层内部允许的导入。每条边还受接口范围和禁止规则约束。
+
+可用 [Structurizr](https://docs.structurizr.com/) 加载整个目录。以下命令只进行校验，无需启动服务。
+
+```powershell
+docker run --rm --network none -v "${PWD}/architecture:/work:ro" structurizr/structurizr:2026.09.19-noble validate -w /work/workspace.dsl
+```
+
+[GitHub Actions](../.github/workflows/architecture.yml) 在拉取请求及推送到 main 时检查规则、图表、Structurizr 模型和业务隔离。是否强制阻止合并由仓库的分支规则决定。

@@ -261,7 +261,7 @@ class PipelineTest(unittest.TestCase):
         tid = task["id"]
         call = query.get("甲", tid)["previews"][0]
         self.assertEqual(call["arguments"]["view_id"], "bake_review")
-        with patch.object(checkpoint, "preview", return_value={}) as render:
+        with patch("application.previews.editable.preview", return_value={}) as render:
             for angle in (None, -45, 45):
                 result = checkpoint.editable_view("甲", tid, params={} if angle is None else {"angle": angle})
                 self.assertEqual(result["protocol"], "ue_character_preview")
@@ -349,7 +349,7 @@ class PipelineTest(unittest.TestCase):
         frame.write_bytes(PNG_BYTES)
         meta = dict(telemetry=telemetry, frames=[dict(label="yaw 0°", path="outside.png")])
         (ev / "result.json").write_text(json.dumps(meta))
-        with patch.object(checkpoint, "preview") as live:
+        with patch("application.previews.editable.preview") as live:
             result = checkpoint.artifact_view("甲", tid)
             self.assertEqual(result["origin"], "draft")
             with self.assertRaises(ValueError):

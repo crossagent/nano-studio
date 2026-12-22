@@ -82,6 +82,8 @@ graph TD
 
 ### 运行时依赖方向
 
+[架构检查](../architecture/README.md)使用[依赖规则](../architecture/dependencies.toml)限制导入方向。下图只展示主干。完整的[顶层依赖图](../architecture/generated/layers.md)和[一级模块图](../architecture/generated/modules.md)从源码生成。[Structurizr 工作区](../architecture/workspace.dsl)展示系统边界和设计允许的依赖。新增一级模块或调整依赖后运行 `python -B -m architecture --write`，将图与代码一起评审。
+
 [server.py](../mcp/server.py) 组装 MCP 工具、工作台展示绑定和媒体读取入口。工具参数与返回格式在 [tools/](../mcp/tools/) 适配，工作台在 [ui/](../mcp/ui/) 展示结果。两者各自维护，工作台通过 MCP 调用应用能力。
 
 以下箭头表示仓库内的主要 Python 导入方向。浏览器从工作台发起的 MCP 请求属于运行时通信。

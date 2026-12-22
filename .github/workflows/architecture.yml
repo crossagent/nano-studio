@@ -1,0 +1,37 @@
+name: Architecture
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  boundaries:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Check dependency rules and generated diagrams
+        run: |
+          python -B -m architecture
+          python -B -m unittest discover -s tests -p 'test_architecture.py' -v
+      - name: Validate Structurizr workspace
+        run: |
+          docker run --rm --network none -v "$PWD/architecture:/work:ro" \
+            structurizr/structurizr@sha256:a8f29550c60d1d03691f0dc474deabf31c1c1d72182c0bb02659b0b1d16dfd84 \
+            validate -w /work/workspace.dsl
+      - name: Check entrypoints and business isolation
+        run: |
+          python -m pip install -r requirements.txt
+          python -B -m unittest discover -s tests -p 'test_boundaries.py' -v
+          python -B -m unittest discover -s tests -p 'test_business*.py' -v
