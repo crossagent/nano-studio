@@ -180,6 +180,7 @@ test('video candidates load on request and preview only the selected run', async
     add, click, project: 'demo',
     editableTypes: () => ({ timeline_edit: { previewSlot: { previewTypeId: 'video_preview' } } }),
     previewTypes: () => ({ video_preview: { previewView: 'generic_preview' } }),
+    renderDocument: () => assert.fail('unexpected text'),
     PREVIEW_VIEWS: { generic_preview: load('previews/generic_preview/render.js') },
     tool: async (name, args) => {
       calls.push([name, args]);
@@ -465,7 +466,10 @@ test('checkpoint renders text and sends only declared typed options and matching
     return {origin:'live', source:'candidate:A', text:'<script>text</script>'};
   };
   const render = vm.runInNewContext(readFileSync(new URL('pipeline.js',ui),'utf8')+'\nrenderReviewViews',
-    {project:'demo',db:{},add,click,tool});
+    {project:'demo',db:{},add,click,tool,renderDocument:(container,path,text)=>{
+      assert.equal(path,'candidate:A');
+      add(container,'pre',text);
+    }});
   const host = element('div');
   render(host, {id:'T', candidatesByType:{doc:['A'],other:['B']}}, 'fit', {
     viewId:'proof', title:'Proof', editablePreview:{

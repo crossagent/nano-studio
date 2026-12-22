@@ -126,7 +126,7 @@ function mountPreviewRenderer(mount, { protocolId, protocol, mode, source, paylo
     return;
   }
   try {
-    renderer(mount, data, { add, click, loadMedia: loadPreviewMedia });
+    renderer(mount, data, { add, click, renderDocument, loadMedia: loadPreviewMedia });
   } catch (error) {
     mount.replaceChildren();
     add(mount, 'p', '预览组件渲染失败：' + error.message, 'muted');
@@ -172,8 +172,8 @@ function renderInlinePreview(container, { task, source, native, adapterIds }) {
         payload,
         params: payload?.params || readParams(),
       });
-    if (cached) renderPayload(cached);
-    click(actions, source.startsWith('Work/') ? '预览候选视频' : '预览源 · ' + source, async () => {
+    const documentSource = /\.md$/i.test(source);
+    async function loadSource() {
       output.replaceChildren();
       add(output, 'p', '正在生成预览…', 'muted');
       try {
@@ -196,7 +196,10 @@ function renderInlinePreview(container, { task, source, native, adapterIds }) {
         output.replaceChildren();
         add(output, 'p', error.message, 'muted');
       }
-    });
+    }
+    if (documentSource) loadSource();
+    else if (cached) renderPayload(cached);
+    click(actions, documentSource ? '刷新文稿' : source.startsWith('Work/') ? '预览候选视频' : '预览源 · ' + source, loadSource);
     click(actions, '独立预览', () => {
       detail = {
         id: task.id,
@@ -261,35 +264,32 @@ function renderPreviewView({ id, preview: targetPreview }) {
       payload,
       params: payload?.params || readParams(),
     });
-  click(
-    controls,
-    cached ? '刷新预览' : '加载预览',
-    async () => {
+  const documentSource = /\.md$/i.test(targetPreview.source);
+  async function loadStage() {
+    stage.replaceChildren();
+    add(stage, 'p', '正在生成预览…', 'muted');
+    try {
+      const params = readParams();
+      const result = await tool(
+        'studio_editable_preview',
+        {
+          project,
+          asset_id: t.assetId,
+          task_id: t.id,
+          source_type: targetPreview.sourceType,
+          source: targetPreview.native ? 'native:' + targetPreview.source : targetPreview.source,
+          params,
+        },
+        { timeoutMs: 500000 },
+      );
+      previewCache.set(cacheKey, result);
+      drawStage(result);
+    } catch (error) {
       stage.replaceChildren();
-      add(stage, 'p', '正在生成预览…', 'muted');
-      try {
-        const params = readParams();
-        const result = await tool(
-          'studio_editable_preview',
-          {
-            project,
-            asset_id: t.assetId,
-            task_id: t.id,
-            source_type: targetPreview.sourceType,
-            source: targetPreview.native ? 'native:' + targetPreview.source : targetPreview.source,
-            params,
-          },
-          { timeoutMs: 500000 },
-        );
-        previewCache.set(cacheKey, result);
-        drawStage(result);
-      } catch (error) {
-        stage.replaceChildren();
-        add(stage, 'p', error.message, 'muted');
-      }
-    },
-    false,
-    'primary',
-  );
-  drawStage(cached);
+      add(stage, 'p', error.message, 'muted');
+    }
+  }
+  click(controls, cached || documentSource ? '刷新预览' : '加载预览', loadStage, false, 'primary');
+  if (documentSource) loadStage();
+  else drawStage(cached);
 }

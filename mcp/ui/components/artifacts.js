@@ -8,12 +8,12 @@ function renderArtifactFile(p, t, a) {
       (d.querySelector('img') || add(d, 'img')).src = r.image;
     });
   else if (/\.(md|txt)$/i.test(a.path))
-    click(d, '阅读文稿', async () => {
-      const r = await tool('studio_artifact_preview', { project, task_id: t.id, path: a.path });
-      const pre = d.querySelector('pre') || add(d, 'pre');
-      pre.style.whiteSpace = 'pre-wrap';
-      pre.textContent = r.text || '';
-    });
+    d.ontoggle = () => {
+      if (!d.open) return;
+      d.ontoggle = null;
+      const args = { project, task_id: t.id, path: a.path };
+      return loadDocument(d, a.path, () => tool('studio_artifact_preview', args));
+    };
 }
 
 function renderArtifactGroup(container, typeId, task, files) {

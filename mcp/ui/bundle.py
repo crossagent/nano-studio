@@ -7,6 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).parent
 SHELL = (
     "dom",
+    "components/document",
     "mcp-client",
     "home",
     "assets",
@@ -48,6 +49,9 @@ def workbench_html():
     script = (
         '"use strict";\n'
         "(function(EDITOR_VIEWS, ARTIFACT_VIEWS, PREVIEW_VIEWS){\n"
+        # Local markdown-it 15.2.0 UMD, isolated from the MCP host.
+        + "const module = { exports: {} }, exports = module.exports;\n"
+        + _read(ROOT / "vendor/markdown-it.min.js") + "\n"
         + shell
         + "\n})(\n"
         + editors

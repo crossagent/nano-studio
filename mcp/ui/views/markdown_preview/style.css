@@ -1,0 +1,19 @@
+.markdown-body {
+  max-width: 78ch;
+  margin: 16px auto;
+  padding: 16px clamp(12px, 3vw, 32px);
+  background: #10151d;
+  border-radius: 8px;
+  font-size: 15px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+  overflow-x: auto;
+}
+.markdown-body :is(h1,h2,h3,h4,h5,h6) { margin: 1.3em 0 .6em; line-height: 1.4; color: inherit; }
+.markdown-body > :first-child { margin-top: 0; }
+.markdown-body > :last-child { margin-bottom: 0; }
+.markdown-body blockquote { margin-inline: 0; padding-left: 1em; border-left: 3px solid #729bc5; color: #bbccdf; }
+.markdown-body table { border-collapse: collapse; width: 100%; margin-bottom: 1em; }
+.markdown-body :is(th,td) { padding: .4em .7em; border: 1px solid #374357; }
+.markdown-body th { background: #202c3c; }
+.markdown-body pre { overflow: auto; padding: .75em; background: #1b2432; }

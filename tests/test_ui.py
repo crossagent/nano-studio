@@ -44,7 +44,9 @@ def main():
         (fixture / "project.json").write_text(json.dumps(manifest), encoding="utf8")
         (root / "people" / "no-manifest").mkdir()
         config = root / "config.json"
-        config.write_text(json.dumps(dict(roots=roots)), encoding="utf8")
+        config.write_text(json.dumps(dict(roots=roots, previewProviders={
+            "local-text": {"renderer": "text", "slots": ["preview_markdown_source"]},
+        })), encoding="utf8")
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]

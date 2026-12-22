@@ -122,10 +122,11 @@ function renderArtifactView({taskId,kind}) {
         }
         return r;
       }});
-    } else if (isText || isVideo) {
-      click(mount,isVideo ? '播放已发布视频' : '阅读文稿',async()=>{
+    } else if (isText) {
+      loadDocument(mount, path, preview);
+    } else if (isVideo) {
+      click(mount,'播放已发布视频',async()=>{
         const r=await preview();
-        if(r.text !== undefined) add(mount,'pre',r.text,'view-text');
         if(r.video) {
           const v=add(mount,'video'); v.controls=true; v.playsInline=true; v.src=r.video;
         }

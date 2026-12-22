@@ -1,4 +1,4 @@
-function render(container, data, { add, loadMedia }) {
+function render(container, data, { add, loadMedia, renderDocument }) {
   const payload = data.payload || null;
   const wrap = add(container, 'div', undefined, 'preview-generic-wrap');
   if (!payload) {
@@ -6,7 +6,7 @@ function render(container, data, { add, loadMedia }) {
     return;
   }
   if (payload.text !== undefined) {
-    add(wrap, 'pre', payload.text, 'view-text');
+    renderDocument(wrap, data.source || payload.source, payload.text);
   } else if (payload.video || payload.audio) {
     const player = add(wrap, payload.video ? 'video' : 'audio');
     player.controls = true;

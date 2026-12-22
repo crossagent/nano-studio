@@ -107,7 +107,7 @@ function renderReviewViews(box, task, checkpointId, view) {
       mode = result.origin === 'live' ? 'live' : 'evidence';
       status.textContent = [result.source?.startsWith('candidate:')?'可编辑候选 · 实时':origins[result.origin], angle+'°', result.source].join(' · ');
       if (result.text !== undefined) {
-        add(stage, 'pre', result.text, 'view-text');
+        renderDocument(stage, result.source || (mode === 'live' ? live.source : saved.params?.filename), result.text);
         return;
       }
       if (result.video || result.audio) {

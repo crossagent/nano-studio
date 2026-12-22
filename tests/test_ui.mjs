@@ -205,6 +205,7 @@ try {
     assert.equal(await button("＋ 新建任务").count(),0);
     await click("切换项目");
     const nano=join(root,"films","Film");
+    await produce("studio_service_bind",{project:"Film",slot:"preview_markdown_source",service_key:"local-text"});
     const refFolder=join(nano,"References");
     await mkdir(refFolder);
     await produce("studio_reference_register", {project:"Film", reference_id:"R-brief",
@@ -315,10 +316,15 @@ try {
     });
     const img=Buffer.from(img64,"base64");
     await buildOutput(folder,"markdown_doc",{"outline.md":"v1"},img);
-    await writeFile(join(folder,"Source","editable.md"),"source");
+    await writeFile(join(folder,"Source","editable.md"),"# 编辑预览\n\n**第一幕**");
     await click("刷新");
+    await app.locator(".preview-inline-box .markdown-body strong",{hasText:"第一幕"}).waitFor();
+    await click("独立预览");
+    await app.locator('[data-view="preview"] .markdown-body h1',{hasText:"编辑预览"}).waitFor();
+    await click("← 返回任务");
     await validateAndApprove("fail");
-    await writeFile(join(folder,"Output","markdown_doc","outline.md"),"v2");
+    const manuscript = "## 场次\n\n|镜号|内容|\n|---|---|\n|01|**对白**|\n\n<img src=x onerror=alert(1)>\n\n![示意图](https://example.invalid/a.png)";
+    await writeFile(join(folder,"Output","markdown_doc","outline.md"),manuscript);
     await click("刷新");
     const proof = app.locator("details").filter({has: app.locator("summary", {hasText: /^Evidence\/check\.png$/})});
     await clickStable(proof.locator("summary"));
@@ -344,7 +350,11 @@ try {
     await clickStable(artifactRow.getByRole("button",{name:/打开产物：/}));
     assert.equal(await button("提交验收").count(),0);
     await app.locator('[data-view="artifact"]').waitFor();
-    await click("阅读文稿"); await see("v2");
+    const article=app.locator('[data-view="artifact"] .markdown-body');
+    await article.locator("h2",{hasText:"场次"}).waitFor();
+    await article.locator("td strong",{hasText:"对白"}).waitFor();
+    assert.equal(await article.locator("img,script").count(),0);
+    assert.equal(await button("阅读文稿").count(),0);
     await click("← 返回产物");
     await click("画廊");
     console.log("PASS read-only task and artifact reports after MCP validation, review and publication");
@@ -353,7 +363,7 @@ try {
     await newTask(2,"UI downstream",{input_task_ids:[folder.split(/[\\/]/).pop()]});
     await action("pull_inputs");
     const downstream=await folderFor(nano,"UI downstream");
-    assert.equal(await readFile(join(downstream,"Inputs",folder.split(/[\\/]/).pop(),"markdown_doc","outline.md"),"utf8"),"v2");
+    assert.equal(await readFile(join(downstream,"Inputs",folder.split(/[\\/]/).pop(),"markdown_doc","outline.md"),"utf8"),manuscript);
     await click("切换项目"); await open("Demo");
     await initialMain();
     const people=join(root,"people","Demo");
