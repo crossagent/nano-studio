@@ -2,18 +2,18 @@
 
 from pathlib import Path
 
-from core.artifacts.ingress import validate_content, validate_name
-from core.artifacts.validation import validate_output
-from core.assets.registry import require_registered
-from core.contracts import type_registry
-from core.editors.sources import validate_source
-from core.projects.roots import root
-from core.storage.resources import stage_file
-from core.storage.locks import LOCK, mutation_lock
-from core.tasks.store import locate_task, save_task, utc_now
-from core.tasks.transfer import receive
-from core.tasks.transitions import editable
-from core.projects.manifest import definition
+from infrastructure.validators.ingress import validate_content, validate_name
+from domain.artifacts.validation import validate_output
+from application.assets import require_registered
+from application.pipelines import type_registry
+from domain.assets.sources import validate_source
+from infrastructure.storage.roots import root
+from infrastructure.storage.resources import stage_file
+from infrastructure.storage.locks import LOCK, mutation_lock
+from application.task_store import locate_task, save_task, utc_now
+from infrastructure.storage.transfer import receive
+from domain.tasks.transitions import editable
+from application.workspace import definition
 
 
 def _stage_into_task(
@@ -113,7 +113,7 @@ def register_source(
 
 def link_native_source(project, task_id, member_path, workspace=""):
     """Explicit task-owned membership; no copies of native UE packages."""
-    from core.editors.members import members
+    from infrastructure.storage.members import members
 
     p = root(project)
     with LOCK, mutation_lock(p):
@@ -135,7 +135,7 @@ def link_native_source(project, task_id, member_path, workspace=""):
         members(p, candidate)
         require_registered(p, node, [member_path])
         if not task.get("fileId"):
-            from core.projects.manifest import manifest
+            from application.workspace import manifest
             if len(entries) != 1 or task.get("submission") or any(f.is_file() for f in (d / "Source").rglob("*")):
                 raise ValueError("已有源文件或提交历史，请另建任务并指定 asset_id")
             entry = next(f for f in manifest(p)["assetFiles"] if f["path"] == member_path)

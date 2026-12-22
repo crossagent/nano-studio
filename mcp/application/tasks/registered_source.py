@@ -5,20 +5,20 @@ import os
 from functools import lru_cache
 
 from Schema.transfer import READ_BYTES
-from core.assets.registry import require_registered
-from core.artifacts.ingress import validate_content, validate_name
-from core.contracts import type_registry
-from core.editors.sources import validate_source
-from core.storage.files import safe
-from core.projects.roots import root
-from core.projects.references import contained_file
-from core.storage.resources import copy_atomic
-from core.storage import versions
-from core.storage.locks import LOCK, mutation_lock
-from core.tasks.store import find_task, utc_now
-from core.tasks.transfer import receive, sha256
-from core.tasks.transitions import editable
-from core.projects.manifest import definition, manifest, save_manifest
+from application.assets import require_registered
+from infrastructure.validators.ingress import validate_content, validate_name
+from application.pipelines import type_registry
+from domain.assets.sources import validate_source
+from infrastructure.storage.files import safe
+from infrastructure.storage.roots import root
+from infrastructure.storage.files import contained_file
+from infrastructure.storage.resources import copy_atomic
+from infrastructure.storage import versions
+from infrastructure.storage.locks import LOCK, mutation_lock
+from application.task_store import find_task, utc_now
+from infrastructure.storage.transfer import receive, sha256
+from domain.tasks.transitions import editable
+from application.workspace import definition, manifest, save_manifest
 
 
 def _version(stat):

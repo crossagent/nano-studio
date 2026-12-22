@@ -3,16 +3,27 @@
 import uuid
 from datetime import UTC, datetime
 
-from Schema.common import FILE_ID
-from core.assets.registry import require_registered, track, tracked
-from core.checkpoints.projection import by_id
-from core.contracts import type_registry
-from core.editors.sources import validate_source
-from core.projects.manifest import definition, manifest, save_manifest
-from core.projects.references import contained_file
-from core.projects.roots import root
-from core.storage.locks import LOCK, mutation_lock
-from core.tasks.store import tasks
+from domain.assets.registration import registration, registration_target, validate_recheck
+from infrastructure.storage.tracking import track, tracked
+from application.pipelines import type_registry
+from domain.assets.sources import validate_source
+from application.workspace import definition, manifest, save_manifest
+from infrastructure.storage.files import contained_file
+from infrastructure.storage.roots import root
+from infrastructure.storage.locks import LOCK, mutation_lock
+from application.task_store import tasks
+
+
+def require_registered(p, node, paths):
+    if not paths:
+        return
+    files = manifest(p).get("assetFiles", [])
+    allowed = {f["path"] for f in files if f["assetTypeId"] == node["assetTypeId"]}
+    for path in paths:
+        if path not in allowed:
+            raise ValueError(f"{path} 尚未登记为本目标的资产，请先调用 studio_asset_register")
+        if not tracked(p, path):
+            raise ValueError(f"资产已脱离 Git 跟踪，请恢复原路径的跟踪状态 {path}")
 
 
 def register(project, asset_type_id, file_id, path):
@@ -20,27 +31,16 @@ def register(project, asset_type_id, file_id, path):
     with LOCK, mutation_lock(p):
         data = manifest(p)
         _, nodes = definition(p, data)
-        node = next((n for n in nodes if n["assetTypeId"] == asset_type_id), None)
-        if node is None:
-            raise ValueError("该工程未声明此资产类型")
-        if not FILE_ID.fullmatch(file_id):
-            raise ValueError("文件 ID 限 1–96 个文字、数字、下划线或短横线")
+        node = registration_target(nodes, asset_type_id, file_id)
         source = contained_file(p, path, "Source")
         if source.resolve().relative_to(p.resolve()).as_posix() != path:
             raise ValueError("请使用实际文件路径及大小写")
         validate_source(node, type_registry([node]), path)
-        record = dict(fileId=file_id, assetTypeId=asset_type_id, path=path)
         files = data.get("assetFiles", [])
-        for old in files:
-            if old == record:
-                require_registered(p, node, [path])
-                return old
-            if old["fileId"].casefold() == file_id.casefold() or old["path"].casefold() == path.casefold():
-                raise ValueError("文件 ID 或路径已登记，请沿用原有绑定")
-        if any(
-            n["assetTypeId"].casefold() == file_id.casefold() for n in nodes
-        ):
-            raise ValueError("文件 ID 不能与保留的资产类型 ID 重名")
+        record, is_new = registration(nodes, files, asset_type_id, file_id, path)
+        if not is_new:
+            require_registered(p, node, [path])
+            return record
         already_tracked = tracked(p, path)
         save_manifest(p, {**data, "assetFiles": [*files, record]})
         if not already_tracked:
@@ -55,21 +55,9 @@ def register(project, asset_type_id, file_id, path):
 def invalidate(project: str, asset: str, check_ids: list[str], reason: str) -> dict:
     p = root(project)
     with LOCK, mutation_lock(p):
-        spec, nodes = definition(p)
-        row = next((t for t in tasks(p, spec, nodes) if t["assetId"] == asset), None)
-        if not row:
-            raise ValueError(f"未找到资产 {asset}")
-        role = next(a for a in spec["assets"] if a["assetTypeId"] == row["assetTypeId"])
-        available = by_id(role, "checks", "checkId")
-        if (
-            not check_ids
-            or len(set(check_ids)) != len(check_ids)
-            or not set(check_ids) <= available.keys()
-            or not reason.strip()
-        ):
-            raise ValueError(
-                f"请提供失效原因及非空的检查项列表，允许 {list(available)}"
-            )
+        data = manifest(p)
+        spec, nodes = definition(p, data)
+        validate_recheck(spec, tasks(p, spec, nodes, data), asset, check_ids, reason)
         entry = {
             "invalidationId": uuid.uuid4().hex,
             "assetId": asset,
@@ -77,7 +65,6 @@ def invalidate(project: str, asset: str, check_ids: list[str], reason: str) -> d
             "reason": reason,
             "utc": datetime.now(UTC).isoformat(),
         }
-        data = manifest(p)
         data["invalidations"].append(entry)
         save_manifest(p, data)
         return entry

@@ -16,11 +16,11 @@ with tempfile.TemporaryDirectory() as td:
     cfg.write_text(json.dumps({"roots": [{"path": td, "default": "metahuman"}]}))
     with patch.dict(os.environ, STUDIO_CONFIG=str(cfg)):
         from core import pipeline as p
-        from core import contracts
-        from core.projects import roots as project
-        from core.acceptance import policy
-        from core.pipelines import definition as templates
-        from core.projects.manifest import manifest, save_manifest
+        from infrastructure.storage import catalog as contracts
+        from infrastructure.storage import roots as project
+        from domain.acceptance import policy
+        from application import pipelines as templates
+        from application.workspace import manifest, save_manifest
         from ui.bindings import binding, present
 
 PNG_BYTES = b"\x89PNG\r\n\x1a\n"
@@ -120,7 +120,7 @@ class PipelineTest(unittest.TestCase):
         return task["id"], d
 
     def test_reference_failures_do_not_hide_task_history(self):
-        from core.projects.references import selected
+        from application.references import selected
         i,d=self.candidate()
         project=p.root("甲")
         refs=project/"References"; refs.mkdir()
@@ -137,7 +137,8 @@ class PipelineTest(unittest.TestCase):
 
     def test_asset_registration_and_git(self):
         from application.assets import register
-        from core.assets.registry import _git, require_registered
+        from infrastructure.storage.tracking import _git
+        from application.assets import require_registered
 
         folder = p.root("甲")
         self.assertEqual(p.view("甲")["assetFiles"], [])
@@ -256,7 +257,7 @@ class PipelineTest(unittest.TestCase):
         from application.previews import editable as preview
         from application.previews import views as checkpoint
         from application.tasks import query
-        from core.storage.versions import snapshot
+        from infrastructure.storage.versions import snapshot
 
         folder = p.root("甲")
         role = "Source/UE/Content/MHC_One.uasset"
@@ -527,7 +528,7 @@ class PipelineTest(unittest.TestCase):
         t.update(state="已发布", inputs={}, version=1)
         replace_task(f.parent / "Tasks" / t["id"], t)
         before = f.read_bytes(), f.stat().st_mtime_ns
-        with patch("core.tasks.store.tasks", side_effect=AssertionError), patch("application.projects.view", side_effect=AssertionError):
+        with patch("application.task_store.tasks", side_effect=AssertionError), patch("application.projects.view", side_effect=AssertionError):
             summary = query.get("audit", t["id"])
             self.assertIsNone(summary["submission"])
             self.assertEqual((summary["inputs"], summary["stateActions"]), ({}, []))
@@ -767,8 +768,8 @@ class PipelineTest(unittest.TestCase):
         self.assertFalse((directory.parent.parent / "Objects").exists())
 
     def test_git_migration_preserves_staging_and_unreferenced_bytes(self):
-        from core.storage import versions
-        from core.storage.locks import mutation_lock
+        from infrastructure.storage import versions
+        from infrastructure.storage.locks import mutation_lock
         from migrate_git_history import prepare, install
 
         tid, directory = self.candidate()
@@ -842,25 +843,23 @@ class PipelineTest(unittest.TestCase):
         p.change("甲",task["step"],"submit",task_id=child)
 
     def test_graph_rejects_cycle_unknown_component_and_duplicate_checks(self):
-        from core.pipelines.compiler import compile_pipeline
         raw = templates.template_source("metahuman")
         flow = raw["assets"][0]
         for ref, message in [("likeness","成环"),("typo","未定义")]:
             flow["checkpoints"][0]["prerequisiteCheckpointIds"] = [ref]
             with self.assertRaisesRegex(ValueError,message):
-                compile_pipeline(raw,"metahuman")
+                templates.compile_definition("metahuman", raw)
         flow["checkpoints"][0]["prerequisiteCheckpointIds"] = []
         raw["assets"][2]["components"][0]["componentId"]="typo"
         with self.assertRaisesRegex(ValueError,"未定义"):
-            compile_pipeline(raw,"metahuman")
+            templates.compile_definition("metahuman", raw)
         raw["assets"][2]["components"][0]["componentId"]="head_mesh"
         checks = flow["checkpoints"][0]["checklist"]
         checks[1]["checkId"] = checks[0]["checkId"]
         with self.assertRaisesRegex(ValueError,"重复"):
-            compile_pipeline(raw,"metahuman")
+            templates.compile_definition("metahuman", raw)
 
     def test_goal_and_delivery_namespaces(self):
-        from core.pipelines.compiler import compile_pipeline
 
         def raw():
             return templates.template_source("metahuman")
@@ -868,15 +867,15 @@ class PipelineTest(unittest.TestCase):
         character=data["assets"][2]
         character["components"][0]["checkpoints"][0]["checkpointId"]="appearance"
         with self.assertRaisesRegex(ValueError,"重复"):
-            compile_pipeline(data,"metahuman")
+            templates.compile_definition("metahuman", data)
         data=raw()
         data["assets"][0]["checkpoints"][0]["prerequisiteCheckpointIds"]=["facial_trace"]
         with self.assertRaisesRegex(ValueError,"成环"):
-            compile_pipeline(data,"metahuman")
+            templates.compile_definition("metahuman", data)
         data=raw()
         data["assets"][1]["checkpoints"][0]["prerequisiteCheckpointIds"]=["typo"]
         with self.assertRaisesRegex(ValueError,"未定义"):
-            compile_pipeline(data,"metahuman")
+            templates.compile_definition("metahuman", data)
         task=p.change("甲","asset:character","create","单测面部材质",target_goal_ids=["skin"])
         self.assertEqual(task["requiredDeliverableIds"],[])
         self.assertEqual(task["inputs"],{})
@@ -900,7 +899,7 @@ class PipelineTest(unittest.TestCase):
     def test_bake_checks_no_reexecution_or_manual_override(self):
         from PIL import Image
         from application.tasks import checks
-        from core.acceptance import validators
+        from infrastructure.validators import measurements as validators
         task = p.change("甲", "asset:character", "create", "烘焙测试", target_goal_ids=["face_texture_bake"])
         tid = task["id"]
         d = self.base / "甲" / "Tasks" / tid
@@ -1256,7 +1255,7 @@ class PipelineTest(unittest.TestCase):
     def test_read_projection_cannot_block_unrelated_work(self):
         import shutil
 
-        from core import contracts
+        from infrastructure.storage import catalog as contracts
         from ui import bindings
 
         self.create_project("film", "video")

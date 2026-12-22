@@ -10,7 +10,7 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-from core.editors import temp_media
+from infrastructure.renderers import temp_media
 from mcp.server.fastmcp import FastMCP
 from starlette.requests import Request
 from starlette.responses import Response

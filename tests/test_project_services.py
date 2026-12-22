@@ -12,9 +12,9 @@ with tempfile.TemporaryDirectory() as td:
     config = Path(td) / "config.json"
     config.write_text(json.dumps({"roots": [{"path": td, "default": "video"}]}))
     with patch.dict(os.environ, STUDIO_CONFIG=str(config)):
-        from core.projects import roots as project
-        from application import services
-        from core.services import client as service_client
+        from infrastructure.storage import roots as project
+        from application import services, projects
+        from infrastructure.services import client as service_client
         from application.tasks.lifecycle import change
 
 
@@ -38,7 +38,7 @@ class ProjectServices(unittest.TestCase):
         p = Path(tmp.name)
         self.enterContext(patch.dict(project.ROOTS, {str(p): (p, "video")}, clear=True))
         for name in ("alpha", "beta"):
-            project.create_folder(name, str(p), dict(name=name, pipeline="video", preserved=42))
+            projects.create_folder(name, str(p), dict(name=name, pipeline="video", preserved=42))
         config = p / "studio.json"
         config.write_text('{"serviceManagerPort":14658}')
         self.enterContext(patch.dict(os.environ, STUDIO_CONFIG=str(config)))

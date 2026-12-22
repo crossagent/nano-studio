@@ -5,24 +5,25 @@ from datetime import datetime, timezone
 
 from compat.legacy_assets import adopted
 
-from core import contracts
-from core.projects import references
-from core.contracts import type_registry
-from core.assets.inventory import inventory
-from core.checkpoints.status import stale_checks
-from core.editors.members import members
-from core.storage.files import safe
-from core.projects.roots import ROOTS, create_folder, projects, root
-from core.acceptance import policy
-from core.storage.locks import LOCK
-from core.tasks.store import tasks
-from core.tasks.check_results import current
-from core.tasks.transitions import PUBLISHED, SUBMITTED, available_actions
+from infrastructure.storage import catalog as pipeline_catalog
+from application import references
+from application.pipelines import type_registry
+from domain.assets.inventory import inventory
+from domain.checkpoints.status import stale_checks
+from infrastructure.storage.members import members
+from infrastructure.storage.files import safe
+from infrastructure.storage.roots import ROOTS, new_folder, projects, root
+from domain.acceptance import policy
+from infrastructure.storage.locks import LOCK
+from application.task_store import tasks
+from domain.tasks.check_results import current
+from domain.tasks.transitions import PUBLISHED, SUBMITTED, available_actions
 from application.previews.candidates import body_candidates
-from core.projects.manifest import definition, manifest
-from core.pipelines.definition import options, specification
-from core.pipelines.targets import task_target
-from core.tasks.dependencies import resolve_inputs
+from application.workspace import definition, manifest, save_manifest
+from application.pipelines import compile_definition, specification, template_source
+from domain.pipelines.definition import graph, options
+from domain.pipelines.targets import task_target
+from domain.tasks.dependencies import resolve_inputs
 
 
 def reference_preview(project, reference_id):
@@ -33,7 +34,7 @@ def catalog(project=""):
     if project:
         return view(project)
     templates, errors, entries = {}, {}, {}
-    for path in sorted(contracts.ROOT.glob("*/pipeline.json")):
+    for path in sorted(pipeline_catalog.ROOT.glob("*/pipeline.json")):
         name = path.parent.name
         if name == "shared":
             continue
@@ -66,6 +67,16 @@ def catalog(project=""):
             for key, (path, d) in ROOTS.items()
         },
     )
+
+
+def create_folder(name, root_key, config):
+    with new_folder(name, root_key) as folder:
+        template = config["pipeline"]
+        source = template_source(template)
+        graph(compile_definition(template, source), config.get("enabled", []))
+        document = dict(config, pipeline=source, tasks=[], invalidations=[], references=[])
+        save_manifest(folder, document)
+    return {"project": name}
 
 
 def create(name, template, root_key, enabled=(), description=""):

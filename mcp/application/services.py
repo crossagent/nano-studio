@@ -1,15 +1,15 @@
 """Resolve a logical tool against exactly one project manifest and one registry."""
 import threading
 
-from core.services import client as service_client, http as service_http, h3 as service_h3
-from core.services.registry import snapshot as registry
-from core.editors import providers
-from core.contracts import type_registry
-from core.projects.roots import root, projects
-from core.storage.locks import LOCK, mutation_lock
-from core.tasks.store import find_task
-from core.tasks.transitions import editable
-from core.projects.manifest import definition, manifest, save_manifest
+from infrastructure.services.dispatch import execute
+from infrastructure.services.registry import snapshot as registry
+from infrastructure.renderers import providers
+from application.pipelines import type_registry
+from infrastructure.storage.roots import root, projects
+from infrastructure.storage.locks import LOCK, mutation_lock
+from application.task_store import find_task
+from domain.tasks.transitions import editable
+from application.workspace import definition, manifest, save_manifest
 
 REGISTRY_LOCK = threading.RLock()
 
@@ -105,16 +105,6 @@ def bind(project, slot, service_key):
                     bindings[slot] = service_key
             save_manifest(p, data)
             return describe(result, project, p)
-
-
-def execute(result, key, args, probe, project_path=None):
-    unit = result["services"][key]
-    ep = result["endpoints"][unit["endpoint"]]
-    if unit.get("adapter") == "comfy-h3":
-        return service_h3.execute(project_path, args, probe)
-    if ep["kind"] == "api" and not ep["adapter"]:
-        return service_http.execute(unit, ep, args, probe)
-    return service_client.execute(key, args, probe, project_path=project_path)
 
 
 def dispatch(project, key, inputs, probe=False):

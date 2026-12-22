@@ -1,16 +1,17 @@
 """Run production checks before submission and retain their evidence on the task."""
 import uuid
 
-from core.storage import versions
-from core.storage.files import jwrite, safe
-from core.projects.roots import root
-from core.acceptance.validators import inspect_check, task_file
-from core.tasks import transitions
-from core.tasks.check_results import current
-from core.storage.locks import LOCK, mutation_lock
-from core.tasks.store import find_task, save_task, utc_now
-from core.projects.manifest import definition, manifest
-from core.pipelines.targets import task_target
+from infrastructure.storage import versions
+from infrastructure.storage.files import jwrite, safe
+from infrastructure.storage.roots import root
+from domain.acceptance.assertions import evaluate
+from infrastructure.validators import measurements
+from domain.tasks import transitions
+from domain.tasks.check_results import current
+from infrastructure.storage.locks import LOCK, mutation_lock
+from application.task_store import find_task, save_task, utc_now
+from application.workspace import definition, manifest
+from domain.pipelines.targets import task_target
 
 
 def context(p, task_id):
@@ -41,6 +42,22 @@ def get(project, task_id):
         return response
 
 
+def inspect_check(directory, check, inputs):
+    rule = check["validator"]
+    key = rule["validatorId"]
+    result = dict(criterion=check, inputs={k: inputs.get(k) for k in measurements.INPUTS[key]})
+    try:
+        metrics, findings = measurements.measure(directory, key, inputs)
+        failures = evaluate(rule, metrics)
+        return dict(result, metrics=metrics, findings=findings,
+                    status="failed" if failures else "passed",
+                    reason="；".join(failures)[:1000] if failures else "测量值符合标准")
+    except measurements.MEASUREMENT_ERRORS as exc:
+        reason = f"缺少检查输入 {exc}" if isinstance(exc, KeyError) else str(exc)
+        return dict(result, status="error", reason=reason[:1000] or "检查器运行失败",
+                    metrics={}, findings=[])
+
+
 def run(project, task_id, inputs, check_ids=None):
     p = root(project)
     with LOCK, mutation_lock(p):
@@ -60,7 +77,7 @@ def run(project, task_id, inputs, check_ids=None):
             if media and media[1] in node["exports"]:
                 field, kind = media
                 name = inputs.get(field, "")
-                target = task_file(directory, name, ("Output",))
+                target = measurements.task_file(directory, name, ("Output",))
                 if target.parent != directory / "Output" / kind:
                     raise ValueError(f"请检查实际交付文件 Output/{kind}/")
                 blob = versions.git(p, "hash-object", "--no-filters", "--", str(target)).decode().strip()
@@ -88,7 +105,7 @@ def record_human(project, task_id, check, passed, reason, evidence):
             raise ValueError("需要理由和证据")
         directory = safe(p / "Tasks" / task_id)
         for path in evidence:
-            if not task_file(directory, path, ("Evidence",)).stat().st_size:
+            if not measurements.task_file(directory, path, ("Evidence",)).stat().st_size:
                 raise ValueError("证据不能为空")
         task.setdefault("checkResults", {})[check["id"]] = dict(
             criterion=check, status="passed" if passed else "failed", reason=reason.strip(),

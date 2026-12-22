@@ -5,14 +5,14 @@ import json
 import re
 
 from application.previews.artifact import at_submission, evidence
-from core.contracts import type_registry
-from core.previews.selection import check_fit, select_view
+from application.pipelines import type_registry
+from domain.previews.selection import check_fit, select_view
 from application.previews.editable import preview
-from core.projects.roots import root
-from core.tasks.store import find_task
-from core.tasks.transitions import editable
-from core.projects.manifest import definition, manifest
-from core.pipelines.targets import task_target
+from infrastructure.storage.roots import root
+from application.task_store import find_task
+from domain.tasks.transitions import editable
+from application.workspace import definition, manifest
+from domain.pipelines.targets import task_target
 
 
 def recorded_frame(p, task, binding, angle):

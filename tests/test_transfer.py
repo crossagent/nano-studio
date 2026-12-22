@@ -16,15 +16,15 @@ with tempfile.TemporaryDirectory() as td:
     with patch.dict(os.environ, STUDIO_CONFIG=str(cfg)):
         from Schema.transfer import BLOCK_BYTES, FILE_BYTES, UploadChunk
         from core import pipeline
-        from core.projects import roots as project
-        from core.artifacts.ingress import validate_content
+        from infrastructure.storage import roots as project
+        from infrastructure.validators.ingress import validate_content
         from application.assets import register
-        from core.assets.registry import _git
-        from core.tasks import transitions
+        from infrastructure.storage.tracking import _git
+        from domain.tasks import transitions
         from application.tasks import registered_source as bound
-        from core.tasks import check_results
-        from core.tasks.transfer import receive
-        from core.projects.manifest import manifest, save_manifest
+        from domain.tasks import check_results
+        from infrastructure.storage.transfer import receive
+        from application.workspace import manifest, save_manifest
 
 
 def chunk(data, start, stop):

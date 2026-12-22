@@ -1,13 +1,13 @@
 """Gather candidates once. Validate all contracts before the first snapshot."""
 
-from core.artifacts.validation import validate_outputs
-from core.artifacts.audio import validate_audio
-from core.assets.registry import require_registered
-from core.contracts import type_registry
-from core.editors.sources import validate_source
-from core.storage.files import safe
-from core.storage import versions
-from core.acceptance import policy
+from domain.artifacts.validation import validate_outputs
+from infrastructure.validators.audio import validate_audio
+from application.assets import require_registered
+from application.pipelines import type_registry
+from domain.assets.sources import validate_source
+from infrastructure.storage.files import safe
+from infrastructure.storage import versions
+from domain.acceptance import policy
 
 
 def submit(p, d, node, task=None, *, recorded=None):
@@ -30,7 +30,7 @@ def submit(p, d, node, task=None, *, recorded=None):
                 )
             )
 
-    from core.editors.members import members
+    from infrastructure.storage.members import members
 
     native = members(p, task or {})
     if task and task.get("fileId") and any(m["kind"] == "Source" for m, _ in candidates):
@@ -60,8 +60,21 @@ def submit(p, d, node, task=None, *, recorded=None):
                 raise ValueError(f"{cid} 为旧版检查记录，请重新检查")
             expected[cid] = (versions.task_path(d.name, measured), measured["gitBlob"])
     frozen = versions.snapshot(p, d.name, candidates, d.name + " submission", expected=expected)
-    for item in frozen:
-        if item["kind"] == "audio_track":
-            with versions.materialize(p,d.name,item) as src:
-                validate_audio(src, item["path"])
+    check_audio(p, d.name, frozen)
     return frozen
+
+
+def check_audio(p, task_id, files):
+    """Decode frozen audio on submission and again before publication."""
+    for item in files:
+        if item.get("kind") == "audio_track":
+            with versions.materialize(p, task_id, item) as src:
+                validate_audio(src, item["path"])
+
+
+def inspect_candidate(p, task, submission, *, publishing=False):
+    policy.check_candidate(task, submission)
+    verified = versions.inspect(p, task["id"], submission["files"])
+    if publishing:
+        check_audio(p, task["id"], submission["files"])
+    return verified

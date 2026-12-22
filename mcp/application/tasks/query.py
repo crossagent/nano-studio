@@ -1,13 +1,13 @@
 """Small, read-only task projection for resuming an external producer."""
 
-from core.projects.roots import root
+from infrastructure.storage.roots import root
 from application.previews.candidates import body_candidates
-from core.acceptance import policy
-from core.tasks import transitions
-from core.storage.locks import LOCK
-from core.tasks.store import find_task
-from core.projects.manifest import definition, manifest
-from core.pipelines.targets import task_target
+from domain.acceptance import policy
+from domain.tasks import transitions
+from infrastructure.storage.locks import LOCK
+from application.task_store import find_task
+from application.workspace import definition, manifest
+from domain.pipelines.targets import task_target
 
 
 def get(project, task_id):

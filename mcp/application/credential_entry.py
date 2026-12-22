@@ -9,8 +9,8 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from core.services.registry import catalog
-from core.services.vault import provision
+from infrastructure.services.registry import catalog
+from infrastructure.services.vault import provision
 
 _pending = {}
 _lock = Lock()

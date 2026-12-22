@@ -15,8 +15,8 @@ from pathlib import Path
 BASE = Path(__file__).resolve().parents[1]
 MCP = BASE / "mcp"
 sys.path.insert(0, str(MCP))
-from core.artifacts.validation import validate_outputs
-from core import contracts
+from domain.artifacts.validation import validate_outputs
+from infrastructure.storage import catalog
 from ui.bindings import present
 from ui.bundle import workbench_html
 
@@ -45,7 +45,7 @@ def imports(path, modules):
 
 def package(name):
     # Keep standalone modules distinct. In particular, contracts is not the old pipeline facade.
-    if name.startswith(("core.", "application.")):
+    if name.startswith(("domain.", "infrastructure.", "application.")):
         return ".".join(name.split(".")[:2])
     return name.split(".")[0]
 
@@ -60,10 +60,12 @@ ALLOWED = {
     "Schema": {"Schema"},
     "ui": {"ui"},
     "tools": {"tools", "Schema", "application", "mcp"},
-    "application": {"application", "core", "Schema", "compat"},
-    "core": {"core", "Schema"},
-    "compat": {"compat", "core"},
-    "facade": {"application", "core"},
+    "domain": {"domain", "Schema"},
+    "infrastructure": {"infrastructure", "Schema"},
+    "application": {"application", "domain", "infrastructure", "Schema", "compat"},
+    "compat": {"compat", "infrastructure"},
+    "core": set(),
+    "facade": {"application", "domain", "infrastructure"},
 }
 
 
@@ -74,7 +76,7 @@ class BoundaryTests(unittest.TestCase):
         cls.dependencies = []
         for name, path in sorted(modules.items()):
             for dep, line in imports(path, modules):
-                if dep in modules or dep.split(".")[0] in {*ALLOWED, "mcp", "legacy_assets"}:
+                if dep in modules or layer(dep) in ALLOWED or layer(dep) in {"mcp", "legacy_assets"}:
                     cls.dependencies.append((name, dep, line))
 
     def test_no_module_or_package_cycles(self):
@@ -95,28 +97,38 @@ class BoundaryTests(unittest.TestCase):
             self.assertNotEqual(dep, "core.pipeline", where)
             if layer(name) in ALLOWED:
                 self.assertIn(layer(dep), ALLOWED[layer(name)], where)
-            if name in {"core.artifacts.validation", "core.editors.sources",
-                        "core.acceptance.capabilities", "core.previews.selection"}:
-                self.assertNotEqual(layer(dep), "core", where)
-            if layer(dep) != "core":
+            if layer(dep) == "infrastructure":
+                if layer(name) == "compat" or package(name) == "infrastructure.storage":
+                    self.assertEqual(package(dep), "infrastructure.storage", where)
+                elif layer(name) == "infrastructure":
+                    self.assertIn(package(dep), {package(name), "infrastructure.storage"}, where)
+            if layer(dep) != "domain":
                 continue
-            if layer(name) == "compat" or package(name) == "core.storage":
-                self.assertEqual(package(dep), "core.storage", where)
-            if package(name) in {"core.services", "core.checkpoints"}:
-                permitted = {"core.storage"} if package(name) == "core.services" else {"core.contracts"}
-                self.assertIn(package(dep), permitted | {package(name)}, where)
-            if package(name) in {"core.acceptance", "core.pipelines", "core.checkpoints"}:
-                self.assertNotIn(package(dep), {"core.tasks", "core.projects", "core.services"}, where)
-            if package(name) == "core.pipelines" and package(dep) == "core.acceptance":
-                self.assertEqual(dep, "core.acceptance.capabilities", where)
+            if name in {"domain.artifacts.validation", "domain.assets.sources",
+                        "domain.acceptance.capabilities", "domain.previews.selection"}:
+                self.fail(where)
+            if package(name) == "domain.checkpoints":
+                self.assertIn(package(dep), {"domain.checkpoints", "domain.contracts"}, where)
+            if package(name) in {"domain.acceptance", "domain.pipelines", "domain.checkpoints"}:
+                self.assertNotIn(package(dep), {"domain.tasks", "domain.projects"}, where)
+            if package(name) == "domain.pipelines" and package(dep) == "domain.acceptance":
+                self.assertEqual(dep, "domain.acceptance.capabilities", where)
+
+    def test_domain_has_no_runtime_adapters(self):
+        for path in (MCP / "domain").rglob("*.py"):
+            for dep, line in imports(path, {}):
+                self.assertNotIn(layer(dep), {
+                    "os", "subprocess", "shutil", "tempfile", "socket", "sqlite3",
+                    "httpx", "requests", "av", "PIL", "bpy", "git",
+                }, f"{path}:{line} imports {dep}")
 
     def test_compile_without_service_adapters_or_validator_runtime(self):
         code = """
 import sys
-from core.pipelines.definition import specification
+from application.pipelines import specification
 for name in ("video", "metahuman"):
     assert specification(name)["checkpointOrder"]
-for module in ("core.acceptance.validators", "core.services", "core.projects.roots", "tools", "ui"):
+for module in ("infrastructure.validators.measurements", "infrastructure.services", "infrastructure.storage.roots", "tools", "ui"):
     assert module not in sys.modules, module
 """
         subprocess.run([sys.executable, "-B", "-c", code], cwd=MCP, check=True, timeout=30)
@@ -140,8 +152,8 @@ for module in sys.argv[2:]:
             ]:
                 with self.subTest(entry=entry):
                     subprocess.run(
-                        [sys.executable, "-B", "-c", code, entry, other, "core.services",
-                         "core.acceptance.validators", "core.editors.render", "ui", "tools"],
+                        [sys.executable, "-B", "-c", code, entry, other, "infrastructure.services",
+                         "infrastructure.validators.measurements", "infrastructure.renderers.render", "ui", "tools"],
                         cwd=MCP, env={**os.environ, "STUDIO_CONFIG": str(config)},
                         check=True, timeout=30,
                     )
@@ -151,10 +163,10 @@ for module in sys.argv[2:]:
         types = {}
         for folder, table in [("editable", "editableTypes"), ("artifacts", "artifactTypes"), ("previews", "previewTypes")]:
             types[table] = {}
-            for path in contracts.ROOT.glob(f"*/{folder}/*.json"):
+            for path in catalog.ROOT.glob(f"*/{folder}/*.json"):
                 owner = path.parent.parent.name
                 ref = "shared/" + path.stem if owner == "shared" else path.stem
-                types[table][path.stem] = contracts.load(owner, folder, ref)
+                types[table][path.stem] = catalog.load(owner, folder, ref)
         projected = present({"types": types})["types"]
         for table, folder, key in [
             ("editableTypes", "editors", "editorView"),
@@ -191,8 +203,8 @@ for module in sys.argv[2:]:
         )
 
     def test_pipelines_and_acceptance_are_importable_without_machine_setup(self):
-        from core.tasks.transitions import SUBMITTED, available_actions
-        from core.pipelines.definition import specification
+        from domain.tasks.transitions import SUBMITTED, available_actions
+        from application.pipelines import specification
 
         self.assertEqual(specification("video")["pipelineId"], "video")
         with self.assertRaises(ValueError):

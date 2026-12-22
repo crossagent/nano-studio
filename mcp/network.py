@@ -5,7 +5,7 @@ import socket
 
 import uvicorn
 
-from core.storage.config import config_file
+from infrastructure.storage.config import config_file
 
 
 def listeners(config):

@@ -10,7 +10,7 @@
 | `execution` | `{"mode":"direct"}` 或 `{"mode":"external","executor":"orchestrator"}` | 由谁执行。外部方式不接受 Endpoint、机器、凭据等字段。 |
 | `input_schema` | `{"type":"object","properties":{"prompt":{"type":"string"}},"required":["prompt"]}` | 介绍服务需要哪些参数，和执行方式分开。v2 交接的**实际制作参数**只有 prompt 文本，角度、妆容等可以先描述在其中；锚点和冻结引用不是参数值，也不在此解析任意服务参数。 |
 
-`service_execution` 声明不是本机服务管理器的注册文件。现有直接调用仍由 [services/client.py](../mcp/core/services/client.py) 转发到操作员配置的本机服务管理器；[tools/services.py](../mcp/tools/services.py) 暴露当前管理、绑定和派发入口。它们**不读取**本契约，不改变任何已有地址、终端、凭据引用、Input Schema 或调用行为。
+`service_execution` 声明不是本机服务管理器的注册文件。现有直接调用仍由 [services/client.py](../mcp/infrastructure/services/client.py) 转发到操作员配置的本机服务管理器；[tools/services.py](../mcp/tools/services.py) 暴露当前管理、绑定和派发入口。它们**不读取**本契约，不改变任何已有地址、终端、凭据引用、Input Schema 或调用行为。
 
 ## 同一任务上的交接与回传
 
@@ -26,7 +26,7 @@
 
 ## 校验边界
 
-[Schema/execution.py](../mcp/Schema/execution.py) 定义记录并生成 [JSON Schema](../mcp/Schema/execution/v2.schema.json)。结构校验之后必须通过 [执行校验模块](../mcp/core/tasks/execution_contract.py) 调用 `validate_handoff` 或 `validate_receipt`，核对现行任务可编辑状态、冻结输入、输出契约和本次回传的作用域。发起和回传均不转移 Task 状态，也不调用工具、网络或文件系统。
+[Schema/execution.py](../mcp/Schema/execution.py) 定义记录并生成 [JSON Schema](../mcp/Schema/execution/v2.schema.json)。结构校验之后必须通过 [执行校验模块](../mcp/domain/tasks/execution_contract.py) 调用 `validate_handoff` 或 `validate_receipt`，核对现行任务可编辑状态、冻结输入、输出契约和本次回传的作用域。发起和回传均不转移 Task 状态，也不调用工具、网络或文件系统。
 
 未来 Nano Studio 适配器必须从可信目录、当前 Task、真实服务绑定和产物类型注册表组装 `TaskExecutionContext`。其中 `frozen_inputs` 必须来自**该任务当前已授权且校验过的快照**；`staged_outputs` 则是**同一任务实际登记的输出路径**。这些集合不能从请求里的声明拷贝出来。回传校验还必须读取既有、持久保存的交接记录，不信任调用者临时传入的替代锚点。锁内重新核对、持久化、重试幂等、审计、数据传输和真实执行权限由未来运行时适配器负责，当前不做。
 

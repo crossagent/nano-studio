@@ -7,18 +7,18 @@ from threading import BoundedSemaphore
 
 from application import services
 from application.previews.candidates import body_candidates
-from core.contracts import type_registry
+from application.pipelines import type_registry
 from Schema import preview as preview_contract
-from core.editors import providers
-from core.editors.members import members
-from core.editors.render import original_mp4, render
-from core.storage import versions
-from core.tasks.transitions import PUBLISHED
-from core.storage.files import safe
-from core.projects.roots import root
-from core.projects.references import contained_file
-from core.tasks.store import find_task
-from core.projects.manifest import definition, manifest
+from infrastructure.renderers import providers
+from infrastructure.storage.members import members
+from infrastructure.renderers.render import original_mp4, render
+from infrastructure.storage import versions
+from domain.tasks.transitions import PUBLISHED
+from infrastructure.storage.files import safe
+from infrastructure.storage.roots import root
+from infrastructure.storage.files import contained_file
+from application.task_store import find_task
+from application.workspace import definition, manifest
 
 NATIVE = BoundedSemaphore(1)
 CANDIDATE = re.compile(r"Work/([a-f0-9]{32})/candidate\.mp4")

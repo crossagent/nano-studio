@@ -13,7 +13,7 @@ with tempfile.TemporaryDirectory() as td:
     config = Path(td) / "config.json"
     config.write_text(json.dumps({"roots": [{"path": td, "default": "video"}]}))
     with patch.dict(os.environ, STUDIO_CONFIG=str(config)):
-        from core.editors import temp_media
+        from infrastructure.renderers import temp_media
         from application.previews import editable as preview
 
 
@@ -68,7 +68,7 @@ class VideoPreviewTest(unittest.TestCase):
 
     def test_published_previs_reads_only_verified_output(self):
         import subprocess
-        from core.storage.versions import snapshot
+        from infrastructure.storage.versions import snapshot
         subprocess.run(["git","init","-q",str(self.root)],check=True,env={k:v for k,v in os.environ.items() if not k.upper().startswith("GIT_")})
         obj = self.root/"test.mp4"
         obj.write_bytes(self.data)

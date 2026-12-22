@@ -6,12 +6,12 @@ from pathlib import Path
 
 from compat.legacy_assets import preview_adopted
 
-from core.storage import versions
-from core.projects.roots import root
-from core.projects.references import contained_file
-from core.tasks.store import find_task
-from core.tasks.transitions import PUBLISHED, SUBMITTED, editable
-from core.projects.manifest import definition, manifest
+from infrastructure.storage import versions
+from infrastructure.storage.roots import root
+from infrastructure.storage.files import contained_file
+from application.task_store import find_task
+from domain.tasks.transitions import PUBLISHED, SUBMITTED, editable
+from application.workspace import definition, manifest
 
 
 def at_submission(task, submission_id):

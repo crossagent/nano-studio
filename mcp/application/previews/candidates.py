@@ -2,9 +2,9 @@
 
 import re
 
-from core.projects.references import contained_file
-from core.storage.files import jread
-from core.tasks.transitions import editable
+from infrastructure.storage.files import contained_file
+from infrastructure.storage.files import jread
+from domain.tasks.transitions import editable
 
 
 def body_candidates(p, task):

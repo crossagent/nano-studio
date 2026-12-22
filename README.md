@@ -8,6 +8,8 @@ Nano Studio 是一个通用工作流适配器，将项目的流程定义、交�
 
 ## 制作流程和服务
 
+开发时从[模块索引与依赖方向](docs/studio-design.md#运行时依赖方向)查找入口。[生产领域](mcp/domain/) 定义规则，[基础设施](mcp/infrastructure/) 提供存储、服务接入、原生渲染和测量，[应用层](mcp/application/) 编排工程与任务操作。MCP 工具和工作台分别位于 [tools/](mcp/tools/) 和 [ui/](mcp/ui/)。
+
 设计资产类型、划分检查点或调整工具权限前，先读[协议设计总纲](docs/protocol-design.md)。总纲说明 Pipeline、Asset、Task 的职责，以及文件依赖和成品注册的归属。
 
 [Pipeline 结构审核](docs/pipeline.md) · [MetaHuman 流程](pipelines/metahuman/pipeline.json) · [Video 流程](pipelines/video/pipeline.json)

@@ -2,13 +2,13 @@
 
 from pathlib import Path
 
-from core.storage.files import BASE, TOOL_DIR_NAMES, jwrite, safe
-from core.projects.roots import root
-from core.storage.resources import copy_atomic
-from core.storage import versions
-from core.storage.locks import LOCK, mutation_lock
-from core.tasks.store import tasks, utc_now
-from core.projects.manifest import definition
+from infrastructure.storage.files import BASE, TOOL_DIR_NAMES, jwrite, safe
+from infrastructure.storage.roots import root
+from infrastructure.storage.resources import copy_atomic
+from infrastructure.storage import versions
+from infrastructure.storage.locks import LOCK, mutation_lock
+from application.task_store import tasks, utc_now
+from application.workspace import definition
 
 
 def export_artifact(project, target_dir, deliverable_id="", task_id="", asset_kind=""):

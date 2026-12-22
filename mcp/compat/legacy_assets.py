@@ -3,8 +3,8 @@ import base64
 import hashlib
 import json
 import re
-from core.storage.config import config_path
-from core.storage.files import safe
+from infrastructure.storage.config import config_path
+from infrastructure.storage.files import safe
 
 MAX_TEXT = 256 * 1024
 PHOTO_LIMIT = 5 * 1024 * 1024

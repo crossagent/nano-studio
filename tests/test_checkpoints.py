@@ -6,8 +6,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp"))
 
-from core.checkpoints.projection import bind_checkpoints, scope
-from core.checkpoints.status import evaluate
+from domain.checkpoints.projection import bind_checkpoints, scope
+from domain.checkpoints.status import evaluate
 
 
 def checkpoint(key, parent):

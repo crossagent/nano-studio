@@ -1,8 +1,33 @@
-"""Expose raw pipeline templates and compiled targets to application clients."""
+"""Compile project instances and shared templates against the configured catalog."""
 
 from Schema.pipeline import Pipeline
-from core.contracts import type_registry
-from core.pipelines.definition import specification, template_source, update_template
+from domain import contracts
+from domain.pipelines.compiler import compile_pipeline
+from infrastructure.storage import catalog
+from infrastructure.storage.catalog import template_path, template_source
+from infrastructure.storage.files import jwrite
+
+
+def type_registry(nodes):
+    return contracts.type_registry(nodes, catalog.load)
+
+
+def compile_definition(name, raw):
+    spec = compile_pipeline(raw, name, catalog.load)
+    contracts.validate_references(spec["targets"], spec["assets"], catalog.load)
+    return spec
+
+
+def specification(name):
+    return compile_definition(name, template_source(name))
+
+
+def update_template(name, raw):
+    """Replace a shared template without inspecting any project or task."""
+    path = template_path(name)
+    spec = compile_definition(name, raw)
+    jwrite(path, raw)
+    return {"pipelineId": name, "version": spec["version"], "updated": True}
 
 
 def get(name, source=False):
