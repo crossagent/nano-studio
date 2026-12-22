@@ -1,0 +1,7 @@
+{
+  "label": "三维视口预览",
+  "defaults": {
+    "preset": "viewport",
+    "yaw": 0
+  }
+}

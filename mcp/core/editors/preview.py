@@ -154,7 +154,7 @@ def preview(
         raise ValueError(f"{asset_id}: 请先绑定 {slot}")
     registry = services.listing(project)
     services.require_service(registry, key, slot, project)
-    cfg = providers.providers()[key]
+    cfg = providers.providers(types["editableTypes"])[key]
     engine = cfg["renderer"]
     workspace = None
     record = {}

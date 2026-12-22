@@ -14,7 +14,10 @@ REGISTRY_LOCK = threading.RLock()
 
 
 def slots(nodes):
-    types = type_registry(nodes)["editableTypes"]
+    return _slots(type_registry(nodes)["editableTypes"])
+
+
+def _slots(types):
     result = {}
     for cfg in types.values():
         for slot in cfg["serviceSlots"]:
@@ -54,10 +57,12 @@ def require_service(result, key, slot, project):
 
 
 def describe(result, project, p):
-    providers.attach(result)
-    _, nodes = definition(p)
-    bindings = manifest(p).get("services", {})
-    tools = slots(nodes)
+    data = manifest(p)
+    _, nodes = definition(p, data)
+    types = type_registry(nodes)["editableTypes"]
+    providers.attach(result, types)
+    bindings = data.get("services", {})
+    tools = _slots(types)
     for slot, info in tools.items():
         info["choices"] = [k for k, unit in result["services"].items()
                            if compatible(unit, slot, project) and unit["enabled"]
@@ -83,15 +88,16 @@ def bind(project, slot, service_key):
     p = root(project)
     with REGISTRY_LOCK:
         result = registry()
-        providers.attach(result)
         with LOCK, mutation_lock(p):
             data = manifest(p)
-            _, nodes = definition(p)
+            _, nodes = definition(p, data)
+            types = type_registry(nodes)["editableTypes"]
+            providers.attach(result, types)
             bindings = data.setdefault("services", {})
             if service_key == "unbound" and slot in bindings:
                 del bindings[slot]
             else:
-                if slot not in slots(nodes):
+                if slot not in _slots(types):
                     raise ValueError(f"项目未声明工具 {slot}，请使用 studio_service_list(project) 查看")
                 if service_key != "unbound":
                     require_service(result, service_key, slot, project)

@@ -2,6 +2,7 @@ import base64
 import hashlib
 import json
 import os
+import shutil
 import struct
 import sys
 import tempfile
@@ -15,7 +16,7 @@ with tempfile.TemporaryDirectory() as td:
     cfg.write_text(json.dumps({"roots": [{"path": td, "default": "metahuman"}]}))
     with patch.dict(os.environ, STUDIO_CONFIG=str(cfg)):
         from core import pipeline as p
-        from core import project
+        from core import contracts, project
         from core.review import policy
         from core.workflow import definition as workflow
         from ui.bindings import binding, present
@@ -57,11 +58,20 @@ def replace_task(folder, record):
     update_project(root, tasks=[record if t["id"] == folder.name else t for t in rows])
 
 
+CONFIG_ROOT = contracts.ROOT
+
+
+def copy_business(directory, name, source=None):
+    shutil.copytree(CONFIG_ROOT / (source or name), directory / name)
+    shutil.copytree(CONFIG_ROOT / "shared", directory / "shared", dirs_exist_ok=True)
+    return directory / name / "pipeline.json"
+
+
 class PipelineTest(unittest.TestCase):
     def test_update_shared_template_without_project_history(self):
         raw = workflow.template_source("metahuman")
-        with tempfile.TemporaryDirectory() as td, patch.object(workflow, "DEFINITIONS", Path(td)):
-            path = Path(td) / "metahuman.json"
+        with tempfile.TemporaryDirectory() as td, patch.object(contracts, "ROOT", Path(td)):
+            path = copy_business(Path(td), "metahuman")
             path.write_text("{}", encoding="utf8")
             raw["assets"][0]["checkpoints"][0]["checklist"][0]["criteria"] = "新的交付检查条件"
             workflow.update_template("metahuman", raw)
@@ -103,7 +113,7 @@ class PipelineTest(unittest.TestCase):
         task = p.change("甲", step, "create", "核对轮廓", input_task_ids=inputs)
         d = p.root("甲") / "Tasks" / task["id"]
         _, nodes = p.definition(p.root("甲"))
-        _stage_valid_outputs(d, nodes[step - 1], p.type_registry(), payload="mesh")
+        _stage_valid_outputs(d, nodes[step - 1], p.type_registry(nodes), payload="mesh")
         (d / "Evidence" / "proof.png").write_bytes(PNG_BYTES)
         return task["id"], d
 
@@ -830,7 +840,7 @@ class PipelineTest(unittest.TestCase):
 
     def test_graph_rejects_cycle_unknown_component_and_duplicate_checks(self):
         from core.workflow.model import compile_pipeline
-        raw = json.loads((workflow.DEFINITIONS/"metahuman.json").read_text(encoding="utf8"))
+        raw = workflow.template_source("metahuman")
         flow = raw["assets"][0]
         for ref, message in [("likeness","成环"),("typo","未定义")]:
             flow["checkpoints"][0]["prerequisiteCheckpointIds"] = [ref]
@@ -850,7 +860,7 @@ class PipelineTest(unittest.TestCase):
         from core.workflow.model import compile_pipeline
 
         def raw():
-            return json.loads((workflow.DEFINITIONS/"metahuman.json").read_text(encoding="utf8"))
+            return workflow.template_source("metahuman")
         data=raw()
         character=data["assets"][2]
         character["components"][0]["checkpoints"][0]["checkpointId"]="appearance"
@@ -1042,7 +1052,7 @@ class PipelineTest(unittest.TestCase):
         p.change("甲", None, "prepare", task_id=bundle["id"])
         bundle_dir = p.root("甲") / "Tasks" / bundle["id"]
         _, nodes = p.definition(p.root("甲"))
-        _stage_valid_outputs(bundle_dir, nodes[bundle["step"] - 1], p.type_registry(), payload="ue")
+        _stage_valid_outputs(bundle_dir, nodes[bundle["step"] - 1], p.type_registry(nodes), payload="ue")
         (bundle_dir / "Evidence" / "check.txt").write_text("ok")
         submitted = p.change("甲", None, "submit", task_id=bundle["id"])
         criteria_ids = [c["id"] for c in submitted["submission"]["criteria"]]
@@ -1118,9 +1128,9 @@ class PipelineTest(unittest.TestCase):
             name = old["pipelineId"]
             with self.subTest(fixture=fixture), tempfile.TemporaryDirectory() as td:
                 raw = workflow.template_source(name)
-                path = Path(td) / (name + ".json")
+                path = copy_business(Path(td), name)
                 p.jwrite(path, raw)
-                with patch.object(workflow, "DEFINITIONS", Path(td)):
+                with patch.object(contracts, "ROOT", Path(td)):
                     with self.assertRaisesRegex(ValueError, "pipeline.version.*显式迁移"):
                         workflow.update_template(name, old)
                     self.assertEqual(workflow.template_source(name), raw)
@@ -1165,8 +1175,8 @@ class PipelineTest(unittest.TestCase):
     def test_instance_isolation(self):
         raw = workflow.template_source("metahuman")
         old = raw["deliverables"][0]["title"]
-        with tempfile.TemporaryDirectory() as td, patch.object(workflow, "DEFINITIONS", Path(td)):
-            p.jwrite(Path(td)/"metahuman.json", raw)
+        with tempfile.TemporaryDirectory() as td, patch.object(contracts, "ROOT", Path(td)):
+            p.jwrite(copy_business(Path(td), "metahuman"), raw)
             raw["deliverables"][0]["title"] = "新标准"
             workflow.update_template("metahuman", raw)
             self.create_project("丙", "metahuman")
@@ -1179,16 +1189,16 @@ class PipelineTest(unittest.TestCase):
             self.assertEqual(workflow.template_source("metahuman")["deliverables"][0]["title"], "新标准")
 
     def test_new_pipeline(self):
-        spec = json.loads((workflow.DEFINITIONS / "video.json").read_text(encoding="utf8"))
+        spec = workflow.template_source("video")
         spec.update(pipelineId="third", assets=spec["assets"][:1],deliverables=spec["deliverables"][:1])
         directory = self.base / "specs"
         directory.mkdir()
-        with patch.object(workflow, "DEFINITIONS", directory):
-            p.jwrite(directory / "third.json", spec)
+        with patch.object(contracts, "ROOT", directory):
+            p.jwrite(copy_business(directory, "third", "video"), spec)
             self.create_project("demo", "third")
             self.assertEqual(p.view("demo")["pipeline"], "third")
             spec["assets"][0]["checkpoints"][0]["prerequisiteCheckpointIds"] = ["unknown"]
-            p.jwrite(directory / "third.json", spec)
+            p.jwrite(directory / "third" / "pipeline.json", spec)
             self.assertEqual(p.view("demo")["pipeline"], "third")
             update_project(self.base / "demo", pipeline=spec)
             self.assertRaises(ValueError, p.view, "demo")
@@ -1200,37 +1210,37 @@ class PipelineTest(unittest.TestCase):
         self.assertIn("artifactTypes", info["types"])
         self.assertIn("previewTypes", info["types"])
         self.assertEqual(info["types"]["previewTypes"]["image_preview"]["previewView"], "image_preview")
-        self.assertNotIn("previewView", p.type_registry()["previewTypes"]["image_preview"])
+        self.assertNotIn("previewView", p.view("甲")["types"]["previewTypes"]["image_preview"])
         self.assertEqual(info["types"]["artifactTypes"]["turnaround_pair"]["shape"], "pair")
         self.assertEqual(
             info["types"]["artifactTypes"]["turnaround_pair"]["artifactView"], "image_pair_compare"
         )
-        self.assertIn("types", p.catalog())
+        self.assertNotIn("types", p.catalog())
         self.assertNotIn("types", p.catalog()["pipelines"])
 
         # Reject checkpoint viewOverrides / UI fields and unknown type references
         directory = self.base / "bad_specs"
         directory.mkdir()
-        base_spec = json.loads((workflow.DEFINITIONS / "video.json").read_text(encoding="utf8"))
-        with patch.object(workflow, "DEFINITIONS", directory):
+        base_spec = workflow.template_source("video")
+        with patch.object(contracts, "ROOT", directory):
             bad_ui = json.loads(json.dumps(base_spec))
             bad_ui["pipelineId"] = "bad_ui"
             bad_ui["assets"][0]["viewOverrides"]={"editorView":"text_editor"}
-            p.jwrite(directory / "bad_ui.json", bad_ui)
+            p.jwrite(copy_business(directory, "bad_ui", "video"), bad_ui)
             with self.assertRaisesRegex(ValueError, "viewOverrides"):
                 p.specification("bad_ui")
 
             bad_editable = json.loads(json.dumps(base_spec))
             bad_editable["pipelineId"] = "bad_ed"
             bad_editable["assets"][0]["assetTypeId"]="nonexistent_type"
-            p.jwrite(directory / "bad_ed.json", bad_editable)
+            p.jwrite(copy_business(directory, "bad_ed", "video"), bad_editable)
             with self.assertRaisesRegex(ValueError, "assetTypeId"):
                 p.specification("bad_ed")
 
             bad_export = json.loads(json.dumps(base_spec))
             bad_export["pipelineId"] = "bad_ex"
             bad_export["deliverables"][0]["exportIds"]=["nonexistent_artifact"]
-            p.jwrite(directory / "bad_ex.json", bad_export)
+            p.jwrite(copy_business(directory, "bad_ex", "video"), bad_export)
             with self.assertRaisesRegex(ValueError, "exports"):
                 p.specification("bad_ex")
 
@@ -1258,7 +1268,7 @@ class PipelineTest(unittest.TestCase):
             p.jwrite(local / name / "bindings.json", {})
         p.jwrite(local / "views" / "bindings.json", {"turnaround_pair": {"artifactView": "brand_new_view"}})
         with patch.object(bindings, "ROOT", local):
-            original = p.catalog()
+            original = p.view("甲")
             projected = present(original)
             self.assertEqual(
                 projected["types"]["artifactTypes"]["turnaround_pair"]["artifactView"], "brand_new_view"
@@ -1266,13 +1276,13 @@ class PipelineTest(unittest.TestCase):
             self.assertNotIn("artifactView", original["types"]["artifactTypes"]["turnaround_pair"])
             (local / "views" / "bindings.json").write_text("{")
             with self.assertLogs("ui.bindings", level="WARNING"):
-                self.assertIn("film", present(p.catalog())["projects"])
+                self.assertIn("types", present(p.view("film")))
             self.assertEqual(p.change("film", 1, "submit", task_id=task["id"])["state"], "待验收")
         broken = Path(shutil.copytree(contracts.ROOT, self.base / "contracts"))
-        (broken / "artifacts" / "turnaround_pair.json").write_text("{")
+        (broken / "metahuman" / "artifacts" / "turnaround_pair.json").write_text("{")
         with patch.object(contracts, "ROOT", broken):
             catalog = p.catalog()
-            self.assertIn("metahuman.json", catalog["errors"])
+            self.assertIn("metahuman/pipeline.json", catalog["errors"])
             self.assertIn("film", catalog["projects"])
             self.assertEqual(p.view("film")["tasks"][0]["id"], task["id"])
 

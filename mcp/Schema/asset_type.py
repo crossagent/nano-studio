@@ -2,7 +2,7 @@
 
 from pydantic import Field
 
-from .common import Contract, Id, Text
+from .common import Contract, Id, Text, TypeRef
 
 
 class Component(Contract):
@@ -11,12 +11,12 @@ class Component(Contract):
 
 
 class ResourceBinding(Contract):
-    adapterId: Id
+    adapterId: TypeRef
 
 
 class Export(Contract):
     exportId: Id
-    artifactTypeId: Id
+    artifactTypeId: TypeRef
 
 
 class AssetType(Contract):

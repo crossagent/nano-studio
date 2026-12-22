@@ -43,6 +43,8 @@ def binding(data, field):
 
 def present(result):
     """Keep the MCP types format, without mutating any business contract."""
+    if "types" not in result:
+        return result
     types = dict(result["types"])
     for folder, table, field in [
         ("editors", "editableTypes", "editorView"),

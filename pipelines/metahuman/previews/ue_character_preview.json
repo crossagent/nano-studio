@@ -1,0 +1,21 @@
+{
+  "label": "Unreal 数字人预览",
+  "defaults": {
+    "mode": "still",
+    "lighting": "studio",
+    "cameraFrame": "face",
+    "yaw": 0,
+    "pitch": 0,
+    "lightRotation": 0,
+    "quality": "epic",
+    "hairMode": "auto",
+    "skinMode": "editable",
+    "preset": "none",
+    "fps": 24,
+    "frameCount": 6,
+    "startFrame": 0,
+    "durationSec": 3.0,
+    "sequence": "",
+    "audio": ""
+  }
+}

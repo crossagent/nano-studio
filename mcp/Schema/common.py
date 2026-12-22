@@ -10,6 +10,8 @@ TASK_ID = re.compile(r"^T-[0-9a-f]{16}$")
 FILE_ID = re.compile(r"^[\w-]{1,96}$")
 
 Id = Annotated[str, StringConstraints(pattern=TYPE_ID_RE.pattern)]
+TYPE_REF_RE = re.compile(r"^(?:shared/)?[a-z][a-z0-9_-]*$")
+TypeRef = Annotated[str, StringConstraints(pattern=TYPE_REF_RE.pattern)]
 TaskId = Annotated[str, StringConstraints(pattern=TASK_ID.pattern)]
 FileId = Annotated[str, StringConstraints(pattern=FILE_ID.pattern)]
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]

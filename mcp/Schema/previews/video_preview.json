@@ -1,0 +1,8 @@
+{
+  "payloadKind": "video",
+  "paramsSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "label": "毛发 Groom 工程",
+  "extensions": [
+    ".abc",
+    ".uasset",
+    ".blend",
+    ".ma",
+    ".mb"
+  ],
+  "serviceSlots": [
+    {
+      "id": "groom",
+      "title": "毛发编辑"
+    }
+  ],
+  "previewSlot": {
+    "id": "preview_groom_source",
+    "title": "毛发 Groom 工程预览",
+    "previewTypeId": "shared/viewport_3d_preview"
+  }
+}

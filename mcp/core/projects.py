@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 from legacy_assets import adopted
 
-from core import references
+from core import contracts, references
 from core.contracts import type_registry
 from core.editors.assets import inventory, stale_checks
 from core.editors.members import members
@@ -15,7 +15,6 @@ from core.review import policy
 from core.tasks.store import LOCK, tasks
 from core.tasks.checks import current
 from core.tasks.transitions import PUBLISHED, SUBMITTED, available_actions
-from core.workflow import definition as workflow
 from core.editors.preview import body_candidates
 from core.workflow.definition import (
     definition,
@@ -31,16 +30,14 @@ def catalog(project=""):
     if project:
         return view(project)
     templates, errors, entries = {}, {}, {}
-    valid_nodes = []
-    for f in sorted(workflow.DEFINITIONS.glob("*.json")):
-        if f.name == "types.json":
+    for path in sorted(contracts.ROOT.glob("*/pipeline.json")):
+        name = path.parent.name
+        if name == "shared":
             continue
         try:
-            spec = specification(f.stem)
-            templates[f.stem] = options(spec)
-            valid_nodes.extend(spec["targets"])
+            templates[name] = options(specification(name))
         except (ValueError, KeyError, TypeError, OSError) as exc:
-            errors[f.name] = f"流程定义无效: {exc}"
+            errors[f"{name}/pipeline.json"] = f"流程定义无效: {exc}"
     discovered = list(projects())
     counts = Counter(key.casefold() for key, _, _ in discovered)
     for key, p, _ in discovered:
@@ -61,7 +58,6 @@ def catalog(project=""):
         errors=errors,
         pipelines=list(templates),
         options=templates,
-        types=type_registry(valid_nodes),
         roots={
             key: dict(path=path.as_posix(), default=d)
             for key, (path, d) in ROOTS.items()

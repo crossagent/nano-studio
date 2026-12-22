@@ -21,8 +21,8 @@ class ProjectServices(unittest.TestCase):
         from Schema.file_types import validate_artifact
 
         exports = ["video_clip"]
-        scene = services.slots([dict(editable=["blender_scene"], exports=exports)])
-        timeline = services.slots([dict(editable=["timeline_edit"], exports=exports)])
+        scene = services.slots([dict(pipelineId="video", editable=["shared/blender_scene"], exports=exports)])
+        timeline = services.slots([dict(pipelineId="video", editable=["timeline_edit"], exports=exports)])
         self.assertIn("blender", scene)
         self.assertNotIn("blender", timeline)
         self.assertIn("edit_timeline", timeline)
@@ -91,7 +91,8 @@ class ProjectServices(unittest.TestCase):
             self.assertEqual(result["payloadKind"],"text")
             self.assertEqual(result["params"],{})
             self.assertEqual(result["provider"],key)
-            self.assertEqual(result["sha256"],path["sha256"])
+            self.assertEqual(result["source"], path["path"])
+            self.assertNotIn("sha256", result)
             self.assertEqual(result["text"],"first")
         with self.assertRaisesRegex(ValueError, "预览参数无效"):
             preview(*args,"Source/scene.md",{"yaw":45})

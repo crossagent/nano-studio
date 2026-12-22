@@ -1,16 +1,13 @@
 """Pipeline templates, project options and task targets."""
 
 import json
-import re
 
 from pydantic import ValidationError
 
 from Schema.project import Project
-from core.contracts import validate_references
-from core.files import BASE, jread, jwrite
+from core import contracts
+from core.files import jread, jwrite, safe
 from core.workflow.model import compile_pipeline, target
-
-DEFINITIONS = BASE / "pipelines"
 
 
 def options(spec):
@@ -22,21 +19,23 @@ def options(spec):
 
 
 def template_path(name):
-    if name == "types" or not re.fullmatch("[a-z][a-z0-9_-]*", name):
-        raise ValueError("未知流程")
-    path = DEFINITIONS / (name + ".json")
+    path = safe(contracts.business(name) / "pipeline.json")
     if not path.is_file():
         raise ValueError("未知流程")
     return path
 
 
 def template_source(name):
-    return jread(template_path(name))
+    path = template_path(name)
+    try:
+        return jread(path)
+    except (ValueError, OSError) as exc:
+        raise ValueError(f"{path} · {exc}") from exc
 
 
 def compile_definition(name, raw):
     spec = compile_pipeline(raw, name)
-    validate_references(spec["targets"], spec["assets"])
+    contracts.validate_references(spec["targets"], spec["assets"])
     return spec
 
 

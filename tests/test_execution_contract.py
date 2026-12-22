@@ -58,13 +58,13 @@ class ExternalExecutionContractTest(unittest.TestCase):
             task={"id":anchor()["task_id"],"pipeline":"metahuman","deliverableId":"views","state":DRAFT},
             delivery=self.node,
             service=ServiceExecution.model_validate(service()),
-            artifact_types=type_registry([self.node])["artifactTypes"],
+            artifact_types=type_registry([dict(self.node, pipelineId="metahuman", editable=["shared/image_source"])])["artifactTypes"],
             frozen_inputs=(FrozenReference.model_validate(request()["inputs"][0]),),
             staged_outputs=self.paths,
         )
 
     def test_wire_schema_matches_types_and_strict_versions(self):
-        self.assertEqual(wire_schema(),json.loads((ROOT/"contracts/execution/v2.schema.json").read_text("utf-8")))
+        self.assertEqual(wire_schema(),json.loads((ROOT/"mcp/Schema/execution/v2.schema.json").read_text("utf-8")))
         for data in (service(),request(),result()):
             self.assertEqual(WIRE.validate_python(data).model_dump(mode="json",exclude_defaults=True),data)
             for version in (None, 1, True, "1"):

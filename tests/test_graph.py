@@ -508,7 +508,7 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                     self.assertIn(detail, refused.content[0].text)
                 self.assertEqual(broken.read_bytes(), before)
                 self.assertFalse((broken.parent / "Tasks").exists())
-                self.assertIn('types', home)
+                self.assertNotIn('types', home)
                 self.assertEqual(set(home["pipelines"]), {"metahuman", "video"})
                 self.assertEqual((await self.call("studio_project_get", project="demo"))["pipeline"],"video")
                 old_project = await self.session.call_tool("studio_project_get", {"project":"nano/demo"})

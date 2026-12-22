@@ -29,7 +29,7 @@ class VideoPreviewTest(unittest.TestCase):
         self.path.parent.mkdir(parents=True)
         self.data = b"\x00\x00\x00\x18ftypisom" + b"sample" * 10
         self.path.write_bytes(self.data)
-        node = {"editable": ["timeline_edit"], "exports": []}
+        node = {"pipelineId": "video", "editable": ["timeline_edit"], "exports": []}
         self.enterContext(patch.dict(os.environ, STUDIO_PREVIEW_CACHE_DIR=str(self.root / "cache")))
         self.enterContext(patch.object(preview, "root", return_value=self.root))
         self.enterContext(patch.object(preview, "definition", return_value=({}, [node])))

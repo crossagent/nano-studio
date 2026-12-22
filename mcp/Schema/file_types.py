@@ -2,7 +2,7 @@
 
 import re
 
-from .common import TYPE_ID_RE
+from .common import TYPE_ID_RE, TYPE_REF_RE
 
 EXT_RE = re.compile(r"^\.[a-z0-9]+$")
 
@@ -52,7 +52,7 @@ def validate_editable(tid, cfg):
         or set(preview) != {"id", "title", "previewTypeId"}
         or preview.get("id") != "preview_" + tid
         or not isinstance(preview.get("previewTypeId"), str)
-        or not TYPE_ID_RE.fullmatch(preview["previewTypeId"])
+        or not TYPE_REF_RE.fullmatch(preview["previewTypeId"])
     ):
         raise ValueError(
             f"{tid} 必须声明独立 previewSlot: preview_{tid} 及合法 previewTypeId"

@@ -180,7 +180,7 @@ H3 白模加首帧工作流要求宽高分别为 32 的倍数，帧数满足 17n
 
 旧工程按项目逐个迁移。先运行 `.venv/Scripts/python.exe mcp/migrate_git_history.py prepare <工程目录> <同盘工程外的新备份目录>`，准备阶段写入本地版本分支并逐文件核对，保留原工作树。检查 `report.json` 后用相同路径运行 `install`。安装只切换该工程，原目录移至备份下的 `retired`。旧文件已被 Git 跟踪时，安装会在当前工程分支生成迁移提交。存在旧文件或清单的暂存改动时安装会停止。未切换工程保留旧记录，迁移前暂停写入和旧版本预览。
 
-工程内标准由 Agent 直接编辑 `project.json` 的 `pipeline` 字段，不提供专用接口。保留其他字段，避免与正在执行的任务写入并发。工程读取时只编译自身实例，共享类型仍由 `contracts/` 提供。旧工程应先将分散的元数据显式合并，保留任务 ID、锁定输入、时间与审核历史。
+工程内标准由 Agent 直接编辑 `project.json` 的 `pipeline` 字段，不提供专用接口。保留其他字段，避免与正在执行的任务写入并发。工程读取时只编译自身实例，根据实例的 `pipelineId` 解析 [业务目录](../pipelines/README.md) 及显式共享引用。旧工程应先将分散的元数据显式合并，保留任务 ID、锁定输入、时间与审核历史。
 
 ## 工程进度
 
@@ -192,12 +192,12 @@ H3 白模加首帧工作流要求宽高分别为 32 的倍数，帧数满足 17n
 
 | 层次 | 定义与职责 | 实例 |
 | --- | --- | --- |
-| [资产类型](../contracts/asset-types/character.json) | `assetTypeId` 定义可编辑资产。列出允许的原生资源适配器、物理组件和导出能力 | `character` 包含头部网格、身体网格、面部绑定、面部材质、毛发和服装 |
-| [资源适配器](../contracts/editable/ue_project.json) | `adapterId` 引用文件格式、操作槽、必填的预览槽（通过 `previewTypeId` 引用预览协议）。提供者在项目中绑定 | `ue_project` |
-| [预览协议](../contracts/previews/viewport_3d_preview.json) | `previewTypeId` 定义预览输入参数 Schema 与返回载荷类型，不含前端组件名；UI 在 `mcp/ui/previews/bindings.json` 单独映射 | `image_preview`、`viewport_3d_preview` |
-| [Pipeline](../pipelines/metahuman.json) | `assets[]` 直接引用资产类型。在资产整体或组件中定义 checkpoints | 服装贴合属于服装组件，整体组装质量属于资产 |
+| [资产类型](../pipelines/metahuman/asset-types/character.json) | `assetTypeId` 定义可编辑资产。列出允许的原生资源适配器、物理组件和导出能力 | `character` 包含头部网格、身体网格、面部绑定、面部材质、毛发和服装 |
+| [资源适配器](../pipelines/metahuman/editable/ue_project.json) | `adapterId` 引用文件格式、操作槽、必填的预览槽（通过 `previewTypeId` 引用预览协议）。提供者在项目中绑定 | `ue_project` |
+| [预览协议](../mcp/Schema/previews/viewport_3d_preview.json) | `previewTypeId` 定义预览输入参数 Schema 与返回载荷类型，不含前端组件名；UI 在 `mcp/ui/previews/bindings.json` 单独映射 | `image_preview`、`viewport_3d_preview` |
+| [Pipeline](../pipelines/metahuman/pipeline.json) | `assets[]` 直接引用资产类型。在资产整体或组件中定义 checkpoints | 服装贴合属于服装组件，整体组装质量属于资产 |
 | 交付要求 | `deliverables[]` 选择必要目标、导出能力和终审人 | 同一数字人可交付角色包、表演序列及可选的独立程序 |
-| [产物契约](../contracts/artifacts/) | `artifactTypeId` 约束导出文件格式、数量、组合 | `ue_asset_bundle` |
+| [产物契约](../pipelines/metahuman/artifacts/) | `artifactTypeId` 约束导出文件格式、数量、组合 | `ue_asset_bundle` |
 | [项目资产实例](../mcp/core/editors/assets.py) | `assetId` 汇集跨任务的原生资源引用、检查结果、目标状态和已发布版本 | 同一实例可同时满足多个目标 |
 | [任务](../mcp/core/tasks/lifecycle.py) | 记录实际投入、操作结果和证据，冻结输入版本 | 一个任务可以核验多个组件，也可以交付一个结果 |
 
@@ -294,7 +294,7 @@ v5 模板只维护一张检查点图。编译器检查全局 ID、缺失引用�
 }
 ```
 
-Agent 通过 `studio_service_bind` 分别绑定操作槽与预览槽。提供者 ID 可以相同。调用 `studio_editable_preview` 时指定项目、资产 ID、任务 ID、源类型、源文件路径和可选 `params` 对象（按 `contracts/previews/<previewTypeId>.json` 中的 `paramsSchema` 校验，例如三维视口支持 `{"yaw": 45}`）。工作副本用 `Source/文件`，登记的原生源用 `native:Source/文件`。只读预览返回协议标识、载荷类型、本次源摘要及画面或文本，不会自动进入 Evidence 或改变审核状态。工作台采用内嵌预览 + 独立 Preview View 双模式，当前先提供图片预览组件与通用壳子。UE 已声明预览槽与 `viewport_3d_preview` 协议，渲染器留待后续接入。
+Agent 通过 `studio_service_bind` 分别绑定操作槽与预览槽。提供者 ID 可以相同。调用 `studio_editable_preview` 时指定项目、资产 ID、任务 ID、源类型、源文件路径和可选 `params` 对象（按 `mcp/Schema/previews/<previewTypeId>.json` 中的 `paramsSchema` 校验，例如三维视口支持 `{"yaw": 45}`）。工作副本用 `Source/文件`，登记的原生源用 `native:Source/文件`。只读预览返回协议标识、载荷类型、本次源摘要及画面或文本，不会自动进入 Evidence 或改变审核状态。工作台采用内嵌预览 + 独立 Preview View 双模式，当前先提供图片预览组件与通用壳子。UE 已声明预览槽与 `viewport_3d_preview` 协议，渲染器留待后续接入。
 
 ### 头模对齐预览
 

@@ -1,0 +1,167 @@
+{
+  "payloadKind": "image",
+  "payloadKinds": [
+    "image",
+    "video"
+  ],
+  "paramsSchema": {
+    "type": "object",
+    "properties": {
+      "fitTarget": {
+        "type": "string",
+        "maxLength": 512
+      },
+      "poseView": {
+        "type": "string",
+        "enum": [
+          "initial",
+          "baseline"
+        ]
+      },
+      "fitPoint": {
+        "type": "string",
+        "enum": [
+          "nose",
+          "eyes",
+          "mouth",
+          "neck"
+        ]
+      },
+      "fitStyle": {
+        "type": "string",
+        "enum": [
+          "comparison",
+          "topology",
+          "editable",
+          "clay"
+        ]
+      },
+      "fitLayer": {
+        "type": "string",
+        "enum": [
+          "both",
+          "external",
+          "fitted"
+        ]
+      },
+      "mode": {
+        "type": "string",
+        "enum": [
+          "still",
+          "contact_sheet",
+          "video"
+        ]
+      },
+      "lighting": {
+        "type": "string",
+        "enum": [
+          "studio",
+          "texture_booth",
+          "portrait",
+          "split",
+          "fireside",
+          "moonlight",
+          "tungsten",
+          "red_lantern",
+          "level"
+        ]
+      },
+      "cameraFrame": {
+        "type": "string",
+        "enum": [
+          "face",
+          "body",
+          "far",
+          "neck",
+          "hands",
+          "feet",
+          "auto",
+          "selected_point"
+        ]
+      },
+      "yaw": {
+        "type": "integer",
+        "minimum": -180,
+        "maximum": 180
+      },
+      "pitch": {
+        "type": "integer",
+        "minimum": -45,
+        "maximum": 45
+      },
+      "lightRotation": {
+        "type": "integer",
+        "minimum": -270,
+        "maximum": 270
+      },
+      "quality": {
+        "type": "string",
+        "enum": [
+          "epic",
+          "high",
+          "fast"
+        ]
+      },
+      "hairMode": {
+        "type": "string",
+        "enum": [
+          "auto",
+          "strands",
+          "cards"
+        ]
+      },
+      "skinMode": {
+        "type": "string",
+        "enum": [
+          "editable",
+          "clay",
+          "topology"
+        ]
+      },
+      "preset": {
+        "type": "string",
+        "enum": [
+          "none",
+          "face_rom",
+          "body_rom",
+          "expressions",
+          "blink_viseme"
+        ]
+      },
+      "fps": {
+        "type": "integer",
+        "minimum": 12,
+        "maximum": 60
+      },
+      "frameCount": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 16
+      },
+      "frames": {
+        "type": "array",
+        "items": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxItems": 16
+      },
+      "startFrame": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "durationSec": {
+        "type": "number",
+        "minimum": 0.5,
+        "maximum": 10.0
+      },
+      "sequence": {
+        "type": "string"
+      },
+      "audio": {
+        "type": "string"
+      }
+    },
+    "additionalProperties": false
+  }
+}

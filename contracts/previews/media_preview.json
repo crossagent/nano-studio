@@ -1,9 +1,0 @@
-{
-  "label": "音视频预览",
-  "payloadKind": "image",
-  "paramsSchema": {
-    "type": "object",
-    "properties": {},
-    "additionalProperties": false
-  }
-}

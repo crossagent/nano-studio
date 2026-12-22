@@ -58,10 +58,10 @@ graph TD
 |---|---|---|
 | 增加目标或交付或调整依赖 | [pipelines/](../pipelines/) | 资产引用的类型 ID、上游、验收说明、可选项 |
 | 改上游选择和剪辑顺序 | [workflow/dependencies.py](../mcp/core/workflow/dependencies.py) | 从已发布任务中解析输入版本 |
-| 修改单个源类型 | [contracts/editable/](../contracts/editable/) | 源文件扩展名和服务槽。字段规则见 [file_types.py](../mcp/Schema/file_types.py) |
-| 修改单个交付要求 | [contracts/artifacts/](../contracts/artifacts/) | 文件数量和扩展名。字段规则见 [file_types.py](../mcp/Schema/file_types.py)，文件验收见 [validation.py](../mcp/core/artifacts/validation.py) |
+| 修改单个源类型 | [业务目录下的 editable/](../pipelines/README.md) | 源文件扩展名和服务槽。字段规则见 [file_types.py](../mcp/Schema/file_types.py) |
+| 修改单个交付要求 | [业务目录下的 artifacts/](../pipelines/README.md) | 文件数量和扩展名。字段规则见 [file_types.py](../mcp/Schema/file_types.py)，文件验收见 [validation.py](../mcp/core/artifacts/validation.py) |
 | 修改现有 Editor、Preview 或 View | [editors/](../mcp/ui/editors/)、[previews/](../mcp/ui/previews/) 或 [views/](../mcp/ui/views/) 下对应目录 | 组件私有的 render.js 和可选 style.css |
-| 修改预览协议 | [contracts/previews/](../contracts/previews/) | 预览参数 JSON Schema 与载荷类型。通用规则在 [preview.py](../mcp/Schema/preview.py) |
+| 修改预览协议 | [预览能力](../mcp/Schema/previews/) | 预览参数 JSON Schema 与载荷类型。通用规则在 [preview.py](../mcp/Schema/preview.py) |
 | 为类型换展示组件或调整展示选项 | [Editor 绑定](../mcp/ui/editors/bindings.json)、[Preview 绑定](../mcp/ui/previews/bindings.json)、[View 绑定](../mcp/ui/views/bindings.json) | 一个类型只选一个默认组件，多个类型可以复用同一个组件 |
 | 修改审核证据、权限、意见要求 | [review/policy.py](../mcp/core/review/policy.py) | 审核授权、说明、证据与审计记录 |
 | 修改任务状态及允许的操作 | [tasks/transitions.py](../mcp/core/tasks/transitions.py) | 合法流转和可用操作。执行编排在 [lifecycle.py](../mcp/core/tasks/lifecycle.py) |
@@ -82,7 +82,7 @@ graph TD
 
 | 模块 | 职责 |
 |---|---|
-| [asset-types](../contracts/asset-types/) | 物理组件、原生资源适配器和导出能力 |
+| [各业务的 asset-types](../pipelines/README.md) | 物理组件、原生资源适配器和导出能力 |
 | [Schema/](../mcp/Schema/) | 当前协议的字段、嵌套结构和校验约束 |
 | [model.py](../mcp/core/workflow/model.py) | 校验检查点图和交付引用，计算核验范围 |
 | [definition.py](../mcp/core/workflow/definition.py) | 选择启用的交付，解析指定任务目标 |
@@ -116,9 +116,9 @@ Agent 使用 studio_service_manage 管理全局注册表，使用 studio_service
 | 层级 | 负责的内容 |
 |---|---|
 | Pipeline | 资产通过 `assetTypeId` 引用可编辑资产类型，交付通过 `exportIds` 选择导出能力。模板不指定服务 ID 或接入点。 |
-| Editable Source | 在 `contracts/editable/` 声明源文件格式和所需工具能力。特殊制作需求通过新增或细分可编辑源类型表达。 |
+| Editable Source | 在 `pipelines/<业务>/editable/` 声明源文件格式和所需工具能力。特殊制作需求通过新增或细分可编辑源类型表达。 |
 | Project | 在 `project.json` 中将工具能力 ID 静态绑定到服务 ID。同一能力在本项目各资产复用。 |
-| Artifact | 在 `contracts/artifacts/` 声明导出文件的格式、数量和组合规则。禁止声明服务槽或绑定服务。 |
+| Artifact | 在 `pipelines/<业务>/artifacts/` 声明导出文件的格式、数量和组合规则。禁止声明服务槽或绑定服务。 |
 
 例如，白模预演编辑 `blender_scene`，项目将其中的 `blender` 能力绑定到 `blender-mcp`。剪辑使用 `timeline_edit` 的 `edit_timeline` 能力。两者都能导出 `video_clip`。无需根据 MP4 文件反推服务，也无需为更换服务而拆分交付类型。
 
@@ -165,7 +165,7 @@ Codex、Muse 等 Agent 可在全局设置中注册，能力可填工具 ID 列�
 
 ## 5. 两条流程如何复用这套设计
 
-### [MetaHuman 数字人](../pipelines/metahuman.json)
+### [MetaHuman 数字人](../pipelines/metahuman/pipeline.json)
 
 | 资产类型 | 交付 ID | 目标 | 终审 |
 |---|---|---|---|
@@ -177,7 +177,7 @@ Codex、Muse 等 Agent 可在全局设置中注册，能力可填工具 ID 列�
 
 每项交付还会纳入所有前置目标。
 
-### [Video 影视制作](../pipelines/video.json)
+### [Video 影视制作](../pipelines/video/pipeline.json)
 
 故事大纲（`markdown_source` → `markdown_doc`）分别供文字分镜和剧本使用；角色/场景/风格/分镜图/关键帧复用 `image_source` → `image_single`；白模预演复用 `blender_scene` → `video_clip`；配音/配乐/音效复用 `audio_project` → `audio_track`；镜头视频/剪辑时间线/成片复用 `timeline_edit` → `video_clip` / `timeline_bundle`。依赖以流程文件为准，不能从页面顺序推断输入。
 

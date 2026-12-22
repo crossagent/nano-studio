@@ -1,0 +1,26 @@
+{
+  "label": "音频工程",
+  "extensions": [
+    ".wav",
+    ".flac",
+    ".mp3",
+    ".rpp",
+    ".als",
+    ".aup3"
+  ],
+  "serviceSlots": [
+    {
+      "id": "generate_audio",
+      "title": "音频生成"
+    },
+    {
+      "id": "mix_audio",
+      "title": "混音处理"
+    }
+  ],
+  "previewSlot": {
+    "id": "preview_audio_project",
+    "title": "音频工程预览",
+    "previewTypeId": "shared/media_preview"
+  }
+}

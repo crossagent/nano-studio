@@ -25,7 +25,7 @@ class RemoteTextTest(unittest.IsolatedAsyncioTestCase):
             env = {k:v for k,v in os.environ.items() if not k.upper().startswith("GIT_")}
             subprocess.run(["git","init","-q"],cwd=project,env=env,check=True)
             manifest = dict(name="smoke", enabled=[])
-            source = Path(__file__).resolve().parents[1] / "pipelines/video.json"
+            source = Path(__file__).resolve().parents[1] / "pipelines/video/pipeline.json"
             manifest.update(pipeline=json.loads(source.read_text(encoding="utf8")), tasks=[], references=[], invalidations=[])
             (project / "project.json").write_text(json.dumps(manifest), encoding="utf8")
             cfg = root / "config.json"

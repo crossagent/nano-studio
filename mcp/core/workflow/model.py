@@ -2,10 +2,8 @@
 
 from graphlib import CycleError, TopologicalSorter
 
-from Schema.asset_type import AssetType
 from Schema.pipeline import Asset, Pipeline
 from core import contracts
-from core.files import jread
 
 
 def unique(keys, context):
@@ -32,19 +30,14 @@ def ordered(edges: dict, context: str) -> list[str]:
         raise ValueError(f"{context} 依赖成环: " + " → ".join(exc.args[1])) from exc
 
 
-def asset_contract(asset: Asset) -> dict:
+def asset_contract(name, asset: Asset) -> dict:
     tid = asset.assetTypeId
-    path = contracts.ROOT / "asset-types" / (tid + ".json")
-    if not path.is_file():
-        raise ValueError(f"未定义 assetTypeId: {tid}")
-    contract = AssetType.model_validate(jread(path))
-    if contract.assetTypeId != tid:
-        raise ValueError(f"{path}: assetTypeId 不匹配")
+    contract = contracts.load(name, "asset-types", tid)
     parts = unique([c.componentId for c in contract.components], tid)
     references([c.componentId for c in asset.components], parts, tid)
-    unique([r.adapterId for r in contract.nativeResources], tid)
+    unique([contracts.local_id(r.adapterId) for r in contract.nativeResources], tid)
     unique([e.exportId for e in contract.exports], tid)
-    unique([e.artifactTypeId for e in contract.exports], tid)
+    unique([contracts.local_id(e.artifactTypeId) for e in contract.exports], tid)
     return contract.model_dump()
 
 
@@ -101,12 +94,18 @@ def target(
     active_included = [goals[k] for k in asset["goalOrder"] if k in included]
     active_checked = [goals[k] for k in asset["goalOrder"] if k in checked_set]
     required_checks = dict.fromkeys(c for g in active_checked for c in g["checkIds"])
-    exports = {e["exportId"]: e["artifactTypeId"] for e in contract["exports"]}
+    exports = {e["exportId"]: contracts.local_id(e["artifactTypeId"]) for e in contract["exports"]}
     key = delivery["deliverableId"] if delivery else "asset:" + tid
     if delivery:
         references(delivery["exportIds"], exports, f"{key}.exports")
+    refs = contracts.bindings(asset["pipelineId"], contract)
     result = {
         "id": key,
+        "pipelineId": asset["pipelineId"],
+        "typeRefs": {
+            kind: {contracts.local_id(ref): ref for ref in refs[kind] if ref.startswith("shared/")}
+            for kind in ("editable", "exports")
+        },
         "assetTypeId": tid,
         "assetTitle": contract["title"],
         "title": delivery["title"] if delivery else "目标核验",
@@ -115,7 +114,7 @@ def target(
         "includedGoalIds": [g["goalId"] for g in active_included],
         "requires": [],
         "checkpoints": [checkpoints[g["goalId"]] for g in active_checked],
-        "editable": [r["adapterId"] for r in contract["nativeResources"]],
+        "editable": [contracts.local_id(ref) for ref in refs["editable"]],
         "checks": [
             {
                 "id": c,
@@ -135,10 +134,11 @@ def target(
     return result
 
 
-def checkpoint_asset(asset: Asset, skills, views, graph):
+def checkpoint_asset(name, asset: Asset, skills, views, graph):
     """Resolve guidance and project checkpoints onto the task and progress views."""
     data = asset.model_dump(exclude_none=True)
-    data["contract"] = asset_contract(asset)
+    data["pipelineId"] = name
+    data["contract"] = asset_contract(name, asset)
     checkpoint_ids = set()
     for group in [data, *data["components"]]:
         group["goals"], group["checks"] = [], []
@@ -195,7 +195,7 @@ def compile_pipeline(raw: dict, name: str) -> dict:
     unique([v.viewId for v in p.views], "views")
     skills = {s.skillId: s.model_dump() for s in p.skills}
     views = {v.viewId: v.model_dump(exclude_none=True) for v in p.views}
-    assets = {a.assetTypeId: checkpoint_asset(a, skills, views, graph) for a in p.assets}
+    assets = {a.assetTypeId: checkpoint_asset(name, a, skills, views, graph) for a in p.assets}
     nodes = []
     for d in p.deliverables:
         references([d.assetTypeId], ids, d.deliverableId)

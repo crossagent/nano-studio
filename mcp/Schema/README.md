@@ -9,8 +9,8 @@
 | [project.py](project.py) | 工程清单、注册文件和 Task 的工作流绑定与输入锁定记录 |
 | [asset_type.py](asset_type.py) | 资产类型、原生资源、组件和导出声明 |
 | [file_types.py](file_types.py) | 可编辑源和交付文件的格式、数量及服务槽约束 |
-| [preview.py](preview.py) | 预览协议、参数和载荷 |
-| [execution.py](execution.py) | 外部执行交接与回执，版本独立于 Pipeline |
+| [preview.py](preview.py) 与 [previews/](previews/) | 预览协议、参数和载荷。显示名和默认值由业务配置提供 |
+| [execution.py](execution.py) | 外部执行交接与回执及其 [导出 Schema](execution/v2.schema.json)，版本独立于 Pipeline |
 | [common.py](common.py) | 通用标识符、字段与严格校验基类 |
 
 [协议设计总纲](../../docs/protocol-design.md) 规定演进方向。[共享模板](../../pipelines/) 表达制作经验。工程可以保留定制规范，所有实例均使用同一份 Pipeline Schema。Task 的执行日志与历史快照保留原始内容，不参与旧版规则推断。

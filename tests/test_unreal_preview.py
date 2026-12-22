@@ -1,8 +1,6 @@
 """Unit tests for temporary preview media store, HTTP Range endpoint, UE contract, and adapter."""
 
-import asyncio
 import base64
-import io
 import json
 import os
 import sys
@@ -125,11 +123,8 @@ class UnrealContractAndRenderTests(unittest.TestCase):
         )
 
     def test_ue_character_preview_contract_defaults_and_payload_kinds(self):
-        spec = json.loads(
-            (BASE / "contracts" / "previews" / "ue_character_preview.json").read_text(
-                encoding="utf-8"
-            )
-        )
+        from core.contracts import load
+        spec = load("metahuman", "previews", "ue_character_preview")
         preview_contract.validate("ue_character_preview", spec)
         params = preview_contract.validate_params("ue_character_preview", spec, {})
         self.assertEqual(params["mode"], "still")

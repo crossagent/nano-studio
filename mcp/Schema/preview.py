@@ -1,11 +1,49 @@
 """Preview protocol contract. Pure validation, no filesystem or UI dependencies."""
 
+import json
+from functools import lru_cache
+
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
 
-from .common import TYPE_ID_RE
+from .common import TYPE_ID_RE, Contract, Text
 
 PAYLOAD_KINDS = frozenset({"image", "text", "video", "audio"})
+
+
+@lru_cache(maxsize=64)
+def _check_schema(serialized: str):
+    # The content is the cache key, so a capability edit takes effect immediately.
+    Draft202012Validator.check_schema(json.loads(serialized))
+
+
+class PreviewConfig(Contract):
+    label: Text
+    defaults: dict
+
+
+def configure(tid: str, capability: dict, raw: dict) -> dict:
+    """Only presentation and valid default values belong to business configuration."""
+    config = PreviewConfig.model_validate(raw)
+    spec = {**capability, "label": config.label}
+    validate(tid, spec)
+    properties = spec["paramsSchema"].get("properties", {})
+    unknown = config.defaults.keys() - properties.keys()
+    if unknown:
+        raise ValueError(f"{tid} 未提供预览参数 {sorted(unknown)}")
+    for key, value in config.defaults.items():
+        error = next(Draft202012Validator(properties[key]).iter_errors(value), None)
+        if error:
+            raise ValueError(f"{tid}.defaults.{key}: {error.message}")
+    # Keep the wire representation consistent for Web and MCP clients.
+    spec["paramsSchema"] = {
+        **spec["paramsSchema"],
+        "properties": {
+            k: dict(prop, default=config.defaults[k]) if k in config.defaults else prop
+            for k, prop in properties.items()
+        },
+    }
+    return spec
 
 
 def validate(tid: str, cfg: dict) -> None:
@@ -33,7 +71,7 @@ def validate(tid: str, cfg: dict) -> None:
     if not isinstance(schema, dict) or schema.get("type") != "object":
         raise ValueError(f"{tid} 的 paramsSchema 须为 object JSON Schema")
     try:
-        Draft202012Validator.check_schema(schema)
+        _check_schema(json.dumps(schema, ensure_ascii=False))
     except SchemaError as exc:
         raise ValueError(f"{tid} 的 paramsSchema 无效: {exc.message}") from exc
 

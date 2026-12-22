@@ -9,7 +9,6 @@ BASE = Path(__file__).resolve().parents[2]
 TOOL_DIR_NAMES = (
     "mcp",
     "pipelines",
-    "contracts",
     "tests",
     "docs",
     "platform",

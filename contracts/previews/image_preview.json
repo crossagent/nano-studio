@@ -1,9 +1,0 @@
-{
-  "label": "图像预览",
-  "payloadKind": "image",
-  "paramsSchema": {
-    "type": "object",
-    "properties": {},
-    "additionalProperties": false
-  }
-}

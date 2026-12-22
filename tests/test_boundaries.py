@@ -12,7 +12,7 @@ BASE = Path(__file__).resolve().parents[1]
 MCP = BASE / "mcp"
 sys.path.insert(0, str(MCP))
 from core.artifacts.validation import validate_outputs
-from core.contracts import type_registry
+from core import contracts
 from ui.bindings import present
 from ui.bundle import workbench_html
 
@@ -56,7 +56,14 @@ class BoundaryTests(unittest.TestCase):
                     self.assertNotIn(name.split(".")[0], {"core", "tools", "ui", "server", "mcp"}, file)
 
     def test_registry_bindings_resolve_to_standalone_components(self):
-        types = type_registry()
+        # Audit even unused configs without constructing a global production registry.
+        types = {}
+        for folder, table in [("editable", "editableTypes"), ("artifacts", "artifactTypes"), ("previews", "previewTypes")]:
+            types[table] = {}
+            for path in contracts.ROOT.glob(f"*/{folder}/*.json"):
+                owner = path.parent.parent.name
+                ref = "shared/" + path.stem if owner == "shared" else path.stem
+                types[table][path.stem] = contracts.load(owner, folder, ref)
         projected = present({"types": types})["types"]
         for table, folder, key in [
             ("editableTypes", "editors", "editorView"),
