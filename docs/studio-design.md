@@ -52,6 +52,31 @@ graph TD
 
 ## 1. 按修改目的查找模块
 
+### 四层架构设计原则
+
+**按变化的原因划分职责，让各模块能独立修改和验证。** 同一条生产规则可以用于任务执行、工程进度查询和工作台展示。规则只在一处定义，各用例向它提供事实并使用判断结果。协议保持稳定时，更换存储、接入工具或调整界面，都应能沿用原有的规则和测试。
+
+| 层 | 负责回答的问题 | 以发布交付物为例 |
+|---|---|---|
+| 表现层 · [tools](../mcp/tools/) 和 [ui](../mcp/ui/) | 客户端如何发起请求、理解结果？ | MCP 工具适配请求与返回值，工作台展示审核记录和已发布版本 |
+| 应用层 · [application](../mcp/application/) | 一次操作需要哪些数据，按什么顺序调用各模块？ | [任务流转](../mcp/application/tasks/lifecycle.py)取得写锁、读取任务，待领域规则确认允许发布后保存结果 |
+| 生产领域层 · [domain](../mcp/domain/) | 根据给定事实，生产状态如何计算、哪些操作允许执行？ | [验收规则](../mcp/domain/acceptance/policy.py)和[任务状态规则](../mcp/domain/tasks/transitions.py)判断本次提交是否满足终审和发布条件 |
+| 基础设施层 · [infrastructure](../mcp/infrastructure/) | 如何完成存储、外部服务调用、原生渲染和测量？ | [存储模块](../mcp/infrastructure/storage/)提供文件锁、读写和 Git 快照校验 |
+
+**生产规则独立于执行环境。** 检查点是否有效、任务能否发布，取决于输入版本、证据和验收记录。把这些判断放在生产领域层，工程查询与任务调度就能复用同一结论，也能直接用内存数据测试。应用层负责取得可信的输入，再按判断结果执行操作。
+
+**工程管理与任务调度是应用层的两组用例。** [工程管理](../mcp/application/projects.py)负责建项和查询，[任务调度](../mcp/application/tasks/)负责创建任务、准备输入、提交、核验与发布。两者共享[工程清单访问](../mcp/application/workspace.py)和[任务记录访问](../mcp/application/task_store.py)。工程查询无需启动任务执行，任务流转也无需读取工程页面的汇总结果。
+
+[协议总纲中的三层模型](protocol-design.md#1-三层模型)描述 Pipeline、Asset、Task 分别记录什么。这里的四层描述代码职责。两者通过 [Schema](../mcp/Schema/) 约定数据结构，具体业务的流程和验收标准由[业务配置](../pipelines/README.md)及工程实例提供。
+
+### 一级模块的划分标准
+
+一级模块指某一层内直接承担一项职责的包或文件。划分时先问三个问题。它负责什么决定？调用方需要提供什么、能得到什么？能否单独验证其行为？
+
+- 一组规则有独立的变化原因和明确的输入输出时，**在所属层独立成模块**。例如 [checkpoints](../mcp/domain/checkpoints/) 负责前置关系、核验范围和状态计算。即使定义保存在 Pipeline、核验记录保存在 Task，检查点规则仍能独立演进。
+- 只服务于某个用例、随该用例一起变化的步骤，**保留在所属模块内**。例如[收集候选文件](../mcp/application/tasks/submission.py)属于任务提交过程，拆成独立文件即可。
+- 同一概念跨层时，**按职责拆分**。例如[工程服务绑定](../mcp/application/services.py)决定本项目使用哪个提供者，[服务接入](../mcp/infrastructure/services/)负责注册、凭证和调用。新增提供者时，沿用已有槽位和调用契约就可以保留原有任务规则。
+
 ### 运行时依赖方向
 
 [server.py](../mcp/server.py) 组装 MCP 工具、工作台展示绑定和媒体读取入口。工具参数与返回格式在 [tools/](../mcp/tools/) 适配，工作台在 [ui/](../mcp/ui/) 展示结果。两者各自维护，工作台通过 MCP 调用应用能力。
@@ -74,23 +99,16 @@ graph TD
   App --> Schema
 ```
 
-领域层和基础设施层互不导入。应用层在调用时将数据或读取函数交给领域规则，按判断结果执行读写。以三个常见改动为例。
+生产领域层和基础设施层互不导入，二者都可以引用 Schema。应用层向领域模块传入数据或读取函数，按判断结果调用基础设施。旧工程的[只读查询](../mcp/compat/legacy_assets.py)由应用层显式调用，兼容代码只依赖基础设施中的存储模块。
+
+### 如何验证独立演进
 
 - **流程编译**。应用将 [配置读取函数](../mcp/infrastructure/storage/catalog.py) 传给 [编译器](../mcp/domain/pipelines/compiler.py)。用内存中的资产类型和配置表即可测试编译、检查点选择与建任务，见 [领域测试](../tests/test_domain.py)。
-- **自动核验**。[测量程序](../mcp/infrastructure/validators/measurements.py) 读取媒体或运行 Blender，[断言规则](../mcp/domain/acceptance/assertions.py) 处理测量值和阈值，[任务检查](../mcp/application/tasks/checks.py) 记录输入版本和证据。新增测量项时同步检查 [指标声明](../mcp/domain/acceptance/capabilities.py)。
-- **工程和任务**。[工程清单](../mcp/application/workspace.py) 和 [任务记录访问](../mcp/application/task_store.py) 供查询、提交与预览共用。工程查询不调用任务流转，任务流转也不依赖工程页面的汇总结果。
+- **自动核验**。[测量程序](../mcp/infrastructure/validators/measurements.py)读取媒体或运行 Blender，[断言规则](../mcp/domain/acceptance/assertions.py)处理测量值和阈值，[任务检查](../mcp/application/tasks/checks.py)记录输入版本和证据。调整阈值时用固定测量值验证通过与失败的边界。新增测量项时同步检查[指标声明](../mcp/domain/acceptance/capabilities.py)和测量实现。
+- **工程与任务**。查询进度直接复用[检查结果计算](../mcp/domain/tasks/check_results.py)。分别加载工程查询与任务流转入口，验证它们不会相互加载，也不会提前加载测量程序或[原生渲染器](../mcp/infrastructure/renderers/render.py)。
+- **工作台展示**。使用固定的工具返回数据运行[组件测试](../tests/test_components.mjs)。调整展示方式时应能保留原有 MCP 返回结构和生产规则。
 
-| 要改变的行为 | 修改位置 | 边界 |
-|---|---|---|
-| 配置路径、写锁、文件读写和 Git 快照 | [infrastructure/storage/](../mcp/infrastructure/storage/) | 工程、资产、任务和服务绑定共享同一套配置与互斥机制 |
-| 操作服务和原生渲染器的接入 | [infrastructure/services/](../mcp/infrastructure/services/)、[renderers/render.py](../mcp/infrastructure/renderers/render.py) | 执行适配器无须加载工程查询和任务编排 |
-| 检查点状态、任务流转条件、验收和产物约束 | [domain/](../mcp/domain/) 下对应领域模块 | 规则可以供不同用例复用，不导入应用、工具或工作台 |
-| 工程管理、任务执行、服务绑定和预览 | [application/](../mcp/application/) | 协调领域规则、读写和外部调用，返回与客户端无关的结果 |
-| 旧工程已采用文件的只读查询 | [compat/legacy_assets.py](../mcp/compat/legacy_assets.py) | 由工程和预览用例显式调用，领域模块不读取旧清单 |
-
-例如，调整发布条件时先看 [acceptance/policy.py](../mcp/domain/acceptance/policy.py) 和 [tasks/transitions.py](../mcp/domain/tasks/transitions.py)。调整发布时的加锁、提交校验和写入顺序时看 [application/tasks/lifecycle.py](../mcp/application/tasks/lifecycle.py)。查询工程进度直接复用 [检查结果计算](../mcp/domain/tasks/check_results.py)，无需加载测量程序或执行任务。
-
-[架构测试](../tests/test_boundaries.py) 分别检查文件和包之间的静态导入环，包含相对导入和函数内导入。按 `domain`、`infrastructure` 和 `application` 下的一级模块统计，根目录的独立文件各算一个模块。旧脚本入口 `core.pipeline` 单独检查，仓库内的运行时代码不得导入它。
+[架构测试](../tests/test_boundaries.py)检查允许的跨层依赖、入口独立加载以及文件和包之间的静态导入环，包含相对导入和函数内导入。按 `domain`、`infrastructure` 和 `application` 下的一级模块统计，各层根目录的独立文件各算一个模块。旧脚本入口 `core.pipeline` 单独检查，仓库内的运行时代码不得导入它。
 
 ### 模块索引
 
@@ -240,6 +258,9 @@ Codex、Muse 等 Agent 可在全局设置中注册，能力可填工具 ID 列�
 ```powershell
 # 仅测前端组件，不需要 Python
 node --test tests/test_components.mjs
+
+# 用内存数据验证生产规则，不需要工程目录或 Blender
+.venv/Scripts/python.exe -B -m unittest discover -s tests -p test_domain.py -v
 
 # 仅测模块边界与工作台组装，不需要本机项目配置
 .venv/Scripts/python.exe -B -m unittest discover -s tests -p test_boundaries.py -v
