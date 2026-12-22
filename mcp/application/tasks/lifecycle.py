@@ -2,7 +2,6 @@
 
 import uuid
 
-from core.assets.invalidations import invalidations
 from core.assets.inventory import asset_id as resolve_asset_id
 from core.assets.registry import require_registered
 from core.checkpoints.status import stale_checks
@@ -12,8 +11,9 @@ from core.projects.roots import root
 from core.acceptance import policy
 from core.tasks import transitions
 from core.tasks.inputs import checked_inputs, input_files
-from core.tasks.store import LOCK, mutation_lock, save_task, tasks
-from core.tasks.submission import submit
+from core.storage.locks import LOCK, mutation_lock
+from core.tasks.store import save_task, tasks
+from application.tasks.submission import submit
 from core.projects.manifest import definition, manifest
 from core.pipelines.targets import task_target
 from core.tasks.dependencies import resolve_inputs, selected_inputs
@@ -148,7 +148,7 @@ def change(
                     raise ValueError("本次冻结提交必须先通过 Validation")
                 if action in ("validate_pass", "approve", "publish"):
                     expired = stale_checks(
-                        invalidations(p), t["assetId"], candidate["capturedAt"]
+                        data["invalidations"], t["assetId"], candidate["capturedAt"]
                     )
                     stale = expired.intersection(c["id"] for c in candidate["criteria"])
                     if stale:

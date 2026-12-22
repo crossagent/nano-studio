@@ -6,7 +6,8 @@ from core.storage.files import BASE, TOOL_DIR_NAMES, jwrite, safe
 from core.projects.roots import root
 from core.storage.resources import copy_atomic
 from core.storage import versions
-from core.tasks.store import LOCK, mutation_lock, tasks, utc_now
+from core.storage.locks import LOCK, mutation_lock
+from core.tasks.store import tasks, utc_now
 from core.projects.manifest import definition
 
 

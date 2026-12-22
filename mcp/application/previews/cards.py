@@ -10,13 +10,14 @@ import subprocess
 from threading import BoundedSemaphore
 
 from core.projects import references
-from core.storage.files import BASE, jread, safe
+from core.storage.config import config_file
+from core.storage.files import safe
 from core.projects.roots import root
 from core.storage import versions
 from core.tasks.store import find_task
 from core.tasks.transitions import PUBLISHED
 from core.projects.manifest import definition, manifest
-from legacy_assets import adopted, adopted_bytes
+from compat.legacy_assets import adopted, adopted_bytes
 from core.previews import model_card
 
 IMAGE = {".png": "png_pipe", ".jpg": "jpeg_pipe", ".jpeg": "jpeg_pipe", ".webp": "webp_pipe"}
@@ -42,9 +43,8 @@ def _path_size(path, suffix):
 def _ffmpeg():
     configured = os.environ.get("STUDIO_PREVIEW_FFMPEG")
     if not configured:
-        config = Path(os.getenv("STUDIO_CONFIG", BASE / "studio.local.json")).absolute()
         try:
-            configured = jread(config).get("cardPreviewFfmpeg")
+            configured = config_file().get("cardPreviewFfmpeg")
         except (OSError, ValueError, AttributeError):
             pass
     if isinstance(configured, str) and configured:

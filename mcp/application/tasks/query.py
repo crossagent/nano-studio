@@ -1,10 +1,11 @@
 """Small, read-only task projection for resuming an external producer."""
 
 from core.projects.roots import root
-from core.editors.preview import body_candidates
+from application.previews.candidates import body_candidates
 from core.acceptance import policy
 from core.tasks import transitions
-from core.tasks.store import LOCK, find_task
+from core.storage.locks import LOCK
+from core.tasks.store import find_task
 from core.projects.manifest import definition, manifest
 from core.pipelines.targets import task_target
 

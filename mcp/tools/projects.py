@@ -3,33 +3,25 @@
 import asyncio
 from typing import Literal
 
-from core.assets import registry
-from core.projects import commands as projects, references
-from core.previews import cards as card_previews
-from core.contracts import type_registry
-from core.projects.roots import root
-from core.pipelines.definition import specification, template_source, update_template
+from application import assets, pipelines, projects
+from application.previews import cards as card_previews
 from Schema.pipeline import Pipeline
-from ui.bindings import present
 
-from tools import RO, RW, RW_DESTRUCTIVE, VISIBILITY_APP, VISIBILITY_BOTH, VISIBILITY_MODEL, VISIBILITY_OPEN
+from tools.annotations import RO, RW, RW_DESTRUCTIVE, VISIBILITY_APP, VISIBILITY_BOTH, VISIBILITY_MODEL, VISIBILITY_OPEN
 
 
-def register(app):
+def register(app, *, present):
     @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
     def studio_pipeline_get(pipeline: str, source: bool = False) -> dict:
         """默认查询编译后的目标和交付要求。修改前传 source=true 读取可回写的完整原始模板。"""
-        if source:
-            return template_source(pipeline)
-        spec = specification(pipeline)
-        return {**spec, "types": type_registry(spec["targets"])}
+        return pipelines.get(pipeline, source)
 
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW_DESTRUCTIVE, structured_output=False)
     def studio_pipeline_update(pipeline: str, template: Pipeline) -> dict:
         """整体替换全局模板，只影响今后新建的工程。先用 studio_pipeline_get(source=true)
         读取原文并修改。只接受当前 Pipeline Schema，校验契约引用，不检查历史兼容性，不迁移工程。
         """
-        return update_template(pipeline, template.model_dump(exclude_unset=True))
+        return pipelines.update(pipeline, template)
 
     @app.tool(meta=VISIBILITY_OPEN, annotations=RO, structured_output=False)
     def studio_workbench_open(project: str = "") -> dict:
@@ -51,7 +43,7 @@ def register(app):
     @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
     def studio_reference_preview(project: str, reference_id: str) -> dict:
         """按项目内登记的参考 ID 预览，不接受任意文件路径。"""
-        return references.preview(root(project), reference_id)
+        return projects.reference_preview(project, reference_id)
 
     @app.tool(meta=VISIBILITY_APP, annotations=RO, structured_output=False)
     async def studio_card_preview(
@@ -81,4 +73,4 @@ def register(app):
         """新增工程资产文件。使用本工程目标的 assetTypeId、稳定文件 ID 和已存在的 Source/ 相对路径。
         首次登记暂存未跟踪文件，不提交。后续原路径修改，禁止为同一 ID 换名。查询 studio_project_get.assetFiles。
         """
-        return registry.register(project, asset_type_id, file_id, path)
+        return assets.register(project, asset_type_id, file_id, path)

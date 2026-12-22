@@ -6,7 +6,8 @@ from core.services.registry import snapshot as registry
 from core.editors import providers
 from core.contracts import type_registry
 from core.projects.roots import root, projects
-from core.tasks.store import LOCK, mutation_lock, find_task
+from core.storage.locks import LOCK, mutation_lock
+from core.tasks.store import find_task
 from core.tasks.transitions import editable
 from core.projects.manifest import definition, manifest, save_manifest
 

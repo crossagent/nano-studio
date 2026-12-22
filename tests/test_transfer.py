@@ -18,8 +18,11 @@ with tempfile.TemporaryDirectory() as td:
         from core import pipeline
         from core.projects import roots as project
         from core.artifacts.ingress import validate_content
-        from core.assets.registry import _git, register
-        from core.tasks import checks, registered_source as bound, transitions
+        from application.assets import register
+        from core.assets.registry import _git
+        from core.tasks import transitions
+        from application.tasks import registered_source as bound
+        from core.tasks import check_results
         from core.tasks.transfer import receive
         from core.projects.manifest import manifest, save_manifest
 
@@ -77,9 +80,9 @@ class TransferTest(unittest.TestCase):
         item = dict(outcome="pass", reason="reviewed previous source", evidence=[])
         task = dict(state=transitions.RETURNED, submission=dict(id="S", criteria=[check]),
                     validation=dict(submissionId="S", results={"quality": item}))
-        self.assertEqual(checks.current(task, dict(checks=[check]))["quality"]["status"], "pending")
+        self.assertEqual(check_results.current(task, dict(checks=[check]))["quality"]["status"], "pending")
         task["state"] = transitions.PUBLISHED
-        self.assertEqual(checks.current(task, dict(checks=[check]))["quality"]["status"], "passed")
+        self.assertEqual(check_results.current(task, dict(checks=[check]))["quality"]["status"], "passed")
 
     def test_shared_registered_source(self):
         key = self.root.as_posix()

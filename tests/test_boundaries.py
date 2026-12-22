@@ -2,10 +2,14 @@
 
 import ast
 import json
+import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
+from graphlib import CycleError, TopologicalSorter
+from importlib.util import resolve_name
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parents[1]
@@ -17,49 +21,130 @@ from ui.bindings import present
 from ui.bundle import workbench_html
 
 
-class BoundaryTests(unittest.TestCase):
-    def test_domain_never_imports_app_or_facade(self):
-        pure = {
-            "artifacts/validation.py",
-            "editors/sources.py",
-        }
-        for file in (MCP / "core").rglob("*.py"):
-            name = file.relative_to(MCP / "core").as_posix()
-            with self.subTest(module=name):
-                tree = ast.parse(file.read_text(encoding="utf8"))
-                for node in ast.walk(tree):
-                    if isinstance(node, ast.ImportFrom):
-                        deps = [(node.module or "") + "." + a.name for a in node.names]
-                    elif isinstance(node, ast.Import):
-                        deps = [a.name for a in node.names]
-                    else:
-                        continue
-                    for dep in deps:
-                        self.assertNotIn(dep.split(".")[0], {"tools", "ui", "mcp", "server"}, dep)
-                        self.assertFalse(dep == "core.pipeline" or dep.startswith("core.pipeline."), dep)
-                        if name.startswith("storage/") and dep.startswith("core."):
-                            self.assertTrue(dep.startswith("core.storage."), dep)
-                        if name.startswith("services/") and name != "services/dispatch.py":
-                            self.assertFalse(dep.startswith(("core.projects.", "core.tasks.")), dep)
-                        if name in pure and dep.startswith("core."):
-                            self.fail(f"{name} depends on {dep}")
-                        if name.startswith(("acceptance/", "pipelines/", "checkpoints/")):
-                            self.assertFalse(dep.startswith(("core.tasks.", "core.projects.")), dep)
-                        if name.startswith("checkpoints/") and dep.startswith("core."):
-                            self.assertTrue(dep.startswith(("core.checkpoints.", "core.contracts")), dep)
+def module_name(path):
+    parts = path.relative_to(MCP).with_suffix("").parts
+    return ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
 
-    def test_schema_has_no_runtime_dependencies(self):
-        for file in (MCP / "Schema").glob("*.py"):
-            tree = ast.parse(file.read_text(encoding="utf8"))
-            for node in ast.walk(tree):
-                if isinstance(node, ast.ImportFrom):
-                    names = [node.module or ""]
-                elif isinstance(node, ast.Import):
-                    names = [alias.name for alias in node.names]
-                else:
-                    continue
-                for name in names:
-                    self.assertNotIn(name.split(".")[0], {"core", "tools", "ui", "server", "mcp"}, file)
+
+def imports(path, modules):
+    """Resolve explicit imports, including aliases, relative imports and local imports."""
+    package = module_name(path) if path.name == "__init__.py" else module_name(path).rpartition(".")[0]
+    tree = ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(path))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                yield alias.name, node.lineno
+        elif isinstance(node, ast.ImportFrom):
+            source = node.module or ""
+            if node.level:
+                source = resolve_name("." * node.level + source, package)
+            for alias in node.names:
+                child = f"{source}.{alias.name}"
+                yield child if child in modules else source, node.lineno
+
+
+def package(name):
+    # Keep standalone modules distinct. In particular, contracts is not the old pipeline facade.
+    if name.startswith(("core.", "application.")):
+        return ".".join(name.split(".")[:2])
+    return name.split(".")[0]
+
+
+def layer(name):
+    if name == "core.pipeline":
+        return "facade"
+    return name.split(".")[0]
+
+
+ALLOWED = {
+    "Schema": {"Schema"},
+    "ui": {"ui"},
+    "tools": {"tools", "Schema", "application", "mcp"},
+    "application": {"application", "core", "Schema", "compat"},
+    "core": {"core", "Schema"},
+    "compat": {"compat", "core"},
+    "facade": {"application", "core"},
+}
+
+
+class BoundaryTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        modules = {module_name(p): p for p in MCP.rglob("*.py")}
+        cls.dependencies = []
+        for name, path in sorted(modules.items()):
+            for dep, line in imports(path, modules):
+                if dep in modules or dep.split(".")[0] in {*ALLOWED, "mcp", "legacy_assets"}:
+                    cls.dependencies.append((name, dep, line))
+
+    def test_no_module_or_package_cycles(self):
+        for level, key in (("module", str), ("package", package)):
+            with self.subTest(level=level):
+                graph = TopologicalSorter()
+                for name, dep, _ in self.dependencies:
+                    if key(name) != key(dep):
+                        graph.add(key(name), key(dep))
+                try:
+                    graph.prepare()
+                except CycleError as exc:
+                    self.fail(" -> ".join(exc.args[1]))
+
+    def test_layers_and_domain_boundaries(self):
+        for name, dep, line in self.dependencies:
+            where = f"{name}:{line} imports {dep}"
+            self.assertNotEqual(dep, "core.pipeline", where)
+            if layer(name) in ALLOWED:
+                self.assertIn(layer(dep), ALLOWED[layer(name)], where)
+            if name in {"core.artifacts.validation", "core.editors.sources",
+                        "core.acceptance.capabilities", "core.previews.selection"}:
+                self.assertNotEqual(layer(dep), "core", where)
+            if layer(dep) != "core":
+                continue
+            if layer(name) == "compat" or package(name) == "core.storage":
+                self.assertEqual(package(dep), "core.storage", where)
+            if package(name) in {"core.services", "core.checkpoints"}:
+                permitted = {"core.storage"} if package(name) == "core.services" else {"core.contracts"}
+                self.assertIn(package(dep), permitted | {package(name)}, where)
+            if package(name) in {"core.acceptance", "core.pipelines", "core.checkpoints"}:
+                self.assertNotIn(package(dep), {"core.tasks", "core.projects", "core.services"}, where)
+            if package(name) == "core.pipelines" and package(dep) == "core.acceptance":
+                self.assertEqual(dep, "core.acceptance.capabilities", where)
+
+    def test_compile_without_service_adapters_or_validator_runtime(self):
+        code = """
+import sys
+from core.pipelines.definition import specification
+for name in ("video", "metahuman"):
+    assert specification(name)["checkpointOrder"]
+for module in ("core.acceptance.validators", "core.services", "core.projects.roots", "tools", "ui"):
+    assert module not in sys.modules, module
+"""
+        subprocess.run([sys.executable, "-B", "-c", code], cwd=MCP, check=True, timeout=30)
+
+    def test_project_and_task_entrypoints_load_independently(self):
+        # Fresh imports prevent an earlier MCP integration test from hiding coupling.
+        code = """
+import importlib, sys
+importlib.import_module(sys.argv[1])
+for module in sys.argv[2:]:
+    if module in sys.modules:
+        raise AssertionError(f"{sys.argv[1]} loaded {module}")
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            config = Path(folder) / "studio.json"
+            config.write_text(json.dumps({"roots": [{"path": folder, "default": "video"}]}))
+            for entry, other in [
+                ("application.projects", "application.tasks"),
+                ("application.tasks.lifecycle", "application.projects"),
+                ("application.tasks.query", "application.projects"),
+            ]:
+                with self.subTest(entry=entry):
+                    subprocess.run(
+                        [sys.executable, "-B", "-c", code, entry, other, "core.services",
+                         "core.acceptance.validators", "core.editors.render", "ui", "tools"],
+                        cwd=MCP, env={**os.environ, "STUDIO_CONFIG": str(config)},
+                        check=True, timeout=30,
+                    )
 
     def test_registry_bindings_resolve_to_standalone_components(self):
         # Audit even unused configs without constructing a global production registry.

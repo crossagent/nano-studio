@@ -6,7 +6,9 @@ from core.storage.files import jwrite, safe
 from core.projects.roots import root
 from core.acceptance.validators import inspect_check, task_file
 from core.tasks import transitions
-from core.tasks.store import LOCK, find_task, mutation_lock, save_task, utc_now
+from core.tasks.check_results import current
+from core.storage.locks import LOCK, mutation_lock
+from core.tasks.store import find_task, save_task, utc_now
 from core.projects.manifest import definition, manifest
 from core.pipelines.targets import task_target
 
@@ -18,29 +20,6 @@ def context(p, task_id):
     if task is None:
         raise ValueError("未找到任务")
     return task, task_target(spec, nodes, task)
-
-
-def current(task, node):
-    results = {}
-    for check in node["checks"]:
-        if not check.get("mode"):
-            continue
-        cid = check["id"]
-        result = task.get("checkResults", {}).get(cid)
-        verdict = task.get("validation") or {}
-        submission = task.get("submission") or {}
-        if (not result and not transitions.editable(task)
-                and verdict.get("submissionId") == submission.get("id") and cid in verdict.get("results", {})):
-            item = verdict["results"][cid]
-            rule = next(c for c in submission["criteria"] if c["id"] == cid)
-            result = dict(criterion=rule, status="passed" if item["outcome"] == "pass" else "failed",
-                          reason=item["reason"], evidence=[e["path"] for e in item["evidence"]])
-        if not result:
-            result = dict(status="pending", criterion=check)
-        elif result["criterion"] != check:
-            result = dict(status="stale", criterion=check)
-        results[cid] = result
-    return results
 
 
 def get(project, task_id):

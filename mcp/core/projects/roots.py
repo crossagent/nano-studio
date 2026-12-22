@@ -6,16 +6,16 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from core.storage.files import BASE, TOOL_DIR_NAMES, jread, safe
+from core.storage.config import config_file
+from core.storage.files import BASE, TOOL_DIR_NAMES, safe
 from core.pipelines.definition import compile_definition, graph, template_path, template_source
 from core.projects.manifest import save_manifest
 
 
 def configuration():
-    file = Path(os.getenv("STUDIO_CONFIG", BASE / "studio.local.json")).absolute()
     roots = {}
     tool_dirs = tuple(BASE / name for name in TOOL_DIR_NAMES)
-    for item in jread(file)["roots"]:
+    for item in config_file()["roots"]:
         if not isinstance(item, dict) or set(item) != {"path", "default"}:
             raise ValueError("项目根目录配置只接受 path 和 default")
         path = safe(Path(item["path"]))

@@ -2,6 +2,7 @@
 
 from Schema.pipeline import Asset, Pipeline
 from core import contracts
+from core.acceptance.capabilities import METRICS
 from core.checkpoints.graph import checkpoint_order
 from core.checkpoints.projection import bind_checkpoints
 from core.contracts import references, unique
@@ -29,8 +30,6 @@ def checkpoint_asset(name, asset: Asset, skills, views, order):
 
 
 def compile_pipeline(raw: dict, name: str) -> dict:
-    from core.acceptance.validators import METRICS
-
     p = Pipeline.model_validate(raw)
     if p.pipelineId != name:
         raise ValueError(f"{name}: pipelineId 不匹配")

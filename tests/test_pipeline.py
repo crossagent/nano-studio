@@ -136,7 +136,8 @@ class PipelineTest(unittest.TestCase):
             selected(project,["R-file"])
 
     def test_asset_registration_and_git(self):
-        from core.assets.registry import _git, register, require_registered
+        from application.assets import register
+        from core.assets.registry import _git, require_registered
 
         folder = p.root("甲")
         self.assertEqual(p.view("甲")["assetFiles"], [])
@@ -167,7 +168,7 @@ class PipelineTest(unittest.TestCase):
             require_registered(folder, {"assetTypeId": "character"}, [path])
 
     def test_native_source_members_are_per_task_not_folder_fallback(self):
-        from core.tasks.staging import link_native_source
+        from application.tasks.staging import link_native_source
         a,_=self.candidate(4)
         b,_=self.candidate(4)
         project=p.root("甲")
@@ -175,7 +176,7 @@ class PipelineTest(unittest.TestCase):
         (ue/"Demo.uproject").write_text("{}")
         (ue/"Head.uasset").write_bytes(b"original binary fixture")
         member="Source/Unreal/Head.uasset"
-        from core.assets.registry import register
+        from application.assets import register
         with self.assertRaisesRegex(ValueError, "studio_asset_register"):
             link_native_source("甲",a,member)
         entry = register("甲", "character", "head", member)
@@ -199,9 +200,9 @@ class PipelineTest(unittest.TestCase):
                 templates.compile_definition("metahuman", raw)
 
     def test_face_bake_uses_creator_skin_on_registered_character(self):
-        from core.assets.registry import register
-        from core.previews import views as checkpoint
-        from core.tasks import query
+        from application.assets import register
+        from application.previews import views as checkpoint
+        from application.tasks import query
 
         path = "Source/UE/Content/MHC_One.uasset"
         file = p.root("甲") / path
@@ -223,7 +224,7 @@ class PipelineTest(unittest.TestCase):
                                  ("face", "editable", angle or 0))
 
     def test_body_compare_capabilities_and_evidence(self):
-        from core.previews import views as checkpoint
+        from application.previews import views as checkpoint
         raw = templates.template_source("metahuman")
         view = next(v for v in raw["views"] if v["viewId"] == "body_compare")
         binding = view["artifactPreview"]
@@ -251,10 +252,10 @@ class PipelineTest(unittest.TestCase):
                 checkpoint.body_frame(root,task,binding,180,"Sample")
 
     def test_review_views_read_task_evidence_and_registered_pair(self):
-        from core.assets.registry import register
-        from core.editors import preview
-        from core.previews import views as checkpoint
-        from core.tasks import query
+        from application.assets import register
+        from application.previews import editable as preview
+        from application.previews import views as checkpoint
+        from application.tasks import query
         from core.storage.versions import snapshot
 
         folder = p.root("甲")
@@ -317,7 +318,7 @@ class PipelineTest(unittest.TestCase):
             live.assert_not_called()
 
     def test_cross_workspace_reference_is_not_an_editable_member(self):
-        from core.editors.preview import registered_pair
+        from application.previews.editable import registered_pair
         folder = p.root("甲")
         a, b = "Source/A/Content/M.uasset", "Source/B/Content/Head.uasset"
         (folder / b).parent.mkdir(parents=True)
@@ -410,7 +411,7 @@ class PipelineTest(unittest.TestCase):
             self.assertFalse((p.root("甲") / ".studio-task-write.lock").exists())
 
     def test_glb_preview_requires_published_output_snapshot(self):
-        from core.artifacts.preview import preview
+        from application.previews.artifact import preview
 
         upstream, _ = self.candidate(1)
         for action in ("submit", "approve", "publish"):
@@ -438,7 +439,7 @@ class PipelineTest(unittest.TestCase):
             preview("乙", task, key)
 
     def test_card_thumbnail_authorization_and_small_actual_geometry(self):
-        from core.previews.cards import preview
+        from application.previews.cards import preview
         # Small real non-indexed triangle. No installed media tool is needed.
         mesh = struct.pack("<9f", -.7, -.6, 0, .8, -.6, 0, 0, .85, .2)
         scene = {
@@ -518,7 +519,7 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(p.view("乙")["tasks"], [])
 
     def test_focused_task_query_and_readonly_historical_style(self):
-        from core.tasks import query
+        from application.tasks import query
         self.create_project("audit", "video")
         t = p.change("audit", 6, "create", "old style")
         f = p.root("audit") / "project.json"
@@ -526,7 +527,7 @@ class PipelineTest(unittest.TestCase):
         t.update(state="已发布", inputs={}, version=1)
         replace_task(f.parent / "Tasks" / t["id"], t)
         before = f.read_bytes(), f.stat().st_mtime_ns
-        with patch("core.tasks.store.tasks", side_effect=AssertionError), patch("core.projects.commands.view", side_effect=AssertionError):
+        with patch("core.tasks.store.tasks", side_effect=AssertionError), patch("application.projects.view", side_effect=AssertionError):
             summary = query.get("audit", t["id"])
             self.assertIsNone(summary["submission"])
             self.assertEqual((summary["inputs"], summary["stateActions"]), ({}, []))
@@ -590,9 +591,9 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(p.change("甲", 2, "submit", task_id=child)["state"], "待验收")
 
     def test_v5_registered_instances_and_explicit_publications(self):
-        from core.assets.registry import register
-        from core.artifacts.export import export_artifact
-        from core.tasks.staging import link_native_source
+        from application.assets import register
+        from application.export import export_artifact
+        from application.tasks.staging import link_native_source
         self.create_project("film", "video")
         root = p.root("film")
         (root / "Source").mkdir()
@@ -644,7 +645,7 @@ class PipelineTest(unittest.TestCase):
     def test_v5_video_checks_bind_to_actual_output(self):
         import av
         from PIL import Image
-        from core.tasks import checks
+        from application.tasks import checks
         self.create_project("film", "video")
         task = p.change("film", "previs", "create", "decode")
         d = p.root("film") / "Tasks" / task["id"]
@@ -714,7 +715,7 @@ class PipelineTest(unittest.TestCase):
                 }
             },
         )
-        mount = patch("legacy_assets.mounts_path", return_value=cfg)
+        mount = patch("compat.legacy_assets.mounts_path", return_value=cfg)
         mount.start()
         self.addCleanup(mount.stop)
         (a,) = p.view("starcraft")["adoptedSources"]
@@ -767,7 +768,7 @@ class PipelineTest(unittest.TestCase):
 
     def test_git_migration_preserves_staging_and_unreferenced_bytes(self):
         from core.storage import versions
-        from core.tasks.store import mutation_lock
+        from core.storage.locks import mutation_lock
         from migrate_git_history import prepare, install
 
         tid, directory = self.candidate()
@@ -898,7 +899,7 @@ class PipelineTest(unittest.TestCase):
 
     def test_bake_checks_no_reexecution_or_manual_override(self):
         from PIL import Image
-        from core.tasks import checks
+        from application.tasks import checks
         from core.acceptance import validators
         task = p.change("甲", "asset:character", "create", "烘焙测试", target_goal_ids=["face_texture_bake"])
         tid = task["id"]
@@ -946,7 +947,7 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(instance["checkResults"]["bake_projection_coverage"]["status"], "failed")
 
     def test_human_decision_and_optional_diagnostic(self):
-        from core.tasks import checks
+        from application.tasks import checks
         base = self.base / "甲"
         raw = manifest(base)["pipeline"]
         cp = raw["assets"][0]["checkpoints"][0]
@@ -970,7 +971,7 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(instance["goalStatuses"]["likeness"]["status"], "passed")
 
     def test_component_goals_and_evidence_only_task(self):
-        from core.assets.invalidations import invalidate
+        from application.assets import invalidate
 
         def assess(goal_ids,outcome):
             task=p.change("甲","asset:character","create","核验组件",target_goal_ids=goal_ids)
@@ -1004,7 +1005,7 @@ class PipelineTest(unittest.TestCase):
             p.change("甲","character_bundle","create","subset",target_goal_ids=["appearance"])
 
     def test_delivery_closure_and_stale_approval(self):
-        from core.assets.invalidations import invalidate
+        from application.assets import invalidate
         data=p.view("甲")
         bundle=data["targets"][2]
         self.assertEqual(bundle["id"],"character_bundle")
@@ -1069,8 +1070,8 @@ class PipelineTest(unittest.TestCase):
             p.change("甲", "character_bundle", "create", "bad extra", extra_goal_ids=["appearance"])
 
     def test_checkpoint_dag_without_published_inputs(self):
-        from core.assets.invalidations import invalidate
-        from core.tasks import query
+        from application.assets import invalidate
+        from application.tasks import query
 
         def draft(asset, *ids):
             task = p.change("甲", "asset:" + asset, "create", "核验", target_goal_ids=list(ids))
@@ -1107,7 +1108,7 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(len(p.view("甲")["tasks"]), 4)
 
     def test_checkpoint_guidance_and_references(self):
-        from core.tasks import query
+        from application.tasks import query
 
         task = p.change("甲", "asset:character", "create", "头部拟合", target_goal_ids=["identity"])
         guide, = task["checkpoints"]

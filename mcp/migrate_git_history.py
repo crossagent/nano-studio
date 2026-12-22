@@ -191,7 +191,8 @@ def install(p, directory):
     """Switch only the verified project. Keep old bytes offline until the operator verifies."""
     import tempfile
 
-    from core.tasks.store import mutation_lock, tasks
+    from core.storage.locks import mutation_lock
+    from core.tasks.store import tasks
     from core.projects.manifest import definition, save_manifest
 
     git = versions.git

@@ -200,7 +200,7 @@ H3 白模加首帧工作流要求宽高分别为 32 的倍数，帧数满足 17n
 | [产物契约](../pipelines/metahuman/artifacts/) | `artifactTypeId` 约束导出文件格式、数量、组合 | `ue_asset_bundle` |
 | [检查点](../mcp/core/checkpoints/) | `checkpointId` 标识可独立核验的质量状态，关联前置检查点、Checklist、Skill 和 View | 可以只复核角色面部材质 |
 | [项目资产实例](../mcp/core/assets/inventory.py) | `assetId` 汇集跨任务的原生资源引用、检查结果、目标状态和已发布版本 | 同一实例可同时满足多个目标 |
-| [任务](../mcp/core/tasks/lifecycle.py) | 记录实际投入、操作结果和证据，冻结输入版本 | 一个任务可以核验多个组件，也可以交付一个结果 |
+| [任务](../mcp/application/tasks/lifecycle.py) | 记录实际投入、操作结果和证据，冻结输入版本 | 一个任务可以核验多个组件，也可以交付一个结果 |
 
 组件依据工艺和底层数据划分。组件没有单独的执行顺序或指定 Operator。原始参考照片登记在项目 References，创建任务时通过 `reference_ids` 显式选择。v5 不声明检查点输入输出文件。任务引用的文件与版本仍由资产、原生工程和任务记录管理。工作台不会推断参考照片是否已经选好。
 

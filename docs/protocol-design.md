@@ -4,7 +4,7 @@
 
 ## 协议和业务配置的归属
 
-`mcp/Schema/` 统一定义结构、预览参数范围和返回载荷。`mcp/core/` 统一负责引用解析、校验和执行。业务决定使用哪些资产类型、服务槽、预览默认值、检查点和验收规则，集中在 [pipelines/<pipelineId>/](../pipelines/README.md)。每条业务线独立解析同名类型，共用文件必须显式引用 `shared/<id>`。工程继续使用 `project.json` 内嵌的流程实例和服务绑定。
+`mcp/Schema/` 统一定义结构、预览参数范围和返回载荷。`mcp/core/` 提供引用解析、生产规则、存储和执行适配器。`mcp/application/` 负责工程管理、任务流转、预览与服务调用的编排。业务决定使用哪些资产类型、服务槽、预览默认值、检查点和验收规则，集中在 [pipelines/<pipelineId>/](../pipelines/README.md)。每条业务线独立解析同名类型，共用文件必须显式引用 `shared/<id>`。工程继续使用 `project.json` 内嵌的流程实例和服务绑定。
 
 ## 协议演进的首要原则
 

@@ -3,7 +3,7 @@
 from collections import Counter
 from datetime import datetime, timezone
 
-from legacy_assets import adopted
+from compat.legacy_assets import adopted
 
 from core import contracts
 from core.projects import references
@@ -14,14 +14,19 @@ from core.editors.members import members
 from core.storage.files import safe
 from core.projects.roots import ROOTS, create_folder, projects, root
 from core.acceptance import policy
-from core.tasks.store import LOCK, tasks
-from core.tasks.checks import current
+from core.storage.locks import LOCK
+from core.tasks.store import tasks
+from core.tasks.check_results import current
 from core.tasks.transitions import PUBLISHED, SUBMITTED, available_actions
-from core.editors.preview import body_candidates
+from application.previews.candidates import body_candidates
 from core.projects.manifest import definition, manifest
 from core.pipelines.definition import options, specification
 from core.pipelines.targets import task_target
 from core.tasks.dependencies import resolve_inputs
+
+
+def reference_preview(project, reference_id):
+    return references.preview(root(project), reference_id)
 
 
 def catalog(project=""):

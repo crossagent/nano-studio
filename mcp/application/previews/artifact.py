@@ -4,7 +4,7 @@ import base64
 import struct
 from pathlib import Path
 
-from legacy_assets import preview_adopted
+from compat.legacy_assets import preview_adopted
 
 from core.storage import versions
 from core.projects.roots import root

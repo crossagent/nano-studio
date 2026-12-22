@@ -52,6 +52,24 @@ graph TD
 
 ## 1. 按修改目的查找模块
 
+### 运行时依赖方向
+
+[server.py](../mcp/server.py) 组装 MCP 工具、工作台展示绑定和媒体读取入口。工具参数与返回格式在 [tools/](../mcp/tools/) 适配，工作台在 [ui/](../mcp/ui/) 展示结果。两者各自维护，工作台通过 MCP 调用应用能力。
+
+| 要改变的行为 | 修改位置 | 边界 |
+|---|---|---|
+| 配置路径、写锁、文件读写和 Git 快照 | [core/storage/](../mcp/core/storage/) | 工程、资产、任务和服务绑定共享同一套配置与互斥机制 |
+| 操作服务和原生渲染器的接入 | [core/services/](../mcp/core/services/)、[editors/render.py](../mcp/core/editors/render.py) | 执行适配器无须加载工程查询和任务编排 |
+| 检查点状态、任务流转条件、验收和产物约束 | [core/](../mcp/core/) 下对应领域模块 | 规则可以供不同用例复用，不导入应用、工具或工作台 |
+| 工程管理、任务执行、服务绑定和预览 | [application/](../mcp/application/) | 协调领域规则、读写和外部调用，返回与客户端无关的结果 |
+| 旧工程已采用文件的只读查询 | [compat/legacy_assets.py](../mcp/compat/legacy_assets.py) | 由工程和预览用例显式调用，领域模块不读取旧清单 |
+
+例如，调整发布条件时先看 [acceptance/policy.py](../mcp/core/acceptance/policy.py) 和 [tasks/transitions.py](../mcp/core/tasks/transitions.py)。调整发布时的加锁、提交校验和写入顺序时看 [application/tasks/lifecycle.py](../mcp/application/tasks/lifecycle.py)。查询工程进度直接复用 [检查结果计算](../mcp/core/tasks/check_results.py)，无需加载测量程序或执行任务。
+
+[架构测试](../tests/test_boundaries.py) 分别检查文件和包之间的静态导入环，包含相对导入和函数内导入。按 `core` 和 `application` 下的一级模块统计，根目录的独立文件各算一个模块。旧脚本入口 `core.pipeline` 单独检查，仓库内的运行时代码不得导入它。
+
+### 模块索引
+
 **改双图对比时，只打开 [双图组件](../mcp/ui/views/image_pair_compare/) 和 [组件测试](../tests/test_components.mjs)。** 本地执行 `node --test --test-name-pattern=image_pair_compare tests/test_components.mjs` 即可验证并排、叠图和透明度滑块。组件不需要项目目录、服务管理器或 MCP 连接。
 
 | 需求 | 修改入口 | 该模块拥有的决定 |
@@ -64,12 +82,12 @@ graph TD
 | 修改预览协议 | [预览能力](../mcp/Schema/previews/) | 预览参数 JSON Schema 与载荷类型。通用规则在 [preview.py](../mcp/Schema/preview.py) |
 | 为类型换展示组件或调整展示选项 | [Editor 绑定](../mcp/ui/editors/bindings.json)、[Preview 绑定](../mcp/ui/previews/bindings.json)、[View 绑定](../mcp/ui/views/bindings.json) | 一个类型只选一个默认组件，多个类型可以复用同一个组件 |
 | 修改验收规则或测量方式 | [acceptance/policy.py](../mcp/core/acceptance/policy.py)、[acceptance/validators.py](../mcp/core/acceptance/validators.py) | 证据校验、审核授权、终审条件、审计记录和自动测量 |
-| 修改任务状态及允许的操作 | [tasks/transitions.py](../mcp/core/tasks/transitions.py) | 合法流转和可用操作。执行编排在 [lifecycle.py](../mcp/core/tasks/lifecycle.py) |
-| 修改工程管理 | [projects/roots.py](../mcp/core/projects/roots.py)、[projects/commands.py](../mcp/core/projects/commands.py)、[projects/manifest.py](../mcp/core/projects/manifest.py)、[projects/references.py](../mcp/core/projects/references.py) | 工程目录、创建与查询、工程清单、参考资料 |
-| 修改源登记或复核记录 | [assets/registry.py](../mcp/core/assets/registry.py)、[assets/invalidations.py](../mcp/core/assets/invalidations.py) | 维护资产实例与源文件的绑定，按实例记录需要复核的检查项 |
-| 修改检查点视图或卡片缩略图 | [previews/views.py](../mcp/core/previews/views.py)、[previews/cards.py](../mcp/core/previews/cards.py)、[previews/model_card.py](../mcp/core/previews/model_card.py) | 选择视图和卡片内容。可编辑源与产物的预览实现分别在 editors/ 和 artifacts/ |
+| 修改任务状态及允许的操作 | [tasks/transitions.py](../mcp/core/tasks/transitions.py) | 合法流转和可用操作。执行编排在 [lifecycle.py](../mcp/application/tasks/lifecycle.py) |
+| 修改工程管理 | [projects/roots.py](../mcp/core/projects/roots.py)、[application/projects.py](../mcp/application/projects.py)、[projects/manifest.py](../mcp/core/projects/manifest.py)、[projects/references.py](../mcp/core/projects/references.py) | 工程目录、创建与查询、工程清单、参考资料 |
+| 修改源登记或复核记录 | [assets/registry.py](../mcp/core/assets/registry.py)、[application/assets.py](../mcp/application/assets.py) | 维护资产实例与源文件的绑定，按实例记录需要复核的检查项 |
+| 修改检查点视图或卡片缩略图 | [previews/selection.py](../mcp/core/previews/selection.py)、[application/previews/](../mcp/application/previews/)、[previews/model_card.py](../mcp/core/previews/model_card.py) | 选择视图和卡片内容。可编辑源与产物的预览用例分别在 editable.py 和 artifact.py |
 | 修改存储实现 | [storage/files.py](../mcp/core/storage/files.py)、[storage/resources.py](../mcp/core/storage/resources.py)、[storage/versions.py](../mcp/core/storage/versions.py) | 路径、原子写入、哈希、Git 快照 |
-| 修改项目绑定、接入点、凭证或 MCP 参数 | [services/dispatch.py](../mcp/core/services/dispatch.py)、[services/registry.py](../mcp/core/services/registry.py)、[services/vault.py](../mcp/core/services/vault.py)、[tools/](../mcp/tools/) | 解析项目配置、传输、工具签名与参数适配 |
+| 修改项目绑定、接入点、凭证或 MCP 参数 | [application/services.py](../mcp/application/services.py)、[services/registry.py](../mcp/core/services/registry.py)、[services/vault.py](../mcp/core/services/vault.py)、[tools/](../mcp/tools/) | 解析项目配置、传输、工具签名与参数适配 |
 
 ### 模块间的约定
 

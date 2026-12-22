@@ -13,7 +13,7 @@ from PIL import Image, ImageDraw, ImageOps
 
 from core.editors import temp_media
 from core.storage.files import BASE, jwrite
-from core.services.client import config_file
+from core.storage.config import config_file
 
 WORKERS = BASE / "platform" / "preview"
 

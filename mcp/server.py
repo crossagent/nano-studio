@@ -14,7 +14,9 @@ from core.editors import temp_media
 from mcp.server.fastmcp import FastMCP
 from starlette.requests import Request
 from starlette.responses import Response
-from tools import URI, register_all
+from tools import register_all
+from tools.annotations import URI
+from ui.bindings import present
 from ui.bundle import workbench_html
 
 _RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
@@ -113,10 +115,10 @@ def workbench() -> str:
     return workbench_html()
 
 
-register_all(app)
+register_all(app, present=present, read_chunk=temp_media.read_chunk)
 
 if __name__ == "__main__":
-    from core.projects.commands import catalog
+    from application.projects import catalog
     from network import serve
 
     # Report incompatible documents without disabling unrelated projects or repair tools.

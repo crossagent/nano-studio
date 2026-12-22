@@ -73,7 +73,7 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
     def local_review(self, project, step, task_id, action):
         # Exercise the actual local authority in this disposable project without a TTY.
         subprocess.run([sys.executable, "-c",
-                        "import sys; from core.tasks.lifecycle import change; "
+                        "import sys; from application.tasks.lifecycle import change; "
                         "p,s,t,a=sys.argv[1:]; change(p,int(s),a,task_id=t,local_review_note='fixture local decision')",
                         project, str(step), task_id, action],
                        cwd=BASE / 'mcp', env={**os.environ, 'STUDIO_CONFIG': str(self.config)}, check=True)
@@ -285,7 +285,7 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                         self.assertIn(check['id'], handoff['checkIds'])
                         self.assertEqual(handoff['argv'][-3:], [key, task['id'], 'check'])
                         subprocess.run([sys.executable, '-c',
-                            "import sys,json; from core.tasks.checks import record_human; "
+                            "import sys,json; from application.tasks.checks import record_human; "
                             "record_human(sys.argv[1],sys.argv[2],json.loads(sys.argv[3]),True,'fixture',['Evidence/review.txt'])",
                             key, task['id'], json.dumps(check)], cwd=BASE / 'mcp',
                             env={**os.environ, 'STUDIO_CONFIG': str(self.config)}, check=True)

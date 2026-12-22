@@ -3,7 +3,7 @@
 import re
 from pathlib import Path
 
-from core.services.client import config_file
+from core.storage.config import config_file
 
 RENDERERS = {
     "image": {".png", ".jpg", ".jpeg", ".webp", ".tga", ".psd"},

@@ -9,7 +9,8 @@ from core.contracts import type_registry
 from core.editors.sources import validate_source
 from core.projects.roots import root
 from core.storage.resources import stage_file
-from core.tasks.store import LOCK, locate_task, mutation_lock, save_task, utc_now
+from core.storage.locks import LOCK, mutation_lock
+from core.tasks.store import locate_task, save_task, utc_now
 from core.tasks.transfer import receive
 from core.tasks.transitions import editable
 from core.projects.manifest import definition

@@ -1,10 +1,10 @@
-import os
 from pathlib import Path
 import base64
 import hashlib
 import json
 import re
-from core.storage.files import BASE, safe
+from core.storage.config import config_path
+from core.storage.files import safe
 
 MAX_TEXT = 256 * 1024
 PHOTO_LIMIT = 5 * 1024 * 1024
@@ -13,8 +13,7 @@ ID = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}')
 
 
 def mounts_path():
-    config=Path(os.getenv('STUDIO_CONFIG',BASE/'studio.local.json')).absolute()
-    return config.with_name('studio.adopted.local.json')
+    return config_path().with_name('studio.adopted.local.json')
 
 
 def mounts(manifest):

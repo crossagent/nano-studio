@@ -13,7 +13,8 @@ with tempfile.TemporaryDirectory() as td:
     config = Path(td) / "config.json"
     config.write_text(json.dumps({"roots": [{"path": td, "default": "video"}]}))
     with patch.dict(os.environ, STUDIO_CONFIG=str(config)):
-        from core.editors import preview, temp_media
+        from core.editors import temp_media
+        from application.previews import editable as preview
 
 
 class VideoPreviewTest(unittest.TestCase):

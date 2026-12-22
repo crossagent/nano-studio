@@ -14,7 +14,8 @@ from core.projects.roots import root
 from core.projects.references import contained_file
 from core.storage.resources import copy_atomic
 from core.storage import versions
-from core.tasks.store import LOCK, find_task, mutation_lock, utc_now
+from core.storage.locks import LOCK, mutation_lock
+from core.tasks.store import find_task, utc_now
 from core.tasks.transfer import receive, sha256
 from core.tasks.transitions import editable
 from core.projects.manifest import definition, manifest, save_manifest

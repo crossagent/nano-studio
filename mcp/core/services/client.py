@@ -3,15 +3,11 @@ from http.client import HTTPConnection
 from importlib.util import module_from_spec, spec_from_file_location
 import json
 import os
-from pathlib import Path
 from threading import Lock
 import uuid
 
-from core.storage.files import BASE, jread, safe
-
-
-def config_file():
-    return jread(Path(os.getenv('STUDIO_CONFIG', BASE / 'studio.local.json')))
+from core.storage.config import config_file
+from core.storage.files import BASE, safe
 
 
 def _parse_response(resp):

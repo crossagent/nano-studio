@@ -7,22 +7,10 @@ from pathlib import Path
 
 from PIL import Image
 
+from core.acceptance.capabilities import INPUTS, METRICS
+from core.storage.config import config_file
 from core.storage.files import BASE, jread, jwrite, safe
 
-METRICS = {
-    "video_spec": {"width", "height", "frames", "fps", "duration", "flat_run", "audio_tracks"},
-    "image_spec": {"width", "height", "channels", "rgb"},
-    "mesh_transform": {"matrix_delta"},
-    "mesh_uv": {"uv_delta", "topology_match"},
-    "projection_coverage": {"coverage_ratio", "missed_samples", "samples"},
-}
-INPUTS = {
-    "video_spec": ("video",),
-    "image_spec": ("image",),
-    "mesh_transform": ("scene", "source", "target"),
-    "mesh_uv": ("scene", "reference", "target"),
-    "projection_coverage": ("scene", "source", "target"),
-}
 OPS = {"eq": operator.eq, "gte": operator.ge, "lte": operator.le}
 
 
@@ -90,8 +78,6 @@ def measure(directory, key, inputs):
             im.load()
             return dict(width=im.width, height=im.height, channels=len(im.getbands()),
                         rgb=int(im.mode in ("RGB", "RGBA"))), []
-
-    from core.services.client import config_file
 
     scene = task_file(directory, args["scene"], ("Work", "Source", "Evidence"))
     if scene.suffix.lower() != ".blend":

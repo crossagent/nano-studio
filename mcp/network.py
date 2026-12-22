@@ -1,13 +1,11 @@
 """Run one MCP application on explicit IPv4 interfaces with per-interface source limits."""
 from contextlib import ExitStack
 from ipaddress import IPv4Address, IPv4Network
-import os
-from pathlib import Path
 import socket
 
 import uvicorn
 
-from core.storage.files import BASE, jread
+from core.storage.config import config_file
 
 
 def listeners(config):
@@ -49,7 +47,7 @@ def restrict(app, routes):
 
 
 def serve(app):
-    config = jread(Path(os.getenv("STUDIO_CONFIG", BASE / "studio.local.json")).absolute())
+    config = config_file()
     routes = listeners(config)
     port = app.settings.port
     security = app.settings.transport_security

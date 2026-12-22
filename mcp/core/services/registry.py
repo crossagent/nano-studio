@@ -2,7 +2,6 @@
 from contextlib import closing, contextmanager
 import json
 import os
-from pathlib import Path
 import re
 import sqlite3
 from urllib.parse import urlsplit
@@ -11,7 +10,7 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
 
 from core.services import client as service_client, h3 as service_h3
-from core.storage.files import BASE
+from core.storage.config import config_file, config_path
 
 OWNER = {"id": "owner", "name": "管理员"}
 KINDS = {"api", "cli", "mcp_stdio", "mcp_http", "agent"}
@@ -20,7 +19,7 @@ TABLES = {"endpoint": "endpoints", "service": "services", "credential": "credent
 
 def initial():
     state = dict(services={}, endpoints={}, credentials={})
-    config = service_client.config_file()
+    config = config_file()
     if not config.get("serviceManagerPort"):
         if config.get("blenderMcp"):
             state["endpoints"]["blender"] = dict(name="Blender MCP", kind="mcp", adapter="blender",
@@ -54,7 +53,7 @@ def initial():
 
 @contextmanager
 def catalog():
-    path = Path(os.getenv("STUDIO_CONFIG", BASE / "studio.local.json")).with_suffix(".db")
+    path = config_path().with_suffix(".db")
     with closing(sqlite3.connect(path, timeout=10)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         db.execute("CREATE TABLE IF NOT EXISTS registry (id INTEGER PRIMARY KEY, body TEXT NOT NULL)")

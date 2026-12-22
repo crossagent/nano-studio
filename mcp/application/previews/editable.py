@@ -5,15 +5,16 @@ import re
 from pathlib import Path, PurePosixPath
 from threading import BoundedSemaphore
 
-from core.services import dispatch as services
+from application import services
+from application.previews.candidates import body_candidates
 from core.contracts import type_registry
 from Schema import preview as preview_contract
 from core.editors import providers
 from core.editors.members import members
 from core.editors.render import original_mp4, render
 from core.storage import versions
-from core.tasks.transitions import PUBLISHED, editable
-from core.storage.files import safe, jread
+from core.tasks.transitions import PUBLISHED
+from core.storage.files import safe
 from core.projects.roots import root
 from core.projects.references import contained_file
 from core.tasks.store import find_task
@@ -103,26 +104,6 @@ def registered_pair(p, files, task, source, target, workspace):
     if len(matches) != 1:
         raise ValueError("角色与外部头模需要同一已登记的 UE 工程，且工程必须唯一")
     return contained_file(p, matches[0].as_posix(), "Source"), companion
-
-
-def body_candidates(p, task):
-    """Only local task producers can register isolated Creator workspaces."""
-    if not editable(task) or task.get("assetTypeId") != "character":
-        return {}
-    directory=p/"Tasks"/task["id"]
-    index=contained_file(directory,"Work/editableCandidates.json","Work",require=False)
-    if not index.is_file():
-        return {}
-    if index.stat().st_size>65536:
-        raise ValueError("候选索引过大")
-    records=jread(index)
-    if not isinstance(records,dict) or not all(
-        re.fullmatch(r"[A-Za-z0-9_-]{1,64}",name) and isinstance(path,str)
-        and path.startswith("Work/") and path.lower().endswith(".uasset")
-        for name,path in records.items()
-    ):
-        raise ValueError("任务可编辑候选索引格式不正确")
-    return records
 
 
 def preview(

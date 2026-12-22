@@ -1,7 +1,5 @@
-"""Persist tasks and serialize changes across the API and operator console."""
+"""Persist task records and resolve their current pipeline targets."""
 
-import threading
-from contextlib import contextmanager
 from datetime import datetime, timezone
 
 from Schema.common import TASK_ID
@@ -9,8 +7,6 @@ from core.assets.inventory import asset_id
 from core.storage.files import safe
 from core.projects.manifest import manifest, save_manifest
 from core.pipelines.targets import task_target
-
-LOCK = threading.RLock()
 
 
 def _records(data):
@@ -84,26 +80,6 @@ def find_task(p, spec, nodes, task_id, data=None):
     data = manifest(p) if data is None else data
     record = _records(data).get(task_id)
     return _read_task(record, spec, nodes, data.get("assetFiles", [])) if record else None
-
-
-@contextmanager
-def mutation_lock(p, *, migrating=False):
-    """Exclude a second local process, e.g. operator console vs MCP."""
-    path = safe(p / ".studio-task-write.lock")
-    try:
-        handle = path.open("x", encoding="utf-8")
-    except FileExistsError as e:
-        raise ValueError(
-            "该项目正在修改；稍后刷新再试。若上次进程崩溃，请联系本机维护者核实锁。"
-        ) from e
-    try:
-        with handle:
-            handle.write("Nano Studio task mutation\n")
-        if not migrating and (p / "Objects").exists():
-            raise ValueError("此工程仍使用旧版文件存储，请先迁移到 Git 后再修改")
-        yield
-    finally:
-        path.unlink()
 
 
 def utc_now():
