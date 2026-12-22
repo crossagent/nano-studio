@@ -25,8 +25,8 @@
 
 产物类型可选用两种相互独立的检查。配置引用[已有能力](../mcp/Schema/validators.py)，新增实现见[扩展生产能力](../docs/studio-design.md#扩展生产能力)。
 
-- `measuredBy` 指定检查器从实际交付文件取样。例如[单张图像](video/artifacts/image_single.json)声明 `image_spec`。检查点仍需声明相应自动检查及阈值。任务运行该检查时必须传入对应 `Output/<类型>/<文件>`，用证据图代替会被拒绝。提交校验 Git 对象 ID，缺少对应版本的旧记录需要复测。
-- `contentValidator` 指定冻结文件的内容校验。例如[音频成品](video/artifacts/audio_track.json)使用 `audio`。提交与发布分别解码所选快照，无需为每种音频交付物修改任务流程。
+- `measuredBy` 指定检查器从实际交付文件取样。例如[单张图像](video/artifacts/image_single.json)声明 `image_spec`。检查点仍需声明相应自动检查及阈值。任务运行该检查时必须传入对应 `Output/<类型>/<文件>`，用证据图代替会被拒绝。核验时检查 Git 对象 ID，缺少对应版本的旧记录需要复测。
+- `contentValidator` 指定冻结文件的内容校验。例如[音频成品](video/artifacts/audio_track.json)使用 `audio`。核验候选、终审和发布时分别解码所选快照，无需为每种音频交付物修改任务流程。
 
 可选的业务文件 [acceptance.json](video/acceptance.json) 设置 `distinctSubjectiveObservations`。启用后，同一次核验中由执行者填写且结论为通过的主观项，不能同时复用相同理由和相同内容的证据。缺省关闭。新提交冻结当时的策略，尚未包含策略的历史提交按所属业务当前配置核验。
 

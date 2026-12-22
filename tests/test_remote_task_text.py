@@ -98,19 +98,19 @@ class RemoteTextTest(unittest.IsolatedAsyncioTestCase):
                     b = await rpc("stage_output", **out)
                     self.assertEqual(b["path"],"Output/markdown_doc/" + name)
                     self.assertEqual((work / b["path"]).read_bytes(), revised.encode())
-                    await rpc("submit", fail=True,  **ident)  # Separate evidence is still mandatory.
+                    await rpc("validate", fail=True, decision="pass", note="missing checks", results={}, **ident)
                     ev = {**ident, "target_name":"review.md", "content":"Compared candidate and source bytes."}
                     await rpc("attach_evidence", **ev)
-                    submission = (await rpc("submit",  **ident))["submission"]
-                    await rpc("validate",  submission_id=submission["id"],
+                    criteria = (await rpc("get", **ident))["criteria"]
+                    validated = await rpc("validate",
                               decision="pass", note="checked", results={
                                   c["id"]: dict(outcome="pass", reason="fixture " + c["text"], evidence=["Evidence/review.md"])
-                                  for c in submission["criteria"]
+                                  for c in criteria
                               }, **ident)
                     for fn, fields in [("register_source",src), ("stage_output",out), ("attach_evidence",ev)]:
                         await rpc(fn, fail=True, **fields)
-                    await rpc("review",  decision="approve", note="isolated fixture", **ident)
-                    await rpc("publish",  **ident)
+                    await rpc("review", validation_id=validated["validation"]["id"], decision="approve", note="isolated fixture", **ident)
+                    await rpc("publish", validation_id=validated["validation"]["id"], **ident)
                     self.assertEqual(subprocess.check_output(["git","show",f"studio-versions:Tasks/{ident['task_id']}/{a2['path']}"],cwd=project,env={k:v for k,v in os.environ.items() if not k.upper().startswith("GIT_")}),revised.encode())
 
                     async def chunks(tool, payload, fields, dest, old=None):
@@ -203,7 +203,10 @@ class RemoteTextTest(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(native.read_bytes(), revised.encode())
                     await rpc("stage_output", **{**out, "task_id": bound["id"]})
                     await rpc("attach_evidence", **{**ev, "task_id": bound["id"]})
-                    await rpc("submit", task_id=bound["id"])
+                    await rpc("validate", task_id=bound["id"], decision="pass", note="checked", results={
+                        c["id"]: dict(outcome="pass", reason="fixture " + c["text"], evidence=["Evidence/review.md"])
+                        for c in (await rpc("get", task_id=bound["id"]))["criteria"]
+                    })
                     await rpc("update_source", fail=True, **ref, expected_sha256=final["sha256"], content="locked")
                     self.assertEqual(native.read_bytes(), revised.encode())
             finally:

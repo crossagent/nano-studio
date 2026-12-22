@@ -9,13 +9,8 @@ ACTIONS = frozenset({"approve", "publish", "reject"})
 REVIEWERS = frozenset({"agent", "human"})
 
 
-def validate_evidence(files):
-    if not any(item["path"].startswith("Evidence/") for item in files):
-        raise ValueError("请放入验收证据")
-
-
-def recorded_checks(task, node):
-    """Use existing decisions. Never launch validators during submit or review."""
+def recorded_checks(task, node, *, passing=True):
+    """Use existing decisions. Never launch validators during validation or review."""
     selected = {}
     for check in node["checks"]:
         if check.get("mode") != "automatic" and check.get("reviewer") != "human":
@@ -23,44 +18,36 @@ def recorded_checks(task, node):
         cid = check["id"]
         result = task.get("checkResults", {}).get(cid)
         if check.get("reviewer") == "human" and check.get("severity") != "warning" and (
-            not result or result["criterion"] != check or result["status"] != "passed"
+            not result or result["criterion"] != check or (passing and result["status"] != "passed")
         ):
             raise ValueError(
-                f"{cid} 缺少当前标准的检查记录或尚未通过。请在提交前交由本机操作员检查，"
+                f"{cid} 缺少当前标准的检查记录或尚未通过。请在验收前交由本机操作员检查，"
                 f"运行 .venv/Scripts/python.exe mcp/review_local.py <项目名> {task['id']} check。"
-                "可用 studio_task_check_get 查询检查项和证据要求，不能用提交后的 Validation 代填。"
+                "可用 studio_task_check_get 查询检查项和待核验事实，不能由 Agent 代填。"
             )
         if not result or result["criterion"] != check:
             if check.get("severity") == "warning":
                 selected[cid] = dict(status="pending", criterion=check)
                 continue
             raise ValueError(f"{cid} 缺少当前标准的检查记录，请先运行 studio_task_check_run")
-        if result["status"] != "passed" and check.get("severity") != "warning":
+        if passing and result["status"] != "passed" and check.get("severity") != "warning":
             raise ValueError(f"{cid} 尚未通过：{result['reason']}")
         selected[cid] = result
     return selected
 
 
-def new_submission(task, node, recorded=None, *, acceptance=None):
-    snapshot = dict(
-        capturedAt=datetime.now(timezone.utc).isoformat(),
-        viewSnapshot=freeze(node.get("checkpoints", [])),
-        criteria=[dict(check) for check in node["checks"]],
+def validation_context(node, files, recorded, acceptance):
+    return dict(
+        id=uuid.uuid4().hex,
+        capturedAt=utc(),
+        viewSnapshot=freeze(node["checkpoints"]),
+        criteria=node["checks"],
         finalReviewer=node["finalReviewer"],
-        files=[dict(item) for item in task["files"]],
+        exports=node["exports"],
+        files=files,
+        acceptance=acceptance,
+        checkResults=recorded,
     )
-    if acceptance is not None:
-        snapshot["acceptance"] = dict(acceptance)
-    if recorded:
-        snapshot["checkResults"] = recorded
-    snapshot["id"] = uuid.uuid4().hex
-    return snapshot
-
-
-def candidate(task, node):
-    if not task.get("submission"):
-        raise ValueError(f"{task['id']}: 缺少冻结提交，不能推断验收标准")
-    return task["submission"]
 
 
 def describe(action, reviewer):
@@ -74,13 +61,13 @@ def describe(action, reviewer):
     return {}
 
 
-def effective_reviewer(submission, node):
+def effective_reviewer(validation, node):
     if node["finalReviewer"] is None:
         return None
     # A rules edit must not open an in-flight candidate to a broader authority.
     return (
         "human"
-        if "human" in (submission["finalReviewer"], node["finalReviewer"])
+        if "human" in (validation["finalReviewer"], node["finalReviewer"])
         else "agent"
     )
 
@@ -96,49 +83,42 @@ def authorize(action, reviewer, note, local_note):
             raise ValueError("须填写 1–1000 字说明")
 
 
-def matching_pass(task, submission):
-    result = task.get("validation") or {}
-    return (
-        result.get("outcome") == "pass"
-        and result.get("submissionId") == submission["id"]
-        and submission["files"] == task["files"]
-    )
-
-
-def final_approval(task, submission, reviewer):
+def final_approval(task, validation, reviewer):
     return any(
         event.get("action") == "approve"
-        and event.get("submissionId") == submission["id"]
+        and event.get("validationId") == validation["id"]
         and (reviewer == "agent" or event.get("mode") == "local_operator")
         for event in task.get("reviews", [])
     )
 
 
-def check_candidate(task, submission):
-    if task["files"] != submission["files"]:
-        raise ValueError("冻结文件与提交记录不一致")
-    validate_evidence(submission["files"])
+def reviewed_files(task, validation):
+    """Include a later export only if the review identifies this exact validation."""
+    files = validation["files"]
+    if not any(f["path"].startswith("Output/") for f in files):
+        for event in task.get("reviews", []):
+            if event["action"] == "approve" and event["validationId"] == validation["id"]:
+                return [*files, *event["outputs"]]
+    return files
 
 
-def check_validation_request(task, submission, expected, action):
-    if expected != submission["id"]:
-        raise ValueError("提交已变化，请刷新后重新检查")
-    if matching_pass(task, submission) and action == "validate_pass":
-        raise ValueError("本次提交已通过 Validation")
+def check_candidate(task, validation):
+    if task["files"] != reviewed_files(task, validation):
+        raise ValueError("文件与验收版本不一致")
 
 
-def validate(task, submission, action, note, results, *, verified, acceptance=None):
+def validate(task, validation, action, note, results, *, verified):
     """Apply verdicts using evidence sizes and digests from the verified snapshot."""
     evidence = {
         item["path"]: item["gitCommit"]
-        for item in submission["files"]
+        for item in validation["files"]
         if item["path"].startswith("Evidence/")
     }
-    rules = {entry["id"]: entry for entry in submission["criteria"]}
-    recorded = submission.get("checkResults", {})
+    rules = {entry["id"]: entry for entry in validation["criteria"]}
+    recorded = validation.get("checkResults", {})
     required = rules.keys() - recorded.keys()
     if not isinstance(results, dict) or set(results) != required:
-        raise ValueError(f"须逐条提交冻结标准的核验结果，仅填写 {sorted(required)}，不可覆盖已记录检查")
+        raise ValueError(f"须逐条提交验收标准的核验结果，仅填写 {sorted(required)}，不可覆盖已记录检查")
     results = dict(results)
     for cid, result in recorded.items():
         if result["status"] == "pending":
@@ -147,7 +127,7 @@ def validate(task, submission, action, note, results, *, verified, acceptance=No
                             reason=result["reason"], evidence=result["evidence"])
     checked = {}
     observations = {}
-    distinct = submission.get("acceptance", acceptance or {}).get("distinctSubjectiveObservations")
+    distinct = validation["acceptance"].get("distinctSubjectiveObservations")
     for criterion in rules:
         if recorded.get(criterion, {}).get("status") == "pending":
             continue
@@ -163,10 +143,9 @@ def validate(task, submission, action, note, results, *, verified, acceptance=No
             raise ValueError("核验结果无效或缺少理由")
         if (
             not isinstance(paths, list)
-            or not paths
             or not all(isinstance(path, str) and path in evidence for path in paths)
         ):
-            raise ValueError("核验只能引用本次冻结提交的 Evidence 文件")
+            raise ValueError("核验只能引用本次验收版本的 Evidence 文件")
         for path in paths:
             if not verified[path][0]:
                 raise ValueError("核验证据不能为空")
@@ -187,16 +166,15 @@ def validate(task, submission, action, note, results, *, verified, acceptance=No
                  for cid, result in checked.items())
     if passed != (action == "validate_pass"):
         raise ValueError("核验总结论与逐条结果不一致")
-    task["submission"] = submission
-    result = dict(
-        submissionId=submission["id"],
+    if task.get("validation"):
+        task.setdefault("validation_history", []).append(task["validation"])
+    task["validation"] = dict(
+        validation,
         outcome="pass" if passed else "fail",
         note=note.strip(),
         results=checked,
         utc=utc(),
     )
-    task["validation"] = result
-    task.setdefault("validation_history", []).append(result)
 
 
 def utc():
@@ -215,7 +193,9 @@ def record(task, action, note, local_note):
             action=action,
             mode="local_operator" if local else "automation",
             note=reason,
-            submissionId=(task.get("submission") or {}).get("id"),
+            validationId=task["validation"]["id"],
+            **({"outputs": [f for f in task["files"] if f["path"].startswith("Output/")]}
+               if action == "approve" else {}),
             utc=utc(),
         )
     )

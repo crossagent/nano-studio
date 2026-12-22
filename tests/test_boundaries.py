@@ -204,16 +204,16 @@ for module in sys.argv[2:]:
         )
 
     def test_pipelines_and_acceptance_are_importable_without_machine_setup(self):
-        from domain.tasks.transitions import SUBMITTED, available_actions
+        from domain.tasks.transitions import REVIEW, available_actions
         from application.pipelines import specification
 
         self.assertEqual(specification("video")["pipelineId"], "video")
         with self.assertRaises(ValueError):
             specification("nano")
-        actions = available_actions(dict(state=SUBMITTED, id="T-test", files=[],submission=dict(id="fixture",files=[],finalReviewer="human")),
+        actions = available_actions(dict(state=REVIEW, id="T-test", files=[],validation=dict(id="fixture",files=[],finalReviewer="human")),
                                     dict(finalReviewer="human", checks=[dict(id="C1", text="observable",evidence="proof")]))
         self.assertEqual({a["id"]: a["localOnly"] for a in actions},
-                         {"validate_pass": False, "validate_fail": False})
+                         {"approve": True, "reject": True})
 
     def test_set_bounds_need_no_pipeline_or_ui(self):
         registry = {

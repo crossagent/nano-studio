@@ -162,8 +162,7 @@ class TransferTest(unittest.TestCase):
     def test_editable_checks_do_not_reuse_frozen_approval(self):
         check = dict(id="quality", mode="manual")
         item = dict(outcome="pass", reason="reviewed previous source", evidence=[])
-        task = dict(state=transitions.RETURNED, submission=dict(id="S", criteria=[check]),
-                    validation=dict(submissionId="S", results={"quality": item}))
+        task = dict(state=transitions.RETURNED, validation=dict(id="S", criteria=[check], results={"quality": item}))
         self.assertEqual(check_results.current(task, dict(checks=[check]))["quality"]["status"], "pending")
         task["state"] = transitions.PUBLISHED
         self.assertEqual(check_results.current(task, dict(checks=[check]))["quality"]["status"], "passed")

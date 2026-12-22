@@ -70,7 +70,7 @@ def validate_handoff(data, ctx: TaskExecutionContext) -> Handoff:
 
 
 def validate_receipt(data, saved_handoff: Handoff, ctx: TaskExecutionContext) -> ResultReceipt:
-    """Validate the same durable handoff; never stage, submit, approve or publish."""
+    """Validate the same durable handoff; never stage, validate, approve or publish."""
     if not isinstance(saved_handoff, Handoff):
         raise ValueError("回传需要由 Nano Studio 读取的既有交接")
     receipt = ResultReceipt.model_validate(data)

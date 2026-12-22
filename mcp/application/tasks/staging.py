@@ -1,4 +1,4 @@
-"""Stage mutable files using the same rules as final submission."""
+"""Stage mutable files using the same rules as validation."""
 
 from pathlib import Path
 
@@ -12,7 +12,7 @@ from infrastructure.storage.resources import stage_file
 from infrastructure.storage.locks import project_lock, mutation_lock
 from application.task_store import locate_task, save_task, utc_now
 from infrastructure.storage.transfer import receive
-from domain.tasks.transitions import editable
+from domain.tasks.transitions import REVIEW, editable
 from application.workspace import definition
 
 
@@ -43,7 +43,11 @@ def _stage_into_task(
     with project_lock(p), mutation_lock(p):
         spec, nodes = definition(p)
         _, t, d = locate_task(p, spec, nodes, task_id)
-        if not editable(t):
+        exporting = (
+            t["state"] == REVIEW and Path(subdir).parts[0] == "Output"
+            and not any(f["path"].startswith("Output/") for f in t["files"])
+        )
+        if not editable(t) and not exporting:
             raise ValueError("仅「制作中」或「已退回」状态的任务允许登记文件")
         if subdir == "Source" and t.get("fileId"):
             raise ValueError(f"该实例已有唯一注册源，file_id={t['fileId']}，请用 studio_task_read_source 和 studio_task_update_source 修改，勿追加任务 Source 副本")
@@ -136,8 +140,8 @@ def link_native_source(project, task_id, member_path, workspace=""):
         require_registered(p, node, [member_path])
         if not task.get("fileId"):
             from application.workspace import manifest
-            if len(entries) != 1 or task.get("submission") or any(f.is_file() for f in (d / "Source").rglob("*")):
-                raise ValueError("已有源文件或提交历史，请另建任务并指定 asset_id")
+            if len(entries) != 1 or task.get("validation") or any(f.is_file() for f in (d / "Source").rglob("*")):
+                raise ValueError("已有源文件或验收历史，请另建任务并指定 asset_id")
             entry = next(f for f in manifest(p)["assetFiles"] if f["path"] == member_path)
             candidate.update(fileId=entry["fileId"], assetId=entry["fileId"])
         candidate["updated_at"] = utc_now()

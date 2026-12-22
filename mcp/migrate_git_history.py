@@ -53,19 +53,19 @@ def prepare(p, directory):
         migrate_files(tid, t.get("reference_inputs", []), tid + " references")
         revisions = {}
         for sub in [
-            *t.get("submission_history", []),
-            *([t["submission"]] if "submission" in t else []),
+            *t.get("validation_history", []),
+            *([t["validation"]] if "validation" in t else []),
         ]:
-            migrate_files(tid, sub["files"], tid + " submission " + sub["id"])
+            migrate_files(tid, sub["files"], tid + " validation " + sub["id"])
             revisions[sub["id"]] = {f["path"]: f for f in sub["files"]}
         if t.get("files"):
-            if "submission" not in t:
+            if "validation" not in t:
                 migrate_files(tid, t["files"], tid + " files")
             else:
                 old = t["files"]
-                new = t["submission"]["files"]
+                new = t["validation"]["files"]
                 if len(old) != len(new):
-                    raise ValueError(tid + " submission mismatch")
+                    raise ValueError(tid + " validation mismatch")
                 for a, b in zip(old, new):
                     key = a.pop("key")
                     a["gitCommit"] = b["gitCommit"]
@@ -83,7 +83,7 @@ def prepare(p, directory):
                 for ev in check.get("evidence", []):
                     if not isinstance(ev, dict) or "key" not in ev:
                         continue
-                    item = revisions[val["submissionId"]][ev["path"]]
+                    item = revisions[val["id"]][ev["path"]]
                     if (
                         item["gitCommit"],
                         versions.task_path(tid, item),
@@ -91,7 +91,7 @@ def prepare(p, directory):
                     ) not in proof:
                         raise ValueError(tid + " evidence mismatch")
                     ev["gitCommit"] = item["gitCommit"]
-        for rec in [t, *t.get("submission_history", []), t.get("submission", {})]:
+        for rec in [t, *t.get("validation_history", []), t.get("validation", {})]:
             for check in rec.get("checkResults", {}).values():
                 m = check.get("measuredOutput", {})
                 if "key" in m:

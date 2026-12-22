@@ -1,6 +1,6 @@
 {
   "pipelineId": "metahuman",
-  "version": 5,
+  "version": 6,
   "skills": [
     {
       "skillId": "lock_identity",
@@ -381,14 +381,14 @@
             {
               "checkId": "likeness_1",
               "criteria": "同尺度叠图确认眼线、鼻底、唇形、下巴、头顶及中立表情在去毛发前后未漂移",
-              "evidenceRequirements": [
+              "facts": [
                 "去发前后五官对齐叠图"
               ]
             },
             {
               "checkId": "likeness_2",
               "criteria": "双版正侧背并排，标明推定区域，发际线色彩与妆容符合参考",
-              "evidenceRequirements": [
+              "facts": [
                 "双版正侧背对照与推定标注"
               ]
             }
@@ -420,7 +420,7 @@
             {
               "checkId": "hairless_1",
               "criteria": "眼尾特写区分平面眼线与突出毛丝，去发版无头发、眉毛毛丝和睫毛干扰，完整保留真实眼睑开合缘（睫毛根部）与双眼皮结构",
-              "evidenceRequirements": [
+              "facts": [
                 "眼尾及眉弓局部放大图"
               ]
             }
@@ -458,14 +458,14 @@
             {
               "checkId": "alignment_1",
               "criteria": "脚本回读默认 UE MetaHuman 参考头部的网格名称和顶点数，核实仅使用 LOD0，与外部头模同原点正交叠图，标注头顶、下巴、眼线、鼻尖、耳位偏差并确认头部尺度与朝向一致",
-              "evidenceRequirements": [
+              "facts": [
                 "LOD0 网格回读、同尺度叠图和测量记录"
               ]
             },
             {
               "checkId": "alignment_2",
               "criteria": "底层参数回读硬断言：外部模型为单一合并网格（Combine All = True）、已执行 Bake Transform（关卡缩放与旋转已拓入顶点，Actor Scale == (1,1,1)）、局部 Pivot == (0,0,0)；若为带骨骼偏移资产已完成位置归零与比例修正",
-              "evidenceRequirements": [
+              "facts": [
                 "回读参数记录"
               ]
             }
@@ -505,14 +505,14 @@
                 {
                   "checkId": "shape_1",
                   "criteria": "外部模型灰模正侧背与参考轮廓吻合，眼口开合缘与上下睑缘清楚；外部模型只保留头部与干净颈段，不含肩身、衣物或高领，颈部无衣领残片",
-                  "evidenceRequirements": [
+                  "facts": [
                     "正侧背灰模对照"
                   ]
                 },
                 {
                   "checkId": "shape_2",
                   "criteria": "斜侧白模特写确认眼尾无凸边、眉尾与眼眶过渡无压平",
-                  "evidenceRequirements": [
+                  "facts": [
                     "修形前后眼尾斜侧白模特写"
                   ]
                 }
@@ -552,7 +552,7 @@
                 {
                   "checkId": "texture_quality_1",
                   "criteria": "外部模型贴图及 UV 无重叠撕裂、明显接缝或残留毛丝，保留原始贴图中的妆容。",
-                  "evidenceRequirements": [
+                  "facts": [
                     "贴图和 UV 截图"
                   ]
                 }
@@ -591,7 +591,7 @@
                 {
                   "checkId": "attachment_source_1",
                   "criteria": "眼镜/耳饰/发饰等头部附件完全独立于主体头部网格之外（不留在主体脸上干扰眼睑追踪）；若从外部模型副本分离，不残留脸部或眼球碎片、相对世界坐标零偏移且原材质已赋回",
-                  "evidenceRequirements": [
+                  "facts": [
                     "附件独立网格与材质截图"
                   ]
                 }
@@ -636,35 +636,35 @@
             {
               "checkId": "appearance_1",
               "criteria": "UE Cine LOD0 真实关卡 PIE 固定原妆和灯光，切换有发与无发状态，用正侧背三视图确认外观。",
-              "evidenceRequirements": [
+              "facts": [
                 "双版三视图"
               ]
             },
             {
               "checkId": "appearance_2",
               "criteria": "闭眼近景检查睫毛无穿插、眼睑无留缝",
-              "evidenceRequirements": [
+              "facts": [
                 "闭眼特写"
               ]
             },
             {
               "checkId": "appearance_3",
               "criteria": "同光照脸身对照无肤色断层或黑圈",
-              "evidenceRequirements": [
+              "facts": [
                 "脸颈与肩部同帧对照"
               ]
             },
             {
               "checkId": "appearance_4",
               "criteria": "检查身体底色与衣物组合，无残留衣物图案或灰层",
-              "evidenceRequirements": [
+              "facts": [
                 "身体底色与着装渲染对照"
               ]
             },
             {
               "checkId": "appearance_5",
               "criteria": "重开蓝图用 Reference Viewer 核对依赖零缺失",
-              "evidenceRequirements": [
+              "facts": [
                 "蓝图依赖报告"
               ]
             }
@@ -704,28 +704,28 @@
             {
               "checkId": "performance_1",
               "criteria": "带声常速回放整句普通话，检查眨眼、表情与语音协同",
-              "evidenceRequirements": [
+              "facts": [
                 "带声常速整句回放"
               ]
             },
             {
               "checkId": "performance_2",
               "criteria": "慢放逐帧对照唇齿接触与圆唇，验证 /f/ 与 /u/",
-              "evidenceRequirements": [
+              "facts": [
                 "标注音素的口型关键帧"
               ]
             },
             {
               "checkId": "performance_3",
               "criteria": "换动作复验服装及头部附件跟随、肩带贴合与动态穿插",
-              "evidenceRequirements": [
+              "facts": [
                 "第二段动作与服装特写"
               ]
             },
             {
               "checkId": "performance_4",
               "criteria": "回放近景确认肤色、衣物叠层和眼睑外观自然",
-              "evidenceRequirements": [
+              "facts": [
                 "回放近景抽帧"
               ]
             }
@@ -763,14 +763,14 @@
             {
               "checkId": "standalone_1",
               "criteria": "目标平台脱离编辑器启动程序成功",
-              "evidenceRequirements": [
+              "facts": [
                 "目标平台启动日志"
               ]
             },
             {
               "checkId": "standalone_2",
               "criteria": "实机复验角色贴图、毛发、附件和动画与审核版本一致",
-              "evidenceRequirements": [
+              "facts": [
                 "目标平台实机画面"
               ]
             }
@@ -818,7 +818,7 @@
                   "mode": "automatic",
                   "severity": "blocking",
                   "criteria": "原头与 Save Pose 基准头的世界变换一致，矩阵元素最大绝对差不超过 0.000001。",
-                  "evidenceRequirements": [
+                  "facts": [
                     "世界变换检查报告"
                   ],
                   "validator": {
@@ -838,7 +838,7 @@
                   "mode": "automatic",
                   "severity": "blocking",
                   "criteria": "目标皮肤的面、顶点顺序与独立基准副本一致，活动 UV 逐面角最大偏差不超过 0.000001。",
-                  "evidenceRequirements": [
+                  "facts": [
                     "目标 UV检查报告"
                   ],
                   "validator": {
@@ -863,7 +863,7 @@
                   "mode": "automatic",
                   "severity": "blocking",
                   "criteria": "Base Color 为 4096 × 4096 的 RGB 或 RGBA 图像。",
-                  "evidenceRequirements": [
+                  "facts": [
                     "贴图规格检查报告"
                   ],
                   "validator": {
@@ -893,7 +893,7 @@
                   "mode": "automatic",
                   "severity": "warning",
                   "criteria": "按皮肤三角面中心沿法线反向采样，命中率低于 99.9% 时提示复核未命中位置。该数值不代表实际像素覆盖率。",
-                  "evidenceRequirements": [
+                  "facts": [
                     "投射采样检查报告"
                   ],
                   "validator": {
@@ -914,7 +914,7 @@
                   "severity": "blocking",
                   "reviewer": "agent",
                   "criteria": "核对外部头与 Save Pose DNA 基准头的两份导出记录，均为 Export LOD = False、Export Collision = False。仅使用面部皮肤，确认未手动补偿位置。",
-                  "evidenceRequirements": [
+                  "facts": [
                     "导出设置与 Blender 同原点叠合图"
                   ]
                 },
@@ -924,7 +924,7 @@
                   "severity": "blocking",
                   "reviewer": "agent",
                   "criteria": "核对实际 Cycles Diffuse 烘焙记录。仅 Color，Direct 与 Indirect 关闭，Selected to Active 开启，Extrusion 在 0.1–0.5 之间并记录单位。",
-                  "evidenceRequirements": [
+                  "facts": [
                     "烘焙执行记录与 4096 × 4096 原图"
                   ]
                 },
@@ -934,7 +934,7 @@
                   "severity": "blocking",
                   "reviewer": "agent",
                   "criteria": "在 UE MetaHuman Creator 核实 Face Base Color 覆写和原生眼球，参照原妆复核虹膜、眼睑、眼线、唇线与嘴角。",
-                  "evidenceRequirements": [
+                  "facts": [
                     "原妆参考与 UE Creator 带材质面部正面近景、覆写设置"
                   ]
                 },
@@ -944,7 +944,7 @@
                   "severity": "blocking",
                   "reviewer": "agent",
                   "criteria": "检查侧面、边缘与采样异常位置，无大面积拉丝、黑洞、重影或新增光照阴影。",
-                  "evidenceRequirements": [
+                  "facts": [
                     "UE Creator 左右 45° 面部、鼻孔、唇缝与边缘对照图"
                   ]
                 }
@@ -985,14 +985,14 @@
                 {
                   "checkId": "skin_1",
                   "criteria": "UE 开启 Texture Overrides，将烘焙贴图绑定到 Face → Base Color，清理背面及边缘噪点。调整身体底色，固定灯光下脸、颈、肩及全身肤色过渡自然，无色差断层或黑圈。",
-                  "evidenceRequirements": [
+                  "facts": [
                     "覆写设置、固定灯光下脸颈肩同帧特写及全身图"
                   ]
                 },
                 {
                   "checkId": "skin_makeup",
                   "criteria": "沿用原始贴图妆容，不叠加额外彩妆。对照源贴图和 2D 参考复核还原度，仅修正转移或显示导致的偏差。",
-                  "evidenceRequirements": [
+                  "facts": [
                     "同一妆容的源贴图、2D 参考和 UE 面部近景对照"
                   ]
                 }
@@ -1052,7 +1052,7 @@
                 {
                   "checkId": "facial_trace_1",
                   "criteria": "Trace Facial Features 无报错退出（材质花纹干扰时须临时去材质重扫）；眼部语义描线严格紧贴真正开合的眼睑边缘（睫毛根部），严禁框入双眼皮褶皱，唇线、鼻翼及眉弓准确无漂移；若自动追踪偏移则手动修线并给双眼各绑定 4 个 Preset Key Points 后复位偏移",
-                  "evidenceRequirements": [
+                  "facts": [
                     "特征追踪视口及眼部特写截图"
                   ]
                 }
@@ -1131,28 +1131,28 @@
                 {
                   "checkId": "identity_1",
                   "criteria": "Auto Solve 后重开角色复验，中立脸无穿模、坍塌或左右严重不对称",
-                  "evidenceRequirements": [
+                  "facts": [
                     "重开与中立脸记录"
                   ]
                 },
                 {
                   "checkId": "identity_2",
                   "criteria": "同机位对照外部头模，核对眼角和上下睑缘，确认轮廓与开合缘贴合",
-                  "evidenceRequirements": [
+                  "facts": [
                     "眼部同尺度正斜侧特写"
                   ]
                 },
                 {
                   "checkId": "identity_3",
                   "criteria": "外部模型与拟合后截面对照记录下颌宽、脸颊与鼻尖偏差；若局部表面轮廓偏差超阈值则叠加执行一次 Refine Vertices 并复验无破面畸变。分开记录世界位置与鼻尖对齐后的局部偏差，保留原始机位证据。",
-                  "evidenceRequirements": [
+                  "facts": [
                     "截面测量表和轮廓叠图"
                   ]
                 },
                 {
                   "checkId": "identity_lips",
                   "criteria": "复核嘴角、唇峰、上下唇厚度及前突程度。若增加自定义锚点，固定头模、追踪、机位和求解参数，比较修正前后未加约束的唇线点，确认无新增畸变。",
-                  "evidenceRequirements": [
+                  "facts": [
                     "外部头模和拟合结果的正侧嘴部特写",
                     "唇线误差记录及使用过的 Key 坐标"
                   ]
@@ -1199,7 +1199,7 @@
                 {
                   "checkId": "dna_anchor_1",
                   "criteria": "在任何体型、牙齿、眼睛二次调参之前执行 Save Pose 落盘保存 .dna 校准快照；右键 Generate Skeletal Mesh 可无报错生成与外部模型头部同世界原点逐毫米重合的基准网格",
-                  "evidenceRequirements": [
+                  "facts": [
                     ".dna 时间戳记录与世界空间重合叠图"
                   ]
                 }
@@ -1239,21 +1239,21 @@
                 {
                   "checkId": "body_fit_1",
                   "criteria": "在 UE MetaHuman 原生身体上直接调整体型参数，禁止从外部模型生成或拟合身体。按参考图核对身高、肩宽及关节位置，参考未覆盖的比例标明推定依据；双手各五指无缺指并指，脚趾、脚后跟与耳朵无严重畸变",
-                  "evidenceRequirements": [
+                  "facts": [
                     "原生身体参数截图、身体正侧叠图、比例测量记录与手脚特写"
                   ]
                 },
                 {
                   "checkId": "body_fit_proportions",
                   "criteria": "按参考核对头身比、颈长、躯干与四肢比例。女性角色重点核对胸、腰、胯的比例与侧面轮廓，标注参考未覆盖的推定部分。",
-                  "evidenceRequirements": [
+                  "facts": [
                     "UE 原生正面、侧面、背面全身图与比例记录"
                   ]
                 },
                 {
                   "checkId": "body_fit_seam",
                   "criteria": "中立姿态下头颈、锁骨与双肩轮廓连续，无开缝、错位或穿插。出现异常时先对照 Creator 原生视图，排除预览姿态问题。",
-                  "evidenceRequirements": [
+                  "facts": [
                     "覆盖双肩及锁骨的正面、斜侧面近景"
                   ]
                 }
@@ -1294,14 +1294,14 @@
                 {
                   "checkId": "rig_static_review",
                   "criteria": "绑定前确认身体比例、头颈衔接、原妆与肤色、毛发和服装已定稿。启用头部附件时一并确认静态贴合。",
-                  "evidenceRequirements": [
+                  "facts": [
                     "绑定前正侧背全身图、面部近景及用户确认记录"
                   ]
                 },
                 {
                   "checkId": "rig_1",
                   "criteria": "Control Rig 单眼和双眼分别闭合、复位，无意外联动且复位后顶点回到原位",
-                  "evidenceRequirements": [
+                  "facts": [
                     "左右眼与双眼驱动记录"
                   ]
                 }
@@ -1338,14 +1338,14 @@
                 {
                   "checkId": "expression_1",
                   "criteria": "Sequencer 正面及斜侧近景慢放半闭、全闭、重开，眼皮轮廓自然，无留缝、异常深弧或亮边",
-                  "evidenceRequirements": [
+                  "facts": [
                     "正面及斜侧连续关键帧"
                   ]
                 },
                 {
                   "checkId": "expression_2",
                   "criteria": "抬眉、张嘴、闭唇时检查眼睑跟随与表情变形自然度",
-                  "evidenceRequirements": [
+                  "facts": [
                     "表情动作前后对照"
                   ]
                 }
@@ -1384,7 +1384,7 @@
                 {
                   "checkId": "groom_fit_1",
                   "criteria": "中立睁眼状态下，发际线、鬓角、后脑、眉毛和睫毛的位置与参考一致，无明显漂浮或穿插。",
-                  "evidenceRequirements": [
+                  "facts": [
                     "发际线、侧后轮廓及睁眼眉睫特写"
                   ]
                 }
@@ -1423,14 +1423,14 @@
                 {
                   "checkId": "outfit_fit_1",
                   "criteria": "服装适配后检查静态相交，无非预期穿插",
-                  "evidenceRequirements": [
+                  "facts": [
                     "相交检测报告"
                   ]
                 },
                 {
                   "checkId": "outfit_fit_2",
                   "criteria": "肩带侧面近景及表面距离检查，无架空或跨越肩部",
-                  "evidenceRequirements": [
+                  "facts": [
                     "肩带侧面特写和皮肤距离记录"
                   ]
                 }
@@ -1470,7 +1470,7 @@
                 {
                   "checkId": "head_attachment_fit_1",
                   "criteria": "若从校准位对齐绑骨：已建立独立 backup Skeleton 与网格，附件转为 SkeletalMesh 后所有三角面 head 权重精确为 1.0、其余骨骼为 0.0，蓝图父组件为 Body，从 backup 还原后 root → head Transform 差值为 0；若为独立眼镜/耳饰经头骨 Socket 挂载：贴合鼻梁/耳廓无穿模悬空，随头部动画刚性同步无漂移",
-                  "evidenceRequirements": [
+                  "facts": [
                     "权重与骨架还原记录或 Socket 动画抽帧"
                   ]
                 }

@@ -13,7 +13,9 @@ from domain.tasks import transitions
 from application.task_inputs import checked_inputs, input_files
 from infrastructure.storage.locks import project_lock, mutation_lock
 from application.task_store import save_task, tasks
-from application.tasks.submission import inspect_candidate, submit
+from application.tasks.validation import capture, register_artifact, verify_files
+from application.pipelines import type_registry
+from infrastructure.storage import versions
 from application.workspace import definition, manifest
 from domain.pipelines.targets import task_target
 from domain.tasks.dependencies import resolve_inputs
@@ -31,7 +33,7 @@ def change(
     reference_ids=None,
     note="",
     local_review_note=None,
-    submission_id=None,
+    validation_id=None,
     validation_results=None,
     target_goal_ids=None,
     extra_goal_ids=None,
@@ -94,19 +96,19 @@ def change(
             d = safe(p / "Tasks" / task_id)
             next_state = transitions.target(t["state"], action)
             node = task_target(spec, nodes, t)
-            if action in policy.ACTIONS | policy.VALIDATE:
+            if action in policy.VALIDATE:
+                policy.authorize(action, node["finalReviewer"], note, local_review_note)
+            if action in policy.ACTIONS:
                 candidate = transitions.authorize_review(
-                    t, node, action, submission_id, note, local_review_note, data["invalidations"]
+                    t, node, action, validation_id, note, local_review_note, data["invalidations"]
                 )
             if action == "prepare":
                 refs = resolve_inputs(rows, t)
-            elif action in {"submit", "approve", "publish"} | policy.VALIDATE:
+            elif action in {"approve", "publish"} | policy.VALIDATE:
                 refs = resolve_inputs(
                     rows, t, require_prepared=True
                 )
                 checked_inputs(p, d, rows, refs, t)
-            if action in ("approve", "publish"):
-                inspect_candidate(p, t, candidate, publish_node=node if action == "publish" else None)
 
             if action == "prepare":
                 if not refs and not t.get("reference_inputs"):
@@ -118,25 +120,21 @@ def change(
                 references.extract(p, d, t.get("reference_inputs", []), create=True)
                 input_files(p, d, rows, refs, copy=True)
                 t.update(inputs=refs, prepared_inputs=refs, files=[])
-            elif action == "submit":
-                recorded = policy.recorded_checks(t, node)
-                acceptance = acceptance_policy(t["pipeline"])
-                t["files"] = submit(p, d, node, t, recorded=recorded)
-                if "submission" in t:
-                    t.setdefault("submission_history", []).append(t["submission"])
-                t["submission"] = policy.new_submission(
-                    t, node, recorded=recorded, acceptance=acceptance
-                )
-                t.pop("validation", None)
             elif action in policy.VALIDATE:
-                policy.check_validation_request(t, candidate, submission_id, action)
-                verified = inspect_candidate(p, t, candidate)
-                # Older submissions predate the frozen policy.
-                fallback = acceptance_policy(t["pipeline"]) if "acceptance" not in candidate else None
-                policy.validate(t, candidate, action, note, validation_results, verified=verified, acceptance=fallback)
-                if not t["deliverableId"]:
+                passing = action == "validate_pass"
+                recorded = policy.recorded_checks(t, node, passing=passing)
+                files = capture(p, d, node, t, recorded, passing=passing)
+                context = policy.validation_context(node, files, recorded, acceptance_policy(t["pipeline"]))
+                verified = versions.inspect(p, task_id, files) if files else {}
+                policy.validate(t, context, action, note, validation_results, verified=verified)
+                t["files"] = files
+                if passing and not t["deliverableId"]:
                     next_state = transitions.COMPLETED
+            elif action == "approve":
+                register_artifact(p, d, node, t, candidate)
             elif action == "publish":
+                policy.check_candidate(t, candidate)
+                verify_files(p, task_id, node, t["files"], type_registry([node]))
                 t["version"] = next_version(t, rows)
             t["state"] = next_state
             policy.record(t, action, note, local_review_note)

@@ -33,5 +33,5 @@ def checked_inputs(p, taskdir, rows, refs, task):
         raise ValueError("上游未发布或版本已更新，请核对并提取对应范围的最新输入")
     if refs:
         if refs != task.get("prepared_inputs"):
-            raise ValueError("请先实际提取输入，再提交验收")
+            raise ValueError("请先实际提取输入，再验收")
         input_files(p, taskdir, rows, refs)

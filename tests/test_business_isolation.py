@@ -239,6 +239,12 @@ class BusinessIsolation(unittest.TestCase):
 
         asyncio.run(invoke())
 
+    def validate_revision(self):
+        return change("demo", 1, "validate_pass", task_id=self.tid, note="reviewed",
+                      validation_results={c["id"]: dict(outcome="pass", reason=c["text"],
+                                                        evidence=["Evidence/Review/proof.md"])
+                                          for c in query.get("demo", self.tid)["criteria"]})["validation"]
+
     def test_file_views_use_original_bytes_for_audio_video_and_image_pair(self):
         from infrastructure.renderers.temp_media import read_chunk
 
@@ -263,14 +269,14 @@ class BusinessIsolation(unittest.TestCase):
         jwrite(path, manifest)
         for name in ("a.png", "b.png"):
             (self.task / "Evidence" / name).write_bytes(b"\x89PNG\r\n\x1a\n" + name.encode())
-        sub = change("demo", 1, "submit", task_id=self.tid)["submission"]
-        result = views.artifact_view("demo", self.tid, submission_id=sub["id"])
+        sub = self.validate_revision()
+        result = views.artifact_view("demo", self.tid, validation_id=sub["id"])
         self.assertNotEqual(result["image"], result["comparison"]["image"])
         self.assertEqual(result["comparison"]["gitCommit"], result["gitCommit"])
 
     def test_freeze_view_and_git_bytes_across_revisions(self):
         self.assertEqual(views.artifact_view("demo", self.tid)["origin"], "draft")
-        sub = change("demo", 1, "submit", task_id=self.tid)["submission"]
+        sub = self.validate_revision()
         path = self.project / "project.json"
         data = jread(path)
         view = data["pipeline"]["views"][0]
@@ -279,7 +285,7 @@ class BusinessIsolation(unittest.TestCase):
         jwrite(path, data)
         (self.task / "Evidence/Review/proof.md").write_text("modified")
         call = query.get("demo", self.tid)["previews"][0]
-        self.assertEqual(call["arguments"]["submission_id"], sub["id"])
+        self.assertEqual(call["arguments"]["validation_id"], sub["id"])
         result = views.artifact_view(**call["arguments"])
         self.assertEqual(result["text"], "original")
         self.assertEqual(result["origin"], "frozen")
@@ -296,20 +302,7 @@ class BusinessIsolation(unittest.TestCase):
         current["gitCommit"] = commit
         jwrite(path, data)
         # The recorded task may outlive the current rule and even its view ID.
-        change(
-            "demo",
-            1,
-            "validate_fail",
-            task_id=self.tid,
-            note="revise",
-            submission_id=sub["id"],
-            validation_results={
-                c["id"]: dict(
-                    outcome="fail", reason="revise " + c["id"], evidence=["Evidence/Review/proof.md"]
-                )
-                for c in sub["criteria"]
-            },
-        )
+        change("demo", 1, "reject", task_id=self.tid, note="revise", validation_id=sub["id"])
         data = jread(path)
         data["pipeline"]["views"][0]["viewId"] = "new_view"
         data["pipeline"]["assets"][0]["checkpoints"][0]["views"][0]["viewId"] = "new_view"
@@ -318,18 +311,18 @@ class BusinessIsolation(unittest.TestCase):
         with self.assertRaises(ValueError):
             views.artifact_view("demo", self.tid, view_id="outline")
         with self.assertRaises(ValueError):
-            views.artifact_view("demo", self.tid, submission_id="other")
+            views.artifact_view("demo", self.tid, validation_id="other")
         new_proof = self.task / "Evidence/Revision2/proof.md"
         new_proof.parent.mkdir()
         new_proof.write_text("second")
-        second = change("demo", 1, "submit", task_id=self.tid)["submission"]
+        second = self.validate_revision()
         self.assertNotEqual(sub["id"], second["id"])
         self.assertEqual(views.artifact_view("demo", self.tid)["text"], "second")
         self.assertEqual(views.artifact_view(**call["arguments"])["text"], "original")
         data = jread(path)
-        data["tasks"][0]["submission_history"][0].pop("viewSnapshot")
+        data["tasks"][0]["validation_history"][0].pop("viewSnapshot")
         jwrite(path, data)
-        with self.assertRaisesRegex(ValueError, "旧提交"):
+        with self.assertRaisesRegex(ValueError, "旧验收"):
             views.artifact_view(**call["arguments"])
         self.assertEqual(
             artifact.preview("demo", self.tid, "Evidence/Review/proof.md", sub["id"])["text"], "original"

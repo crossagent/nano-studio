@@ -104,7 +104,7 @@ def register(app, *, read_chunk):
         """用 studio_task_read_source 返回的 sha256 作为 expected_sha256，原位更新任务绑定的唯一注册源。
         传 content（UTF-8 ≤256 KiB）或 content_base64（每次原始字节 ≤2.75 MiB）。大文件逐块编码，
         每块附 upload_chunk={offset,total,sha256}（字节偏移、总字节数 ≤2 GiB、新文件完整小写摘要）。
-        按 next_offset 续传，返回 path 才完成。留存旧版并清除同源可编辑任务的检查结果，不提交或发布。
+        按 next_offset 续传，返回 path 才完成。留存旧版并清除同源可编辑任务的检查结果，不验收或发布。
         """
         return registered_source.update_source(
             project, task_id, file_id, expected_sha256, content=content,
@@ -197,19 +197,19 @@ def register(app, *, read_chunk):
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
     def studio_artifact_preview(
-        project: str, task_id: str, path: str | None = None, submission_id: str | None = None,
+        project: str, task_id: str, path: str | None = None, validation_id: str | None = None,
         checkpoint_id: str | None = None, view_id: str | None = None,
         params: EvidenceParams = Field(default_factory=lambda: None),
     ) -> dict:
         """指定任务相对 path 读取已有文件，或按 checkpoint_id、view_id 读取留证。
         留证选项只放在 params 对象中，字段和取值见 studio_task_get.previews[].paramsSchema。
-        历史提交用 submission_id 定位 Git 版本。无留证时报告缺失，不自动渲染当前源。"""
+        历史验收用 validation_id 定位 Git 版本。无留证时报告缺失，不自动渲染当前源。"""
         if path is not None:
             if checkpoint_id is not None or view_id is not None or params is not None:
                 raise ValueError("文件路径与 View 不能混用")
-            return preview.preview(project, task_id, path, submission_id)
+            return preview.preview(project, task_id, path, validation_id)
         if not (checkpoint_id or view_id):
             raise ValueError("需要文件相对路径或 View")
         return views.artifact_view(
-            project, task_id, checkpoint_id, view_id, submission_id=submission_id, params=params
+            project, task_id, checkpoint_id, view_id, validation_id=validation_id, params=params
         )

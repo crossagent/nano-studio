@@ -97,7 +97,7 @@ const open = async name => {
     await app.getByRole("navigation",{name:"项目导航"}).waitFor();
 };
 // Test producer uses the isolated MCP server directly. Browser traffic is read-only.
-let sequence=0, currentProject, currentTask, submission;
+let sequence=0, currentProject, currentTask, validationId;
 async function produce(name,args) {
   const response=await fetch(mcp,{method:"POST",
     headers:{"Content-Type":"application/json",Accept:"application/json, text/event-stream"},
@@ -111,16 +111,15 @@ const create=async(name,template,folder,optional=false)=>{
     enabled:optional?["packaging"]:[],description:"独立测试 "+name});
 };
 const action=(suffix,params={})=>produce("studio_task_"+suffix,{project:currentProject,task_id:currentTask,...params});
-const submit=async()=>{submission=(await action("submit")).submission;await click("刷新");};
 const validateAndApprove=async(outcome="pass")=>{
-  const results = Object.fromEntries(submission.criteria.map(({id, text}) => [
+  const results = Object.fromEntries((await action("get")).criteria.map(({id, text}) => [
     id, {outcome, reason: `Fixture ${id} (${text}): ${outcome}`, evidence: ["Evidence/check.png"]},
   ]));
-  await action("validate",{decision:outcome,submission_id:submission.id,results,note:"Fixture evidence"});
-  if(outcome==="pass") await action("review",{decision:"approve",submission_id:submission.id,note:"Approved fixture"});
+  validationId=(await action("validate",{decision:outcome,results,note:"Fixture evidence"})).validation.id;
+  if(outcome==="pass") await action("review",{decision:"approve",validation_id:validationId,note:"Approved fixture"});
   await click("刷新");
 };
-const publish=async()=>{await action("publish",{submission_id:submission.id});await click("刷新");};
+const publish=async()=>{await action("publish",{validation_id:validationId});await click("刷新");};
 
 function glbFixture(){
   const pts=[-.9,-.7,.5,.8,-.7,.5,.1,.9,.45,.25,-.1,-.9];
@@ -200,7 +199,7 @@ try {
     assert.match(await app.locator('button[data-key="delivery:views"]').innerText(), /等待前置条件/);
     await app.locator('button[data-key="character:outfit_fit"]').click();
     await see("服装 · outfit");
-    await see("所需证据 · 肩带侧面特写和皮肤距离记录");
+    await see("核验事实 · 肩带侧面特写和皮肤距离记录");
     assert.equal(await app.getByText(/核验此目标|创建交付任务|标记需复核/).count(),0);
     await click("任务");
     assert.equal(await button("＋ 新建任务").count(),0);
@@ -317,10 +316,10 @@ try {
     const img=Buffer.from(img64,"base64");
     await buildOutput(folder,"markdown_doc",{"outline.md":"v1"},img);
     await writeFile(join(folder,"Source","editable.md"),"source");
-    await submit();
+    await click("刷新");
     await validateAndApprove("fail");
     await writeFile(join(folder,"Output","markdown_doc","outline.md"),"v2");
-    await submit();
+    await click("刷新");
     const proof = app.locator("details").filter({has: app.locator("summary", {hasText: /^Evidence\/check\.png$/})});
     await clickStable(proof.locator("summary"));
     await clickStable(proof.getByRole("button", {name: "查看图片", exact: true}));
@@ -348,7 +347,7 @@ try {
     await click("阅读文稿"); await see("v2");
     await click("← 返回产物");
     await click("画廊");
-    console.log("PASS read-only task and artifact reports after MCP submission, review and publication");
+    console.log("PASS read-only task and artifact reports after MCP validation, review and publication");
 
     await click("任务");
     await newTask(2,"UI downstream",{input_task_ids:[folder.split(/[\\/]/).pop()]});
@@ -360,7 +359,7 @@ try {
     const people=join(root,"people","Demo");
     await newTask(1,"Isolated image pair");
     await buildOutput(await folderFor(people,"Isolated image pair"),"turnaround_pair",{"bald.png":img,"hair.png":img},img);
-    await submit();await validateAndApprove();await publish();
+    await validateAndApprove();await publish();
     await click("进度");
     await app.locator('button[data-key="delivery:views"]').click();
     await app.getByRole("button",{name:/查看相关产物.*v1/}).click();
@@ -388,7 +387,7 @@ try {
     const bytes=glbFixture();
     await action("pull_inputs");
     await buildOutput(await folderFor(people,"Isolated static GLB"),"mesh_bundle",{"head.glb":bytes,"manifest.obj":"v 0 0 0"},img);
-    await submit(); await validateAndApprove();
+    await validateAndApprove();
     await click("产物");
     assert.equal(await card("3D 网格与贴图包").count(),0);
     await click("任务");await taskOpen("Isolated static GLB").click();await publish();

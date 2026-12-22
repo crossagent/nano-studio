@@ -1,4 +1,4 @@
-"""Derive current checkpoint status from submissions, verdicts and invalidations."""
+"""Derive current checkpoint status from validations and invalidations."""
 
 from domain.checkpoints.projection import by_id, check_options
 
@@ -17,12 +17,11 @@ def evaluate(role, rows, events):
     goals = by_id(role, "goals", "goalId")
     results = {}
     for t in rows:
-        snapshot = t.get("submission")
         verdict = t.get("validation")
-        if not snapshot or not verdict or snapshot["id"] != verdict["submissionId"]:
+        if not verdict:
             continue
-        invalid = stale_checks(events, t["assetId"], snapshot["capturedAt"])
-        for criterion in snapshot["criteria"]:
+        invalid = stale_checks(events, t["assetId"], verdict["capturedAt"])
+        for criterion in verdict["criteria"]:
             cid = criterion["id"]
             if cid not in checks or (
                 cid in results and results[cid]["utc"] >= verdict["utc"]
@@ -34,15 +33,13 @@ def evaluate(role, rows, events):
             result = verdict["results"][cid]
             expired = (
                 cid in invalid
-                or t["state"] == "已退回"
-                and verdict["outcome"] == "pass"
                 or criterion["text"] != check["criteria"]
                 or check_options(criterion) != check_options(check)
-                or criterion["evidence"] != "、".join(check["evidenceRequirements"])
+                or criterion["facts"] != check.get("facts", [])
             )
             results[cid] = {
                 "taskId": t["id"],
-                "submissionId": snapshot["id"],
+                "validationId": verdict["id"],
                 "utc": verdict["utc"],
                 "status": "stale"
                 if expired
@@ -55,7 +52,7 @@ def evaluate(role, rows, events):
     statuses = {}
     for gid in role["goalOrder"]:
         g = goals[gid]
-        # v5 links describe progress only. Each checklist keeps its own verdict.
+        # v6 links describe progress only. Each checklist keeps its own verdict.
         values = {results.get(k, {}).get("status", "unknown") for k in g["checkIds"]
                   if checks[k].get("severity") != "warning"}
         if "failed" in values:

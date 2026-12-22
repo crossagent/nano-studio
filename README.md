@@ -18,18 +18,20 @@ Nano Studio 采用[四层架构](docs/studio-design.md#四层架构设计原则)
 
 [Pipeline 结构审核](docs/pipeline.md) · [MetaHuman 流程](pipelines/metahuman/pipeline.json) · [Video 流程](pipelines/video/pipeline.json)
 
-新建项目依赖 Git。每个项目使用独立目录与独立 Git 仓库。通过 `studio_project_init` 创建时，项目将全局模板复制到 `project.json` 的 `pipeline` 字段，任务、参考和失效记录初始化为空数组。业务目录下的 [资产类型](pipelines/README.md) 定义原生资源适配器、物理组件与导出能力。V5 模板在资产及组件上声明检查点和验收要求，实际文件输入由任务选择，单独列出交付要求。调用 `studio_pipeline_get` 可读取完整模板。在项目「交付标准」查看该工程自己的实例。在工作台「进度」页可检查各目标的依赖、证据要求和实例状态，查看关联任务和已发布产物。Agent 可通过 [studio_pipeline_update 修改共享交付标准](docs/pipeline.md#agent-修改交付标准)，只影响未来创建的工程。当前工程由 Agent 直接编辑工程根目录 `project.json` 的 `pipeline` 字段，不提供工程实例读写接口。视频和数字人模板、工程实例及任务均须符合 [MCP 当前 Schema](mcp/Schema/)（Pipeline V5）。旧协议须显式迁移后才能继续生产。`studio_project_list` 的 `errors` 列出不符合规范的模板和工程。模板经验更新不会覆盖工程定制。
+新建项目依赖 Git。每个项目使用独立目录与独立 Git 仓库。通过 `studio_project_init` 创建时，项目将全局模板复制到 `project.json` 的 `pipeline` 字段，任务、参考和失效记录初始化为空数组。业务目录下的 [资产类型](pipelines/README.md) 定义原生资源适配器、物理组件与导出能力。V6 模板在资产及组件上声明检查点和验收要求，实际文件输入由任务选择，单独列出交付要求。调用 `studio_pipeline_get` 可读取完整模板。在项目「交付标准」查看该工程自己的实例。在工作台「进度」页可检查各目标的依赖、待核验事实和实例状态，查看关联任务和已发布产物。Agent 可通过 [studio_pipeline_update 修改共享交付标准](docs/pipeline.md#agent-修改交付标准)，只影响未来创建的工程。当前工程由 Agent 直接编辑工程根目录 `project.json` 的 `pipeline` 字段，不提供工程实例读写接口。视频和数字人模板、工程实例及任务均须符合 [MCP 当前 Schema](mcp/Schema/)（Pipeline V6）。旧协议须显式迁移后才能继续生产。`studio_project_list` 的 `errors` 列出不符合规范的模板和工程。模板经验更新不会覆盖工程定制。
+
+**检查点推进资产，交付规则选择产物。** `AssetType.exports` 声明导出能力，`Pipeline.deliverables` 选择导出项、必验检查点和终审人。同一个资产可多次独立核验，也可以按不同交付要求导出多个版本。完成制作后直接调用 `studio_task_validate`，系统将依据和结论写在同一次验收记录中。详见[任务与验收](docs/pipeline.md#任务与验收)。
 
 只有业务目录或共享目录中的 `editable/` 可以声明制作槽 `serviceSlots` 和必填的独立预览槽 `previewSlot`。具体提供者由项目 `services` 绑定。预览读取明确指定的工作源，导出、验收和发布各自独立。
 
 ### Preview Service 原生渲染约定
 
-检查点验收先读 `studio_task_get.previews`。工作台和 MCP 按同一 View 选择两种入口。实时查看登记源或可编辑候选用 `studio_editable_preview`，读取任务文件、留证或指定历史提交用 `studio_artifact_preview`。缺少执行配置、输入或留证时说明原因，不用另一种来源补位。详见[检查点预览协议](docs/pipeline.md#检查点预览协议)。
+检查点验收先读 `studio_task_get.previews`。工作台和 MCP 按同一 View 选择两种入口。实时查看登记源或可编辑候选用 `studio_editable_preview`，读取任务文件、留证或指定历史验收版本用 `studio_artifact_preview`。缺少执行配置、输入或留证时说明原因，不用另一种来源补位。详见[检查点预览协议](docs/pipeline.md#检查点预览协议)。
 
 
 MetaHuman 全身三视图验收统一使用 UE 原生预览的 Body 档。读取当前角色，固定姿态、材质、画幅和相对光照，按角色轴取正面 0°、侧面 90°、背面 180°，俯仰角为 0°。单张静帧的 lightRotation 与 yaw 取相同值。转身前按 Creator 的头身合并包围盒、默认视场角和取景半径计算机距，统一后退 4% 留出脚尖空间。检查头顶与脚底完整可见。三张图保持同尺度，不逐张裁切放大。Far 用于补充远景，Face、Hands、Feet 用于局部检查。初始拟合和 Save Pose 对照仍按各自专用规则取景。
 
-视频剪辑任务使用 `preview_timeline_edit` 槽和 `video_preview` 协议。打开任务后点击「查看候选视频」，按取回时间和运行 ID 选择版本，再点「预览候选视频」。列表按文件修改时间倒序排列。候选文件需要先通过生成服务取回到任务的 `Work/<run_id>/candidate.mp4`。预览不会登记源、提交验收或发布。
+视频剪辑任务使用 `preview_timeline_edit` 槽和 `video_preview` 协议。打开任务后点击「查看候选视频」，按取回时间和运行 ID 选择版本，再点「预览候选视频」。列表按文件修改时间倒序排列。候选文件需要先通过生成服务取回到任务的 `Work/<run_id>/candidate.mp4`。预览不会登记源、核验或发布。
 
 ### MCP 读取白模原片和镜头候选
 
@@ -115,7 +117,7 @@ MCP App 只用于成果汇报。Agent 通过 `studio_service_manage` 管理接�
 
 ### 按需新增工程资产
 
-V5 一个注册实例对应一个源文件。创建任务用 `asset_id` 指定登记的 `fileId`，用 `input_task_ids` 选择发布版本，见[实例和任务示例](docs/pipeline.md#一实例一注册源文件)。初始化不预建文件清单。先从 `studio_project_get` 的 `targets[].assetTypeId` 选择本工程的资产类型，检查 `assetFiles` 是否已有所需文件。首次在工程 `Source/` 下创建原生文件后，调用 `studio_asset_register(project, asset_type_id, file_id, path)`。每个文件使用工程内唯一、稳定的逻辑 ID 和相对路径。已有资产沿用登记路径修改，参数和迭代说明写入任务，禁止用新 ID 为同一资产另起版本名。
+V6 一个注册实例对应一个源文件。创建任务用 `asset_id` 指定登记的 `fileId`，用 `input_task_ids` 选择发布版本，见[实例和任务示例](docs/pipeline.md#一实例一注册源文件)。初始化不预建文件清单。先从 `studio_project_get` 的 `targets[].assetTypeId` 选择本工程的资产类型，检查 `assetFiles` 是否已有所需文件。首次在工程 `Source/` 下创建原生文件后，调用 `studio_asset_register(project, asset_type_id, file_id, path)`。每个文件使用工程内唯一、稳定的逻辑 ID 和相对路径。已有资产沿用登记路径修改，参数和迭代说明写入任务，禁止用新 ID 为同一资产另起版本名。
 
 远程 Agent 可通过 `studio_task_read_source` 读取任务绑定的注册源，用 `studio_task_update_source` 携带旧摘要原位修订。源文件、交付候选和证据共用 `upload_chunk` 分块上传，见[远程文件上传和修订](docs/pipeline.md#远程文件上传和修订)。
 

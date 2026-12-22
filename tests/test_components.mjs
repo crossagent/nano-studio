@@ -222,7 +222,7 @@ if (process.argv.includes('--bundle')) {
       source: [id + '.txt'],
       inputs: {},
       files: [{ kind: 'doc', key: id, path: 'Output/doc/' + id + '.txt' }],
-      availableActions: [{ id: 'submit', label: '提交验收' }],
+      availableActions: [{ id: 'validate_pass', label: '核验通过' }],
     }));
     const db = {
       pipeline: 'fixture',
@@ -348,7 +348,7 @@ test('progress links cross assets in both directions without changing checklist 
     assetTypeId: asset, title: asset, components: [], contract: { components: [] },
     goals: [{ goalId: id, title: id, checkIds: [id], inputIds: [], prerequisiteCheckpointIds: parents }],
     checkpoints: [{ checkpointId: id, goal: id, prerequisiteCheckpointIds: parents, skills: [], views: [] }],
-    checks: [{ checkId: id, criteria: id, evidenceRequirements: [] }], inputs: [],
+    checks: [{ checkId: id, criteria: id, facts: [] }], inputs: [],
     instances: { [asset]: { goalStatuses: { [id]: { status } }, checkResults: { [id]: { status } }, published: {} } },
   });
   const db = {
@@ -494,7 +494,7 @@ test('historical checkpoint chooses its frozen view and plays original media', a
     const host=element('div');
     const view={viewId:'pose_file',title:'Same short ID',checkIds:['proof'],artifactPreview:{layout:'file',angles:[0]}};
     const cp={checkpointId:'check',goal:'Goal',skills:[],views:[view]};
-    const task={id:'T',viewSubmissionId:'s1',submission:{viewSnapshot:{}},
+    const task={id:'T',viewValidationId:'s1',validation:{viewSnapshot:{}},
       checkpoints:[{...cp,views:[{...view,viewId:'old'}]}]};
     render(host,cp,[task]);
     const box=all(host).find(el=>el.ontoggle);
@@ -503,7 +503,7 @@ test('historical checkpoint chooses its frozen view and plays original media', a
     assert.equal(calls.length,1);
     assert.equal(calls[0][0],'studio_artifact_preview');
     assert.equal(calls[0][1].view_id,'old');
-    assert.equal(calls[0][1].submission_id,'s1');
+    assert.equal(calls[0][1].validation_id,'s1');
     assert.equal(all(box).find(el=>el.tag===kind).src,'blob:'+kind);
   }
 });

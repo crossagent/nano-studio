@@ -10,17 +10,17 @@ def freeze(checkpoints):
     ).model_dump(exclude_none=True)
 
 
-def frozen(submission):
-    if "viewSnapshot" not in submission:
-        raise ValueError("旧提交没有冻结 View，请使用 submission_id 与 path 读取已提交文件")
-    return ViewSnapshot.model_validate(submission["viewSnapshot"]).model_dump(exclude_none=True)
+def frozen(validation):
+    if "viewSnapshot" not in validation:
+        raise ValueError("旧验收没有冻结 View，请使用 validation_id 与 path 读取已验收文件")
+    return ViewSnapshot.model_validate(validation["viewSnapshot"]).model_dump(exclude_none=True)
 
 
-def projected(node, submission):
-    """Keep current check rules separate from the evidence bindings for this submission."""
-    if not submission:
+def projected(node, validation):
+    """Keep current check rules separate from the evidence bindings for this validation."""
+    if not validation:
         return node["checkpoints"]
-    checkpoints = frozen(submission)["checkpoints"] if "viewSnapshot" in submission else []
+    checkpoints = frozen(validation)["checkpoints"] if "viewSnapshot" in validation else []
     by_id = {cp["checkpointId"]: cp["views"] for cp in checkpoints}
     return [
         dict(

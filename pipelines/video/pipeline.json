@@ -1,6 +1,6 @@
 {
   "pipelineId": "video",
-  "version": 5,
+  "version": 6,
   "validators": [
     {
       "validatorId": "image_spec",
@@ -255,7 +255,7 @@
             {
               "checkId": "outline_ready_1",
               "criteria": "关键角色有可辨认的目标、为目标采取的具体行动，以及行动改变了什么。",
-              "evidenceRequirements": [
+              "facts": [
                 "角色目标、行动和结果对照表"
               ],
               "mode": "subjective",
@@ -265,7 +265,7 @@
             {
               "checkId": "outline_ready_2",
               "criteria": "关键节拍能从前一事件的动机或行动解释，而不是仅按时间罗列。",
-              "evidenceRequirements": [
+              "facts": [
                 "标注前因后果的节拍表"
               ],
               "mode": "subjective",
@@ -275,7 +275,7 @@
             {
               "checkId": "outline_ready_3",
               "criteria": "结尾写明本场解决或留下的冲突与转折，并指出它如何接到下个场景。",
-              "evidenceRequirements": [
+              "facts": [
                 "场尾与下一场开头的原文对照"
               ],
               "mode": "subjective",
@@ -285,7 +285,7 @@
             {
               "checkId": "outline_ready_4",
               "criteria": "逐场标出本场推进的节拍、观众新获得的信息和留到下一场的动作。跨场节拍写明在哪一场兑现。",
-              "evidenceRequirements": [
+              "facts": [
                 "节拍到场次对照，附角色行动导致的可见后果及后续场号"
               ],
               "mode": "subjective",
@@ -295,7 +295,7 @@
             {
               "checkId": "outline_ready_5",
               "criteria": "人物关系、年龄与性格必须与原著一致，并逐项引用小说原文出处；无原文出处的人物设定不通过。",
-              "evidenceRequirements": [
+              "facts": [
                 "逐人关系/年龄/性格与小说原文出处对照（章节或原文摘录位置）"
               ],
               "mode": "subjective",
@@ -343,7 +343,7 @@
             {
               "checkId": "text_board_ready_1",
               "criteria": "镜头 ID 唯一且对应章节，顺序与转场明确。",
-              "evidenceRequirements": [
+              "facts": [
                 "章节与镜头 ID 清单"
               ],
               "mode": "subjective",
@@ -353,7 +353,7 @@
             {
               "checkId": "text_board_ready_2",
               "criteria": "各镜头的入点、出点和时长可核对；整段时长与目标相符。",
-              "evidenceRequirements": [
+              "facts": [
                 "逐镜时间码及总时长核算"
               ],
               "mode": "subjective",
@@ -363,7 +363,7 @@
             {
               "checkId": "text_board_ready_3",
               "criteria": "每镜能读出主体、可见行为与构图意图。",
-              "evidenceRequirements": [
+              "facts": [
                 "逐镜主体、动作和构图栏"
               ],
               "mode": "subjective",
@@ -373,7 +373,7 @@
             {
               "checkId": "text_board_ready_4",
               "criteria": "对白、环境声和音乐提示可定位；剪接交代上一镜如何进入下一镜。",
-              "evidenceRequirements": [
+              "facts": [
                 "声音提示和转场标注表"
               ],
               "mode": "subjective",
@@ -383,7 +383,7 @@
             {
               "checkId": "text_board_ready_5",
               "criteria": "按项目帧率给出连续的入帧和末帧，注明计数方式。每个剪点写清前镜离画动作和后镜接入提示，合计帧数与目标一致。",
-              "evidenceRequirements": [
+              "facts": [
                 "逐镜帧表、总帧数复算、画面与声音剪点"
               ],
               "mode": "subjective",
@@ -433,7 +433,7 @@
             {
               "checkId": "script_ready_1",
               "criteria": "每场有可识别的场景标头，交代地点和时间。",
-              "evidenceRequirements": [
+              "facts": [
                 "场景标题清单"
               ],
               "mode": "subjective",
@@ -443,7 +443,7 @@
             {
               "checkId": "script_ready_2",
               "criteria": "动作写成能拍摄或表现的行为；前后动机可追溯。",
-              "evidenceRequirements": [
+              "facts": [
                 "动作段落与动机对照"
               ],
               "mode": "subjective",
@@ -453,7 +453,7 @@
             {
               "checkId": "script_ready_3",
               "criteria": "对白有归属，不同角色有可辨认语气，必要停顿明确。",
-              "evidenceRequirements": [
+              "facts": [
                 "分角色台词及停顿标记"
               ],
               "mode": "subjective",
@@ -463,7 +463,7 @@
             {
               "checkId": "script_ready_4",
               "criteria": "将剧本逐场与文字分镜互校，标出差异和取舍。无对白场说明哪一个可见动作或声音传递剧情信息。",
-              "evidenceRequirements": [
+              "facts": [
                 "场号、对应镜号、动作和声画提示对照，列出未覆盖项"
               ],
               "mode": "subjective",
@@ -473,7 +473,7 @@
             {
               "checkId": "script_ready_5",
               "criteria": "不得编造原著外的人物伤病、债务或身份；改编骨架必须单独标注，并与原著内容明确区分。",
-              "evidenceRequirements": [
+              "facts": [
                 "原著内容与改编新增内容对照清单，逐项标注出处或改编标记"
               ],
               "mode": "subjective",
@@ -525,7 +525,7 @@
             {
               "checkId": "character_ready_1",
               "criteria": "正侧参考中的角色识别特征一致，缩到镜头大小仍可区分。",
-              "evidenceRequirements": [
+              "facts": [
                 "正侧设定与镜头尺寸缩略图"
               ],
               "mode": "subjective",
@@ -535,7 +535,7 @@
             {
               "checkId": "character_ready_2",
               "criteria": "服装、道具与角色动作兼容，并标清对剧情有用的部件。",
-              "evidenceRequirements": [
+              "facts": [
                 "动作姿态与服装道具标注"
               ],
               "mode": "subjective",
@@ -545,7 +545,7 @@
             {
               "checkId": "character_ready_3",
               "criteria": "色板标出主色、辅色与材质差异，避免相邻角色混淆。",
-              "evidenceRequirements": [
+              "facts": [
                 "相邻角色配色与材质对照"
               ],
               "mode": "subjective",
@@ -555,7 +555,7 @@
             {
               "checkId": "character_ready_4",
               "criteria": "核对同一人物正侧面及镜头尺度下的脸形、发型、服装和持物手。首次出镜前解决跨图差异。",
-              "evidenceRequirements": [
+              "facts": [
                 "角色名、正侧面与场内参照图位置，逐人记录识别特征及差异"
               ],
               "mode": "subjective",
@@ -565,7 +565,7 @@
             {
               "checkId": "character_ready_5",
               "criteria": "每个主要角色必须有突出记忆点：至少3个一眼可辨的记忆锚点（如独特剪影、标志性服装/道具、伤疤纹身、发型发色、标志性配色、体态习惯），主要角色之间形成强对比，远景、背影与镜头尺寸缩略图下仍能立刻认出是谁；无记忆点的通用造型不通过。",
-              "evidenceRequirements": [
+              "facts": [
                 "逐人记忆锚点清单（每人至少3个）与远景/背影/缩略图可辨认对照"
               ],
               "mode": "subjective",
@@ -575,7 +575,7 @@
             {
               "checkId": "character_ready_6",
               "criteria": "角色造型与性格必须与原著人物一致，年龄、体格、发型发色、身份装束与性格外化均须有原著依据；与原著人物不符的造型不通过。",
-              "evidenceRequirements": [
+              "facts": [
                 "逐人造型/性格与原著描写出处对照"
               ],
               "mode": "subjective",
@@ -585,7 +585,7 @@
             {
               "checkId": "character_decode",
               "criteria": "交付图像可完整解码为 RGB 或 RGBA。",
-              "evidenceRequirements": [
+              "facts": [
                 "自动测量报告和被检文件路径"
               ],
               "mode": "automatic",
@@ -647,7 +647,7 @@
             {
               "checkId": "environment_ready_1",
               "criteria": "空间关系与角色行动路径可画出，出入口位置前后一致。",
-              "evidenceRequirements": [
+              "facts": [
                 "平面图与走位标注"
               ],
               "mode": "subjective",
@@ -657,7 +657,7 @@
             {
               "checkId": "environment_ready_2",
               "criteria": "构图能读出主体和主要空间纵深。",
-              "evidenceRequirements": [
+              "facts": [
                 "前中后景构图图示"
               ],
               "mode": "subjective",
@@ -667,7 +667,7 @@
             {
               "checkId": "environment_ready_3",
               "criteria": "关键光源方向和昼夜条件明确，能在后续镜头延续。",
-              "evidenceRequirements": [
+              "facts": [
                 "光源方向与时段标注"
               ],
               "mode": "subjective",
@@ -677,7 +677,7 @@
             {
               "checkId": "environment_ready_4",
               "criteria": "在同一张空间图上标明地标、天气移动方向、主体路线、光源和相机轴线，反打后仍能定位。",
-              "evidenceRequirements": [
+              "facts": [
                 "带方向的俯视图与至少两个相邻机位对应标记"
               ],
               "mode": "subjective",
@@ -687,7 +687,7 @@
             {
               "checkId": "environment_decode",
               "criteria": "交付图像可完整解码为 RGB 或 RGBA。",
-              "evidenceRequirements": [
+              "facts": [
                 "自动测量报告和被检文件路径"
               ],
               "mode": "automatic",
@@ -747,7 +747,7 @@
             {
               "checkId": "style_ready_1",
               "criteria": "形状语言有可辨认对照示例。",
-              "evidenceRequirements": [
+              "facts": [
                 "造型参考对照"
               ],
               "mode": "subjective",
@@ -757,7 +757,7 @@
             {
               "checkId": "style_ready_2",
               "criteria": "色板区分主体、背景与强调色，亮暗读得清。",
-              "evidenceRequirements": [
+              "facts": [
                 "主体与背景色板及灰度图"
               ],
               "mode": "subjective",
@@ -767,7 +767,7 @@
             {
               "checkId": "style_ready_3",
               "criteria": "写明统一制作的限制及反例，不让下游只能猜风格。",
-              "evidenceRequirements": [
+              "facts": [
                 "制作约束和反例页"
               ],
               "mode": "subjective",
@@ -777,7 +777,7 @@
             {
               "checkId": "style_ready_4",
               "criteria": "同一场景的远景与近景均须保留主光、冷暖层次和材质特征。列出可接受变化和拒收反例。",
-              "evidenceRequirements": [
+              "facts": [
                 "两种景别参照及逐项说明，标明适用场次"
               ],
               "mode": "subjective",
@@ -787,7 +787,7 @@
             {
               "checkId": "style_decode",
               "criteria": "交付图像可完整解码为 RGB 或 RGBA。",
-              "evidenceRequirements": [
+              "facts": [
                 "自动测量报告和被检文件路径"
               ],
               "mode": "automatic",
@@ -847,7 +847,7 @@
             {
               "checkId": "board_ready_1",
               "criteria": "页内镜头编号齐全、唯一并与文本分镜一致。",
-              "evidenceRequirements": [
+              "facts": [
                 "分镜编号对照表"
               ],
               "mode": "subjective",
@@ -857,7 +857,7 @@
             {
               "checkId": "board_ready_2",
               "criteria": "构图、景别、机位能显示角色关系和视线方向。",
-              "evidenceRequirements": [
+              "facts": [
                 "标明视线方向的分镜画面"
               ],
               "mode": "subjective",
@@ -867,7 +867,7 @@
             {
               "checkId": "board_ready_3",
               "criteria": "动作主姿态和运镜方向清楚，相邻镜头能顺接。",
-              "evidenceRequirements": [
+              "facts": [
                 "相邻关键姿态及运镜标注"
               ],
               "mode": "subjective",
@@ -877,7 +877,7 @@
             {
               "checkId": "board_ready_4",
               "criteria": "联看相邻分镜，核对轴线、主体进出方向、地标和道具造型。运动镜头同时交代起幅和落幅。",
-              "evidenceRequirements": [
+              "facts": [
                 "带镜号的起落幅或运动示意、相邻镜头接点和引用的设定版本"
               ],
               "mode": "subjective",
@@ -887,7 +887,7 @@
             {
               "checkId": "board_decode",
               "criteria": "交付图像可完整解码为 RGB 或 RGBA。",
-              "evidenceRequirements": [
+              "facts": [
                 "自动测量报告和被检文件路径"
               ],
               "mode": "automatic",
@@ -949,7 +949,7 @@
             {
               "checkId": "previs_ready_1",
               "criteria": "工程时间线可按镜头 ID 定位，出入点与分镜一致。",
-              "evidenceRequirements": [
+              "facts": [
                 "镜头时间线截图和出入点对照"
               ],
               "mode": "subjective",
@@ -959,7 +959,7 @@
             {
               "checkId": "previs_ready_3",
               "criteria": "重新打开可编辑工程，确认外部引用可解析并能预览。",
-              "evidenceRequirements": [
+              "facts": [
                 "工程重开与引用检查记录"
               ],
               "mode": "subjective",
@@ -969,7 +969,7 @@
             {
               "checkId": "previs_ready_5",
               "criteria": "在工程副本中只改一个相机参数，用 Blender 原生复渲同帧，确认变化符合预期且原始机位可恢复。",
-              "evidenceRequirements": [
+              "facts": [
                 "工程版本、相机名、帧号、参数前后值、同帧对照及恢复记录"
               ],
               "mode": "subjective",
@@ -1009,7 +1009,7 @@
             {
               "checkId": "previs_ready_2",
               "criteria": "正常速度和逐帧核对走位、遮挡和摄影机穿插。检查报告中连续低对比度达到 12 帧时，逐段说明原因，未设计的遮挡不得通过。",
-              "evidenceRequirements": [
+              "facts": [
                 "带机位的预演回放"
               ],
               "mode": "subjective",
@@ -1019,7 +1019,7 @@
             {
               "checkId": "previs_ready_4",
               "criteria": "全片解码并连续回看，标出近障碍和出画区间。未设计的穿模、整幅遮挡、突跳或缺少落幅动作均退回。",
-              "evidenceRequirements": [
+              "facts": [
                 "帧率、总帧数、起中末及近障碍前中后帧，附异常起止帧与处置"
               ],
               "mode": "subjective",
@@ -1029,7 +1029,7 @@
             {
               "checkId": "previs_motion_decode",
               "criteria": "白模完整解码，实测至少两帧且帧率不低于 1 fps。连续低对比度达到 12 帧时须复核。",
-              "evidenceRequirements": [
+              "facts": [
                 "自动测量报告和被检文件路径"
               ],
               "mode": "automatic",
@@ -1092,7 +1092,7 @@
             {
               "checkId": "key_ready_1",
               "criteria": "首帧与镜头编号和指定帧位一致。",
-              "evidenceRequirements": [
+              "facts": [
                 "镜头 ID 和帧号记录"
               ],
               "mode": "subjective",
@@ -1102,7 +1102,7 @@
             {
               "checkId": "key_ready_2",
               "criteria": "主体造型、姿态与相机符合预演和分镜。",
-              "evidenceRequirements": [
+              "facts": [
                 "首帧、分镜与预演对照"
               ],
               "mode": "subjective",
@@ -1112,7 +1112,7 @@
             {
               "checkId": "key_ready_3",
               "criteria": "同段光线、空间、服装和道具与相邻镜头保持连续。",
-              "evidenceRequirements": [
+              "facts": [
                 "相邻镜头连续性对照图"
               ],
               "mode": "subjective",
@@ -1122,7 +1122,7 @@
             {
               "checkId": "key_ready_4",
               "criteria": "对齐实际白模首帧并按交付画幅核对地平线、主体轮廓和近景遮挡。机位变更后须重新对齐。",
-              "evidenceRequirements": [
+              "facts": [
                 "白模版本、同帧并排图、裁切范围与偏差说明"
               ],
               "mode": "subjective",
@@ -1132,7 +1132,7 @@
             {
               "checkId": "key_decode",
               "criteria": "交付图像可完整解码为 RGB 或 RGBA。",
-              "evidenceRequirements": [
+              "facts": [
                 "自动测量报告和被检文件路径"
               ],
               "mode": "automatic",
@@ -1192,7 +1192,7 @@
             {
               "checkId": "shot_ready_1",
               "criteria": "镜头 ID 与下游依赖和真实画面一一对应。",
-              "evidenceRequirements": [
+              "facts": [
                 "镜头 ID、输入版本与抽帧对照"
               ],
               "mode": "subjective",
@@ -1202,7 +1202,7 @@
             {
               "checkId": "shot_ready_2",
               "criteria": "核对实际输出时长、帧率、分辨率和可解码性。",
-              "evidenceRequirements": [
+              "facts": [
                 "解码测试和媒体参数报告"
               ],
               "mode": "subjective",
@@ -1212,7 +1212,7 @@
             {
               "checkId": "shot_decode",
               "criteria": "原片须完整解码，至少两帧，帧率不低于 1 fps。",
-              "evidenceRequirements": [
+              "facts": [
                 "自动测量报告和被检文件路径"
               ],
               "mode": "automatic",
@@ -1268,7 +1268,7 @@
             {
               "checkId": "shot_ready_3",
               "criteria": "对照上线分镜核对主体动作、镜头运动和节奏，没有明显穿插或帧间跳变。",
-              "evidenceRequirements": [
+              "facts": [
                 "分镜及动作关键帧对照"
               ],
               "mode": "subjective",
@@ -1278,7 +1278,7 @@
             {
               "checkId": "shot_ready_4",
               "criteria": "逐镜记录白模、首帧、生成参数和候选版本。在起幅、运动转折、落幅对照相机方向、视差和主体尺度。白模缺陷未解决或关键动作未兑现时退回。",
-              "evidenceRequirements": [
+              "facts": [
                 "输入版本、运行 ID、参数记录、同帧三段对照及相邻镜头接点"
               ],
               "mode": "subjective",
@@ -1288,7 +1288,7 @@
             {
               "checkId": "shot_ready_5",
               "criteria": "全长解码并按正常速度回看。交付帧段与分镜一致，生成余量单列。不得出现白模残留、无动机闪白、物体变形或运动中断。",
-              "evidenceRequirements": [
+              "facts": [
                 "媒体规格、原始与选用帧段、异常帧范围及处置，附剪点前后画面"
               ],
               "mode": "subjective",
@@ -1335,7 +1335,7 @@
             {
               "checkId": "voice_ready_1",
               "criteria": "听检对白文本、发音和角色对应无误。",
-              "evidenceRequirements": [
+              "facts": [
                 "台词表与试听记录"
               ],
               "mode": "subjective",
@@ -1345,7 +1345,7 @@
             {
               "checkId": "voice_ready_2",
               "criteria": "语气、呼吸和停顿服务角色意图，不出现明显合成异常。",
-              "evidenceRequirements": [
+              "facts": [
                 "标注呼吸与停顿的试听片段"
               ],
               "mode": "subjective",
@@ -1355,7 +1355,7 @@
             {
               "checkId": "voice_ready_3",
               "criteria": "对白开始结束与标定时间点一致，没有截断或漏句。",
-              "evidenceRequirements": [
+              "facts": [
                 "对白波形与起止时间码"
               ],
               "mode": "subjective",
@@ -1365,7 +1365,7 @@
             {
               "checkId": "voice_ready_4",
               "criteria": "对白逐句关联镜号，检查口型、呼吸与画外声接续。无对白场在剪辑清单注明，不制作占位对白。",
-              "evidenceRequirements": [
+              "facts": [
                 "台词及时间码、听辨结论和修订点"
               ],
               "mode": "subjective",
@@ -1413,7 +1413,7 @@
             {
               "checkId": "music_ready_1",
               "criteria": "起止、段落和转折可对照时间线。",
-              "evidenceRequirements": [
+              "facts": [
                 "时间线段落标记"
               ],
               "mode": "subjective",
@@ -1423,7 +1423,7 @@
             {
               "checkId": "music_ready_2",
               "criteria": "音乐不掩盖对白，情绪与画面一致。",
-              "evidenceRequirements": [
+              "facts": [
                 "带对白的混音试听记录"
               ],
               "mode": "subjective",
@@ -1433,7 +1433,7 @@
             {
               "checkId": "music_ready_3",
               "criteria": "标出需要卡点的动作或剪辑点，可从工程中复验。",
-              "evidenceRequirements": [
+              "facts": [
                 "卡点标记与画面时间码"
               ],
               "mode": "subjective",
@@ -1443,7 +1443,7 @@
             {
               "checkId": "music_ready_4",
               "criteria": "按实际剪辑版本核对入点、转折和退出，留白须说明叙事目的。",
-              "evidenceRequirements": [
+              "facts": [
                 "剪辑版本及配乐提示表，附关键点混音试听记录"
               ],
               "mode": "subjective",
@@ -1491,7 +1491,7 @@
             {
               "checkId": "sfx_ready_1",
               "criteria": "每个关键发声事件在画面可找，素材用途明确。",
-              "evidenceRequirements": [
+              "facts": [
                 "画面事件和音效素材表"
               ],
               "mode": "subjective",
@@ -1501,7 +1501,7 @@
             {
               "checkId": "sfx_ready_2",
               "criteria": "起音与接触或动作同步，没有意外静空或截断。",
-              "evidenceRequirements": [
+              "facts": [
                 "起音波形与画面接触帧对照"
               ],
               "mode": "subjective",
@@ -1511,7 +1511,7 @@
             {
               "checkId": "sfx_ready_3",
               "criteria": "环境声、拟音和重点效果能区分且不遮住对白。",
-              "evidenceRequirements": [
+              "facts": [
                 "分轨和总混试听记录"
               ],
               "mode": "subjective",
@@ -1521,7 +1521,7 @@
             {
               "checkId": "sfx_ready_4",
               "criteria": "关键动作有可定位的声音因果，跨镜环境声连续，刻意提前或延迟的声音须说明。",
-              "evidenceRequirements": [
+              "facts": [
                 "镜号、画面事件帧、声音入点和跨镜试听记录"
               ],
               "mode": "subjective",
@@ -1567,7 +1567,7 @@
             {
               "checkId": "edit_ready_1",
               "criteria": "逐段检查剪切点，核对动作或语义连接。",
-              "evidenceRequirements": [
+              "facts": [
                 "剪切点两侧画面对照"
               ],
               "mode": "subjective",
@@ -1577,7 +1577,7 @@
             {
               "checkId": "edit_ready_2",
               "criteria": "播放整段，排查黑帧、跳帧、错序以及画面连续性问题。",
-              "evidenceRequirements": [
+              "facts": [
                 "全段连续回放检查记录"
               ],
               "mode": "subjective",
@@ -1618,7 +1618,7 @@
             {
               "checkId": "edit_ready_3",
               "criteria": "带声通看，确认主要对白可辨，音乐和效果不削波。",
-              "evidenceRequirements": [
+              "facts": [
                 "对白试听和峰值检测记录"
               ],
               "mode": "subjective",
@@ -1628,7 +1628,7 @@
             {
               "checkId": "edit_ready_4",
               "criteria": "对照整场镜头表逐镜核销，确认每个剪点的视线、运动方向和声音接续。对白、音乐、音效逐项标出版本或明确不用的理由。",
-              "evidenceRequirements": [
+              "facts": [
                 "带时间码的整场粗剪、镜头版本和音轨清单、问题帧与修订结果"
               ],
               "mode": "subjective",
@@ -1669,7 +1669,7 @@
             {
               "checkId": "final_ready_1",
               "criteria": "使用目标播放器核对时长、分辨率、帧率、声道与交付规格。",
-              "evidenceRequirements": [
+              "facts": [
                 "目标播放器信息和规格对照表"
               ],
               "mode": "subjective",
@@ -1679,7 +1679,7 @@
             {
               "checkId": "final_ready_2",
               "criteria": "整片从头到尾带声复核，记录问题和处理结果。",
-              "evidenceRequirements": [
+              "facts": [
                 "全片带声审看记录及问题清单"
               ],
               "mode": "subjective",
@@ -1689,7 +1689,7 @@
             {
               "checkId": "final_ready_3",
               "criteria": "最终成片与约定的附属文件齐全且能独立打开。",
-              "evidenceRequirements": [
+              "facts": [
                 "交付文件清单与独立打开测试记录"
               ],
               "mode": "subjective",
@@ -1699,7 +1699,7 @@
             {
               "checkId": "final_ready_4",
               "criteria": "由终审人独立播放交付文件，核对锁定剪辑、画幅、声道和字幕要求。所有阻断问题复验关闭后交付。",
-              "evidenceRequirements": [
+              "facts": [
                 "交付文件摘要、实测规格、复验时间码和终审记录"
               ],
               "mode": "subjective",
@@ -1709,7 +1709,7 @@
             {
               "checkId": "final_decode",
               "criteria": "原片须完整解码，至少两帧，帧率不低于 1 fps。",
-              "evidenceRequirements": [
+              "facts": [
                 "自动测量报告和被检文件路径"
               ],
               "mode": "automatic",

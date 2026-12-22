@@ -4,4 +4,4 @@ Use `studio_task_register_source`, `studio_task_stage_output`, or `studio_task_a
 
 For static PNG, JPEG or WebP images use a plain filename with a matching extension. The image limit is 16 megapixels. Send canonical Base64 without a MIME prefix or whitespace. The 2.75 MiB decoded limit applies per request. Send larger files in independently encoded blocks with `upload_chunk`. Only a completed upload returns a path. Contents are checked and stored byte-for-byte.
 
-Use the artifact kind requested by the deliverable, such as `turnaround_pair`. Identical retries are safe. Changing bytes requires the previous `expected_sha256` and an editable task. Uploading a file never submits, approves or publishes it.
+Use the artifact kind requested by the deliverable, such as `turnaround_pair`. Identical retries are safe. Changing bytes requires the previous `expected_sha256` and a writable slot. After validation only an export without a previously validated candidate may be staged. Uploading a file never validates, approves or publishes it.
