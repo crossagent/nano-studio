@@ -127,7 +127,7 @@ graph TD
 | 变化 | 归属和约束 |
 | --- | --- |
 | 同名源、交付或预览类型 | [类型解析](../mcp/domain/contracts.py)保留 `qualifiedId`。工程内继续用短 ID，组件注册按 `video/text_preview`、`shared/image_preview` 等完整 ID 查找。缺少绑定时使用通用组件。 |
-| 新增文稿、图片或媒体检查 | 在[业务模板](../pipelines/README.md)配置 View。预览参数范围由 `mcp/Schema/previews/<owner>/<id>.json` 决定，选项进一步限制调用者可以调整的值。 |
+| 新增文稿、图片或媒体检查 | 在[业务模板](../pipelines/README.md)配置 View。预览参数范围由 `mcp/Schema/previews/<owner>/<id>.json` 决定。[参数契约](../mcp/Schema/preview_params.py)生成固定的工具 Schema 和具体 View 的参数 Schema。变更能力定义后重启服务并刷新工具列表。 |
 | 新增专业检查 | 在[视图协议](../mcp/Schema/views.py)注册协议规则和留证布局，在[应用注册表](../mcp/application/previews/registry.py)接入对应执行模块。业务 JSON 只能选择已注册能力，不能指定 Python 模块或脚本。 |
 | 新增候选机制 | 简单候选由源类型声明任务内索引。特殊工作区、生成记录和原片访问分别由 [UE](../mcp/application/previews/ue.py) 与 [Video](../mcp/application/previews/video.py) 模块处理。 |
 | 变更验收视图 | [提交策略](../mcp/domain/acceptance/policy.py)为本次选中的检查点冻结 `viewSnapshot`，包括标题、说明、检查项 ID 和执行配置。[选择逻辑](../mcp/domain/previews/selection.py)使用快照解析提交时的绑定，文件来自同一份提交的 Git 清单。 |

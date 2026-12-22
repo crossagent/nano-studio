@@ -27,7 +27,18 @@
 
 Checkpoint 通过 `views[].viewId` 和 `checkIds` 指定验收视图。顶层 View 可以单独或同时声明 `editablePreview`、`artifactPreview`。任务查询返回可执行的 `previews` 列表。工作台和 Agent 使用相同的两种工具，服务端共用 View 解析。没有执行配置时返回 `previewDiagnostics`。两种入口不互相回退。
 
-若同一检查点有多个可执行视图，调用方必须指定 `view_id`。两个工具都接受 `params`，例如 `{"angle":90,"candidate":"A"}`。旧客户端可沿用顶层 `angle`、`candidate` 和实时预览的 `camera_frame`、`skin_mode`。同一参数传两次或传入未授权选项会被拒绝。
+若同一检查点有多个可执行视图，调用方必须指定 `view_id`。两个工具的预览选项只能放在 `params` 对象中。省略该对象表示使用声明的默认值。工具注册时从已安装的能力定义生成固定 JSON Schema，`tools/list` 声明字段、类型和取值范围，拒绝额外字段。每个检查点的 `studio_task_get.previews[].paramsSchema` 进一步限定可用选项。自由预览还须符合所选源的 `paramsSchema`。
+
+**旧调用方须升级**。将顶层 `angle` 和 `candidate` 移入 `params`，将 `camera_frame`、`skin_mode` 改为 `params.cameraFrame`、`params.skinMode`。旧字段、顶层选项、字符串化的 JSON 和未经声明的值都会报错。以下是一个已声明候选和显示模式的实时检查请求。
+
+```json
+{
+  "project": "demo",
+  "task_id": "T-0123456789abcdef",
+  "view_id": "body_compare",
+  "params": {"angle": 90, "candidate": "A", "cameraFrame": "body", "skinMode": "clay"}
+}
+```
 
 - **实时源**。`studio_editable_preview` 使用 `project, task_id, checkpoint_id, view_id`。View 的 `sourceType` 必须属于当前目标。通常读取任务唯一登记源，也可以为没有登记源的任务在 View 中固定 `source: "Source/story.md"`。业务可用 `options` 对协议参数逐项限定可选值，默认值须在列表内。自由预览使用 `asset_id, source_type, source, params`，不能与 View 选择混用。
 - **UE 专业检查**。Auto Solve 通过 `referenceFileId` 指定同一 UE 工程中的登记参考头模。Creator Body 的 `bodyReview` 限定 `params.cameraFrame` 和 `params.skinMode`。可从任务的 `candidatesByType.ue_project` 选择 `params.candidate`。索引 `Work/editableCandidates.json` 保存如 `{"A":"Work/Study/Content/A/MHC.uasset"}` 的映射。每个候选使用任务内独立 UE 工程的 Content 目录。

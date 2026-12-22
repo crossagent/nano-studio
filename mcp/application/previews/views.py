@@ -1,18 +1,16 @@
 """Execute exactly the preview binding of the chosen task or frozen submission."""
 
-import re
-
 from domain.pipelines.targets import task_target
 from domain.previews.selection import (
     apply_options,
     frozen,
-    parameters,
     select_angle,
     select_view,
 )
 from domain.tasks.records import records
 from domain.tasks.transitions import editable
 from infrastructure.storage.roots import root
+from Schema import preview_params
 
 from application.pipelines import type_registry
 from application.previews.artifact import at_submission, file_evidence
@@ -22,7 +20,7 @@ from application.task_store import find_task
 from application.workspace import definition, manifest
 
 
-def resolve(project, task_id, checkpoint_id, view_id, options, field, submission_id=None):
+def resolve(project, task_id, checkpoint_id, view_id, params, field, submission_id=None):
     p = root(project)
     data = manifest(p)
     task = records(data).get(task_id)
@@ -37,6 +35,10 @@ def resolve(project, task_id, checkpoint_id, view_id, options, field, submission
         node = task_target(spec, nodes, task)
     cid, view = select_view(node, checkpoint_id, view_id, field)
     binding = view[field]
+    if params is None:
+        params = {}
+    preview_params.validate(preview_params.view_params(binding), params)
+    options = dict(params)
     result = dict(
         checkpointId=cid,
         viewId=view["viewId"],
@@ -47,27 +49,14 @@ def resolve(project, task_id, checkpoint_id, view_id, options, field, submission
         assetId=task["assetId"],
         taskId=task_id,
     )
-    if "candidate" in options and (
-        not isinstance(options["candidate"], str)
-        or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", options["candidate"])
-    ):
-        raise ValueError("候选名称无效")
-    return p, data, node, task, binding, result
+    return p, data, node, task, binding, result, options
 
 
 def artifact_view(
-    project,
-    task_id,
-    checkpoint_id=None,
-    view_id=None,
-    angle=None,
-    candidate=None,
-    submission_id=None,
-    params=None,
+    project, task_id, checkpoint_id=None, view_id=None, *, submission_id=None, params=None
 ):
-    options = parameters(params, angle=angle, candidate=candidate)
-    p, _, _, task, binding, result = resolve(
-        project, task_id, checkpoint_id, view_id, options, "artifactPreview", submission_id
+    p, _, _, task, binding, result, options = resolve(
+        project, task_id, checkpoint_id, view_id, params, "artifactPreview", submission_id
     )
     layout = binding["layout"]
     if layout == "file":
@@ -83,22 +72,9 @@ def artifact_view(
     return {**result, **frame}
 
 
-def editable_view(
-    project,
-    task_id,
-    checkpoint_id=None,
-    view_id=None,
-    angle=None,
-    camera_frame=None,
-    skin_mode=None,
-    candidate=None,
-    params=None,
-):
-    options = parameters(
-        params, angle=angle, cameraFrame=camera_frame, skinMode=skin_mode, candidate=candidate
-    )
-    _, data, node, task, binding, result = resolve(
-        project, task_id, checkpoint_id, view_id, options, "editablePreview"
+def editable_view(project, task_id, checkpoint_id=None, view_id=None, *, params=None):
+    _, data, node, task, binding, result, options = resolve(
+        project, task_id, checkpoint_id, view_id, params, "editablePreview"
     )
     source_type = binding["sourceType"]
     registry = type_registry([node])

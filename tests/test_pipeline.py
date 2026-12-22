@@ -263,7 +263,7 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(call["arguments"]["view_id"], "bake_review")
         with patch.object(checkpoint, "preview", return_value={}) as render:
             for angle in (None, -45, 45):
-                result = checkpoint.editable_view("甲", tid, angle=angle)
+                result = checkpoint.editable_view("甲", tid, params={} if angle is None else {"angle": angle})
                 self.assertEqual(result["protocol"], "ue_character_preview")
                 source_type, source, params = render.call_args.args[-3:]
                 self.assertEqual((source_type, source), ("ue_project", "native:" + path))
@@ -327,7 +327,7 @@ class PipelineTest(unittest.TestCase):
                 patch.object(preview.providers, "providers", return_value={"test-ue": {"renderer": "unreal"}}), \
                 patch.object(preview, "render", return_value=dict(image="data:image/png;base64,AA==",
                                                                   telemetry=telemetry)) as render:
-            out = checkpoint.editable_view(**call["arguments"], angle=45)
+            out = checkpoint.editable_view(**call["arguments"], params={"angle": 45})
             self.assertEqual(out["origin"], "live")
             self.assertEqual(out["params"]["yaw"], 45)
             self.assertEqual(out["params"]["fitTarget"], target)
@@ -335,7 +335,7 @@ class PipelineTest(unittest.TestCase):
             self.assertEqual(render.call_args.kwargs["context"]["fit_target"], folder / target)
             self.assertEqual(query.get("甲", tid)["source_members"], [{"path": role}])
             for kwargs in [dict(view_id="lip_compare"), dict(checkpoint_id="dna_anchor"),
-                           dict(angle=60), dict(skin_mode="clay")]:
+                           dict(params={"angle": 60}), dict(params={"skinMode": "clay"})]:
                 with self.assertRaises(ValueError):
                     checkpoint.editable_view("甲", tid, **kwargs)
             with self.assertRaises(ValueError):
@@ -354,7 +354,7 @@ class PipelineTest(unittest.TestCase):
             result = checkpoint.artifact_view("甲", tid)
             self.assertEqual(result["origin"], "draft")
             with self.assertRaises(ValueError):
-                checkpoint.artifact_view("甲", tid, angle=45)
+                checkpoint.artifact_view("甲", tid, params={"angle": 45})
             stored = stored_task(base)
             stored.update(state="已完成", files=snapshot(folder,tid,[(dict(path=f.relative_to(base).as_posix(),kind="Evidence"),f) for f in (frame,ev/"result.json")],"test"))
             from domain.acceptance.policy import new_submission

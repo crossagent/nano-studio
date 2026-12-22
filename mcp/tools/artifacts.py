@@ -1,6 +1,12 @@
 """Editable source registration, output staging, evidence attachment, and artifact export tools."""
 
+from typing import Annotated
+
+from pydantic import Field, WithJsonSchema
+
 from Schema.common import FileId
+from Schema.preview_params import EVIDENCE_PARAMS
+from application.pipelines import editable_params_schema
 from Schema.transfer import Sha256, UploadChunk
 from application import export
 from application.previews import artifact as preview
@@ -12,6 +18,9 @@ from tools.annotations import RO, RW, RW_DESTRUCTIVE, VISIBILITY_BOTH, VISIBILIT
 
 
 def register(app, *, read_chunk):
+    EditableParams = Annotated[dict, WithJsonSchema(editable_params_schema())]
+    EvidenceParams = Annotated[dict | None, WithJsonSchema(EVIDENCE_PARAMS)]
+
     @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
     def studio_video_candidates(project: str, task_id: str) -> dict:
         """列出剪辑候选或已发布的 previs 白模完整 MP4。按每项 preview.tool 和 preview.arguments 调用。白模直接读取原片，剪辑候选先预览再按 next 读取。"""
@@ -20,18 +29,17 @@ def register(app, *, read_chunk):
     @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
     def studio_editable_preview(
         project: str, task_id: str, asset_id: str | None = None, source_type: str | None = None,
-        source: str | None = None, params: dict | None = None, checkpoint_id: str | None = None,
-        view_id: str | None = None, angle: int | None = None,
-        camera_frame: str | None = None, skin_mode: str | None = None, candidate: str | None = None,
+        source: str | None = None, params: EditableParams = Field(default_factory=dict),
+        checkpoint_id: str | None = None, view_id: str | None = None,
     ) -> dict:
-        """实时渲染可编辑源。检查点按任务 editablePreview 指定 checkpoint_id 和 view_id，
-        在 params 中传 View 允许的 angle、cameraFrame、skinMode、candidate 或 options。候选取自任务 candidatesByType。自由预览改传 asset_id、source_type、
-        source 及 params。查看历史文件和候选留证请用 studio_artifact_preview。"""
+        """按 checkpoint_id 和 view_id 实时预览。选项只放在 params 对象中，字段和取值见
+        studio_task_get.previews[].paramsSchema。自由预览传 asset_id、source_type、source，
+        params 遵循对应源的预览协议。旧客户端须升级后调用。"""
         if view_id is not None or checkpoint_id is not None:
-            if any(x is not None for x in (asset_id,source_type,source)):
+            if any(x is not None for x in (asset_id, source_type, source)):
                 raise ValueError("View 已指定源，请勿混用自由预览参数")
-            return views.editable_view(project,task_id,checkpoint_id,view_id,angle,camera_frame,skin_mode,candidate,params)
-        if not (asset_id and source_type and source) or any(x is not None for x in (angle,camera_frame,skin_mode,candidate)):
+            return views.editable_view(project, task_id, checkpoint_id, view_id, params=params)
+        if not (asset_id and source_type and source):
             raise ValueError("请指定 View 或完整的可编辑源")
         result = editable_preview(project, asset_id, task_id, source_type, source, params)
         if result.get("video", {}).get("token"):
@@ -191,15 +199,17 @@ def register(app, *, read_chunk):
     def studio_artifact_preview(
         project: str, task_id: str, path: str | None = None, submission_id: str | None = None,
         checkpoint_id: str | None = None, view_id: str | None = None,
-        angle: int | None = None, candidate: str | None = None, params: dict | None = None,
+        params: EvidenceParams = Field(default_factory=lambda: None),
     ) -> dict:
-        """读取已有文件。指定任务相对 path，或按 artifactPreview 传 checkpoint_id、view_id、
-        在 params 中传允许的 angle 和 candidate。制作中读取 Evidence/Output，历史提交使用 submission_id 定位 Git 版本。
-        无留证时报告缺失，不自动渲染当前源。"""
+        """指定任务相对 path 读取已有文件，或按 checkpoint_id、view_id 读取留证。
+        留证选项只放在 params 对象中，字段和取值见 studio_task_get.previews[].paramsSchema。
+        历史提交用 submission_id 定位 Git 版本。无留证时报告缺失，不自动渲染当前源。"""
         if path is not None:
-            if any(x is not None for x in (checkpoint_id,view_id,angle,candidate,params)):
+            if checkpoint_id is not None or view_id is not None or params is not None:
                 raise ValueError("文件路径与 View 不能混用")
-            return preview.preview(project,task_id,path,submission_id)
+            return preview.preview(project, task_id, path, submission_id)
         if not (checkpoint_id or view_id):
             raise ValueError("需要文件相对路径或 View")
-        return views.artifact_view(project,task_id,checkpoint_id,view_id,angle,candidate,submission_id,params)
+        return views.artifact_view(
+            project, task_id, checkpoint_id, view_id, submission_id=submission_id, params=params
+        )

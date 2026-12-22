@@ -34,18 +34,6 @@ def projected(node, submission):
     ]
 
 
-def parameters(params, **aliases):
-    if params is not None and not isinstance(params, dict):
-        raise ValueError("View params 必须为对象")
-    options = dict(params or {})
-    for key, value in aliases.items():
-        if value is not None:
-            if key in options:
-                raise ValueError(f"View 参数重复 · {key}")
-            options[key] = value
-    return options
-
-
 def select_angle(binding, options):
     angles = binding["angles"]
     angle = options.pop("angle", 0 if 0 in angles else angles[0])

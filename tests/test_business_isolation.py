@@ -146,8 +146,6 @@ class BusinessIsolation(unittest.TestCase):
         ):
             with self.subTest(params=params), self.assertRaises(ValueError):
                 views.editable_view("demo", self.tid, params=params)
-        with self.assertRaisesRegex(ValueError, "重复"):
-            views.editable_view("demo", self.tid, angle=0, params=dict(angle=0))
         for path in ("Work/../Source/story.md", "Work/model.uasset", "Source/story.md"):
             jwrite(self.index, {"A": path})
             with self.assertRaises(ValueError):
@@ -168,22 +166,76 @@ class BusinessIsolation(unittest.TestCase):
         services.bind("demo", "preview_markdown_source", "sample")
         args = dict(project="demo", task_id=self.tid, checkpoint_id="outline_ready", view_id="outline")
 
+        from tools import artifacts
+
+        app = server.StudioMCP("test-preview")
+        artifacts.register(app, read_chunk=None)
+        evidence_call, live_call = query.get("demo", self.tid)["previews"]
+        choices = live_call["paramsSchema"]["properties"]
+        self.assertEqual(choices["size"]["enum"], [1, 3])
+        self.assertEqual(choices["candidate"]["enum"], ["A"])
+        self.assertEqual(choices["angle"]["enum"], [0])
+        self.assertEqual(set(evidence_call["paramsSchema"]["properties"]), {"angle"})
+
         async def invoke():
-            live = await server.app.call_tool("studio_editable_preview", dict(args, params={"size": 3}))
-            self.assertEqual(json.loads(live[0].text)["params"]["size"], 3)
-            saved = await server.app.call_tool(
-                "studio_artifact_preview", dict(args, params={"angle": 0})
+            tools = {t.name: t.inputSchema for t in await app.list_tools()}
+            for name in ("studio_editable_preview", "studio_artifact_preview"):
+                schema = tools[name]
+                self.assertFalse(schema["additionalProperties"])
+                fields = schema["properties"]
+                params = fields["params"]
+                self.assertEqual(params["type"], "object")
+                self.assertFalse(params["additionalProperties"])
+                self.assertEqual(params["properties"]["angle"]["type"], "integer")
+                self.assertIn("candidate", params["properties"])
+                for key, value in {
+                    "angle": 0,
+                    "candidate": "A",
+                    "camera_frame": "body",
+                    "skin_mode": "clay",
+                    "cameraFrame": "body",
+                    "skinMode": "clay",
+                }.items():
+                    self.assertNotIn(key, fields)
+                    for other in ({}, dict(params={"angle": 0})):
+                        with self.assertRaisesRegex(ValueError, "升级调用方.*params"):
+                            await app.call_tool(name, dict(args, **other, **{key: value}))
+                for invalid in (
+                    None,
+                    "{}",
+                    [],
+                    {"camera_frame": "body"},
+                    {"skin_mode": "clay"},
+                    {"unexpected": 0},
+                    {"angle": "0"},
+                    {"angle": False},
+                    {"angle": 181},
+                ):
+                    with self.assertRaisesRegex(ValueError, "params"):
+                        await app.call_tool(name, dict(args, params=invalid))
+            self.assertEqual(
+                tools["studio_editable_preview"]["properties"]["params"]["properties"]["size"][
+                    "maximum"
+                ],
+                5,
             )
+            live = await app.call_tool("studio_editable_preview", dict(args, params={"size": 3}))
+            self.assertEqual(json.loads(live[0].text)["params"]["size"], 3)
+            saved = await app.call_tool("studio_artifact_preview", dict(args, params={"angle": 0}))
             self.assertEqual(json.loads(saved[0].text)["text"], "original")
+            with self.assertRaisesRegex(Exception, "混用"):
+                await app.call_tool(
+                    "studio_artifact_preview",
+                    dict(project="demo", task_id=self.tid, path="Evidence/Review/proof.md", params={}),
+                )
             for tool, extra in [
                 ("studio_editable_preview", dict(params={"size": 2})),
                 ("studio_editable_preview", dict(source="Source/story.md")),
                 ("studio_artifact_preview", dict(path="Evidence/Review/proof.md")),
                 ("studio_artifact_preview", dict(params={"candidate": "A"})),
-                ("studio_artifact_preview", dict(params={"angle": 0}, angle=0)),
             ]:
-                with self.assertRaisesRegex(Exception, "不允许|混用|重复"):
-                    await server.app.call_tool(tool, dict(args, **extra))
+                with self.assertRaisesRegex(Exception, "不允许|混用|参数无效"):
+                    await app.call_tool(tool, dict(args, **extra))
 
         asyncio.run(invoke())
 

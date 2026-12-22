@@ -48,7 +48,7 @@ class ViewPreview(Binding):
     allowCandidates: bool | None = None
     source: SourcePath | None = None
     options: dict[OptionKey, list[str | int | float | bool]] | None = None
-    # V5 compatibility. The selected professional capability owns these fields.
+    # The selected professional capability validates these declarations.
     referenceFileId: FileId | None = None
     bodyReview: dict | None = None
 

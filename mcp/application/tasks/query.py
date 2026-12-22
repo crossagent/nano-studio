@@ -1,5 +1,6 @@
 """Small, read-only task projection for resuming an external producer."""
 
+from Schema.preview_params import view_params
 from infrastructure.storage.roots import root
 from application.previews.candidates import candidates
 from domain.acceptance import policy
@@ -36,8 +37,11 @@ def get(project, task_id):
         # Do not scan all tasks or open media to predict readiness of an action.
         actions = transitions.available_actions(task, node, state_only=True)
         checkpoints = projected(node, submission)
+        available = candidates(p, task, node, type_registry([node])["editableTypes"])
         previews = [
-            dict(tool=tool, arguments=dict(
+            dict(tool=tool, paramsSchema=view_params(
+                view[field], available["candidatesByType"].get(view[field].get("sourceType"), [])
+            ), arguments=dict(
                 project=project, task_id=task_id, checkpoint_id=cp["checkpointId"], view_id=view["viewId"],
                 **({"submission_id": submission["id"]} if submission else {}),
             ))
@@ -60,7 +64,7 @@ def get(project, task_id):
             deliverableId=task["deliverableId"],
             targetGoalIds=task["targetGoalIds"],
             checkpoints=checkpoints,
-            **candidates(p, task, node, type_registry([node])["editableTypes"]),
+            **available,
             **({"previews": previews} if previews else {}),
             previewDiagnostics=[
                 dict(checkpointId=cp["checkpointId"], viewId=v["viewId"], reason="预览能力未提供 · View 未声明 editablePreview 或 artifactPreview")

@@ -1,5 +1,7 @@
 """Read domain-specific and shared type files from their declared locations."""
 
+import logging
+
 from Schema import preview
 from Schema.asset_type import AssetType
 from Schema.common import TYPE_ID_RE, TYPE_REF_RE
@@ -8,6 +10,17 @@ from infrastructure.storage.files import BASE, jread, safe
 
 ROOT = BASE / "pipelines"
 PREVIEW_SCHEMAS = BASE / "mcp" / "Schema" / "previews"
+
+
+def preview_schemas():
+    """Invalid optional capabilities must not prevent the other tools from registering."""
+    for path in sorted(PREVIEW_SCHEMAS.glob("*/*.json")):
+        try:
+            spec = jread(path)
+            preview.validate(path.stem, dict(spec, label=path.stem))
+            yield spec["paramsSchema"]
+        except (OSError, TypeError, ValueError) as exc:
+            logging.warning("预览协议不可用 · %s · %s", path, exc)
 
 
 def business(name):
