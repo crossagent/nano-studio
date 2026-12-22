@@ -1,1 +1,1 @@
-"""Coordinate task state, files, checks and submissions."""
+"""Coordinate task state, files, checks and validation."""

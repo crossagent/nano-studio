@@ -5,9 +5,9 @@ import struct
 from pathlib import Path
 
 from compat.legacy_assets import preview_adopted
-from domain.acceptance.policy import check_candidate
+from domain.acceptance.policy import check_candidate, reviewed_files
 from domain.tasks.records import records
-from domain.tasks.transitions import PUBLISHED, SUBMITTED, editable
+from domain.tasks.transitions import PUBLISHED, REVIEW, editable
 from infrastructure.storage import versions
 from infrastructure.storage.files import contained_file
 from infrastructure.storage.roots import root
@@ -16,20 +16,21 @@ from application.task_store import find_task
 from application.workspace import definition, manifest
 
 
-def at_submission(task, submission_id):
-    if submission_id is None:
-        if editable(task) or not task.get("submission"):
+def at_validation(task, validation_id):
+    if validation_id is None:
+        if editable(task) or not task.get("validation"):
             return task
-        submission_id = task["submission"]["id"]
-    if not submission_id:
-        raise ValueError("提交 ID 无效")
-    for sub in [task.get("submission", {}), *task.get("submission_history", [])]:
-        if sub.get("id") == submission_id:
-            if task.get("submission", {}).get("id") == submission_id and not editable(task):
-                check_candidate(task, sub)
-                return task
-            return dict(task, files=sub["files"], submission=sub, state=SUBMITTED)
-    raise ValueError("此任务没有对应的提交版本")
+        validation_id = task["validation"]["id"]
+    if not validation_id:
+        raise ValueError("验收 ID 无效")
+    current = task.get("validation")
+    if current and current["id"] == validation_id and not editable(task):
+        check_candidate(task, current)
+        return task
+    for result in [current, *task.get("validation_history", [])]:
+        if result and result["id"] == validation_id:
+            return dict(task, files=reviewed_files(task, result), validation=result, state=REVIEW)
+    raise ValueError("此任务没有对应的验收版本")
 
 
 def evidence(p, task, path, limit):
@@ -47,21 +48,25 @@ def evidence(p, task, path, limit):
     return versions.read(p, task["id"], item, limit) if item else None
 
 
-def preview(project, task_id, path, submission_id=None):
+def preview(project, task_id, path, validation_id=None):
     p = root(project)
     if task_id.startswith("adopted-"):
-        if submission_id is not None:
+        if validation_id is not None:
             raise ValueError("已采用文件请使用登记路径")
         return preview_adopted(p, manifest(p), task_id, path)
     data = manifest(p)
     task = (
         records(data).get(task_id)
-        if submission_id is not None
+        if validation_id is not None
         else find_task(p, *definition(p, data), task_id, data)
     )
     if not task:
         raise ValueError("找不到当前项目的任务")
-    task = at_submission(task, submission_id)
+    if (validation_id is None and task["state"] == REVIEW and path.startswith("Output/")
+            and not any(f["path"].startswith("Output/") for f in task["files"])):
+        file = contained_file(p / "Tasks" / task_id, path, "Output")
+        return dict(preview_object(file, path), source=path, origin="draft")
+    task = at_validation(task, validation_id)
     return read_file(p, task, path)
 
 
@@ -78,7 +83,7 @@ def read_file(p, task, path):
         return dict(preview_object(file, path), source=path, origin="draft")
     item = next((a for a in task["files"] if a["path"] == path), None)
     if not item:
-        raise ValueError("文件不属于此任务提交")
+        raise ValueError("文件不属于此任务验收")
     size, _ = versions.inspect(p, task_id, [item])[path]
     from infrastructure.renderers.temp_media import MAX_TOTAL_BYTES
 

@@ -87,7 +87,7 @@ def scope(asset, goal_ids, *, delivery, extra_goal_ids=None):
             {
                 "id": c,
                 "text": checks[c]["criteria"],
-                "evidence": "、".join(checks[c]["evidenceRequirements"]),
+                "facts": checks[c].get("facts", []),
                 **check_options(checks[c]),
             }
             for c in required_checks

@@ -33,21 +33,24 @@ Nano Studio 把「要交付什么」和「由谁、在哪里执行」分开管�
 ```mermaid
 graph TD
   T[资产类型] --> C[物理组件]
+  T --> E[exports 导出能力]
+  E --> K[ArtifactType 文件契约]
   T --> R[原生资源适配器]
   R --> S[操作槽与预览槽]
   P[Pipeline] --> A[资产与组件要求]
   C --> A
   A --> G[Checkpoint 检查点与质量前置关系]
-  G --> V[检查与证据要求]
+  G --> V[检查与待核验事实]
   P --> D[交付要求]
-  G --> D
+  E -->|选择导出项| D
+  G -->|引用必验检查点| D
   V --> Q[目标核验任务]
   D --> W[交付任务]
   W --> F[核验和终审]
   F --> O[已发布产物]
   O -->|下游任务显式选择| I[锁定的输入版本]
   Q --> X[资产实例的检查点状态]
-  W --> X
+  W -->|核验结果| X
 ```
 
 ## 1. 按修改目的查找模块
@@ -60,12 +63,12 @@ graph TD
 |---|---|---|
 | 表现层 · [tools](../mcp/tools/) 和 [ui](../mcp/ui/) | 客户端如何发起请求、理解结果？ | MCP 工具适配请求与返回值，工作台展示审核记录和已发布版本 |
 | 应用层 · [application](../mcp/application/) | 一次操作需要哪些数据，按什么顺序调用各模块？ | [任务流转](../mcp/application/tasks/lifecycle.py)取得写锁、读取任务，待领域规则确认允许发布后保存结果 |
-| 生产领域层 · [domain](../mcp/domain/) | 根据给定事实，生产状态如何计算、哪些操作允许执行？ | [验收规则](../mcp/domain/acceptance/policy.py)和[任务状态规则](../mcp/domain/tasks/transitions.py)判断本次提交是否满足终审和发布条件 |
+| 生产领域层 · [domain](../mcp/domain/) | 根据给定事实，生产状态如何计算、哪些操作允许执行？ | [验收规则](../mcp/domain/acceptance/policy.py)和[任务状态规则](../mcp/domain/tasks/transitions.py)判断本次验收是否满足终审和发布条件 |
 | 基础设施层 · [infrastructure](../mcp/infrastructure/) | 如何完成存储、外部服务调用、原生渲染和测量？ | [存储模块](../mcp/infrastructure/storage/)提供文件锁、读写和 Git 快照校验 |
 
 **生产规则独立于执行环境。** 检查点是否有效、任务能否发布，取决于输入版本、证据和验收记录。把这些判断放在生产领域层，工程查询与任务调度就能复用同一结论，也能直接用内存数据测试。应用层负责取得可信的输入，再按判断结果执行操作。
 
-**工程管理与任务调度是应用层的两组用例。** [工程管理](../mcp/application/projects.py)负责建项和查询，[任务调度](../mcp/application/tasks/)负责创建任务、准备输入、提交、核验与发布。两者共享[工程清单访问](../mcp/application/workspace.py)和[任务记录访问](../mcp/application/task_store.py)。工程查询无需启动任务执行，任务流转也无需读取工程页面的汇总结果。
+**工程管理与任务调度是应用层的两组用例。** [工程管理](../mcp/application/projects.py)负责建项和查询，[任务调度](../mcp/application/tasks/)负责创建任务、准备输入、核验与发布。两者共享[工程清单访问](../mcp/application/workspace.py)和[任务记录访问](../mcp/application/task_store.py)。工程查询无需启动任务执行，任务流转也无需读取工程页面的汇总结果。
 
 [协议总纲中的三层模型](protocol-design.md#1-三层模型)描述 Pipeline、Asset、Task 分别记录什么。这里的四层描述代码职责。两者通过 [Schema](../mcp/Schema/) 约定数据结构，具体业务的流程和验收标准由[业务配置](../pipelines/README.md)及工程实例提供。
 
@@ -74,7 +77,7 @@ graph TD
 一级模块指某一层内直接承担一项职责的包或文件。划分时先问三个问题。它负责什么决定？调用方需要提供什么、能得到什么？能否单独验证其行为？
 
 - 一组规则有独立的变化原因和明确的输入输出时，**在所属层独立成模块**。例如 [checkpoints](../mcp/domain/checkpoints/) 负责前置关系、核验范围和状态计算。即使定义保存在 Pipeline、核验记录保存在 Task，检查点规则仍能独立演进。
-- 只服务于某个用例、随该用例一起变化的步骤，**保留在所属模块内**。例如[收集候选文件](../mcp/application/tasks/submission.py)属于任务提交过程，拆成独立文件即可。
+- 只服务于某个用例、随该用例一起变化的步骤，**保留在所属模块内**。例如[收集候选文件](../mcp/application/tasks/validation.py)属于任务验收过程，拆成独立文件即可。
 - 同一概念跨层时，**按职责拆分**。例如[工程服务绑定](../mcp/application/services.py)决定本项目使用哪个提供者，[服务接入](../mcp/infrastructure/services/)负责注册、凭证和调用。新增提供者时，沿用已有槽位和调用契约就可以保留原有任务规则。
 
 ### 运行时依赖方向
@@ -108,7 +111,7 @@ graph TD
 | 要增加的能力 | 在哪里声明和实现 | 应保持稳定的行为 |
 |---|---|---|
 | 自动测量 | 在 [Schema/validators.py](../mcp/Schema/validators.py) 声明输入、文件参数、可读目录和完整指标，在[测量注册表](../mcp/infrastructure/validators/measurements.py)登记实现 | 流程编译仅加载声明。指标、运算符和阈值仍由领域规则核对 |
-| 交付文件内容检查 | 在 [Schema/validators.py](../mcp/Schema/validators.py) 注册内容校验 ID，在[内容检查表](../mcp/infrastructure/validators/content.py)绑定函数，由[产物契约](../pipelines/README.md#检查与验收配置)选用 | 提交和发布校验冻结文件。远程上传的格式检查仍单独执行 |
+| 交付文件内容检查 | 在 [Schema/validators.py](../mcp/Schema/validators.py) 注册内容校验 ID，在[内容检查表](../mcp/infrastructure/validators/content.py)绑定函数，由[产物契约](../pipelines/README.md#检查与验收配置)选用 | 验收和发布校验冻结文件。远程上传的格式检查仍单独执行 |
 | 服务适配器 | 在 [services/adapters/](../mcp/infrastructure/services/adapters/) 实现 `attach` 和 `invoke`，加入[派发注册表](../mcp/infrastructure/services/dispatch.py) | `attach` 返回匹配的服务元数据，未匹配返回 `None`。多重匹配报错。探测和执行使用同一适配器。应用层继续校验工程绑定与任务权限 |
 | 预览引擎 | 在 [renderers/](../mcp/infrastructure/renderers/) 实现渲染函数，在[注册表](../mcp/infrastructure/renderers/registry.py)声明扩展名、可执行程序要求和并发限制 | 一个提供者配置异常时，工程服务列表在 `previewErrors` 报告原因，其他有效提供者仍可用。指定的原生预览失败时直接报告错误 |
 
@@ -130,7 +133,7 @@ graph TD
 | 新增文稿、图片或媒体检查 | 在[业务模板](../pipelines/README.md)配置 View。预览参数范围由 `mcp/Schema/previews/<owner>/<id>.json` 决定。[参数契约](../mcp/Schema/preview_params.py)生成固定的工具 Schema 和具体 View 的参数 Schema。变更能力定义后重启服务并刷新工具列表。 |
 | 新增专业检查 | 在[视图协议](../mcp/Schema/views.py)注册协议规则和留证布局，在[应用注册表](../mcp/application/previews/registry.py)接入对应执行模块。业务 JSON 只能选择已注册能力，不能指定 Python 模块或脚本。 |
 | 新增候选机制 | 简单候选由源类型声明任务内索引。特殊工作区、生成记录和原片访问分别由 [UE](../mcp/application/previews/ue.py) 与 [Video](../mcp/application/previews/video.py) 模块处理。 |
-| 变更验收视图 | [提交策略](../mcp/domain/acceptance/policy.py)为本次选中的检查点冻结 `viewSnapshot`，包括标题、说明、检查项 ID 和执行配置。[选择逻辑](../mcp/domain/previews/selection.py)使用快照解析提交时的绑定，文件来自同一份提交的 Git 清单。 |
+| 变更验收视图 | [验收策略](../mcp/domain/acceptance/policy.py)为本次选中的检查点冻结 `viewSnapshot`，包括标题、说明、检查项 ID 和执行配置。[选择逻辑](../mcp/domain/previews/selection.py)使用快照解析验收时的绑定，文件来自同一次验收的 Git 清单。 |
 | 可选模块不可用 | 原生渲染、专业视图、服务适配器和测量实现按注册项加载。导入失败时报告对应能力，其他能力仍可用。原生预览不切换引擎，不从其他模型补图。 |
 
 [应用服务](../mcp/application/services.py)只在执行对应的项目操作时加载专业处理函数。例如 [H3 输入核验](../mcp/application/h3_inputs.py)负责首次生成前检查素材。查询进度和恢复已有运行直接使用原记录，其他服务不加载 H3 的依赖。
@@ -187,7 +190,7 @@ graph TD
 | [pipelines/targets.py](../mcp/domain/pipelines/targets.py) | 将选中的检查点、可编辑源和交付要求组合为任务目标 |
 | [checkpoints/graph.py](../mcp/domain/checkpoints/graph.py) | 校验全局检查点 ID、前置关系、测量指标和必检项，生成拓扑顺序 |
 | [checkpoints/projection.py](../mcp/domain/checkpoints/projection.py) | 将 Skill 和 View 绑定到 Checklist，区分交付涉及的前置范围和本次实际核验范围 |
-| [checkpoints/status.py](../mcp/domain/checkpoints/status.py) | 对照当前标准、提交时的证据要求、核验结果和失效记录，计算各检查点的当前结论 |
+| [checkpoints/status.py](../mcp/domain/checkpoints/status.py) | 对照当前标准、验收时的待核验事实、核验结果和失效记录，计算各检查点的当前结论 |
 | [assets/inventory.py](../mcp/domain/assets/inventory.py) | 按实例汇集注册源、任务、检查点状态和已发布版本 |
 
 Checkpoint 在代码中单独成包，定义仍随 Pipeline 保存在资产或组件下。Task 保存实际核验记录，Asset 查询时按实例汇总。检查点模块不读写工程清单，也不维护独立状态表。一次任务可以覆盖多个检查点，同一检查点也可以跨任务复核。
@@ -248,7 +251,7 @@ Codex、Muse 等 Agent 可在全局设置中注册，能力可填工具 ID 列�
 
 适配器使用 [社区 MCP](https://github.com/ahujasid/mcp-for-blender/tree/4cae3ff6fd797c89a04a954a27f837d7dbcebc78) 2.6.7。将该版本检出到本机，`studio.local.json` 的 `blenderMcp.source` 指向检出目录，`blenderMcp.executable` 指向 Blender 可执行文件。全局注册 `blender-mcp`，使用内置 Blender MCP 接入点，能力 `blender`，操作 `execute_blender_code`，输入为 `task_id` 和 `code` 两个字符串。探测会实际启动一个临时 Blender 进程检查版本。
 
-每次脚本在独立后台进程中运行，需自行 `import bpy`。将结果保存到注入的 `STUDIO_WORK` 目录，再通过返回的文件路径登记。脚本和结果保留在任务的 `Work/<运行ID>/` 中，不自动提交。后台模式由适配器轮询社区插件的主线程队列，插件端口只监听回环。社区安全模式已开启，仍应只向可信执行者授权。Blender 执行沿用 Nano Studio 的网络入口校验。允许本机回环和 studioListeners 中各监听地址对应的可信来源网段，包括物理局域网和 Tailscale。获准设备可在所有已绑定 Blender 的项目中执行脚本，无需额外令牌。请在网络层隔离访客设备。项目绑定、任务状态和工具能力检查仍然生效。
+每次脚本在独立后台进程中运行，需自行 `import bpy`。将结果保存到注入的 `STUDIO_WORK` 目录，再通过返回的文件路径登记。脚本和结果保留在任务的 `Work/<运行ID>/` 中，不自动验收。后台模式由适配器轮询社区插件的主线程队列，插件端口只监听回环。社区安全模式已开启，仍应只向可信执行者授权。Blender 执行沿用 Nano Studio 的网络入口校验。允许本机回环和 studioListeners 中各监听地址对应的可信来源网段，包括物理局域网和 Tailscale。获准设备可在所有已绑定 Blender 的项目中执行脚本，无需额外令牌。请在网络层隔离访客设备。项目绑定、任务状态和工具能力检查仍然生效。
 
 **已定义、已绑定、已接入、当前在线分别判断。** 保存服务定义不会安装执行器。连通性检查成功只说明检查操作可用。派发前应验证服务启用状态、操作兼容性、输入 Schema 和目标会话。停用、解绑或离线时保留人工路径，不应静默切换到其他服务。
 
@@ -256,8 +259,8 @@ Codex、Muse 等 Agent 可在全局设置中注册，能力可填工具 ID 列�
 
 1. 通过 `studio_task_create` 选择交付 ID 或独立核验目标。选择需要冻结的参考，按需提取并锁定上游。
 2. 制作方选择工具。用 `studio_task_register_source` 登记工作副本，或用 `studio_task_link_native_source` 引用原生工程成员。
-3. 交付任务通过 `studio_task_stage_output` 暂存文件。两类任务都用 `studio_task_attach_evidence` 提供证据。
-4. 提交冻结快照，按本次标准逐条核验。独立核验至此结束。交付任务通过终审后可单独发布。
+3. 按需用 `studio_task_attach_evidence` 记录实际依据。需要测量导出文件时，先用 `studio_task_stage_output` 暂存候选。
+4. 用 `studio_task_validate` 直接核验任务。独立核验通过后完成。交付任务可在验收通过后补齐导出，再由指定角色终审并发布。
 5. 下游提取已发布版本。需要切换输入版本时新建任务。
 
 | 项目内路径 | 作用 |
@@ -338,15 +341,15 @@ List 是真正的表格，Gallery 仍是画廊卡片。名称、稳定 ID、时�
 
 ### 核验与终审
 
-1. `studio_task_submit` 校验文件和锁定输入，冻结本次文件、标准及角色。缺少提交记录时明确报错。
-2. `studio_task_validate` 逐项记录结论、理由和冻结证据。服务核对提交 ID、文件完整性和证据引用。内容质量由核验者判断。独立核验记录结果后完成。交付核验失败退回制作，重提分配新提交 ID。
+1. `studio_task_validate` 复核锁定输入与文件版本，将逐项判断、标准、视图和实际依据记入 `validation`。失败时退回制作，复验产生新 ID，历史结果保留在 `validation_history`。
+2. Checkpoint 推进资产质量状态。Pipeline 的交付要求从 AssetType 选择导出能力。独立核验无需导出，交付任务核验通过后进入待终审，产物按约定检查数量、格式和内容。
 3. 交付的 `finalReviewer` 规定终审权限。Video 成片、MetaHuman 表演序列及独立程序需要本机人工批准。角色调整后按更严格的要求执行。
-4. 发布前核验同一次提交的通过记录、终审、输入链和证据有效性。人工批准后也可由 Agent 发布。已发布文件保留历史快照。
+4. 发布前核对同一验收版本的通过记录、终审、输入链和证据有效性。人工批准后也可由 Agent 发布。已发布文件保留历史快照。
 
 ## 单任务查询与 Video 输入契约
 
-提交成功后可直接用 `studio_task_submit` 返回的 `submission.id`、`submission.criteria` 和冻结证据进行 Validation。断线恢复时，`studio_task_get(project, task_id)` 返回单个任务及其流程定义中的相关要求，返回输入记录、当前提交、证据相对路径、核验结果、最终审核人及当前状态允许的操作。操作提示不保证上游可用，执行时仍须通过流程校验。制作中或退回待修改的任务没有可审核的当前提交。
+用 `studio_task_get(project, task_id)` 获取当前标准 `criteria`、已记录检查、输入、预览和状态操作。验收后用 `validation.id` 定位本次判断和文件版本。历史结果见 `validationHistory`。终审和发布必须指定对应的 `validation_id`。
 
 Video 制作按当前工序选择所需的已发布任务。白模和关键帧等实际输入由创建者通过 `input_task_ids` 按顺序指定。历史采用文件可只读查阅，不能自动补作上游发布任务。
 
-创建任务时记录候选输入。首次提取时锁定具体上游发布版本与剪辑顺序，重复提取只核对或恢复原版本。上游发布新版不影响已锁定任务。需要换版时新建任务。提交、核验、通过和发布时，Nano Studio 复核锁定版本的依赖链，并校验直接输入的文件内容。项目查询中的 `current_inputs` 对已锁任务展示锁定输入，对未锁任务展示创建时选定的上游。
+创建任务时记录候选输入。首次提取时锁定具体上游发布版本与剪辑顺序，重复提取只核对或恢复原版本。上游发布新版不影响已锁定任务。需要换版时新建任务。核验、终审和发布时，Nano Studio 复核锁定版本的依赖链，并校验直接输入的文件内容。项目查询中的 `current_inputs` 对已锁任务展示锁定输入，对未锁任务展示创建时选定的上游。

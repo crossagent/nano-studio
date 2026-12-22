@@ -11,7 +11,7 @@ from domain.checkpoints.status import evaluate
 
 
 def checkpoint(key, parent):
-    check = {"checkId": key, "criteria": key, "evidenceRequirements": ["image"]}
+    check = {"checkId": key, "criteria": key, "facts": ["image"]}
     return {
         "checkpointId": key, "goal": key, "prerequisiteCheckpointIds": [parent],
         "checklist": [check],
@@ -42,9 +42,8 @@ class CheckpointTests(unittest.TestCase):
         criteria = scope(self.asset, ["layout", "motion"], delivery=False)["checks"]
         row = {
             "id": "t", "assetId": "a", "state": "已完成",
-            "submission": {"id": "s", "capturedAt": "01", "criteria": criteria},
             "validation": {
-                "submissionId": "s", "utc": "02", "outcome": "pass",
+                "id": "s", "capturedAt": "01", "criteria": criteria, "utc": "02", "outcome": "pass",
                 "results": {c["id"]: {"outcome": "pass", "reason": "ok", "evidence": []}
                             for c in criteria},
             },

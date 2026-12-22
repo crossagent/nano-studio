@@ -18,7 +18,7 @@ def main():
     parser.add_argument("action", choices=sorted(ACTIONS | {"check"}))
     args = parser.parse_args()
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
-        parser.exit(2, "请由操作员在本机交互式终端执行，不能从管道批量提交。\n")
+        parser.exit(2, "请由操作员在本机交互式终端执行，不能从管道批量验收。\n")
     try:
         result = projects.view(args.project)
         task = next((t for t in result["tasks"] if t["id"] == args.task_id), None)
@@ -50,8 +50,8 @@ def main():
                     "assetId": task["assetId"],
                     "inputs": task["inputs"],
                     "files": task["files"],
+                    "workingOutputs": task.get("working_files", {}).get("Output", []),
                     "validation": task.get("validation"),
-                    "submission": task.get("submission"),
                     "requested_action": args.action,
                 },
                 ensure_ascii=False,
@@ -62,14 +62,14 @@ def main():
         confirmed = args.action + " " + args.task_id
         if input('输入 "' + confirmed + '" 确认本次决定：').strip() != confirmed:
             parser.exit(2, "未确认，没有改动。\n")
-        submission = task.get("submission") or task.get("candidateValidation")
+        validation = task.get("validation")
         changed = lifecycle.change(
             args.project,
             None,
             args.action,
             task_id=args.task_id,
             local_review_note=note,
-            submission_id=submission["id"] if submission else None,
+            validation_id=validation["id"] if validation else None,
         )
         print(changed["state"])
     except (OSError, ValueError, EOFError) as e:

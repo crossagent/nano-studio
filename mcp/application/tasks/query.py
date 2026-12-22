@@ -23,27 +23,26 @@ def get(project, task_id):
             raise ValueError("未找到本项目任务")
         node = task_target(spec, nodes, task)
         state = task["state"]
-        submission = None
-        if state in (transitions.SUBMITTED, transitions.APPROVED):
-            submission = policy.candidate(task, node)
-        elif state in (transitions.PUBLISHED, transitions.COMPLETED):
-            submission = task.get("submission")  # Do not invent history.
+        validation = None if transitions.editable(task) else task.get("validation")
+        history = list(task.get("validation_history", []))
+        if not validation and task.get("validation"):
+            history.append(task["validation"])
         reviewer = (
-            policy.effective_reviewer(submission, node)
-            if submission
+            policy.effective_reviewer(validation, node)
+            if validation
             else node["finalReviewer"]
         )
         # These are state-level hints, not a claim that artifacts are current.
         # Do not scan all tasks or open media to predict readiness of an action.
         actions = transitions.available_actions(task, node, state_only=True)
-        checkpoints = projected(node, submission)
+        checkpoints = projected(node, validation)
         available = candidates(p, task, node, type_registry([node])["editableTypes"])
         previews = [
             dict(tool=tool, paramsSchema=view_params(
                 view[field], available["candidatesByType"].get(view[field].get("sourceType"), [])
             ), arguments=dict(
                 project=project, task_id=task_id, checkpoint_id=cp["checkpointId"], view_id=view["viewId"],
-                **({"submission_id": submission["id"]} if submission else {}),
+                **({"validation_id": validation["id"]} if validation else {}),
             ))
             for cp in checkpoints for view in cp["views"]
             for field,tool in (("artifactPreview","studio_artifact_preview"),("editablePreview","studio_editable_preview"))
@@ -81,32 +80,19 @@ def get(project, task_id):
             ],
             requires=node["requires"],
             finalReviewer=reviewer,
-            submissionHistory=[
-                {"id": sub["id"], "paths": [item["path"] for item in sub["files"]],
-                 "viewSnapshot": sub.get("viewSnapshot")}
-                for sub in [*task.get("submission_history", []), *([task["submission"]] if not submission and task.get("submission") else [])]
+            criteria=node["checks"],
+            validationHistory=[
+                {"id": v["id"], "paths": [item["path"] for item in policy.reviewed_files(task, v)],
+                 "viewSnapshot": v.get("viewSnapshot"), "outcome": v["outcome"]}
+                for v in history
             ],
-            submission=(
-                {
-                    "id": submission["id"],
-                    "criteria": submission["criteria"],
-                    "hasViewSnapshot": "viewSnapshot" in submission,
-                    **({"checkResults": submission["checkResults"]} if submission.get("checkResults") else {}),
-                    "evidence": [
-                        f["path"]
-                        for f in submission["files"]
-                        if f["path"].startswith("Evidence/")
-                    ],
-                }
-                if submission
-                else None
-            ),
             validation=(
-                task["validation"]["outcome"]
-                if submission
-                and (task.get("validation") or {}).get("submissionId")
-                == submission["id"]
-                else None
+                dict(
+                    {key: validation[key] for key in ("id", "criteria", "results", "outcome", "utc", "note")},
+                    paths=[item["path"] for item in task["files"]],
+                    hasViewSnapshot="viewSnapshot" in validation,
+                )
+                if validation else None
             ),
             stateActions=[
                 {"id": a["id"], "localOnly": bool(a.get("localOnly"))} for a in actions

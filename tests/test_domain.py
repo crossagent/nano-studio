@@ -38,10 +38,10 @@ class DomainTests(unittest.TestCase):
             checkpointId="ready", goal="Ready", prerequisiteCheckpointIds=[],
             skills=[dict(skillId="inspect", when="Before delivery", checkIds=["surface"])],
             views=[dict(viewId="front", checkIds=["surface"])],
-            checklist=[dict(checkId="surface", criteria="No gaps", evidenceRequirements=["frame"])],
+            checklist=[dict(checkId="surface", criteria="No gaps", facts=["frame"])],
         )
         raw = dict(
-            version=5, pipelineId="prop",
+            version=6, pipelineId="prop",
             skills=[dict(skillId="inspect", title="Inspect", instructions="Inspect the surface")],
             views=[dict(viewId="front", title="Front", instructions="Look for gaps")],
             assets=[dict(assetTypeId="model", checkpoints=[checkpoint], components=[])],
@@ -67,18 +67,17 @@ class DomainTests(unittest.TestCase):
 
     def test_validation_and_approval_use_verified_facts_without_git(self):
         path = "Evidence/observation.txt"
-        node = dict(finalReviewer="agent", checks=[dict(id="shape")])
+        node = dict(exports=[], checkpoints=[], finalReviewer="agent", checks=[dict(id="shape")])
         task = dict(id="t", deliverableId="model", assetId="chair", files=[dict(path=path, gitCommit="v1")])
-        submission = policy.new_submission(task, node)
-        task["submission"] = submission
+        context = policy.validation_context(node, task["files"], {}, {})
         results = dict(shape=dict(outcome="pass", reason="Confirmed", evidence=[path]))
         with self.assertRaisesRegex(ValueError, "不能为空"):
-            policy.validate(task, submission, "validate_pass", "Checked", results, verified={path: (0, "empty")})
-        policy.validate(task, submission, "validate_pass", "Checked", results, verified={path: (12, "content")})
-        with self.assertRaisesRegex(ValueError, "最终验收"):
-            authorize_review(task, node, "publish", submission["id"], "", None, [])
+            policy.validate(task, context, "validate_pass", "Checked", results, verified={path: (0, "empty")})
+        policy.validate(task, context, "validate_pass", "Checked", results, verified={path: (12, "content")})
+        with self.assertRaisesRegex(ValueError, "终审"):
+            authorize_review(task, node, "publish", context["id"], "", None, [])
         policy.record(task, "approve", "Approved", None)
-        self.assertEqual(authorize_review(task, node, "publish", submission["id"], "", None, []), submission)
+        self.assertEqual(authorize_review(task, node, "publish", context["id"], "", None, []), task["validation"])
 
     def test_metric_rules_need_no_blender(self):
         rule = dict(validatorId="mesh_transform",

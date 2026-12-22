@@ -32,14 +32,14 @@ function renderCheckpointGuide(host, cp, tasks = []) {
   }
   for (const task of tasks) {
     const recorded = task.checkpoints?.find(c => c.checkpointId === cp.checkpointId);
-    const views = task.viewSubmissionId ? (recorded?.views || []) : cp.views;
-    if (task.viewSubmissionId && !task.submission?.viewSnapshot) {
-      add(guide, 'small', task.id + ' · 旧提交没有视图快照，请按路径查看提交文件。');
+    const views = task.viewValidationId ? (recorded?.views || []) : cp.views;
+    if (task.viewValidationId && !task.validation?.viewSnapshot) {
+      add(guide, 'small', task.id + ' · 旧验收没有视图快照，请按路径查看验收文件。');
     }
     for (const view of views) {
       if (!view.editablePreview && !view.artifactPreview) continue;
       const box = add(guide, 'details');
-      add(box, 'summary', view.title + ' · ' + task.id + (task.viewSubmissionId ? ' · 提交时的视图' : ''));
+      add(box, 'summary', view.title + ' · ' + task.id + (task.viewValidationId ? ' · 验收时的视图' : ''));
       renderReviewViews(box, task, cp.checkpointId, view);
       if (view.editablePreview?.referenceFileId && view.editablePreview.params.poseView === 'initial') {
         const creator = add(box,'details');
@@ -95,7 +95,7 @@ function renderReviewViews(box, task, checkpointId, view) {
     try {
       const load = name => tool(mode==='live' ? 'studio_editable_preview' : 'studio_artifact_preview', {
         project:bound, task_id:task.id, checkpoint_id:checkpointId, view_id:view.viewId,
-        ...(mode !== 'live' && task.viewSubmissionId ? {submission_id:task.viewSubmissionId} : {}),
+        ...(mode !== 'live' && task.viewValidationId ? {validation_id:task.viewValidationId} : {}),
         params:{angle,...(mode==='live' ? {
           ...Object.fromEntries(selectors.map(read => read())),
           ...(body ? {cameraFrame:frame.value,skinMode:skin.value} : {}),
@@ -367,7 +367,7 @@ function renderPipeline(view) {
             add(details,'p',(check.severity==='warning'?'提示 · ':'')+id+' · '+check.criteria);
             if(check.validator) add(details,'small',check.validator.validatorId+' · v'+check.validator.version);
             if(check.reviewer) add(details,'small',check.reviewer==='human'?'本机人工核对':'Agent 核对');
-            for(const req of check.evidenceRequirements) add(details,'div','所需证据 · '+req,'muted');
+            for(const req of check.facts || []) add(details,'div','核验事实 · '+req,'muted');
             for(const instance of instances) {
               const result=instance.checkResults[id];
               if(result) click(details,instance.assetId+' · '+statusNames[result.status]+' · '+result.reason,

@@ -90,7 +90,10 @@ class RemoteImageTest(unittest.IsolatedAsyncioTestCase):
                     second = await rpc("stage_output",asset_kind="turnaround_pair",**{**args,"target_name":"side.jpg","content_base64":enc(b)})
                     self.assertEqual((wd/second["path"]).read_bytes(),b)
                     await rpc("attach_evidence",**{**args,"target_name":"checks.webp","content_base64":enc(c)})
-                    await rpc("submit",**ident)
+                    await rpc("validate", **ident, decision="pass", note="checked", results={
+                        c["id"]: dict(outcome="pass", reason="fixture " + c["text"], evidence=["Evidence/checks.webp"])
+                        for c in (await rpc("get", **ident))["criteria"]
+                    })
                     await rpc("stage_output",fail=True,asset_kind="turnaround_pair",**args)
                     preview = await session.call_tool("studio_artifact_preview",{"project":"smoke",**ident,"path":second["path"]})
                     self.assertFalse(preview.isError,preview.content)

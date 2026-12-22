@@ -20,12 +20,12 @@ def register(app):
     def studio_asset_invalidate(
         project: str, asset_id: str, check_ids: list[str], reason: str
     ) -> dict:
-        """标记指定资产已过期的检查，保留历史证据并阻止旧提交发布。"""
+        """标记指定资产已过期的检查，保留历史证据并阻止旧版本发布。"""
         return invalidate(project, asset_id, check_ids, reason)
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
     def studio_task_get(project: str, task_id: str) -> dict:
-        """按 ID 恢复任务状态、输入与冻结提交。验收预览优先按 previews 中的 tool 和 arguments 调用，不自行推断机位或改用通用预览。"""
+        """按 ID 恢复任务状态、输入与验收结果。验收预览优先按 previews 中的 tool 和 arguments 调用，不自行推断机位或改用通用预览。"""
         return query.get(project, task_id)
 
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
@@ -37,7 +37,7 @@ def register(app):
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
     def studio_task_check_get(project: str, task_id: str) -> dict:
-        """查询检查标准、测量值和证据。若有 humanHandoff，提交前交由本机操作员完成，不能由 Agent 代填。"""
+        """查询检查标准、测量值和证据。若有 humanHandoff，验收前交由本机操作员完成，不能由 Agent 代填。"""
         return checks.get(project, task_id)
 
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
@@ -51,7 +51,7 @@ def register(app):
         asset_id: str | None = None,
         input_task_ids: list[str] | None = None,
     ) -> dict:
-        """target_id 取项目 targets[].id。V5 用 asset_id 选择同类型已注册 fileId，用 input_task_ids 按顺序指定本项目发布任务，再 pull_inputs。独立核验用 target_goal_ids 选择检查点。"""
+        """target_id 取项目 targets[].id。V6 用 asset_id 选择同类型已注册 fileId，用 input_task_ids 按顺序指定本项目发布任务，再 pull_inputs。独立核验用 target_goal_ids 选择检查点。"""
         return lifecycle.change(
             project,
             target_id,
@@ -70,26 +70,19 @@ def register(app):
         return lifecycle.change(project, None, "prepare", task_id=task_id)
 
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
-    def studio_task_submit(project: str, task_id: str) -> dict:
-        """校验 Output/资产类型/ 与 Evidence/，按路径提交至项目 Git 并进入待验收状态。直接使用返回的 submission.id 和 submission.criteria 做 Validation，不必再读项目。"""
-        return lifecycle.change(project, None, "submit", task_id=task_id)
-
-    @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
     def studio_task_validate(
         project: str,
         task_id: str,
-        submission_id: str,
         decision: Literal["pass", "fail"],
         note: str,
         results: dict[str, CriterionResult],
     ) -> dict:
-        """只填 submission.criteria 中未在 submission.checkResults 记录的项，引用 Evidence/ 相对路径。V5 视频逐项写出实际观察，不能复用相同理由和证据通过多项。全部已记录则传 {}。交付另需终审。"""
+        """只填 studio_task_get.criteria 中未在 checkResults 记录的项，引用 Evidence/ 相对路径。V6 视频逐项写出实际观察，不能复用相同理由和证据通过多项。全部已记录则传 {}。交付任务另需终审，未预生成的文件可在验收通过后暂存。"""
         return lifecycle.change(
             project,
             None,
             "validate_" + decision,
             task_id=task_id,
-            submission_id=submission_id,
             validation_results=results,
             note=note,
         )
@@ -99,24 +92,24 @@ def register(app):
         project: str,
         task_id: str,
         decision: Literal["approve", "reject"],
-        note: str = "",
-        submission_id: str | None = None,
+        validation_id: str,
+        note: str,
     ) -> dict:
-        """记录交付项的 Agent 最终验收（approve / reject），必须说明；人工交付项不可通过 MCP 决定。"""
+        """用 validation.id 指定通过的核验版本，记录交付项的 Agent 最终验收（approve / reject），必须说明；人工交付项不可通过 MCP 决定。"""
         return lifecycle.change(
             project,
             None,
             decision,
             task_id=task_id,
             note=note,
-            submission_id=submission_id,
+            validation_id=validation_id,
         )
 
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
     def studio_task_publish(
-        project: str, task_id: str, submission_id: str | None = None
+        project: str, task_id: str, validation_id: str
     ) -> dict:
-        """将已通过验收的任务正式发布为新版本（v1/v2...），供下游交付项提取依赖。"""
+        """将 validation.id 对应的已通过终审的任务正式发布为新版本（v1/v2...），供下游交付项提取依赖。"""
         return lifecycle.change(
-            project, None, "publish", task_id=task_id, submission_id=submission_id
+            project, None, "publish", task_id=task_id, validation_id=validation_id
         )

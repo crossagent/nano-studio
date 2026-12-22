@@ -44,7 +44,7 @@ class ExtensionTests(unittest.TestCase):
                 validate_artifact("test", dict(label="Test", extensions=[], shape="single", **{key: "unknown"}))
 
     def test_new_artifact_reuses_content_check_on_frozen_bytes(self):
-        from application.tasks.submission import check_content
+        from application.tasks.validation import check_content
         env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
         subprocess.run(["git", "init", "-q", self.root], env=env, check=True)
         name = "Output/alternate/channel.bin"
@@ -156,10 +156,9 @@ class ExtensionTests(unittest.TestCase):
         node = dict(finalReviewer="agent", checks=[dict(id=k, mode="subjective") for k in ("a", "b")])
         evidence = {k: dict(outcome="pass", reason="Same", evidence=[path]) for k in ("a", "b")}
         for required in (True, False):
-            frozen = policy.new_submission(task, node, acceptance=dict(distinctSubjectiveObservations=required))
+            frozen = policy.validation_context(dict(node, exports=[], checkpoints=[]), task["files"], {}, dict(distinctSubjectiveObservations=required))
             def validate():
-                policy.validate(task, frozen, "validate_pass", "ok", evidence, verified={path: (10, "same")},
-                                acceptance=dict(distinctSubjectiveObservations=not required))
+                policy.validate(task, frozen, "validate_pass", "ok", evidence, verified={path: (10, "same")})
             if required:
                 with self.assertRaisesRegex(ValueError, "相同的理由"):
                     validate()

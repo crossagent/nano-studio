@@ -1,4 +1,4 @@
-"""Execute exactly the preview binding of the chosen task or frozen submission."""
+"""Execute exactly the preview binding of the chosen task or frozen validation."""
 
 from domain.pipelines.targets import task_target
 from domain.previews.selection import (
@@ -13,22 +13,22 @@ from infrastructure.storage.roots import root
 from Schema import preview_params
 
 from application.pipelines import type_registry
-from application.previews.artifact import at_submission, file_evidence
+from application.previews.artifact import at_validation, file_evidence
 from application.previews.editable import preview
 from application.previews.registry import adapter, evidence_reader
 from application.task_store import find_task
 from application.workspace import definition, manifest
 
 
-def resolve(project, task_id, checkpoint_id, view_id, params, field, submission_id=None):
+def resolve(project, task_id, checkpoint_id, view_id, params, field, validation_id=None):
     p = root(project)
     data = manifest(p)
     task = records(data).get(task_id)
     if not task:
         raise ValueError("找不到当前项目的任务")
-    if field == "artifactPreview" and (submission_id is not None or not editable(task)):
-        task = at_submission(task, submission_id)
-        node = frozen(task.get("submission", {}))
+    if field == "artifactPreview" and (validation_id is not None or not editable(task)):
+        task = at_validation(task, validation_id)
+        node = frozen(task.get("validation", {}))
     else:
         spec, nodes = definition(p, data)
         task = find_task(p, spec, nodes, task_id, data)
@@ -53,10 +53,10 @@ def resolve(project, task_id, checkpoint_id, view_id, params, field, submission_
 
 
 def artifact_view(
-    project, task_id, checkpoint_id=None, view_id=None, *, submission_id=None, params=None
+    project, task_id, checkpoint_id=None, view_id=None, *, validation_id=None, params=None
 ):
     p, _, _, task, binding, result, options = resolve(
-        project, task_id, checkpoint_id, view_id, params, "artifactPreview", submission_id
+        project, task_id, checkpoint_id, view_id, params, "artifactPreview", validation_id
     )
     layout = binding["layout"]
     if layout == "file":
@@ -67,7 +67,7 @@ def artifact_view(
     if not frame:
         raise ValueError("预览留证缺失 · 请明确选择可编辑源实时预览")
     if not editable(task):
-        result["submissionId"] = task["submission"]["id"]
+        result["validationId"] = task["validation"]["id"]
         result["gitCommit"] = next(f["gitCommit"] for f in task["files"] if f["path"] == frame["source"])
     return {**result, **frame}
 

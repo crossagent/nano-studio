@@ -37,7 +37,6 @@ EXPECTED_TOOLS = {
     'studio_task_check_run',
     'studio_task_check_get',
     'studio_task_pull_inputs',
-    'studio_task_submit',
     'studio_task_review',
     'studio_task_validate',
     'studio_task_publish',
@@ -165,7 +164,7 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(task['deliverableId'], node['id'])
             summary = await self.call('studio_task_get', project=key, task_id=task['id'])
             self.assertEqual(summary['inputs'], task['inputs'])
-            self.assertIsNone(summary['submission'])
+            self.assertIsNone(summary['validation'])
             self.assertNotIn('library', summary)
             required = {published[ref] for ref in node['requires']}
             if template == 'video':
@@ -185,7 +184,7 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 (work/pin['input_path']).write_bytes(b'damaged')
                 denied = await self.session.call_tool('studio_task_pull_inputs',{'project':key,'task_id':task['id']})
                 self.assertTrue(denied.isError)
-                bad=await self.session.call_tool('studio_task_submit',{'project':key,'task_id':task['id']})
+                bad=await self.session.call_tool('studio_task_validate',dict(project=key,task_id=task['id'],decision='pass',note='fixture',results={}))
                 self.assertTrue(bad.isError)
                 self.assertIn('输入副本',bad.content[0].text)
                 (work/pin['input_path']).write_bytes(b'original')
@@ -278,12 +277,12 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
             if template == 'video':
                 ident = dict(project=key, task_id=task['id'])
                 if measurements:
-                    await self.refused('studio_task_submit', **ident)
+                    await self.refused('studio_task_validate', decision='pass', note='fixture', results={}, **ident)
                     report = await self.call('studio_task_check_run', inputs=measurements, **ident)
                     self.assertIn('passed', [r['status'] for r in report['results'].values()])
                 for check in node['checks']:
                     if check.get('reviewer') == 'human':
-                        await self.refused('studio_task_submit', **ident)
+                        await self.refused('studio_task_validate', decision='pass', note='fixture', results={}, **ident)
                         handoff = (await self.call('studio_task_check_get', **ident))['humanHandoff']
                         self.assertIn(check['id'], handoff['checkIds'])
                         self.assertEqual(handoff['argv'][-3:], [key, task['id'], 'check'])
@@ -296,51 +295,50 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 audio_file, = (work/'Output/audio_track').glob('*.wav')
                 real = audio_file.read_bytes()
                 audio_file.write_bytes((folder/'Tasks'/published['shot']/'Output/video_clip/item_1.mp4').read_bytes())
-                await self.refused('studio_task_submit', **ident)
+                await self.refused('studio_task_validate', decision='pass', note='fixture', results={}, **ident)
                 audio_file.write_bytes(real)
-            submitted = await self.call('studio_task_submit', project=key, task_id=task['id'])
-            self.assertEqual(submitted['state'], '待验收')
             ident = dict(project=key, task_id=task['id'])
             approve = dict(decision='approve', note='ok', **ident)
             await self.refused('studio_task_review', **approve)
             await self.refused('studio_task_publish', **ident)
-            submission = submitted['submission']
-            def validation(snapshot, outcome='pass'):
-                return dict(submission_id=snapshot['id'], decision=outcome, note='fixture checks',
+            current = await self.call('studio_task_get', **ident)
+            def validation(outcome='pass'):
+                return dict(decision=outcome, note='fixture checks',
                             results={c['id']: dict(outcome=outcome, reason='fixture evidence examined '+c['text'],
-                                                  evidence=['Evidence/review.txt']) for c in snapshot['criteria']
-                                     if c['id'] not in snapshot.get('checkResults', {})}, **ident)
+                                                  evidence=['Evidence/review.txt']) for c in current['criteria']
+                                     if c.get('mode') != 'automatic' and c.get('reviewer') != 'human'}, **ident)
             if step == 1:
                 if template == 'video':
-                    duplicate = validation(submission)
+                    duplicate = validation()
                     for item in duplicate['results'].values():
                         item['reason'] = 'all pass'
                     await self.refused('studio_task_validate', **duplicate)
-                wrong = validation(submission)
+                wrong = validation()
                 next(iter(wrong['results'].values()))['evidence'] = ['Output/fake.png']
                 await self.refused('studio_task_validate', **wrong)
-                wrong = validation(submission); wrong['results'].pop(next(iter(wrong['results'])))
+                wrong = validation(); wrong['results'].pop(next(iter(wrong['results'])))
                 await self.refused('studio_task_validate', **wrong)
-                returned = await self.call('studio_task_validate', **validation(submission,'fail'))
+                returned = await self.call('studio_task_validate', **validation('fail'))
                 self.assertEqual(returned['state'],'已退回')
                 await self.refused('studio_task_review', **approve)
-                retried = await self.call('studio_task_submit', **ident)
-                self.assertNotIn('validation', retried)
-                self.assertNotEqual(retried['submission']['id'], submission['id'])
-                await self.refused('studio_task_validate', **validation(submission))
-                submission = retried['submission']
-            resumed = await self.call('studio_task_get', project=key, task_id=task['id'])
-            self.assertEqual(resumed['submission']['id'], submission['id'])
-            self.assertEqual(resumed['submission']['criteria'], submission['criteria'])
-            self.assertNotIn('files', resumed['submission'])
-            validated = await self.call('studio_task_validate', **validation(submission))
-            self.assertEqual(validated['state'],'待验收')
-            self.assertEqual(validated['validation']['submissionId'], submission['id'])
+                await self.refused('studio_task_validate', submission_id='obsolete', **validation())
+            validated = await self.call('studio_task_validate', **validation())
+            self.assertEqual(validated['state'], '待终审')
+            verdict = validated['validation']
+            resumed = await self.call('studio_task_get', **ident)
+            self.assertEqual(resumed['validation']['id'], verdict['id'])
+            self.assertEqual(resumed['validation']['criteria'], current['criteria'])
+            self.assertNotIn('files', resumed['validation'])
+            if step == 1:
+                self.assertNotEqual(returned['validation']['id'], verdict['id'])
+                await self.refused('studio_task_review', validation_id=returned['validation']['id'], **approve)
+            approve['validation_id'] = verdict['id']
+            ident['validation_id'] = verdict['id']
             await self.refused('studio_task_publish', **ident)
             if node['finalReviewer'] == 'human':
                 await self.refused('studio_task_review', **approve)
                 self.local_review(key,step,task['id'],'approve')
-                result = await self.call('studio_task_publish', submission_id=submission['id'], **ident)
+                result = await self.call('studio_task_publish', **ident)
             else:
                 approved = await self.call('studio_task_review', **approve)
                 self.assertEqual(approved['state'], '已通过')
@@ -411,7 +409,7 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual({t.name for t in tools.tools}, EXPECTED_TOOLS)
                 schemas = {t.name: t.inputSchema for t in tools.tools}
                 update = schemas["studio_pipeline_update"]
-                self.assertEqual(update["$defs"]["Pipeline"]["properties"]["version"]["const"], 5)
+                self.assertEqual(update["$defs"]["Pipeline"]["properties"]["version"]["const"], 6)
                 create = schemas["studio_task_create"]["properties"]
                 self.assertFalse({"scope", "shot_inputs"} & create.keys())
                 self.assertTrue({"asset_id", "input_task_ids"} <= create.keys())
@@ -459,17 +457,16 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 report = await self.call("studio_task_check_run", **params, inputs={"image": "Source/missing.png"},
                                          check_ids=["bake_image_spec"])
                 self.assertEqual(report["results"]["bake_image_spec"]["status"], "error")
-                await self.refused("studio_task_submit", **params)
+                await self.refused("studio_task_validate", decision="pass", note="test", results={}, **params)
 
                 assessment = await self.call("studio_task_create", project="normal", target_id="asset:turnaround",
                                              target_goal_ids=["hairless"], issue="Review hairline")
                 ident = {"project":"normal", "task_id":assessment["id"]}
                 await self.call("studio_task_attach_evidence", **ident, target_name="proof.md", content="hair visible")
-                submitted = await self.call("studio_task_submit", **ident)
-                result = await self.call("studio_task_validate", **ident, submission_id=submitted["submission"]["id"],
+                result = await self.call("studio_task_validate", **ident,
                                          decision="fail", note="review", results={"hairless_1":dict(
                                              outcome="fail", reason="hair visible", evidence=["Evidence/proof.md"])})
-                self.assertEqual(result["state"], "已完成")
+                self.assertEqual(result["state"], "已退回")
                 await self.refused("studio_task_publish", **ident)
                 for status in ("failed","stale"):
                     if status=="stale":

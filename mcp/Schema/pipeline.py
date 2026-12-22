@@ -7,7 +7,7 @@ from pydantic import Field, model_validator
 from .views import ReviewView
 from .common import Contract, Id, Ids, Text
 
-PipelineVersion = Literal[5]
+PipelineVersion = Literal[6]
 CURRENT_VERSION, = get_args(PipelineVersion)
 
 
@@ -39,7 +39,7 @@ class Validator(Contract):
 class Check(Contract):
     checkId: Id
     criteria: Text
-    evidenceRequirements: list[Text] = Field(min_length=1)
+    facts: list[Text] | None = Field(default=None, min_length=1)
     mode: Literal["automatic", "subjective"] | None = None
     severity: Literal["blocking", "warning"] | None = None
     validator: ValidatorUse | None = None

@@ -13,12 +13,11 @@ from domain.checkpoints.status import stale_checks
 from infrastructure.storage.members import members
 from infrastructure.storage.files import contained_file, safe
 from infrastructure.storage.roots import ROOTS, new_folder, projects, root
-from domain.acceptance import policy
 from domain.previews.selection import projected
 from infrastructure.storage.locks import CREATE_LOCK, project_lock
 from application.task_store import tasks
 from domain.tasks.check_results import current
-from domain.tasks.transitions import PUBLISHED, SUBMITTED, available_actions, editable
+from domain.tasks.transitions import PUBLISHED, available_actions, editable
 from application.previews.candidates import candidates
 from application.workspace import definition, manifest, save_manifest
 from application.pipelines import compile_definition, specification, template_source
@@ -161,25 +160,22 @@ def _add_task_status(t, node, rows, invalidations):
     t["checks"] = node["checks"]
     if any(c.get("mode") for c in node["checks"]):
         t["checkResults"] = current(t, node)
-    submission = None if editable(t) else t.get("submission")
-    t["checkpoints"] = projected(node, submission)
-    if submission:
-        t["viewSubmissionId"] = submission["id"]
+    validation = None if editable(t) else t.get("validation")
+    t["checkpoints"] = projected(node, validation)
+    if validation:
+        t["viewValidationId"] = validation["id"]
     t["availableActions"] = available_actions(t, node)
-    if t.get("submission"):
-        candidate = t["submission"]
+    if validation:
         stale = stale_checks(
-            invalidations, t["assetId"], candidate["capturedAt"]
+            invalidations, t["assetId"], validation["capturedAt"]
         )
         t["staleCheckIds"] = [
-            c["id"] for c in candidate["criteria"] if c["id"] in stale
+            c["id"] for c in validation["criteria"] if c["id"] in stale
         ]
         if t["staleCheckIds"]:
             for action in t["availableActions"]:
-                if action["id"] in ("validate_pass", "approve", "publish"):
+                if action["id"] in ("approve", "publish"):
                     action["disabled"] = True
-    if t["state"] == SUBMITTED:
-        t["candidateValidation"] = policy.candidate(t, node)
     t["published"] = t["state"] == PUBLISHED
     t.setdefault("record_updated_utc", None)
     t["published_utc"] = _published_utc(t)

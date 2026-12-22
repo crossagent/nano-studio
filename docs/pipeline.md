@@ -2,24 +2,24 @@
 
 资产与检查点如何划分、工具操作范围如何限定，见[协议设计总纲](protocol-design.md)。
 
-在 MCP App 用 `studio_workbench_open` 进入项目。打开「交付标准」查阅工程实例和验收规则。打开「进度」查看当前工程的核验和发布状态。展开 UE 数字人下的「服装」，可看到目标、前置条件、检查项、证据要求和每个实例的核验状态。节点可直接查看相关任务和产物。新建、核验和发布由 Agent 通过 MCP 工具执行，人工终审仍遵循原有规则。无项目时用 `studio_pipeline_get(pipeline="metahuman")` 查阅含可选交付的完整模板。
+在 MCP App 用 `studio_workbench_open` 进入项目。打开「交付标准」查阅工程实例和验收规则。打开「进度」查看当前工程的核验和发布状态。展开 UE 数字人下的「服装」，可看到目标、前置条件、检查项、待核验事实和每个实例的核验状态。节点可直接查看相关任务和产物。新建、核验和发布由 Agent 通过 MCP 工具执行，人工终审仍遵循原有规则。无项目时用 `studio_pipeline_get(pipeline="metahuman")` 查阅含可选交付的完整模板。
 
 ## Agent 修改交付标准
 
 可以先在工程内验证制作方案，无须先改共享模板。流程跑通后，如需让新工程复用这套经验，可直接取 `project.json` 中的 `pipeline` 完整对象作为下方第 2 步的 `template`。回填前核对项目专用设置，例如联调时临时改为 Agent 的人工终审。任务、文件登记和服务绑定留在工程内。
 
 1. 用 `studio_pipeline_get(pipeline="metahuman", source=true)` 读取原始模板。默认查询返回的 `targets`、`types` 和资产契约等派生字段不能写回。
-2. 修改目标、检查项、证据要求或交付定义。将完整对象作为 `template` 调用 `studio_pipeline_update(pipeline="metahuman", template=...)`。模板名必须与已有文件及 `pipelineId` 一致。
+2. 修改目标、检查项、待核验事实或交付定义。将完整对象作为 `template` 调用 `studio_pipeline_update(pipeline="metahuman", template=...)`。模板名必须与已有文件及 `pipelineId` 一致。
 3. 默认查询可复核编译结果。已有工程刷新后仍使用各自的实例。
 
 写入前按 [当前 Pipeline Schema](../mcp/Schema/pipeline.py) 校验结构、依赖关系和契约引用，通过后原子替换共享模板。仅影响以后基于此模板创建的新工程。并发更新以后一次写入为准。保存时不读取工程，不检查历史兼容性，不改写任务或发布结果。服务启动与 `studio_project_list` 会检查工程和模板。查看 `errors` 中的文件、工程及字段路径，迁移后重新检查。
 
-## 视频与数字人模板 v5
+## 视频与数字人模板 v6
 
 工程创建时复制完整模板，包含方法库和验收视图定义。仅在用户明确要求对齐指定工程时才迁移工程。跨版本时同时检查任务版本、目标 ID、依赖和既有证据，不直接覆盖有历史任务的工程清单。
 
 - 每个资产或物理组件的 `checkpoints[]` 定义独立验收单元。`checkpointId` 在整个模板内唯一，`goal` 描述结果。检查点与交付物均用 `prerequisiteCheckpointIds`（前置检查点）列出直接前置关系。根检查点的列表为空。
-- `checklist` 保留检查标准和证据要求。每一项都要有适用的 `skills` 和 `views`，通过本单元的 `checkIds` 关联。具体方法和视图说明由模板顶层目录维护。视图是所需证据的展示约定，实际渲染仍需相应工具。
+- `checklist` 保留检查标准和待核验事实。每一项都要有适用的 `skills` 和 `views`，通过本单元的 `checkIds` 关联。具体方法和视图说明由模板顶层目录维护。视图声明怎样观察这些事实，实际渲染仍需相应工具。
 - 执行前读取任务返回的 `checkpoints`。未通过时按检查 ID 和 `when` 选择修正方法，记录操作和参数，复验对应检查。嘴部偏差先核对描线与投影，再尝试 Custom Key Points，保留对照。方法不自动执行。
 - 任务接口沿用 `target_goal_ids`，传入 Checkpoint ID。任务可以重复关联同一 Checkpoint，在任务中记录实际输入、操作、候选和验收，不增加 Attempt。编译时为工作台和任务生成 goals、checks 和交付图，仅原始模板用于回写。
 
@@ -43,11 +43,11 @@ Checkpoint 通过 `views[].viewId` 和 `checkIds` 指定验收视图。顶层 Vi
 - **实时源**。`studio_editable_preview` 使用 `project, task_id, checkpoint_id, view_id`。View 的 `sourceType` 必须属于当前目标。通常读取任务唯一登记源，也可以为没有登记源的任务在 View 中固定 `source: "Source/story.md"`。业务可用 `options` 对协议参数逐项限定可选值，默认值须在列表内。自由预览使用 `asset_id, source_type, source, params`，不能与 View 选择混用。
 - **UE 专业检查**。Auto Solve 通过 `referenceFileId` 指定同一 UE 工程中的登记参考头模。Creator Body 的 `bodyReview` 限定 `params.cameraFrame` 和 `params.skinMode`。可从任务的 `candidatesByType.ue_project` 选择 `params.candidate`。索引 `Work/editableCandidates.json` 保存如 `{"A":"Work/Study/Content/A/MHC.uasset"}` 的映射。每个候选使用任务内独立 UE 工程的 Content 目录。
 - **文件与留证**。`studio_artifact_preview` 接受 `project, task_id, path`。制作中读取任务的 `Evidence/` 或 `Output/`。改用 `checkpoint_id, view_id` 时，`artifactPreview.layout` 选择证据读取方式。`file` 从 `Evidence/` 或其下指定的 `evidenceFolder` 读取固定文件名，支持 Markdown、TXT、PNG、JPEG、WebP、MP4、WAV 和 MP3。音视频用返回的 token 调用 `studio_preview_media_read` 分块读取。双图使用 `compareFilename` 指定第二张图。
-- **历史回看**。从 `studio_task_get.submissionHistory` 选择提交的 `id` 作为 `submission_id`。新提交按 `viewSnapshot` 定位留证，只读取同一提交的 Git 文件。旧提交没有快照时，使用该提交清单中的完整 `path`。证据缺失时不触发实时渲染。
+- **历史回看**。从 `studio_task_get.validationHistory` 选择历史验收的 `id`，或使用当前 `validation.id`。将其作为 `validation_id` 传给 `studio_artifact_preview`。服务按 `viewSnapshot` 解析当时的视图和 Git 文件。历史记录没有视图快照时，直接指定其中的 `path`。证据缺失时不触发实时渲染。
 - **原生留证**。`fit_pair` 从 `Evidence/<evidenceFolder>/result.json` 确认角度和姿态，读取对应 `frames/frame_NNNN.png`。身体对照使用 `body_compare`。
 - 身体对照制作时在 `Evidence/<evidenceFolder>/index.json` 写入有序候选名数组，首项为默认展示项。候选名使用 1 至 64 位英文字母、数字、下划线或短横线。每个同名子目录保存 Creator 的 `measurements.json`（参数名映射到 actual、pinned、target）、原生服务返回的 `<角度>.webp` 和对应 `<角度>.json`（params、telemetry）。以 `candidate` 从返回的 `candidates` 选择留证。同机位对照分别读取两项，工作台可调叠图透明度。叠图仅比较画面轮廓，不代表世界坐标或绝对尺寸。
 
-[Video 模板](../pipelines/video/pipeline.json)的四个示例可直接用于新建工程。约定的留证文件可以用 `studio_task_attach_evidence` 写入，缺少文件时视图报告缺失。文件名供预览定位，提交条件仍按检查项和交付契约判断。
+[Video 模板](../pipelines/video/pipeline.json)的四个示例可直接用于新建工程。约定的留证文件可以用 `studio_task_attach_evidence` 写入，缺少文件时视图报告缺失。文件名供预览定位，验收条件仍按检查项和交付契约判断。对验收后才导出的文件，在终审前用 `path` 读取当前候选。终审通过后用 `validation_id` 回看对应版本。
 
 | View | 实时预览的登记源 | 任务留证 |
 | --- | --- | --- |
@@ -58,13 +58,13 @@ Checkpoint 通过 `views[].viewId` 和 `checkIds` 指定验收视图。顶层 Vi
 
 ### 一实例一注册源文件
 
-在工程 `Source/` 下维护可编辑源。调用 `studio_asset_register` 登记文件，使用返回的 `fileId` 作为 `studio_task_create.asset_id`。实例 ID 在项目内唯一，不能使用保留的类型 ID。已登记文件可在 `studio_project_get.assetFiles` 查询，状态位于对应资产类型的 `instances[fileId]`。同一实例的后续任务沿用原 ID 和源路径。提交冻结当时的文件内容，每个实例的每项交付独立计版。
+在工程 `Source/` 下维护可编辑源。调用 `studio_asset_register` 登记文件，使用返回的 `fileId` 作为 `studio_task_create.asset_id`。实例 ID 在项目内唯一，不能使用保留的类型 ID。已登记文件可在 `studio_project_get.assetFiles` 查询，状态位于对应资产类型的 `instances[fileId]`。同一实例的后续任务沿用原 ID 和源路径。验收记录关联当时的 Git 文件版本，每个实例的每项交付独立计版。
 
-同类已有注册文件时，新任务必须明确选取一个。没有注册文件时，任务暂按资产类型汇总，无法区分多个实例。若先建立了空任务，可在提交前通过登记原生源成员绑定唯一文件。绑定后直接修改工程源文件，不能再追加任务源副本。预览注册文件时用 `native:Source/...`。不同类型不按角色名、场次或镜号自动合并。
+同类已有注册文件时，新任务必须明确选取一个。没有注册文件时，任务暂按资产类型汇总，无法区分多个实例。若先建立了空任务，可在首次验收前通过登记原生源成员绑定唯一文件。绑定后直接修改工程源文件，不能再追加任务源副本。预览注册文件时用 `native:Source/...`。不同类型不按角色名、场次或镜号自动合并。
 
 ### 视频任务的实际输入
 
-V5 的检查点关系表达质量依赖。任务创建时可另传有序的 `input_task_ids` 选择本项目已发布的具体版本，包含跨类型输入或同类多实例。以一个镜头为例，先登记实际存在的工程源，再分别调用以下工具。示例中的上游任务 ID 要替换为实际发布记录。
+V6 的检查点关系表达质量依赖。任务创建时可另传有序的 `input_task_ids` 选择本项目已发布的具体版本，包含跨类型输入或同类多实例。以一个镜头为例，先登记实际存在的工程源，再分别调用以下工具。示例中的上游任务 ID 要替换为实际发布记录。
 
 1. `studio_asset_register`
 
@@ -132,8 +132,8 @@ V5 的检查点关系表达质量依赖。任务创建时可另传有序的 `inp
 
 1. 计算完整文件的字节数 `total`（上限 2 GiB）和小写十六进制 SHA-256。按原始字节切块，例如每块 256 KiB，每块单独做 Base64 编码。
 2. 每次附 `upload_chunk={"offset":0,"total":3145728,"sha256":"<完整新文件的64位摘要>"}`，数字为示例。首块偏移为 0。覆盖已有文件时每块还要传相同的顶层 `expected_sha256`，它是旧文件的摘要。
-3. 收到 `status="uploading"` 就将下一块的 `offset` 设为 `next_offset`。超时可重发相同的块。未完成的分块留在任务 `Work/.uploads/`，不参与提交。完整性校验失败后从头重传。
-4. 收到 `path` 并核对 `sha256` 后才算写入成功。例如音乐用 `asset_kind="audio_track"` 和 `target_name="score.wav"`，镜头视频用 `asset_kind="video_clip"` 和 `target_name="shot.mp4"`。后续照常检查、提交和审核。
+3. 收到 `status="uploading"` 就将下一块的 `offset` 设为 `next_offset`。超时可重发相同的块。未完成的分块留在任务 `Work/.uploads/`，不参与验收。完整性校验失败后从头重传。
+4. 收到 `path` 并核对 `sha256` 后才算写入成功。例如音乐用 `asset_kind="audio_track"` 和 `target_name="score.wav"`，镜头视频用 `asset_kind="video_clip"` 和 `target_name="shot.mp4"`。后续照常检查、验收和终审。
 
 #### 远程修改已注册的 Source
 
@@ -151,7 +151,7 @@ V5 的检查点关系表达质量依赖。任务创建时可另传有序的 `inp
    }
    ```
 
-4. 发生版本冲突时重新读取并合并改动。已绑定的注册源只接受原位更新，不能传目标路径或另建副本。文件须仍在工程 Git 跟踪中。更新前按注册路径将旧内容提交至项目 Git 的 `studio-versions` 分支，发起修订的任务在 `sourceRevisions` 记录 Git 提交、前后摘要和时间。相同内容重试返回 `changed=false`。更新会清除同源可编辑任务的检查结果，原有提交快照和发布记录保留。更新不改动用户工作分支或暂存区，也不自动重做 Output。
+4. 发生版本冲突时重新读取并合并改动。已绑定的注册源只接受原位更新，不能传目标路径或另建副本。文件须仍在工程 Git 跟踪中。更新前按注册路径将旧内容提交至项目 Git 的 `studio-versions` 分支，发起修订的任务在 `sourceRevisions` 记录 Git 提交、前后摘要和时间。相同内容重试返回 `changed=false`。更新会清除同源可编辑任务的检查结果，原有验收和发布记录保留。更新不改动用户工作分支或暂存区，也不自动重做 Output。
 
 ### H3 诊断
 
@@ -204,19 +204,19 @@ V5 的检查点关系表达质量依赖。任务创建时可另传有序的 `inp
 
 交付任务在暂存实际产物后执行 `studio_task_check_run`。图像用 `inputs.image`，视频用 `inputs.video`，例如 `{"video":"Output/video_clip/shot-010.mp4"}`。独立核验可用 Evidence 中的样本。视频检查使用 PyAV 解码现成媒体，不渲染源工程。它记录尺寸、帧率、帧数、估计时长、音轨数和最长低对比度区间。检测采用 160×68 灰度缩样和标准差小于 3 的筛查条件。连续 12 帧为白模人工复核提示，设计黑场与意外遮挡须结合实际画面判断。镜头计划时长、表演、剪接和声音仍需单独核对。
 
-用 `studio_task_check_get` 查询结果。白模遮挡、镜头运动、整场声音和成片交付各有一项制作期人工检查。完成本地人工记录后再提交。提交会核对已测量的实际交付文件摘要，文件发生变化需复测。Validation 仅填写冻结清单中未由代码或本地人工记录的项。成片另需人工终审。
+用 `studio_task_check_get` 查询结果。白模遮挡、镜头运动、整场声音和成片交付各有一项制作期人工检查。完成本地人工记录后再验收。验收会核对已测量的实际交付文件摘要，文件发生变化需复测。Validation 仅填写当前清单中未由代码或本地人工记录的项。成片另需人工终审。
 
 ### 生产核验和 Agent 联调
 
-全程由 Agent 运行的联调使用独立工程、独立 Git 仓库和独立的输入副本。只在测试工程实例中将指定人工的主观项和交付终审改为 `agent`，保留自动检查、提交冻结、核验、审核和发布步骤。用 `studio_project_get` 确认工程名和实例规则。共享模板、正式工程及已冻结提交仍使用各自的原规则。测试结果只证明工具流程可执行，不得当作生产质量结论。
+全程由 Agent 运行的联调使用独立工程、独立 Git 仓库和独立的输入副本。只在测试工程实例中将指定人工的主观项和交付终审改为 `agent`，保留自动检查、核验、审核和发布步骤。用 `studio_project_get` 确认工程名和实例规则。共享模板、正式工程及历史验收仍使用各自的原规则。测试结果只证明工具流程可执行，不得当作生产质量结论。
 
-- 制作期遇到人工必检项时，`studio_task_check_get` 的 `humanHandoff` 列出待处理的检查 ID 和本机命令参数。交给操作员确认后再提交，Agent 不代填。已有提交未覆盖当前标准时，`historyNote` 提醒复验。
-- V5 视频主观核验允许多项引用同一份报告，但每项通过理由应写出该项实际观察。若理由和证据内容集合同时重复，系统拒绝本次核验。此规则只能发现机械重复，无法判定描述本身是否真实。
-- `audio_track` 在提交和发布时检查冻结文件的真实内容。仅接受可解码、有采样的单音轨 WAV、FLAC 或 MP3，拒绝把视频改名成音频。此项属于文件校验，不需要调用额外的检查工具。台词、节奏、声画同步和素材用途仍由听审判断。
+- 制作期遇到人工必检项时，`studio_task_check_get` 的 `humanHandoff` 列出待处理的检查 ID 和本机命令参数。交给操作员确认后再验收，Agent 不代填。已有验收未覆盖当前标准时，`historyNote` 提醒复验。
+- V6 视频主观核验允许多项引用同一份报告，但每项通过理由应写出该项实际观察。若理由和证据内容集合同时重复，系统拒绝本次核验。此规则只能发现机械重复，无法判定描述本身是否真实。
+- `audio_track` 在核验候选、终审和发布时检查冻结文件的真实内容。仅接受可解码、有采样的单音轨 WAV、FLAC 或 MP3，拒绝把视频改名成音频。此项属于文件校验，不需要调用额外的检查工具。台词、节奏、声画同步和素材用途仍由听审判断。
 
-## v5 自动检查与主观检查
+## v6 自动检查与主观检查
 
-一个 Checkpoint 共用一份 `checklist`。每项保留稳定的 `checkId`、`criteria` 和 `evidenceRequirements`，继续由 Skill 与 View 引用。没有声明 `mode` 的旧项沿用原核验方式。首次使用分组检查的工程需要支持此扩展的 Studio 服务。
+一个 Checkpoint 共用一份 `checklist`。每项定义 `checkId`、`criteria`，可用 `facts` 描述需要核实的事实或观察要点。Skill 与 View 通过检查项 ID 关联。具体文件、截图或测量数据由本次任务记录。未指定 `mode` 时由核验者填写结论。
 
 | 字段 | 约定 |
 | --- | --- |
@@ -252,7 +252,7 @@ V5 的检查点关系表达质量依赖。任务创建时可另传有序的 `inp
 
 通过 `studio_task_check_get` 读取任务的 `results`。未检查为 `pending`，已测量为 `passed` 或 `failed`，运行异常为 `error`，标准变化为 `stale`。报告在 `Evidence/Checks/<runId>/`。直接在制作软件中更改工作文件后应主动重跑受影响项。
 
-提交直接归档已有结果，不再运行检查器。自动项和指定本机人工的必检项须事先通过。调用 `studio_task_validate` 时只填写 `submission.criteria` 中尚未包含在 `submission.checkResults` 的项，无剩余项则传 `results={}`。引用同次提交的证据，不能用手填值覆盖已记录项。独立任务仍按已有流程完成，交付任务另走终审。
+验收使用已有的测量和本机人工记录，不重新运行检查器。自动项和指定本机人工的必检项须先通过才能给出通过结论。调用 `studio_task_validate` 时，在 `results` 中只填写其余检查项，无剩余项则传 `{}`。不可手填覆盖测量或本机人工结果。
 
 ## 工程实例
 
@@ -265,10 +265,10 @@ V5 的检查点关系表达质量依赖。任务创建时可另传有序的 `inp
 | `pipeline` | 初始化时校验过的完整模板原文，包含资产、目标、依赖、检查项和交付要求 |
 | `enabled`、`services` | 可选交付和服务绑定 |
 | `references` | 参考资料清单，文件路径相对工程根目录 |
-| `tasks` | 按创建时间从新到旧排列，包含输入、冻结提交、核验、审核和发布记录 |
+| `tasks` | 按创建时间从新到旧排列，包含输入、逐次验收结果、终审和发布记录 |
 | `invalidations` | 资产检查项的显式失效事件 |
 
-初始三个记录数组为空。通过 `studio_project_get` 读取工程时即可生成目标与交付图。无须创建占位任务或单独保存进度。任务文件按需放到 `Tasks/<任务 ID>/`，已冻结文件保存在项目 Git 的 `studio-versions` 分支。迁移、备份及跨机同步需要包含该分支及当前工程清单。预览按任务及相对路径定位，调用方无需计算文件摘要。媒体检查记录使用 Git 在提交时已生成的 blob 标识判断被测输出是否改动，不额外读回或重跑检查。
+初始三个记录数组为空。通过 `studio_project_get` 读取工程时即可生成目标与交付图。无须创建占位任务或单独保存进度。任务文件按需放到 `Tasks/<任务 ID>/`，验收版本的文件保存在项目 Git 的 `studio-versions` 分支。迁移、备份及跨机同步需要包含该分支及当前工程清单。预览按任务及相对路径定位，调用方无需计算文件摘要。媒体检查记录使用 Git 在验收时已生成的 blob 标识判断被测输出是否改动，不额外读回或重跑检查。
 
 旧工程按项目逐个迁移。先运行 `.venv/Scripts/python.exe mcp/migrate_git_history.py prepare <工程目录> <同盘工程外的新备份目录>`，准备阶段写入本地版本分支并逐文件核对，保留原工作树。检查 `report.json` 后用相同路径运行 `install`。安装只切换该工程，原目录移至备份下的 `retired`。旧文件已被 Git 跟踪时，安装会在当前工程分支生成迁移提交。存在旧文件或清单的暂存改动时安装会停止。未切换工程保留旧记录，迁移前暂停写入和旧版本预览。
 
@@ -276,7 +276,7 @@ V5 的检查点关系表达质量依赖。任务创建时可另传有序的 `inp
 
 ## 工程进度
 
-进度按工程标准中的目标和现有资产实例统计，未创建的镜头等实例不计入。v5 节点图直接连接跨资产的前置检查点与后续检查点，交付物位于末端。选中节点可高亮直接依赖，在详情区查看前置检查点的状态、后续检查点、核验证据或发布版本。已发布版本保留历史交付事实，新增检查或复核可能使当前目标仍未通过。
+进度按工程标准中的目标和现有资产实例统计，未创建的镜头等实例不计入。v6 节点图直接连接跨资产的前置检查点与后续检查点，交付物位于末端。选中节点可高亮直接依赖，在详情区查看前置检查点的状态、后续检查点、核验证据或发布版本。已发布版本保留历史交付事实，新增检查或复核可能使当前目标仍未通过。
 
 后续如需显示工程完成率，先明确计划交付范围、可选目标和未创建实例的计入规则。当前不将目标通过比例作为工程完成率。
 
@@ -294,7 +294,7 @@ V5 的检查点关系表达质量依赖。任务创建时可另传有序的 `inp
 | [项目资产实例](../mcp/domain/assets/inventory.py) | `assetId` 汇集跨任务的原生资源引用、检查结果、目标状态和已发布版本 | 同一实例可同时满足多个目标 |
 | [任务](../mcp/application/tasks/lifecycle.py) | 记录实际投入、操作结果和证据，冻结输入版本 | 一个任务可以核验多个组件，也可以交付一个结果 |
 
-组件依据工艺和底层数据划分。组件没有单独的执行顺序或指定 Operator。原始参考照片登记在项目 References，创建任务时通过 `reference_ids` 显式选择。v5 不声明检查点输入输出文件。任务引用的文件与版本仍由资产、原生工程和任务记录管理。工作台不会推断参考照片是否已经选好。
+组件依据工艺和底层数据划分。组件没有单独的执行顺序或指定 Operator。原始参考照片登记在项目 References，创建任务时通过 `reference_ids` 显式选择。v6 不声明检查点输入输出文件。任务引用的文件与版本仍由资产、原生工程和任务记录管理。工作台不会推断参考照片是否已经选好。
 
 ## 前置检查点与有向无环图
 
@@ -324,11 +324,11 @@ graph LR
   performance --> standalone[目标平台运行正常]
 ```
 
-v5 模板只维护一张检查点图。编译器检查全局 ID、缺失引用、自环和跨资产循环，返回拓扑顺序 `checkpointOrder`。进度页按直接关系画箭头，交付物只连接所属资产的检查点。点击节点可查看前置检查点、后续检查点与交付、检查项、证据及相关任务。
+v6 模板只维护一张检查点图。编译器检查全局 ID、缺失引用、自环和跨资产循环，返回拓扑顺序 `checkpointOrder`。进度页按直接关系画箭头，交付物只连接所属资产的检查点。点击节点可查看前置检查点、后续检查点与交付、检查项、证据及相关任务。
 
 例如 `facial_trace` 的前置检查点是 `alignment` 和 `texture_quality`。进度页分别显示它们自己的检查结论，未开始的节点可提示等待前置条件。已有核验结果的节点保留自身结论。前置关系仅供查看，不触发任务、不改变操作权限、不使下游证据自动失效。需要复核时，由操作者明确选择要复核的检查项。审核和发布仍使用已有流程。
 
-任务中的 `inputs` 记录文件来源。v5 的检查点连线不会自动复制文件或锁定交付版本。
+任务中的 `inputs` 记录文件来源。v6 的检查点连线不会自动复制文件或锁定交付版本。
 
 ## ID 与引用范围
 
@@ -341,7 +341,7 @@ v5 模板只维护一张检查点图。编译器检查全局 ID、缺失引用�
 | `deliverableId` | 模板内唯一，作为上游输入和导出筛选的稳定标识 |
 | `assetId` | 项目内唯一。通常为类型 ID，镜头表或单镜头另加其范围。尚未开放同类型同范围下任意创建多个实例 |
 | `target_id` | 创建任务时取 `targets[].id`，值是交付 ID 或 `asset:<assetTypeId>` |
-| `task_id`、`submission_id` | 分别取任务的 `id` 和冻结提交的 `submission.id`。重新提交会分配新的提交 ID |
+| `task_id`、`validation_id` | 任务的 `id` 与一次核验的 `validation.id`。每次重新核验产生新的验收 ID |
 
 ## 任务与验收
 
@@ -356,18 +356,36 @@ v5 模板只维护一张检查点图。编译器检查全局 ID、缺失引用�
 }
 ```
 
-任务只收集所选目标的直接输入、检查和证据。v5 按本检查点的 Checklist 计算通过、未通过、待核验或需复核。独立核验无须 Output，核验完成后任务状态为「已完成」，核验结论可以是失败。此类任务没有终审和发布。
+任务只核验选中的检查点。交付任务用 `target_id="character_bundle"` 等交付 ID，覆盖交付声明的必验目标，可用 `extra_goal_ids` 补验本资产的前置目标。检查点由资产或组件定义，交付由 `Pipeline.deliverables` 通过 `AssetType.exports` 选择产物。两类任务使用相同的核验操作。
 
-交付任务用 `target_id="character_bundle"` 等交付 ID，不能覆盖必选目标，但可通过可选 `extra_goal_ids` 顺手补验指定前置目标。交付任务默认聚焦自身整体目标的检查项（如 `appearance_1~5`），提交时冻结标准、文件、证据和审核角色。核验失败退回制作，通过后需要终审，再单独发布。人工终审由本机操作员执行。
+1. 用 `studio_task_get` 读取 `criteria`、`checkResults` 和 `previews`，完成自动检查及指定本机人工的检查。对实际媒体的测量要先用 `studio_task_stage_output` 暂存候选。
+2. 直接调用 `studio_task_validate(project, task_id, decision, note, results)`。每个手填项用检查 ID 作键，值包含 `outcome`、`reason`、`evidence`。如观察已写在理由中且无需附件，传 `evidence: []`。附件须引用本任务非空的 `Evidence/` 文件。总体结论必须与所有阻断项一致。
+3. 一次验收同时记录适用标准、View、文件版本和判断，返回 `validation.id`。失败进入「已退回」，可修改后复验。独立核验通过即「已完成」，不需要 Output 或终审。资产的各检查点按自己的检查项更新，无须等交付发布。
+4. 交付任务核验通过进入「待终审」。若核验时没有候选，可在此时导出并暂存 Output，终审将比对源文件版本。若已有候选，终审和发布只使用当时核验过的版本。文件数量、格式或内容不符时不能通过终审。
+5. Agent 终审调用 `studio_task_review`，传 `validation_id`、`decision` 和 `note`。人工终审使用本机 `mcp/review_local.py`。批准后以同一个 `validation_id` 调用 `studio_task_publish`。终审退回只退回交付，需要撤销某项质量结论时显式标记失效。
+
+例如一个单独核验 `hairless` 的任务可以传入以下参数。多项核验需一次填全所有手填项。
+
+```json
+{
+  "project": "NativeLab",
+  "task_id": "T-0123456789abcdef",
+  "decision": "fail",
+  "note": "去发复核未通过",
+  "results": {
+    "hairless_1": {"outcome": "fail", "reason": "右眉弓仍有残余发丝", "evidence": ["Evidence/detail.png"]}
+  }
+}
+```
 
 `studio_project_get` 的 `assets[].instances[assetId]` 提供以下投影。
 
 - `nativeResources[]` 保存任务 ID、实际文件引用，原生工程成员可带 workspace。工作源不会随查看操作自动复制或导出。
-- `checkResults[checkId]` 关联当前各任务提交中最近核验的结论、证据与任务。通过 `studio_asset_invalidate(project, asset_id, check_ids, reason)` 显式标记需要复核的检查项。失效记录保存在项目中，阻止旧证据通过或发布，已发布版本保留。
+- `checkResults[checkId]` 关联各任务中最近核验的结论、证据与任务。通过 `studio_asset_invalidate(project, asset_id, check_ids, reason)` 显式标记需要复核的检查项。失效记录保存在项目中，阻止旧证据通过或发布，已发布版本保留。
 - `goalStatuses[goalId]` 返回 unknown、passed、failed 或 stale，并列出 `blockedByGoalIds`。模板标准变化或显式失效可使旧证据变为 stale。系统不会自动解析 Blender 或 UE 内部的组件差异，制作方需要说明受影响的检查项。
 - `published[deliverableId]` 记录该实例最近发布的任务、版本和锁定输入。采用其他输入版本要建立新任务。
 
-共享模板、工程实例和任务只接受当前 Pipeline V5。版本号正确但缺少必填字段时也须修复。任务存档按稳定身份解析，响应中的 `step` 只是当前列表序号。旧存档必须显式迁移并复核，不自动推断目标或沿用旧验收结论。外部执行交接使用[契约 v2](external-execution-contract.md)。
+共享模板、工程实例和任务只接受当前 Pipeline V6。版本号正确但缺少必填字段时也须修复。任务存档按稳定身份解析，响应中的 `step` 只是当前列表序号。旧存档必须显式迁移并复核，不自动推断目标或沿用旧验收结论。外部执行交接使用[契约 v2](external-execution-contract.md)。
 
 ## 预览接口
 
@@ -392,3 +410,10 @@ Agent 通过 `studio_service_bind` 分别绑定操作槽与预览槽。提供者
 ### 头模对齐预览
 
 外部模型的 alignment 任务默认选择 head_alignment。Blender 工程以米为单位，保留两个可渲染网格，包括外部头模和 UE 默认参考头（名称以 _LOD0 结尾，33,845 顶点）。参考头内部零件可预设透明材质 Hidden internal parts。模板在临时进程里统一正交机位、法线照明和橙蓝材质，不移动网格，也不保存源文件。模型位置偏离标准空间时可能出画，应检查源坐标。前端显示世界 Pivot 和缩放；零点和单位缩放不能替代视觉验收。其他拓扑需单独核实参考规格。通用灰模模式使用 yaw，工程相机模式保留活动相机和工程材质。
+
+
+## 显式升级到 V6
+
+停用旧版调用方。先用 `.venv/Scripts/python.exe mcp/migrate_validation.py <工程目录> ...` 预检指定的 V5 工程。加 `--backup <新的工程外目录>` 时，工具会先保存各工程原始清单，再写入通过校验的 V6 清单。保持工程定制、Git 版本与发布事实。对缺少对应结论的记录，迁移会停止，不自动补验。历史视图缺失时保留空缺。
+
+V6 移除 `studio_task_submit`、`submission_id` 和任务上的独立提交记录。检查项的观察要求改用 `facts`。服务拒绝旧版本和旧参数，运行时不执行迁移。

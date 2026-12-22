@@ -14,7 +14,7 @@ from Schema.execution import (
     WIRE, wire_schema,
 )
 from domain.tasks.execution_contract import TaskExecutionContext, validate_handoff, validate_receipt
-from domain.tasks.transitions import APPROVED, DRAFT, PUBLISHED, RETURNED, SUBMITTED
+from domain.tasks.transitions import APPROVED, DRAFT, PUBLISHED, RETURNED, REVIEW
 
 
 def service(mode="external"):
@@ -132,7 +132,7 @@ class ExternalExecutionContractTest(unittest.TestCase):
     def test_only_editable_tasks_and_no_audit_or_publication_right(self):
         saved = validate_handoff(request(),self.ctx)
         self.assertEqual(validate_handoff(request(),replace(self.ctx,task={**self.ctx.task,"state":RETURNED})),saved)
-        for state in (SUBMITTED,APPROVED,PUBLISHED):
+        for state in (REVIEW,APPROVED,PUBLISHED):
             ctx=replace(self.ctx,task={**self.ctx.task,"state":state})
             with self.assertRaisesRegex(ValueError,"可编辑"):
                 validate_handoff(request(),ctx)

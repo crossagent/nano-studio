@@ -1,4 +1,4 @@
-"""Validate the frozen audio bytes, including legacy submissions awaiting publication."""
+"""Validate the frozen audio bytes, before artifact registration and publication."""
 from pathlib import Path
 
 import av

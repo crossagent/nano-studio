@@ -101,7 +101,7 @@ function renderEditorView({ id }) {
     if (mode) add(contract,'h4',mode === 'automatic' ? '自动检查' : '主观检查');
     const criteria = add(contract,'ol');
     for (const item of items) {
-      const row = add(criteria,'li',(item.severity === 'warning' ? '提示 · ' : '') + item.text + '。证据 · ' + item.evidence);
+      const row = add(criteria,'li',(item.severity === 'warning' ? '提示 · ' : '') + item.text + (item.facts?.length ? '。核验事实 · ' + item.facts.join('、') : ''));
       if (!mode) continue;
       const result = t.checkResults?.[item.id];
       const labels = {passed:'通过',failed:'未通过',error:'执行异常',pending:'待检查',stale:'已失效'};
@@ -188,7 +188,7 @@ function renderTaskRecord(container,t) {
 
 function renderReviewReport(card, task) {
   if (task.staleCheckIds?.length)
-    add(card,'p','本次提交的证据已失效 · '+task.staleCheckIds.join('、'),'muted');
+    add(card,'p','本次验收的证据已失效 · '+task.staleCheckIds.join('、'),'muted');
   if (task.validation) {
     add(card,'p','本次 Validation：' + (task.validation.outcome === 'pass' ? '已通过' : '未通过'));
     add(card,'p',task.validation.note,'muted');

@@ -5,7 +5,7 @@ from domain.checkpoints.status import stale_checks
 
 DRAFT = "制作中"
 RETURNED = "已退回"
-SUBMITTED = "待验收"
+REVIEW = "待终审"
 APPROVED = "已通过"
 PUBLISHED = "已发布"
 
@@ -13,20 +13,14 @@ COMPLETED = "已完成"
 
 TRANSITIONS = {
     COMPLETED: {},
-    DRAFT: {"prepare": DRAFT, "submit": SUBMITTED},
-    RETURNED: {"prepare": DRAFT, "submit": SUBMITTED},
-    SUBMITTED: {
-        "validate_pass": SUBMITTED,
-        "validate_fail": RETURNED,
-        "approve": APPROVED,
-        "reject": RETURNED,
-    },
+    DRAFT: {"prepare": DRAFT, "validate_pass": REVIEW, "validate_fail": RETURNED},
+    RETURNED: {"prepare": DRAFT, "validate_pass": REVIEW, "validate_fail": RETURNED},
+    REVIEW: {"approve": APPROVED, "reject": RETURNED},
     APPROVED: {"publish": PUBLISHED, "reject": RETURNED},
     PUBLISHED: {},
 }
 LABELS = {
     "prepare": "提取并锁定发布输入到 Inputs",
-    "submit": "提交验收",
     "validate_pass": "核验通过",
     "validate_fail": "核验失败并退回",
     "approve": "通过最终验收",
@@ -36,10 +30,12 @@ LABELS = {
 
 
 def editable(task):
-    return "submit" in TRANSITIONS.get(task["state"], {})
+    return "validate_pass" in TRANSITIONS.get(task["state"], {})
 
 
 def target(state, action):
+    if action not in LABELS:
+        raise ValueError(f"不支持的任务操作 {action}，请按当前协议调用")
     try:
         return TRANSITIONS[state][action]
     except KeyError:
@@ -50,28 +46,12 @@ def available_actions(task, node, *, state_only=False):
     actions = []
     for action in TRANSITIONS.get(task["state"], {}):
         label = LABELS[action]
-        if task.get("deliverableId") is None and action == "validate_fail":
-            label = "记录未通过并完成核验"
         disabled = False
-        if action in policy.ACTIONS | policy.VALIDATE:
-            submission = policy.candidate(task, node)
-            mode = policy.effective_reviewer(submission, node)
-            passed = policy.matching_pass(task, submission)
-            if action == "validate_pass" and passed:
+        mode = node["finalReviewer"]
+        if action in policy.ACTIONS:
+            mode = policy.effective_reviewer(task["validation"], node)
+            if action == "publish" and not policy.final_approval(task, task["validation"], mode):
                 continue
-            if (
-                action in {"approve", "publish"}
-                or (action == "reject" and task["state"] == SUBMITTED)
-            ) and not passed:
-                continue
-            if action == "publish" and not policy.final_approval(
-                task, submission, mode
-            ):
-                continue
-            if action == "reject" and task["state"] == APPROVED and not passed:
-                label = "退回历史验收并重新提交"
-        else:
-            mode = node["finalReviewer"]
         if action == "prepare":
             # The lightweight query describes transitions without resolving live upstream.
             locked = task.get("prepared_inputs")
@@ -88,8 +68,6 @@ def available_actions(task, node, *, state_only=False):
                 label = "核对并提取已选参考输入"
             if locked:
                 label = "核对或恢复已锁定的输入"
-        if action == "submit" and task["state"] == RETURNED:
-            label = "重新提交"
         actions.append(
             dict(
                 id=action,
@@ -101,42 +79,23 @@ def available_actions(task, node, *, state_only=False):
     return actions
 
 
-def authorize_review(task, node, action, submission_id, note, local_review_note, invalidations):
-    """Guard review and publication before any snapshot or output I/O."""
-    if not task["deliverableId"] and action in policy.ACTIONS:
-        raise ValueError("单独目标核验不能发布或终审")
-    candidate = policy.candidate(task, node)
-    reviewer = policy.effective_reviewer(candidate, node)
-    if (
-        action in policy.ACTIONS
-        and submission_id is not None
-        and submission_id != candidate["id"]
-    ):
-        raise ValueError("提交已变化，请刷新后重新检查")
+def authorize_review(task, node, action, validation_id, note, local_review_note, invalidations):
+    """Authorize the exact validation result before reading any artifact bytes."""
+    result = task["validation"]
+    if validation_id is not None and validation_id != result["id"]:
+        raise ValueError("验收版本已变化，请刷新后重新检查")
+    reviewer = policy.effective_reviewer(result, node)
     policy.authorize(action, reviewer, note, local_review_note)
-    if (
-        action in {"approve", "publish"}
-        or (action == "reject" and task["state"] == SUBMITTED)
-    ) and not policy.matching_pass(task, candidate):
-        raise ValueError("本次冻结提交必须先通过 Validation")
-    if action in ("validate_pass", "approve", "publish"):
-        expired = stale_checks(
-            invalidations, task["assetId"], candidate["capturedAt"]
-        )
-        stale = expired.intersection(c["id"] for c in candidate["criteria"])
-        if stale:
-            raise ValueError(f"证据已失效，请重新提交: {sorted(stale)}")
-    if (
-        action in ("approve", "publish")
-        and candidate["criteria"] != node["checks"]
-    ):
-        raise ValueError("验收标准已改变，退回重提后才能交付")
-    if action == "publish" and not policy.final_approval(
-        task, candidate, reviewer
-    ):
-        raise ValueError("缺少本次提交的有效最终验收")
-    if action == "approve" and not any(
-        item["path"].startswith("Evidence/") for item in candidate["files"]
-    ):
-        raise ValueError("缺少冻结验收证据")
-    return candidate
+    if action == "reject":
+        return result
+    if not task["deliverableId"] or result["outcome"] != "pass":
+        raise ValueError("产物必须先通过 Validation")
+    expired = stale_checks(invalidations, task["assetId"], result["capturedAt"])
+    stale = expired.intersection(c["id"] for c in result["criteria"])
+    if stale:
+        raise ValueError(f"证据已失效，请重新验收: {sorted(stale)}")
+    if result["criteria"] != node["checks"] or result["exports"] != node["exports"]:
+        raise ValueError("验收标准已改变，退回复验后才能交付")
+    if action == "publish" and not policy.final_approval(task, result, reviewer):
+        raise ValueError("缺少本次验收的有效终审")
+    return result
