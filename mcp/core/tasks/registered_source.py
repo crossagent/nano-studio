@@ -5,19 +5,19 @@ import os
 from functools import lru_cache
 
 from Schema.transfer import READ_BYTES
-from core.asset_files import require_registered
+from core.assets.registry import require_registered
 from core.artifacts.ingress import validate_content, validate_name
 from core.contracts import type_registry
 from core.editors.sources import validate_source
-from core.files import safe
-from core.project import root
-from core.references import contained_file
-from core.resources import copy_atomic
-from core import versions
+from core.storage.files import safe
+from core.projects.roots import root
+from core.projects.references import contained_file
+from core.storage.resources import copy_atomic
+from core.storage import versions
 from core.tasks.store import LOCK, find_task, mutation_lock, utc_now
 from core.tasks.transfer import receive, sha256
 from core.tasks.transitions import editable
-from core.workflow.definition import definition, manifest, save_manifest
+from core.projects.manifest import definition, manifest, save_manifest
 
 
 def _version(stat):

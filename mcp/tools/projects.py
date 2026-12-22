@@ -3,10 +3,12 @@
 import asyncio
 from typing import Literal
 
-from core import asset_files, card_previews, projects, references
+from core.assets import registry
+from core.projects import commands as projects, references
+from core.previews import cards as card_previews
 from core.contracts import type_registry
-from core.project import root
-from core.workflow.definition import specification, template_source, update_template
+from core.projects.roots import root
+from core.pipelines.definition import specification, template_source, update_template
 from Schema.pipeline import Pipeline
 from ui.bindings import present
 
@@ -79,4 +81,4 @@ def register(app):
         """新增工程资产文件。使用本工程目标的 assetTypeId、稳定文件 ID 和已存在的 Source/ 相对路径。
         首次登记暂存未跟踪文件，不提交。后续原路径修改，禁止为同一 ID 换名。查询 studio_project_get.assetFiles。
         """
-        return asset_files.register(project, asset_type_id, file_id, path)
+        return registry.register(project, asset_type_id, file_id, path)

@@ -74,7 +74,7 @@ await page.route("**/*", async route => {
 
 const app = page.frameLocator("iframe").frameLocator("iframe");
 const button = name => app.getByRole("button", {name, exact: true});
-const click = async name => {
+const clickStable = async locator => {
     // The official host adjusts both iframe heights after each view change.
     await page.locator("iframe").evaluate(async frame => {
         let stable = 0, last;
@@ -86,9 +86,10 @@ const click = async name => {
             last = value;
         }
     });
-    await button(name).click();
+    await locator.click();
     await app.locator("body:not([aria-busy])").waitFor();
 };
+const click = name => clickStable(button(name));
 const see = text => app.getByText(text, {exact: true}).first().waitFor();
 const project = name => app.locator("section").filter({has: app.getByRole("heading", {name, exact: true})});
 const open = async name => {
@@ -339,7 +340,7 @@ try {
     const artifactRow=table("产物").getByRole("row").filter({has:app.getByText("UI review",{exact:true})});
     assert.match(await artifactRow.locator("td[data-column=id] code").textContent(),/^T-[0-9a-f]{16} \/ markdown_doc$/);
     assert.match(await artifactRow.locator("td[data-column=published] time").getAttribute("datetime"),/\+00:00$/);
-    await artifactRow.getByRole("button",{name:/打开产物：/}).click();
+    await clickStable(artifactRow.getByRole("button",{name:/打开产物：/}));
     assert.equal(await button("提交验收").count(),0);
     await app.locator('[data-view="artifact"]').waitFor();
     await click("阅读文稿"); await see("v2");

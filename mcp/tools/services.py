@@ -2,7 +2,7 @@
 import asyncio
 from typing import Literal
 
-from core import credential_entry, services
+from core.services import credential_entry, dispatch as services
 from tools import RO, RW, RW_DESTRUCTIVE, VISIBILITY_APP, VISIBILITY_BOTH, VISIBILITY_MODEL
 
 

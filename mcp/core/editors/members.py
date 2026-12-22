@@ -1,5 +1,5 @@
 """Task-owned edit membership in a shared native project; never move UE packages."""
-from core.references import contained_file
+from core.projects.references import contained_file
 
 
 def members(p, task):

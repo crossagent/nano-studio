@@ -4,8 +4,8 @@ import getpass
 import sys
 import warnings
 
-from core.service_registry import catalog
-from core.service_vault import provision
+from core.services.registry import catalog
+from core.services.vault import provision
 
 
 def main():

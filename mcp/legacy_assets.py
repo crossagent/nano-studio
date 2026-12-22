@@ -4,7 +4,7 @@ import base64
 import hashlib
 import json
 import re
-from core.files import BASE, safe
+from core.storage.files import BASE, safe
 
 MAX_TEXT = 256 * 1024
 PHOTO_LIMIT = 5 * 1024 * 1024

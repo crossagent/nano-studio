@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from core.editors.assets import invalidate
+from core.assets.invalidations import invalidate
 from core.tasks import checks, lifecycle, query
 from typing_extensions import TypedDict
 

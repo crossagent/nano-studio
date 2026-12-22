@@ -4,8 +4,8 @@ import argparse
 import json
 import sys
 
-from core import projects
-from core.review.policy import ACTIONS
+from core.projects import commands as projects
+from core.acceptance.policy import ACTIONS
 from core.tasks import checks, lifecycle
 
 

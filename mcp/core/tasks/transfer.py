@@ -10,7 +10,7 @@ import uuid
 from pydantic import TypeAdapter
 
 from Schema.transfer import BLOCK_BYTES, TEXT_BYTES, Sha256, UploadChunk
-from core.files import safe
+from core.storage.files import safe
 
 _digest = TypeAdapter(Sha256)
 

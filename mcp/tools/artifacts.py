@@ -4,7 +4,7 @@ from Schema.common import FileId
 from Schema.transfer import Sha256, UploadChunk
 from core.artifacts import export, preview
 from core.editors import temp_media
-from core import views
+from core.previews import views
 from core.editors.preview import preview as editable_preview, video_candidates
 from core.tasks import registered_source, staging
 

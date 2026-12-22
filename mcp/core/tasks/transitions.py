@@ -1,6 +1,6 @@
 """Single transition table for mutation checks and client action descriptions."""
 
-from core.review import policy
+from core.acceptance import policy
 
 DRAFT = "制作中"
 RETURNED = "已退回"

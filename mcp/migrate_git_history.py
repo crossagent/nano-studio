@@ -4,8 +4,8 @@ import hashlib
 import json
 from pathlib import Path
 
-from core import versions
-from core.files import jread, jwrite, safe
+from core.storage import versions
+from core.storage.files import jread, jwrite, safe
 
 
 def digest(path):
@@ -192,7 +192,7 @@ def install(p, directory):
     import tempfile
 
     from core.tasks.store import mutation_lock, tasks
-    from core.workflow.definition import definition, save_manifest
+    from core.projects.manifest import definition, save_manifest
 
     git = versions.git
     with mutation_lock(p, migrating=True):

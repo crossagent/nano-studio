@@ -15,12 +15,13 @@ with tempfile.TemporaryDirectory() as td:
     cfg.write_text(json.dumps({"roots": [{"path": td, "default": "video"}]}))
     with patch.dict(os.environ, STUDIO_CONFIG=str(cfg)):
         from Schema.transfer import BLOCK_BYTES, FILE_BYTES, UploadChunk
-        from core import pipeline, project
+        from core import pipeline
+        from core.projects import roots as project
         from core.artifacts.ingress import validate_content
-        from core.asset_files import _git, register
+        from core.assets.registry import _git, register
         from core.tasks import checks, registered_source as bound, transitions
         from core.tasks.transfer import receive
-        from core.workflow.definition import manifest, save_manifest
+        from core.projects.manifest import manifest, save_manifest
 
 
 def chunk(data, start, stop):
