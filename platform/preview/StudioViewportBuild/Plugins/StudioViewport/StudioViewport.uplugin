@@ -1,0 +1,9 @@
+{
+  "FileVersion": 3,
+  "Version": 1,
+  "VersionName": "1",
+  "FriendlyName": "Studio Creator Viewport",
+  "EnabledByDefault": false,
+  "CanContainContent": false,
+  "Modules": [{"Name":"StudioViewport","Type":"Editor","LoadingPhase":"PostEngineInit"}]
+}

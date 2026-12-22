@@ -30,6 +30,32 @@ def _make_png(path: Path, color: tuple[int, int, int]) -> None:
     img.save(path, format="PNG")
 
 
+class StrictReviewTests(unittest.TestCase):
+    def test_no_implicit_still_or_turntable(self):
+        job = dict(sourceExt=".uasset", params=dict(requireCreator=True))
+        unreal._check_review(job, dict(capturePath="creator_viewport"))
+        with self.assertRaises(ValueError):
+            unreal._check_review(job, {})
+        job = dict(sourceExt=".umap", packagePath="/Game/Rig",
+                   params=dict(requireSequence=True, mode="video", lighting="level"))
+        unreal._check_review(job, dict(pie=True, levelSequence="/Game/Drive"))
+        for telemetry in ({}, dict(pie=True), dict(pie=False, levelSequence="/Game/Drive")):
+            with self.assertRaises(ValueError):
+                unreal._check_review(job, telemetry)
+        job["params"]["preset"] = "face_rom"
+        with self.assertRaises(ValueError):
+            unreal._check_review(job)
+
+    def test_trace_and_pairs_require_their_own_review_cameras(self):
+        job = dict(sourceExt=".umap", packagePath="/Game/Trace",
+                   params=dict(reviewCapture="TraceFace", lighting="level"))
+        unreal._check_review(job, dict(reviewCapture="TraceFace"))
+        with self.assertRaises(ValueError):
+            unreal._check_review(job, dict(reviewCapture="PairClay"))
+        with self.assertRaises(ValueError):
+            unreal._check_review(dict(job, sourceExt=".uasset"))
+
+
 class TempMediaTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -116,6 +142,17 @@ class TempMediaTests(unittest.TestCase):
 
 
 class UnrealContractAndRenderTests(unittest.TestCase):
+    def test_creator_still_has_no_scene_capture_escape(self):
+        job = dict(sourceExt=".uasset", packagePath="/Game/MHC", params={})
+        for params in ({}, {"cameraFrame": "neck"}, {"lighting": "level"},
+                       {"preset": "face_rom"}, {"cameraFrame": "selected_point"}):
+            self.assertTrue(unreal._creator_still(dict(job, params=params)))
+        self.assertTrue(unreal._creator_still(dict(job, sourceExt=".uproject")))
+        self.assertFalse(unreal._creator_still(dict(job, fitPackage="/Game/Reference")))
+        self.assertFalse(unreal._creator_still(dict(job, sourceExt=".umap")))
+        for mode in ("video", "contact_sheet"):
+            self.assertFalse(unreal._creator_still(dict(job, params={"mode": mode})))
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)

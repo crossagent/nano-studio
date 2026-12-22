@@ -53,7 +53,7 @@ def _stage_into_task(
             raise ValueError(f"该实例已有唯一注册源，file_id={t['fileId']}，请用 studio_task_read_source 和 studio_task_update_source 修改，勿追加任务 Source 副本")
         if validator is not None:
             node = nodes[t["step"] - 1]
-            validator(node, type_registry([node]))
+            validator(node, type_registry([node]), d / subdir)
         changed = True
         if source_path is not None:
             dest, sha256, size = stage_file(
@@ -98,7 +98,7 @@ def register_source(
     content_base64=None,
     upload_chunk=None,
 ):
-    def check(node, registry):
+    def check(node, registry, _directory):
         validate_source(node, registry, target_name or Path(source_path).name)
 
     return _stage_into_task(
@@ -161,10 +161,13 @@ def stage_output(
     content_base64=None,
     upload_chunk=None,
 ):
-    def check(node, registry):
-        validate_output(
-            node, registry, asset_kind, target_name or Path(source_path).name
-        )
+    def check(node, registry, directory):
+        name = target_name or Path(source_path).name
+        validate_output(node, registry, asset_kind, name)
+        if any((v.get("editablePreview") or {}).get("turnaround") == "sheet"
+               for cp in node["checkpoints"] for v in cp["views"]):
+            if any(f.is_file() and f != directory / name for f in directory.rglob("*")):
+                raise ValueError("三视图只能交付一张 PNG，请更新原文件")
 
     return _stage_into_task(
         project,

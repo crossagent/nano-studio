@@ -85,7 +85,7 @@ function renderReviewViews(box, task, checkpointId, view) {
   let request = 0;
   let mode = saved ? 'evidence' : 'live';
   let selected = (saved || live).angles.includes(0) ? 0 : (saved || live).angles[0];
-  const origins = {draft:'任务留证 · 未冻结', frozen:'已冻结留证', live:live?.source?'当前任务源 · 实时':'当前登记源 · 实时'};
+  const origins = {draft:'任务留证 · 未冻结', frozen:'已冻结留证', live:live?.params?.playOriginal?'当前实录 · 回放':live?.source || live?.reviewFile?'当前任务源 · 实时':'当前登记源 · 实时'};
   async function show(angle, nextMode) {
     const current = ++request;
     selected = angle;
@@ -105,7 +105,10 @@ function renderReviewViews(box, task, checkpointId, view) {
       const result = await load(candidate?.value);
       if (current !== request) return;
       mode = result.origin === 'live' ? 'live' : 'evidence';
-      status.textContent = [result.source?.startsWith('candidate:')?'可编辑候选 · 实时':origins[result.origin], angle+'°', result.source].join(' · ');
+      const multi = (mode === 'live' ? live : saved)?.angles?.length > 1;
+      status.textContent = [result.source?.startsWith('candidate:')?'可编辑候选 · 实时':origins[result.origin], multi ? angle+'°' : '', result.source].filter(Boolean).join(' · ');
+      add(stage,'strong', result.title || view.title).style.display = 'block';
+      add(stage,'p',result.caption || view.instructions);
       if (result.text !== undefined) {
         renderDocument(stage, result.source || (mode === 'live' ? live.source : saved.params?.filename), result.text);
         return;
@@ -120,11 +123,26 @@ function renderReviewViews(box, task, checkpointId, view) {
         return;
       }
       if (!result.image) throw Error('未返回可展示的载荷');
+      if (result.rowLabels) {
+        const legend = add(stage,'ol');
+        for (const label of result.rowLabels) add(legend,'li',label);
+      }
       const images = add(stage,'div');
       const img = add(images,'img');
-      img.alt = view.title + ' · ' + angle + '°';
+      img.alt = view.title + (multi ? ' · ' + angle + '°' : '');
       img.style.cssText='display:block;width:100%;max-width:768px;height:auto';
       img.src = result.image;
+      if (result.rowLabels) {
+        img.alt = result.rowLabels.join(' / ') + ' · 正面、侧面、背面';
+        images.style.overflow = 'auto';
+        img.style.cursor = 'zoom-in';
+        img.onclick = () => {
+          const zoom = img.style.cursor === 'zoom-in';
+          img.style.width = zoom ? 'auto' : '100%';
+          img.style.maxWidth = zoom ? 'none' : '768px';
+          img.style.cursor = zoom ? 'zoom-out' : 'zoom-in';
+        };
+      }
       if (result.comparison?.image) {
         images.style.display = 'flex';
         const other = add(images, 'img');
@@ -191,7 +209,7 @@ function renderReviewViews(box, task, checkpointId, view) {
       () => show(angle, liveOnly ? 'live' : savedOnly ? 'evidence' : mode));
   }
   if (saved) click(row, '查看任务留证', () => show(saved.angles.includes(selected)?selected:saved.angles[0], 'evidence'));
-  if (live) click(row, model ? '实时渲染所选源' : live.source ? '预览任务源' : '实时渲染登记源', () => show(live.angles.includes(selected)?selected:live.angles[0], 'live'));
+  if (live) click(row, model ? '实时渲染所选源' : live.params?.playOriginal ? '回放当前实录' : live.source || live.reviewFile ? '预览任务源' : '实时渲染登记源', () => show(live.angles.includes(selected)?selected:live.angles[0], 'live'));
   box.ontoggle = () => { if (box.open && !request) return show(selected, mode); };
 }
 

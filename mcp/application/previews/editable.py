@@ -7,6 +7,7 @@ from infrastructure.renderers import providers
 from infrastructure.renderers.registry import renderer
 from infrastructure.renderers.render import render
 from infrastructure.storage.files import contained_file, safe
+from application.previews.receipts import inputs_for, fingerprints
 from infrastructure.storage.members import members
 from infrastructure.storage.roots import root
 from Schema import preview as preview_contract
@@ -49,6 +50,9 @@ def preview(
     source_type: str,
     source: str,
     params: dict | None = None,
+    *,
+    turnaround: str | None = None,
+    task_view: tuple[str, str] | None = None,
 ) -> dict:
     p = root(project)
     data = manifest(p)
@@ -57,9 +61,18 @@ def preview(
     if not task or task["assetId"] != asset_id:
         raise ValueError(f"任务 {task_id} 不属于资产 {asset_id}")
     node = nodes[task["step"] - 1]
-    if source_type not in node["editable"]:
+    if task_view:
+        from domain.pipelines.targets import task_target
+        from domain.previews.selection import select_view
+
+        _, view = select_view(task_target(spec, nodes, task), *task_view, "editablePreview")
+        binding = view["editablePreview"]
+        if (not binding.get("reviewFile") or binding["sourceType"] != source_type
+                or binding["reviewFile"] != source):
+            raise ValueError("任务独立视图与指定源不匹配")
+    elif source_type not in node["editable"]:
         raise ValueError(f"{node['id']} 未声明源类型 {source_type}")
-    types = type_registry([node])
+    types = type_registry(nodes if task_view else [node])
     contract = types["editableTypes"][source_type]
     slot_cfg = contract["previewSlot"]
     slot = slot_cfg["id"]
@@ -77,7 +90,8 @@ def preview(
     record = {}
     extension = adapter(protocol)
     if source.startswith("Work/"):
-        work_source(contract, source)
+        if not task_view:
+            work_source(contract, source)
         path = contained_file(p / "Tasks" / task_id, source, "Work")
     elif source.startswith("candidate:"):
         rel = indexed(p, task, contract).get(source.removeprefix("candidate:"))
@@ -118,6 +132,13 @@ def preview(
     }
     if companion:
         context["fit_target"] = companion
+    if turnaround:
+        layers = inputs_for(context["task_dir"], source, turnaround, resolved_scene=path)
+        stamps = {k: source_stamp(v) for k, v in layers.items()}
+        if turnaround == "blender":
+            context["turnaround"] = layers
+        if turnaround == "sheet":
+            blobs = fingerprints(p, layers)
     data = render(cfg, path, normalized, context=context)
     if extension:
         extension.verify_source(data, companion)
@@ -127,6 +148,11 @@ def preview(
     if source_stamp(path) != before:
         raise ValueError(f"{source} 在预览期间发生变化，请重新预览")
     payload = dict(data)
+    if turnaround:
+        if stamps != {k: source_stamp(v) for k, v in layers.items()}:
+            raise ValueError("三视图输入变化，请重新预览")
+        if turnaround == "sheet":
+            payload["layerBlobs"] = blobs
     if companion:
         payload["targetSource"] = companion.relative_to(p).as_posix()
     if media_digest:

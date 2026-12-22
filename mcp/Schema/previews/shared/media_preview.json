@@ -1,8 +1,9 @@
 {
   "payloadKind": "image",
+  "payloadKinds": ["image", "video"],
   "paramsSchema": {
     "type": "object",
-    "properties": {},
+    "properties": {"playOriginal": {"type": "boolean"}},
     "additionalProperties": false
   }
 }

@@ -1,0 +1,73 @@
+"""Bind the reviewed image set to its live EditView, separately from sign-off."""
+
+from application.task_store import utc_now
+from infrastructure.storage import versions
+from infrastructure.storage.files import contained_file, jread, jwrite, safe
+
+
+def inputs_for(directory, source, mode, *, resolved_scene=None):
+    if mode == "sheet":
+        return {"original": contained_file(directory, source, "Source")}
+    if mode == "blender" and resolved_scene is not None:
+        return dict(original=contained_file(directory, "Work/Views/Original.png", "Work"),
+                    head=resolved_scene)
+    raise ValueError("三视图预览需要完整单图或已解析的 Blender 场景")
+
+
+def fingerprints(p, paths):
+    ids = versions.git(p, "hash-object", "--no-filters", "--", *map(str, paths.values()))
+    return dict(zip(paths, ids.decode().splitlines(), strict=True))
+
+
+def receipt(directory, view_id):
+    return safe(directory / "Work" / "EditView" / (view_id + ".json"))
+
+
+def remember(directory, view, payload):
+    dest = receipt(directory, view["viewId"])
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    jwrite(dest, dict(taskId=directory.name, viewId=view["viewId"], layers=payload["layerBlobs"],
+                      source=payload["source"], provider=payload["provider"], viewedAt=utc_now()))
+
+
+def reviewed_sheets(directory, checkpoints, check_id):
+    """Bind a human decision to the exact sheets the operator could inspect."""
+    sheets = {}
+    for cp in checkpoints:
+        for view in cp["views"]:
+            binding = view.get("editablePreview") or {}
+            if check_id not in view["checkIds"] or binding.get("turnaround") != "sheet":
+                continue
+            path = receipt(directory, view["viewId"])
+            blobs = fingerprints(directory.parent.parent, inputs_for(directory, binding["source"], "sheet"))
+            if not path.is_file() or jread(path).get("layers") != blobs:
+                raise ValueError("请先在 EditView 查看当前三视图")
+            sheets[binding["source"]] = blobs["original"]
+    return sheets
+
+
+def require_previews(directory, checkpoints, files, verified, recorded=None):
+    for cp in checkpoints:
+        for view in cp["views"]:
+            binding = view.get("editablePreview") or {}
+            if binding.get("turnaround") != "sheet":
+                continue
+            path = receipt(directory, view["viewId"])
+            if not path.is_file():
+                raise ValueError("请先在 EditView 查看完整三视图 · " + view["viewId"])
+            row = jread(path)
+            layers = inputs_for(directory, binding["source"], "sheet")
+            blobs = fingerprints(directory.parent.parent, layers)
+            if (row.get("taskId") != directory.name or row.get("viewId") != view["viewId"]
+                    or row.get("layers") != blobs):
+                raise ValueError("三视图已变化，请重新查看 EditView")
+            for cid in view["checkIds"]:
+                result = (recorded or {}).get(cid, {})
+                if (result.get("reviewer") == "human" and result.get("status") == "passed"
+                        and result.get("reviewedSheets", {}).get(binding["source"]) != blobs["original"]):
+                    raise ValueError("三视图版本已变化，请重新人工确认")
+            outputs = [verified[f["path"]][1].decode() for f in files if f["path"].startswith("Output/")]
+            if not binding.get("reviewOnlySheet") and outputs and outputs != [blobs["original"]]:
+                raise ValueError("交付的单张三视图与 EditView 查看版本不一致")
+            if binding["source"] in verified and verified[binding["source"]][1].decode() != blobs["original"]:
+                raise ValueError("三视图验收源已变化，请重新查看 EditView")

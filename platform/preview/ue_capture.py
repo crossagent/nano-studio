@@ -12,6 +12,7 @@ Guarantees:
 import json
 import math
 import os
+import time
 import traceback
 from pathlib import Path
 
@@ -306,25 +307,15 @@ def _prepare_world(level_ed, lighting: str, source_ext: str, package_path: str):
             _stream_level_into_world(world, LIGHTING_MAPS[lighting])
             _stream_level_into_world(world, BASE_ENV_MAP)
         return world, lighting
-    env_map = LIGHTING_MAPS.get(lighting) or LIGHTING_MAPS["studio"]
-    if PARAMS.get("poseView") and (lighting not in LIGHTING_MAPS or not u.EditorAssetLibrary.does_asset_exist(env_map)):
+    env_map = LIGHTING_MAPS.get(lighting)
+    if not env_map or not u.EditorAssetLibrary.does_asset_exist(env_map):
         raise ValueError("未找到 Creator 原生灯光场景 "+lighting)
-    if u.EditorAssetLibrary.does_asset_exist(env_map):
-        assert level_ed.load_level(env_map), f"无法加载光照关卡 {env_map}"
-        world = u.get_editor_subsystem(u.UnrealEditorSubsystem).get_editor_world()
-        base_ok = _stream_level_into_world(world, BASE_ENV_MAP)
-        return world, f"{lighting}{'+base' if base_ok else ''}"
-    level_ed.new_level("/Temp/StudioPreviewWorld")
+    if not level_ed.load_level(env_map):
+        raise RuntimeError(f"无法加载光照关卡 {env_map}")
     world = u.get_editor_subsystem(u.UnrealEditorSubsystem).get_editor_world()
-    ed_actor = u.get_editor_subsystem(u.EditorActorSubsystem)
-    for pitch, yaw, intensity in ((-15, 180, 4.5), (-10, 135, 2.2), (0, 0, 2.5)):
-        lt = ed_actor.spawn_actor_from_class(
-            u.DirectionalLight, u.Vector(100, 0, 180), u.Rotator(pitch=pitch, yaw=yaw)
-        )
-        lt.get_component_by_class(u.DirectionalLightComponent).set_editor_property(
-            "intensity", intensity
-        )
-    return world, "fallback_lights"
+    if not _stream_level_into_world(world, BASE_ENV_MAP):
+        raise RuntimeError(f"无法加载原生基础环境 {BASE_ENV_MAP}")
+    return world, f"{lighting}+base"
 
 
 def _find_character_components(actor):
@@ -471,6 +462,8 @@ def _resolve_actor_and_sequence(
             return actor, seq_asset, anim_asset
         mhc_pkg = _find_project_mhc_asset()
         if mhc_pkg:
+            if PARAMS.get("mode", "still") == "still" and not REQ.get("fitPackage"):
+                raise RuntimeError("工程角色静帧必须使用 Creator 视口")
             actor = _spawn_mhc(_safe_load_asset(mhc_pkg), skin_mode)
             return actor, seq_asset, anim_asset
         raise ValueError("工程 /Game 下未找到 BP_* 或 MetaHumanCharacter 资产")
@@ -483,6 +476,8 @@ def _resolve_actor_and_sequence(
     if cls_name == "Blueprint":
         actor = _spawn_blueprint(package_path)
     elif cls_name == "MetaHumanCharacter":
+        if PARAMS.get("mode", "still") == "still" and not REQ.get("fitPackage"):
+            raise RuntimeError("角色静帧必须使用 Creator 视口")
         actor = _spawn_mhc(asset, skin_mode)
     elif cls_name in ("LevelSequence", "AnimSequence"):
         if cls_name == "LevelSequence":
@@ -950,16 +945,24 @@ def _build_jobs(mode: str, seq_asset, anim_asset) -> list[dict]:
             start_f = int(seq_asset.get_playback_start())
             end_f = int(seq_asset.get_playback_end())
         except Exception:
+            if PARAMS.get("requireSequence"):
+                raise
             start_f, end_f = 0, int(duration_sec * fps)
+        if PARAMS.get("requireSequence"):
+            rate = seq_asset.get_display_rate()
+            if end_f <= start_f or rate.numerator != fps * rate.denominator:
+                raise ValueError("序列为空或帧率与审核模板不一致")
         span = max(end_f - start_f, 1)
         if mode == "video":
             total_frames = max(2, min(int(round(duration_sec * fps)), span))
             frames = [start_f + start_frame + i for i in range(total_frames)]
         else:
             frames = explicit_frames or [
-                start_f + int(round(i * span / max(frame_count - 1, 1)))
+                start_f + int(round(i * (span - 1) / max(frame_count - 1, 1)))
                 for i in range(frame_count)
             ]
+        if PARAMS.get("requireSequence") and any(not start_f <= f < end_f for f in frames):
+            raise ValueError("审核帧超出序列范围")
         return [
             {
                 "kind": "seq_frame",
@@ -1036,6 +1039,14 @@ def _apply_job(job: dict) -> None:
                 body.set_position(t, False)
     elif kind == "seq_frame":
         fr = int(job["frame"])
+        if PARAMS.get("requireSequence"):
+            player = STATE["review_player"]
+            if player.is_playing():
+                player.pause()
+            player.set_playback_position(u.MovieSceneSequencePlaybackParams(
+                frame=u.FrameTime(u.FrameNumber(fr)), position_type=u.MovieScenePositionType.FRAME,
+                update_method=u.UpdatePositionMethod.JUMP))
+            return
         lib = u.LevelSequenceEditorBlueprintLibrary
         try:
             lib.set_current_time(fr)
@@ -1062,6 +1073,15 @@ def _bind_pie_actors() -> bool:
     vcams = [a for a in actors if a.get_actor_label() == "StudioPreviewViewCamera"]
     if not chars or not caps:
         return False
+    if PARAMS.get("requireSequence"):
+        players = [a for a in actors if isinstance(a, u.LevelSequenceActor) and a.get_sequence()]
+        if len(players) != 1 or not players[0].sequence_player:
+            return False
+        sequence = players[0].get_sequence().get_path_name()
+        if sequence != STATE["telemetry_extra"]["levelSequence"] or len(chars) != 1:
+            raise ValueError("PIE 与审核关卡的角色或序列不一致")
+        STATE["review_player"] = players[0].sequence_player
+        STATE["telemetry_extra"]["pieSequence"] = sequence
     char = chars[-1]
     cap = caps[-1]
     view_cam = vcams[-1] if vcams else None
@@ -1149,6 +1169,138 @@ def _fit_view(actor, face, sks, package_path):
                 externalTransform=str(comp.get_world_transform()), faceTransform=str(face.get_world_transform()))
 
 
+def _creator_still(character):
+    """Read the actual MHC asset viewport. Never substitute a scene capture."""
+    bridge = getattr(u, "StudioViewportLibrary", None)
+    if not bridge:
+        raise RuntimeError("Creator 原生视口模块未加载，请为当前 UE 构建 StudioViewport")
+    editor = u.get_editor_subsystem(u.AssetEditorSubsystem)
+    frame = PARAMS.get("cameraFrame", "face")
+    if frame == "auto":
+        frame = "face"
+    lighting = PARAMS.get("lighting", "studio")
+    quality = PARAMS.get("quality", "epic")
+    skin = PARAMS.get("skinMode", "editable")
+    hair = PARAMS.get("hairMode", "auto")
+    yaw = PARAMS.get("yaw", 0)
+    pitch = PARAMS.get("pitch", 0)
+    if lighting == "level" or frame == "selected_point" or PARAMS.get("sequence") or PARAMS.get("preset", "none") != "none":
+        raise ValueError("Creator 静帧不支持关卡光照、拟合选点或动画，请使用对应专用视图")
+    material = u.MetaHumanCharacterSkinPreviewMaterial
+    character.set_editor_property("preview_material_type", {
+        "editable": material.EDITABLE, "clay": material.CLAY, "topology": material.DEFAULT,
+    }[skin])
+    settings = character.get_editor_property("viewport_settings")
+    settings.character_environment = getattr(u.MetaHumanCharacterEnvironment, lighting.upper())
+    # Creator tracks camera yaw on the parent rig. This is only the child slider.
+    light_rotation = float(PARAMS.get("lightRotation", 0))
+    settings.light_rotation = light_rotation
+    settings.rendering_quality_profile_index = {"epic": 0, "high": 1, "fast": 2}[quality]
+    settings.always_use_hair_cards = hair == "cards"
+    settings.show_viewport_overlays = False
+    settings.camera_frame = getattr(u.MetaHumanCharacterCameraFrame, "FACE" if frame == "neck" else frame.upper())
+    character.set_editor_property("viewport_settings", settings)
+    if not editor.open_editor_for_assets([character]):
+        raise RuntimeError("无法打开 MetaHuman Creator 资产编辑器")
+    start = time.monotonic()
+    framed = None
+    ready_ticks = 0
+    angles = REQ.get("creatorAngles")
+    timings = []
+    size = None
+    frames = 0
+
+    def tick(dt):
+        nonlocal framed, size, frames, ready_ticks, yaw
+        try:
+            now = time.monotonic()
+            if now - start > 150:
+                raise RuntimeError("Creator 视口未就绪或尺寸不稳定")
+            if now - start < 3:
+                return
+            actor = bridge.creator_actor()
+            if not actor:
+                return
+            face, body, _ = _find_character_components(actor)
+            if not face or not body or face == body:
+                return
+            if framed is None:
+                # Allow native framing and the light tracking baseline to settle.
+                ready_ticks += 1
+                if ready_ticks < 12:
+                    return
+                center, radius = _compute_framing(face, body, frame)
+                scale = BODY_REVIEW_DISTANCE_SCALE if frame == "body" else 1.
+                a, b = math.radians(yaw), math.radians(pitch)
+                # The Creator preview actor faces +Y. Move only the viewport camera.
+                direction = u.Vector(-math.sin(a)*math.cos(b), math.cos(a)*math.cos(b), math.sin(b))
+                size = bridge.frame_creator(actor, center, direction, radius*scale, CREATOR_FOV)
+                if not size.x or not size.y:
+                    return
+                framed = now
+                STATE["telemetry_extra"] = dict(
+                    capturePath="creator_viewport", lighting=lighting, cameraFrame=frame,
+                    skinMode=skin, quality=quality, fov=CREATOR_FOV, actor=actor.get_name(),
+                    focusRadiusCm=radius, bodyReviewDistanceScale=scale, pie=False,
+                    viewportSize=[size.x, size.y], yaw=yaw, pitch=pitch,
+                    lightRotation=light_rotation, creatorLightRotation=settings.light_rotation, preset="none",
+                    exposure="creator", textureStreaming="fullyLoadUsedTextures")
+                return
+            frames += 1
+            if frames < 40 or now - framed < 3:
+                return
+            if not bridge.capture_creator(actor, size):
+                raise RuntimeError("Creator 视口读取失败或画幅发生变化")
+            STATE["telemetry_extra"].update(_collect_lod_and_groom_info(actor, face))
+            STATE["samples"].append(_sample_bones(face, body, f"yaw {yaw}"))
+            if angles:
+                (OUT / "render.png").replace(OUT / f"creator-{len(timings)}.png")
+                timings.append(dict(yaw=yaw, elapsed=time.monotonic()-start))
+                if len(timings) < len(angles):
+                    yaw = angles[len(timings)]
+                    framed, frames = None, 0
+                    return
+                STATE["telemetry_extra"].update(yaw=angles[0], views=timings)
+            editor.close_all_editors_for_asset(character)
+            _finish()
+        except Exception:
+            _finish(traceback.format_exc())
+
+    STATE["handle"] = u.register_slate_post_tick_callback(tick)
+
+
+def _review_capture(world, label):
+    """Use only the annotation map's authored capture, never the character still path."""
+    actors = u.get_editor_subsystem(u.EditorActorSubsystem).get_all_level_actors()
+    matches = [a for a in actors if isinstance(a, u.SceneCapture2D) and a.get_actor_label() == label]
+    if len(matches) != 1:
+        raise ValueError(f"标记关卡缺少唯一的专用机位 {label}")
+    component = matches[0].get_component_by_class(u.SceneCaptureComponent2D)
+    original = component.get_editor_property("texture_target")
+    if original is None:
+        raise ValueError("标记机位未设置画幅")
+    width, height = original.get_editor_property("size_x"), original.get_editor_property("size_y")
+    if not (128 <= width <= 4096 and 128 <= height <= 4096):
+        raise ValueError("标记机位画幅超出范围")
+    rt = u.RenderingLibrary.create_render_target2d(world, width, height, u.TextureRenderTargetFormat.RTF_RGBA8)
+    component.set_editor_property("capture_every_frame", False)
+    component.set_editor_property("texture_target", rt)
+    STATE["telemetry_extra"] = dict(reviewCapture=label, level=REQ["packagePath"])
+
+    def tick(dt):
+        try:
+            STATE["loops"] += 1
+            if STATE["loops"] == 60:
+                component.capture_scene()
+            if STATE["loops"] == 66:
+                u.RenderingLibrary.export_render_target(world, rt, str(OUT), "render.png")
+                _finish()
+        except Exception:
+            _finish(traceback.format_exc())
+
+    STATE["handle"] = u.register_slate_post_tick_callback(tick)
+
+
 def main() -> None:
     mode = PARAMS.get("mode", "still")
     lighting = PARAMS.get("lighting", "studio")
@@ -1162,16 +1314,28 @@ def main() -> None:
     STATE["audio_path"] = REQ.get("audioPath", "") or ""
 
     level_ed = u.get_editor_subsystem(u.LevelEditorSubsystem)
+    world = u.get_editor_subsystem(u.UnrealEditorSubsystem).get_editor_world()
+    u.SystemLibrary.execute_console_command(world, "r.Streaming.FullyLoadUsedTextures 1")
+    if REQ.get("creatorStill"):
+        target = package_path
+        if source_ext == ".uproject" and not _find_project_character_bp():
+            target = _find_project_mhc_asset()
+        asset = _safe_load_asset(target)
+        if target and not asset:
+            raise RuntimeError(f"无法读取预览资产 {target}")
+        if isinstance(asset, u.MetaHumanCharacter):
+            _creator_still(asset)
+            return
+        if PARAMS.get("requireCreator"):
+            raise ValueError("指定源不是 MetaHumanCharacter")
     world, resolved_lighting = _prepare_world(level_ed, lighting, source_ext, package_path)
     STATE["world"] = world
     STATE["ed_world"] = world
+    if PARAMS.get("reviewCapture"):
+        _review_capture(world, PARAMS["reviewCapture"])
+        return
     _log(f"World loaded ({resolved_lighting})")
-    # Keep Creator's attached light rig intact by turning the subject and its
-    # actor-relative camera together. Never transform fit comparisons or levels.
-    turn_subject = (mode == "still" and light_rotation and not REQ.get("fitPackage")
-                    and source_ext == ".uasset" and isinstance(u.load_asset(package_path), u.MetaHumanCharacter))
-    if not turn_subject:
-        _apply_light_rotation(light_rotation)
+    _apply_light_rotation(light_rotation)
     q_info = _apply_creator_quality(world, quality, hair_mode)
 
     if PARAMS.get("poseView") == "baseline":
@@ -1185,9 +1349,6 @@ def main() -> None:
         actor, seq_asset, anim_asset = _resolve_actor_and_sequence(
             source_ext, package_path, skin_mode
         )
-    if turn_subject and camera_frame not in ("body", "far"):
-        rot = actor.get_actor_rotation()
-        actor.set_actor_rotation(u.Rotator(pitch=rot.pitch, yaw=rot.yaw-light_rotation, roll=rot.roll), False)
     actor.set_actor_label("StudioPreviewCharacter")
     STATE["actor"] = actor
     _log(f"Actor spawned: {actor.get_actor_label()} rot={actor.get_actor_rotation()}")
@@ -1220,14 +1381,6 @@ def main() -> None:
     # Measure in the same unrotated pose for every view. Rotating before this
     # step changes the world-aligned body bounds and thus the focus distance.
     center, radius = _compute_framing(face, body, camera_frame)
-    if turn_subject and camera_frame in ("body", "far"):
-        rot = actor.get_actor_rotation()
-        pivot = actor.get_actor_location()
-        delta = center - pivot
-        angle = math.radians(-light_rotation)
-        center = pivot + u.Vector(delta.x*math.cos(angle) - delta.y*math.sin(angle),
-                                  delta.x*math.sin(angle) + delta.y*math.cos(angle), delta.z)
-        actor.set_actor_rotation(u.Rotator(pitch=rot.pitch, yaw=rot.yaw-light_rotation, roll=rot.roll), False)
     STATE["front_vec"] = _compute_front_vec(actor, face)
     if camera_frame in ("body", "far") and not REQ.get("fitPackage") and source_ext == ".uasset" and isinstance(u.load_asset(package_path), u.MetaHumanCharacter):
         right = actor.get_actor_right_vector()
@@ -1238,7 +1391,16 @@ def main() -> None:
         f"Camera created ({width}x{height}, FOV={CREATOR_FOV}, front={STATE['front_vec']})"
     )
 
+    if PARAMS.get("requireSequence"):
+        actors = u.get_editor_subsystem(u.EditorActorSubsystem).get_all_level_actors()
+        sequences = [a for a in actors if isinstance(a, u.LevelSequenceActor) and a.get_sequence()]
+        chars = [a for a in actors if {"Face", "Body"}.issubset(
+            {c.get_name() for c in a.get_components_by_class(u.SkeletalMeshComponent)})]
+        if not seq_asset or len(sequences) != 1 or chars != [actor]:
+            raise ValueError(f"审核关卡需要唯一数字人及唯一有效 Level Sequence，找到 {len(chars)} 个角色和 {len(sequences)} 个序列")
     jobs = _build_jobs(mode, seq_asset, anim_asset)
+    if PARAMS.get("requireSequence") and (not jobs or any(j["kind"] != "seq_frame" for j in jobs)):
+        raise ValueError("未按指定关卡序列采样")
     STATE["jobs"] = jobs
     use_pie = any(j["kind"] in ("anim_pose", "anim_time", "seq_frame") for j in jobs)
     STATE["use_pie"] = use_pie
@@ -1252,6 +1414,7 @@ def main() -> None:
         "skinMode": skin_mode,
         "preset": PARAMS.get("preset", "none"),
         "pie": use_pie,
+        "levelSequence": seq_asset.get_path_name() if seq_asset else "",
         **q_info,
         **_collect_lod_and_groom_info(actor, face),
     }

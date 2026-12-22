@@ -10,6 +10,42 @@ from infrastructure.storage.config import config_file
 from infrastructure.storage.files import BASE, jwrite
 
 WORKERS = BASE / "platform" / "preview"
+VIEWPORT_PLUGIN = (WORKERS / "StudioViewportBuild" / "Plugins"
+                   / "StudioViewport" / "StudioViewport.uplugin")
+
+
+def _creator_still(job: dict) -> bool:
+    """Only ordinary character stills can use the asset editor's live viewport."""
+    p = job["params"]
+    return (job["sourceExt"] in (".uasset", ".uproject")
+            and p.get("mode", "still") == "still" and not job.get("fitPackage"))
+
+
+def _check_review(job, telemetry=None):
+    p = job["params"]
+    mode = p.get("mode", "still")
+    capture = p.get("reviewCapture")
+    if p.get("requireCreator"):
+        if (not _creator_still(job) or job["sourceExt"] != ".uasset"
+                or telemetry is not None and telemetry.get("capturePath") != "creator_viewport"):
+            raise ValueError("本视图必须使用指定角色的 Creator 原生视口")
+    if capture or p.get("requireSequence"):
+        if job["sourceExt"] != ".umap" or not job.get("packagePath") or p.get("lighting") != "level":
+            raise ValueError("专用检查须登记 UE 关卡并使用关卡灯光")
+        if p.get("sequence") or p.get("preset", "none") != "none" or job.get("fitPackage"):
+            raise ValueError("专用检查禁止替换关卡内容")
+    if capture:
+        if mode != "still" or p.get("yaw", 0) or p.get("pitch", 0):
+            raise ValueError("标记视图只允许关卡内的固定机位")
+        if telemetry is not None and telemetry.get("reviewCapture") != capture:
+            raise ValueError("UE 未返回指定标记视图")
+    if p.get("requireSequence"):
+        if mode not in ("video", "contact_sheet") or telemetry is not None and (
+            not telemetry.get("pie") or not telemetry.get("levelSequence")
+        ):
+            raise ValueError("本视图需要实际 PIE 序列")
+    if p.get("requireAudio") and (mode != "video" or not p.get("requireSequence") or p.get("audio")):
+        raise ValueError("有声审核需要指定关卡序列的原声视频")
 
 
 def _find_uproject(
@@ -98,6 +134,16 @@ def render(
             raise ValueError("双网格源必须位于当前 Unreal 工程 Content 目录")
     if params.get("fitTarget") and not job.get("fitPackage"):
         raise ValueError("未解析外部头模，无法生成拟合预览")
+    job["creatorStill"] = _creator_still(job)
+    _check_review(job)
+    angles = (context or {}).get("creatorAngles")
+    if angles is not None:
+        if (not job["creatorStill"] or not isinstance(angles, list)
+                or not 1 <= len(angles) <= 9
+                or any(type(a) is not int or abs(a) > 180 for a in angles)
+                or angles[0] != params.get("yaw", 0)):
+            raise ValueError("Creator 批量机位必须从当前静帧角度开始")
+        job["creatorAngles"] = angles
     jwrite(work / "request.json", job)
     ue_log = work / "ue.log"
     script_path = (WORKERS / "ue_capture.py").as_posix()
@@ -110,7 +156,17 @@ def render(
         "-nosplash",
         "-unattended",
         "-NoSound",
+        "-NoSaveConfig",
+        "-NoRestoreOpenAssetTabs",
     ]
+    if job["creatorStill"]:
+        cmd.extend([f"-Plugin={VIEWPORT_PLUGIN}", "-EnablePlugins=StudioViewport",
+                    "-Windowed", "-ResX=1400", "-ResY=1000"])
+    startup = None
+    if os.name == "nt":
+        startup = subprocess.STARTUPINFO()
+        startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        startup.wShowWindow = subprocess.SW_HIDE
     try:
         result = subprocess.run(
             cmd,
@@ -120,6 +176,7 @@ def render(
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             timeout=480,
+            startupinfo=startup,
             creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
         )
     except subprocess.TimeoutExpired as exc:
@@ -138,6 +195,16 @@ def render(
             f"unreal 预览失败 source={src.name}: {res['error']}\n{trace[-1500:]}"
         )
     telemetry = res.get("telemetry", {})
+    _check_review(job, telemetry)
+    if angles is not None:
+        if telemetry.get("capturePath") != "creator_viewport":
+            raise ValueError("批量静帧要求 MetaHuman Creator 视口")
+        images = []
+        for i, angle in enumerate(angles):
+            frame = load_checked(work / f"creator-{i}.png", native=True)
+            frame.thumbnail((1024, 1024))
+            images.append(dict(yaw=angle, image=data_uri(webp_bytes(frame))))
+        return dict(payloadKind="image", image=images[0]["image"], views=images, telemetry=telemetry)
     if mode == "still":
         output = work / "render.png"
         if not output.is_file():
@@ -189,6 +256,8 @@ def render(
         mp4_path = work / "preview.mp4"
         mux_audio = audio_path or res.get("audioPath") or ""
         has_audio = bool(mux_audio and Path(mux_audio).is_file())
+        if params.get("requireAudio") and not has_audio:
+            raise ValueError("表演序列缺少可读取的音轨")
         ff_cmd = [
             ffmpeg,
             "-y",

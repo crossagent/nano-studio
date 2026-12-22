@@ -3,6 +3,7 @@ import uuid
 
 from Schema.validators import VALIDATORS
 from application.pipelines import type_registry
+from application.previews.receipts import reviewed_sheets
 from infrastructure.storage import versions
 from infrastructure.storage.files import jwrite, safe
 from infrastructure.storage.roots import root
@@ -136,7 +137,10 @@ def record_human(project, task_id, check, passed, reason, evidence):
         for path in evidence:
             if not measurements.task_file(directory, path, ("Evidence",)).stat().st_size:
                 raise ValueError("证据不能为空")
+        sheets = reviewed_sheets(directory, node["checkpoints"], check["id"]) if passed else {}
         task.setdefault("checkResults", {})[check["id"]] = dict(
             criterion=check, status="passed" if passed else "failed", reason=reason.strip(),
             evidence=evidence, utc=utc_now(), reviewer="human")
+        if sheets:
+            task["checkResults"][check["id"]]["reviewedSheets"] = sheets
         save_task(directory, task)

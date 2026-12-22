@@ -56,6 +56,18 @@ Checkpoint 通过 `views[].viewId` 和 `checkIds` 指定验收视图。顶层 Vi
 | `voice` | 仅留证 | `Evidence/voice.wav` |
 | `edit` | 剪辑源中的 MP4 原片 | `Evidence/edit.mp4` |
 
+#### 独立审核文件和严格留证
+
+同一个 View 可用 `editablePreview.reviewFile` 指定任务内的 `Work/Review/<文件名>`。审核文件只能使用当前 Pipeline 已声明并绑定服务的源类型。它供指定 View 预览，不授予该资产新的生产权限，也不会作为第二份注册源提交。工作文件随主源同步更新。独立审核文件不能和 `source`、候选、拟合参考或身体检查组合。媒体协议的 `playOriginal=true` 直接回放原始 MP4，界面显示「回放当前实录」。
+
+按需在 `artifactPreview` 设置 `requiredOnPass=true`。核验通过前，服务按 View 的已声明机位从本次 Git 快照逐项读取默认留证。缺文件、文件不可读或专业读帧器校验失败时中止。单张三视图的留证必须与核验源字节一致。此项校验不代替人工对内容和版本的确认。既有历史验收使用各自的冻结配置。人工确认三视图时记录对应 EditView 源图的 Git 对象 ID。若换图，即使重新预览并更新留证，也须重新人工确认。
+
+UE 可选严格预览参数如下。
+
+- `requireCreator` 要求指定 MetaHumanCharacter 的原生编辑器视口。用于身体留证时校验 `capturePath`。
+- `reviewCapture` 读取 UE 专用标记关卡中同名且唯一的原生 SceneCapture2D。标记、可见图层、画幅和机位由当前关卡提供。只适用于求解前的描线与双头配对，不用于角色静帧。
+- `requireSequence` 使用已登记的 `.umap`、关卡灯光、唯一角色和有效 Level Sequence。PIE 中按实际播放器定位，帧率须匹配。缺失时不得调用预设动作或转台。视频可另设 `requireAudio` 要求可读取的序列原声音源。音轨起点、剪辑和播放范围仍需人工复核。
+
 ### 一实例一注册源文件
 
 在工程 `Source/` 下维护可编辑源。调用 `studio_asset_register` 登记文件，使用返回的 `fileId` 作为 `studio_task_create.asset_id`。实例 ID 在项目内唯一，不能使用保留的类型 ID。已登记文件可在 `studio_project_get.assetFiles` 查询，状态位于对应资产类型的 `instances[fileId]`。同一实例的后续任务沿用原 ID 和源路径。验收记录关联当时的 Git 文件版本，每个实例的每项交付独立计版。

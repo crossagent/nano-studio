@@ -29,6 +29,7 @@ Filename = Annotated[
 
 
 class Binding(Contract):
+    caption: Text | None = None
     params: dict = Field(default_factory=dict)
     angles: list[Angle] = Field(default_factory=lambda: [0], min_length=1, max_length=36)
 
@@ -45,6 +46,9 @@ OptionKey = Annotated[str, StringConstraints(pattern=r"^[a-z][a-zA-Z0-9_]*$")]
 
 class ViewPreview(Binding):
     sourceType: Id
+    reviewFile: Annotated[str, StringConstraints(pattern=r"^Work/Review/[\w-][\w.\-]*\.[a-zA-Z0-9]+$")] | None = None
+    turnaround: Literal["sheet", "blender"] | None = None
+    reviewOnlySheet: bool | None = None
     allowCandidates: bool | None = None
     source: SourcePath | None = None
     options: dict[OptionKey, list[str | int | float | bool]] | None = None
@@ -69,6 +73,7 @@ class FileEvidence(Contract):
 
 class ArtifactPreview(Binding):
     layout: Id
+    requiredOnPass: bool | None = None
     evidenceFolder: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,64}$")] | None = None
 
     @model_validator(mode="after")
@@ -88,6 +93,7 @@ class ReviewView(Contract):
     viewId: Id
     title: Text
     instructions: Text
+    rowLabels: list[Text] | None = Field(default=None, min_length=1)
     editablePreview: ViewPreview | None = None
     artifactPreview: ArtifactPreview | None = None
 
@@ -137,15 +143,27 @@ def validate_view(view, node, registry):
 
     if live := view.get("editablePreview"):
         source = live["sourceType"]
-        if source not in node["editable"]:
+        if live.get("reviewFile"):
+            if (live.get("source") or live.get("allowCandidates") or live.get("referenceFileId")
+                    or live.get("bodyReview") or live.get("turnaround") == "sheet"):
+                raise ValueError("任务独立视图只允许固定 Work/Review 文件")
+            if source not in registry["editableTypes"]:
+                raise ValueError(f"当前流程未声明源类型 {source}")
+        elif source not in node["editable"]:
             raise ValueError(f"{view['viewId']} 未声明可编辑类型 {source}")
         if live.get("allowCandidates") and (
             "candidateIndex" not in registry["editableTypes"][source] or live.get("referenceFileId")
         ):
             raise ValueError(f"{source} 未提供独立候选能力")
-        path = live.get("source")
+        path = live.get("source") or live.get("reviewFile")
         if path and not path.lower().endswith(tuple(registry["editableTypes"][source]["extensions"])):
             raise ValueError(f"{source} 不支持源文件 {path}")
+        if live.get("reviewOnlySheet") and live.get("turnaround") != "sheet":
+            raise ValueError("审核附图必须为固定三视图")
+        if mode := live.get("turnaround"):
+            kind = {"sheet": "shared/image_preview", "blender": "shared/viewport_3d_preview"}[mode]
+            if protocol(source)["qualifiedId"] != kind or not path or (mode == "sheet" and live.get("allowCandidates")):
+                raise ValueError(f"三视图对照需要 {kind} 的固定任务源")
         validate_binding(live, protocol(source))
     saved = view.get("artifactPreview")
     if saved and saved["layout"] != "file":

@@ -14,6 +14,8 @@ from application.task_inputs import checked_inputs, input_files
 from infrastructure.storage.locks import project_lock, mutation_lock
 from application.task_store import save_task, tasks
 from application.tasks.validation import capture, register_artifact, verify_files
+from application.previews.receipts import require_previews
+from application.previews.evidence import require_artifacts
 from application.pipelines import type_registry
 from infrastructure.storage import versions
 from application.workspace import definition, manifest
@@ -126,6 +128,13 @@ def change(
                 files = capture(p, d, node, t, recorded, passing=passing)
                 context = policy.validation_context(node, files, recorded, acceptance_policy(t["pipeline"]))
                 verified = versions.inspect(p, task_id, files) if files else {}
+                if passing:
+                    require_artifacts(p, t, node["checkpoints"], files, verified)
+                if passing and (t["deliverableId"] or any(
+                    (v.get("editablePreview") or {}).get("reviewOnlySheet")
+                    for cp in node["checkpoints"] for v in cp["views"]
+                )):
+                    require_previews(d, node["checkpoints"], files, verified, recorded)
                 policy.validate(t, context, action, note, validation_results, verified=verified)
                 t["files"] = files
                 if passing and not t["deliverableId"]:

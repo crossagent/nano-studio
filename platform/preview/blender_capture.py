@@ -71,5 +71,29 @@ scene.render.resolution_percentage = 100
 if hasattr(scene.render.image_settings, "media_type"):
     scene.render.image_settings.media_type = "IMAGE"
 scene.render.image_settings.file_format = "PNG"
-scene.render.filepath = str(out / "render.png")
-bpy.ops.render.render(write_still=True)
+if job["preset"] == "turnaround":
+    from mathutils import Matrix
+    import shutil
+
+    camera = scene.camera
+    pivot = scene.objects.get("Studio_Pivot")
+    group = bpy.data.collections.get("Studio_Hair")
+    hair = [o for o in group.all_objects if o.type == "MESH" and o.name in scene.objects] if group else []
+    if not hair or pivot is None or camera.data.type != "ORTHO":
+        raise ValueError("需要 Studio_Hair 验证发型、Studio_Pivot 中心和正面正交相机")
+    if scene.render.resolution_x != scene.render.resolution_y or camera.constraints:
+        raise ValueError("需要正方形画幅和无约束相机")
+    group.hide_render = False
+    origin = Matrix.Translation(pivot.matrix_world.translation)
+    front = camera.matrix_world.copy()
+    for i in range(6):
+        for obj in hair:
+            obj.hide_render = i < 3
+        turn = Matrix.Rotation(radians((i % 3) * 90), 4, 'Z')
+        camera.matrix_world = origin @ turn @ origin.inverted() @ front
+        scene.render.filepath = str(out / f"{i}.png")
+        bpy.ops.render.render(write_still=True)
+    shutil.copyfile(out / "0.png", out / "render.png")
+else:
+    scene.render.filepath = str(out / "render.png")
+    bpy.ops.render.render(write_still=True)

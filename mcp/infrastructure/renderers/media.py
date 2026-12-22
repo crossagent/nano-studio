@@ -40,6 +40,8 @@ def render(cfg, src, params, context, work):
     kind = (context or {}).get("payloadKind")
     if kind == "audio":
         return {"audio": original_audio(src, src.name)}
+    if params.get("playOriginal"):
+        return {"payloadKind": "video", "video": original_mp4(src, src.name)}
     if kind == "video":
         return {"video": original_mp4(src, src.name)}
     cmd = [cfg["executable"], "-nostdin", "-v", "error", "-protocol_whitelist", "file", "-i", str(src)]

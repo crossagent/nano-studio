@@ -26,10 +26,14 @@ Nano Studio 采用[四层架构](docs/studio-design.md#四层架构设计原则)
 
 ### Preview Service 原生渲染约定
 
+MetaHumanCharacter 单角色静帧只读取 MetaHuman Creator 资产编辑器的原生视口。服务在独立 UE 编辑器进程中打开角色，按请求设置 Creator 环境、灯光、质量和机位，曝光交给 Creator，开启已用纹理完整加载。返回的 telemetry.capturePath 为 `creator_viewport`。需要可运行 Slate 和 GPU 渲染的桌面会话。无法加载模块、打开视口或读帧时直接报错，禁止改走 SceneCapture。拟合双网格、Save Pose 基准、动画及关卡和蓝图预览各用独立的 UE 场景流程。
+
+首次部署或切换 UE 版本时，使用服务配置中的 UnrealEditor.exe 路径运行 `./platform/preview/StudioViewportBuild/Build.ps1 -UnrealEditor <路径>`。需要匹配的 Win64 C++ 构建工具。模块由预览进程按命令行加载，无需安装到角色工程。
+
 检查点验收先读 `studio_task_get.previews`。工作台和 MCP 按同一 View 选择两种入口。实时查看登记源或可编辑候选用 `studio_editable_preview`，读取任务文件、留证或指定历史验收版本用 `studio_artifact_preview`。缺少执行配置、输入或留证时说明原因，不用另一种来源补位。详见[检查点预览协议](docs/pipeline.md#检查点预览协议)。
 
 
-MetaHuman 全身三视图验收统一使用 UE 原生预览的 Body 档。读取当前角色，固定姿态、材质、画幅和相对光照，按角色轴取正面 0°、侧面 90°、背面 180°，俯仰角为 0°。单张静帧的 lightRotation 与 yaw 取相同值。转身前按 Creator 的头身合并包围盒、默认视场角和取景半径计算机距，统一后退 4% 留出脚尖空间。检查头顶与脚底完整可见。三张图保持同尺度，不逐张裁切放大。Far 用于补充远景，Face、Hands、Feet 用于局部检查。初始拟合和 Save Pose 对照仍按各自专用规则取景。
+MetaHuman 全身三视图验收统一使用 UE 原生预览的 Body 档。读取当前角色，固定姿态、材质、画幅和相对光照，按角色轴取正面 0°、侧面 90°、背面 180°，俯仰角为 0°。三视图只调整相机 yaw，Creator 默认由灯架父节点跟随相机，子灯架手动偏移 lightRotation 固定为 0°。转身前按 Creator 的头身合并包围盒、默认视场角和取景半径计算机距，统一后退 4% 留出脚尖空间。检查头顶与脚底完整可见。三张图保持同尺度，不逐张裁切放大。Far 用于补充远景，Face、Hands、Feet 用于局部检查。初始拟合和 Save Pose 对照仍按各自专用规则取景。
 
 视频剪辑任务使用 `preview_timeline_edit` 槽和 `video_preview` 协议。打开任务后点击「查看候选视频」，按取回时间和运行 ID 选择版本，再点「预览候选视频」。列表按文件修改时间倒序排列。候选文件需要先通过生成服务取回到任务的 `Work/<run_id>/candidate.mp4`。预览不会登记源、核验或发布。
 

@@ -90,7 +90,7 @@ def live_inputs(data, task, binding, result, params, options, paths):
         skin_mode = options.pop("skinMode", params["skinMode"])
         if camera_frame not in body["frames"] or skin_mode not in body["skins"]:
             raise ValueError(f"预览能力未提供 · 此 View 支持 {body}")
-        params.update(cameraFrame=camera_frame, skinMode=skin_mode, lightRotation=angle)
+        params.update(cameraFrame=camera_frame, skinMode=skin_mode, lightRotation=0)
     reference = binding.get("referenceFileId")
     if reference:
         targets = [
@@ -178,7 +178,12 @@ def body_frame(p, task, binding, angle, candidate):
         raise ValueError(f"预览留证缺失 · 可选候选 {names}")
     stem = f"{name}/{angle}"
     meta = json.loads(read(stem + ".json", 1024 * 1024))
-    expected = dict(binding["params"], yaw=angle, lightRotation=angle)
+    # Historical SceneCapture evidence used world-space light angles.
+    native = meta["telemetry"].get("capturePath") == "creator_viewport"
+    if binding["params"].get("requireCreator") and not native:
+        raise ValueError("预览留证不匹配 · 需要 Creator 原生视口")
+    expected = dict(binding["params"], yaw=angle, lightRotation=0 if native else angle)
+    expected.pop("requireCreator", None)
     if any(meta["params"].get(k) != v for k, v in expected.items()):
         raise ValueError("预览留证不匹配 · 机位或显示参数与 View 不一致")
     img = read(stem + ".webp", 5 * 1024 * 1024)

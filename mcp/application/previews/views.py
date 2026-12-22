@@ -15,6 +15,7 @@ from Schema import preview_params
 from application.pipelines import type_registry
 from application.previews.artifact import at_validation
 from application.previews.evidence import artifact_frame
+from application.previews.receipts import remember
 from application.previews.registry import adapter
 from application.task_store import find_task
 from application.workspace import definition, manifest
@@ -43,6 +44,8 @@ def resolve(project, task_id, checkpoint_id, view_id, params, field, validation_
         checkpointId=cid,
         viewId=view["viewId"],
         title=view["title"],
+        caption=binding.get("caption") or view["instructions"],
+        **({"rowLabels": view["rowLabels"]} if view.get("rowLabels") else {}),
         checkIds=view["checkIds"],
         angle=select_angle(binding, options),
         angles=binding["angles"],
@@ -69,11 +72,12 @@ def editable_view(project, task_id, checkpoint_id=None, view_id=None, *, params=
     # Live providers are unnecessary for snapshot reads and task validation.
     from application.previews.editable import preview
 
-    _, data, node, task, binding, result, options = resolve(
+    p, data, node, task, binding, result, options = resolve(
         project, task_id, checkpoint_id, view_id, params, "editablePreview"
     )
     source_type = binding["sourceType"]
-    registry = type_registry([node])
+    local = binding.get("reviewFile")
+    registry = type_registry(definition(p, data)[1] if local else [node])
     contract = registry["editableTypes"][source_type]
     pid = contract["previewSlot"]["previewTypeId"]
     protocol = registry["previewTypes"][pid]
@@ -90,6 +94,8 @@ def editable_view(project, task_id, checkpoint_id=None, view_id=None, *, params=
     apply_options(binding, inputs, options)
     if candidate:
         source = "candidate:" + candidate
+    elif local:
+        source = local
     elif binding.get("source"):
         if paths:
             raise ValueError("View 的任务源与已登记主资产冲突")
@@ -98,12 +104,19 @@ def editable_view(project, task_id, checkpoint_id=None, view_id=None, *, params=
         source = "native:" + paths[0]
     else:
         raise ValueError("View 需要唯一的已登记主资产或指定任务 Source 文件")
+    mode = binding.get("turnaround")
     try:
-        payload = preview(project, task["assetId"], task_id, source_type, source, inputs)
+        payload = preview(project, task["assetId"], task_id, source_type, source, inputs,
+                          **({"turnaround": mode} if mode else {}),
+                          **({"task_view": (result["checkpointId"], result["viewId"])} if local else {}))
     except (ValueError, FileNotFoundError) as exc:
         raise ValueError(f"预览请求未满足 · {result['viewId']} · {exc}") from exc
     except Exception as exc:
         raise ValueError(f"预览接口异常 · {result['viewId']} / {pid} · {exc}") from exc
     if extension:
         extension.verify_view(binding, payload, inputs)
+    if mode == "sheet" and editable(task):
+        remember(p / "Tasks" / task_id, result, payload)
+    if result.get("rowLabels"):
+        payload["rowLabels"] = result["rowLabels"]
     return {**result, **payload, "origin": "live"}

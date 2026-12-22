@@ -9,6 +9,7 @@ from infrastructure.storage.files import safe
 from infrastructure.storage.members import members
 from infrastructure.storage import versions
 from domain.acceptance import policy
+from application.previews.receipts import require_previews
 
 
 def collect(p, d, node, task):
@@ -102,7 +103,8 @@ def register_artifact(p, d, node, task, validation):
         outputs = [(item, path) for item, path in candidates if item["path"].startswith("Output/")]
         validate_outputs(node, [item for item, _ in outputs], registry)
         files = [*files, *versions.snapshot(p, task["id"], outputs, task["id"] + " artifact")]
-    verify_files(p, task["id"], node, files, registry)
+    verified = verify_files(p, task["id"], node, files, registry)
+    require_previews(d, validation.get("viewSnapshot", {}).get("checkpoints", []), files, verified)
     task["files"] = files
 
 
@@ -113,3 +115,4 @@ def verify_files(p, task_id, node, files, registry):
         if item["path"].startswith("Output/") and not verified[item["path"]][0]:
             raise ValueError(f"产物文件为空: {item['path']}")
     check_content(p, task_id, files, registry["artifactTypes"])
+    return verified
