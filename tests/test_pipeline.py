@@ -117,6 +117,30 @@ class PipelineTest(unittest.TestCase):
         (d / "Evidence" / "proof.png").write_bytes(PNG_BYTES)
         return task["id"], d
 
+    def test_reference_metadata_is_read_once_and_not_pinned(self):
+        from core import references
+
+        folder = p.root("甲")
+        image = folder / "References" / "Photo.PNG"
+        image.parent.mkdir()
+        image.write_bytes(PNG_BYTES)
+        os.utime(image, (1704067200, 1704067200))
+        update_project(folder, references=[
+            dict(id="R-photo", title="Photo", path="References/Photo.PNG"),
+            dict(id="R-missing", title="Missing", path="References/missing.png"),
+        ])
+        with patch.object(references, "contained_file", wraps=references.contained_file) as checked:
+            photo, missing = p.view("甲")["references"]
+        self.assertEqual(checked.call_count, 2)
+        self.assertTrue(photo["available"])
+        self.assertEqual(photo["size"], len(PNG_BYTES))
+        self.assertEqual(photo["extension"], ".png")
+        self.assertEqual(photo.pop("file_modified_utc"), "2024-01-01T00:00:00+00:00")
+        self.assertEqual(references.selected(folder, ["R-photo"]), [photo])
+        self.assertFalse(missing["available"])
+        self.assertIsNone(missing["size"])
+        self.assertIsNone(missing["file_modified_utc"])
+
     def test_reference_failures_do_not_hide_task_history(self):
         from core.references import selected
         i,d=self.candidate()
@@ -326,6 +350,24 @@ class PipelineTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 registered_pair(folder, rows, dict(assetTypeId="character"), a, other, None)
 
+    def test_named_lookup_skips_unrelated_paths_and_rejects_case_conflicts(self):
+        first = self.base / "Film"
+        first.mkdir()
+        original = Path.is_dir
+        with patch.object(Path, "is_dir", autospec=True, side_effect=original) as checked:
+            self.assertEqual(p.root("Film"), first)
+        self.assertNotIn((self.base / "甲",), [call.args for call in checked.call_args_list])
+        with self.assertRaisesRegex(ValueError, "不存在"):
+            p.root("film")
+        with self.assertRaisesRegex(ValueError, "已有同名"):
+            self.create_project("film", "video", self.other.as_posix())
+        (self.other / "film").mkdir()
+        with self.assertRaisesRegex(ValueError, "同名"):
+            p.root("Film")
+        errors = p.catalog()["errors"]
+        for key in ("Film", "film"):
+            self.assertIn("同名", errors[key])
+
     def test_folder_discovery(self):
         folder = self.base / "直接创建"
         folder.mkdir()
@@ -387,6 +429,21 @@ class PipelineTest(unittest.TestCase):
         replace_task(folder, legacy)
         with self.assertRaisesRegex(ValueError,"缺少冻结提交"):
             p.view("甲")
+
+    def test_working_files_are_ordered_and_hidden_after_publish(self):
+        task_id, directory = self.candidate()
+        for name in ("z.png", "a.png"):
+            (directory / "Evidence" / name).write_bytes(PNG_BYTES)
+        row = p.view("甲")["tasks"][0]
+        self.assertEqual(row["working_files"]["Evidence"], [
+            "Evidence/a.png", "Evidence/proof.png", "Evidence/z.png",
+        ])
+        self.assertTrue(row["working_files"]["Output"])
+        for action in ("submit", "approve", "publish"):
+            self._transition("甲", 1, action, task_id=task_id)
+        published = p.view("甲")["tasks"][0]
+        self.assertTrue(published["published"])
+        self.assertNotIn("working_files", published)
 
     def test_production_review_gate_rejects_api(self):
         i, d = self.candidate()

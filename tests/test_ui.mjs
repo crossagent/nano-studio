@@ -112,7 +112,9 @@ const create=async(name,template,folder,optional=false)=>{
 const action=(suffix,params={})=>produce("studio_task_"+suffix,{project:currentProject,task_id:currentTask,...params});
 const submit=async()=>{submission=(await action("submit")).submission;await click("刷新");};
 const validateAndApprove=async(outcome="pass")=>{
-  const results=Object.fromEntries(submission.criteria.map(c=>[c.id,{outcome,reason:"Checked fixture",evidence:["Evidence/check.png"]}]));
+  const results = Object.fromEntries(submission.criteria.map(({id, text}) => [
+    id, {outcome, reason: `Fixture ${id} (${text}): ${outcome}`, evidence: ["Evidence/check.png"]},
+  ]));
   await action("validate",{decision:outcome,submission_id:submission.id,results,note:"Fixture evidence"});
   if(outcome==="pass") await action("review",{decision:"approve",submission_id:submission.id,note:"Approved fixture"});
   await click("刷新");

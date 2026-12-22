@@ -1,6 +1,8 @@
 """Explicit project references; selecting a reference pins its bytes for one task."""
 import base64
 import re
+import stat
+from datetime import datetime, timezone
 from pathlib import PurePosixPath
 
 from core.files import safe
@@ -22,7 +24,29 @@ def contained_file(project, relative, folder, *, require=True):
     return result
 
 
-def catalog(project, data=None):
+def _file_metadata(path, include_mtime):
+    try:
+        info = path.stat()
+    except (FileNotFoundError, NotADirectoryError):
+        info = None
+    available = info is not None and stat.S_ISREG(info.st_mode)
+    metadata = {
+        "available": available,
+        "size": info.st_size if available else None,
+        "extension": path.suffix.lower(),
+    }
+    if include_mtime:
+        metadata["file_modified_utc"] = None
+        if available:
+            try:
+                modified = datetime.fromtimestamp(info.st_mtime, timezone.utc)
+                metadata["file_modified_utc"] = modified.isoformat(timespec="seconds")
+            except (OSError, OverflowError, ValueError):
+                pass
+    return metadata
+
+
+def catalog(project, data=None, *, include_mtime=False):
     items = (manifest(project) if data is None else data)["references"]
     rows, ids = [], set()
     for r in items:
@@ -35,8 +59,8 @@ def catalog(project, data=None):
                 raise ValueError("参考说明必须是文本")
         path = contained_file(project, r.get("path"), "References", require=False)
         ids.add(r["id"].lower())
-        rows.append({k:r.get(k,"") for k in ("id","title","path","origin","description","category")} |
-                    {"available":path.is_file(), "size":path.stat().st_size if path.is_file() else None, "extension":path.suffix.lower()})
+        row = {k: r.get(k, "") for k in ("id", "title", "path", "origin", "description", "category")}
+        rows.append(row | _file_metadata(path, include_mtime))
     return rows
 
 
