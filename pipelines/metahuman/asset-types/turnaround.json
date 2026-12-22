@@ -1,6 +1,6 @@
 {
   "assetTypeId": "turnaround",
-  "title": "带妆无发三视图",
+  "title": "全妆带发三视图",
   "nativeResources": [
     {
       "adapterId": "shared/image_source"
@@ -9,8 +9,8 @@
   "components": [],
   "exports": [
     {
-      "exportId": "turnaround_pair",
-      "artifactTypeId": "turnaround_pair"
+      "exportId": "turnaround_sheet",
+      "artifactTypeId": "turnaround_sheet"
     }
   ]
 }

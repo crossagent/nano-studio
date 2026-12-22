@@ -4,28 +4,28 @@
   "skills": [
     {
       "skillId": "lock_identity",
-      "title": "锁定身份与正交机位",
-      "instructions": "固定中立表情、机位和头部比例，局部去发，标出推定补全区域。"
+      "title": "完整造型三视图定稿",
+      "instructions": "先准备全发 Turnaround.png 和光头 Bald.png。两张均为全妆正侧背等宽单排，露出肩颈，画面无服装。分别查看 EditView，留存同名原图至 Evidence，取得用户联合确认后才可建模。仅交付全发 PNG，光头随同版验收冻结。两图固定头部尺度、正交机位和中立表情，标明推定区域。"
     },
     {
-      "skillId": "remove_hair",
-      "title": "清理毛发",
-      "instructions": "逐区清理眉毛、睫毛和发丝，保留睑缘和双眼皮结构。"
+      "skillId": "model_parts",
+      "title": "三维头模与验证发型分开制作",
+      "instructions": "按同一已发布任务的 validation_id 回读 bald_sheet 留证。光头建模只用联合确认的光头原图等分正侧背，发型参考同版全发图。换图必须重新联合审核。分别制作保留眉毛、睫毛和全妆的光头三维模型、独立三维发型。记录实际服务能力、档位、输入版本和输出。不得假定单次请求能自动拆件。若工具无法定向生成，保留原件并在 Blender 副本分离三维部件、补齐头皮后复核，无法满足时明确记录阻塞，不要求二维拆图。验收只在 Blender 进行。原始三视图按原版本放 Work/Views/Original.png；Source/Turnaround.blend 设 Studio_Pivot、正面正交相机和 Studio_Hair 集合。固定头模，独立配准验证发型并记录变换。独立头发只用于相似度对照，不进入拟合或交付。"
     },
     {
       "skillId": "bake_alignment",
       "title": "空间对齐与变换烘焙",
-      "instructions": "只移动外部头模匹配默认参考头，将变换写入顶点，归零原点，独立重导检查。"
+      "instructions": "只移动外部头模匹配默认参考头，将变换写入顶点，归零原点，独立重导检查。 使用同版 UE LOD0 参考网格作为只读输入，检查在 Blender 完成。锁定原头与导出副本的统一变换，拟合导出清单排除验证头发、衣物和附件。"
     },
     {
       "skillId": "clean_mesh",
       "title": "头模清理",
-      "instructions": "清除衣领与肩部并保留裸颈，局部修整眼尾和眉弓，复查 UV 与轮廓。"
+      "instructions": "清除衣领与肩部并保留裸颈，局部修整眼尾和眉弓，复查 UV 与轮廓。 保留完整头皮、眉睫和眼睑开合缘。只分离独立发型、衣领与干扰件。眉毛凸起和睫毛几何先作灰模、纹理对照，不凭推测削平眉骨或删除妆容。"
     },
     {
       "skillId": "inspect_uv",
       "title": "检查 UV 与源贴图",
-      "instructions": "重导检查贴图路径、UV 岛与重叠，区分毛丝和妆容，清除残留毛丝并保留原妆。"
+      "instructions": "在 Blender 复核贴图重载、UV 和无光照颜色。保留妆容、眉毛和睫毛信息，区分眼线、睫毛根部、双眼皮褶皱与开合缘。分离头皮残发时保护眉睫。检查眉区凸起压到目标表面时可能产生的错位、重影和遮挡。"
     },
     {
       "skillId": "split_accessories",
@@ -131,18 +131,58 @@
   "views": [
     {
       "viewId": "turnaround_overlay",
-      "title": "双版叠图",
-      "instructions": "同尺度正侧背并排，切换显示去发前后的五官轮廓。"
+      "title": "全妆带发三视图",
+      "instructions": "查看全发三视图，核对同版光头的五官与神态，检查发际线、眉睫和颈肩。",
+      "editablePreview": {
+        "sourceType": "image_source",
+        "source": "Source/Turnaround.png",
+        "turnaround": "sheet",
+        "caption": "原始全发三视图｜从左到右为正面、左侧、背面。用它确定角色长相、发型和妆容。"
+      },
+      "artifactPreview": {
+        "layout": "file",
+        "params": {
+          "filename": "Turnaround.png"
+        },
+        "requiredOnPass": true,
+        "caption": "原始全发三视图｜从左到右为正面、左侧、背面。用它确定角色长相、发型和妆容。"
+      }
     },
     {
-      "viewId": "eye_detail",
-      "title": "眼周特写",
-      "instructions": "并排查看两眼的开合缘、眉弓和眼尾。"
+      "viewId": "bald_sheet",
+      "title": "全妆光头三视图 · Hi3D 输入",
+      "instructions": "核对正侧背、眉睫、妆容、头型与肩颈，和全发版共同确认。",
+      "editablePreview": {
+        "sourceType": "image_source",
+        "source": "Source/Bald.png",
+        "turnaround": "sheet",
+        "reviewOnlySheet": true,
+        "caption": "AI 去发后的建模输入图｜正面、左侧、背面。和全发原图对照眉眼、鼻唇、下颌与神态，确认去发没有改变身份。"
+      },
+      "artifactPreview": {
+        "layout": "file",
+        "params": {
+          "filename": "Bald.png"
+        },
+        "requiredOnPass": true,
+        "caption": "AI 去发后的建模输入图｜正面、左侧、背面。和全发原图对照眉眼、鼻唇、下颌与神态，确认去发没有改变身份。"
+      }
     },
     {
       "viewId": "head_alignment",
       "title": "同原点正交叠图",
       "instructions": "使用 Blender head_alignment 模板，外部头橙色，默认 LOD0 蓝色。保持共同坐标，展示双 Pivot、缩放和截面测量。"
+    },
+    {
+      "viewId": "blender_likeness",
+      "title": "Blender 三视图相似度",
+      "instructions": "统一 Preview 调用 Blender 原生渲染。第一排是锁版的全妆带发原图，第二排是带眉睫的全妆光头，第三排是同一头模显示 Studio_Hair 的拼合效果。每排正侧背同尺度、同机位，后两排同灯光，不需纯头发视图。检查发际线、头围、后脑、神态与耳位。更换头模、贴图或验证发型后重新查看。",
+      "editablePreview": {
+        "sourceType": "blender_scene",
+        "source": "Source/Turnaround.blend",
+        "allowCandidates": true,
+        "turnaround": "blender"
+      }
     },
     {
       "viewId": "clay_views",
@@ -366,30 +406,43 @@
       "checkpoints": [
         {
           "checkpointId": "likeness",
-          "goal": "双版五官与身份一致",
+          "goal": "全发与光头正侧背联合确认",
           "skills": [
             {
               "skillId": "lock_identity",
-              "when": "生成双版或五官发生漂移时",
+              "when": "生成完整三视图、替换原图或修订候选时",
               "checkIds": [
                 "likeness_1",
-                "likeness_2"
+                "likeness_2",
+                "likeness_pair"
               ]
             }
           ],
           "checklist": [
             {
               "checkId": "likeness_1",
-              "criteria": "同尺度叠图确认眼线、鼻底、唇形、下巴、头顶及中立表情在去毛发前后未漂移",
+              "criteria": "只交付一张全妆带发三视图，正侧背头型、发际线、耳位、眼鼻唇、下颌和比例一致。EditView 看过最终单图，记录版本并核对交付图与查看的源一致，换图重看。",
               "facts": [
-                "去发前后五官对齐叠图"
+                "完整三视图与 EditView 查看记录",
+                "源图和交付图版本核对"
               ]
             },
             {
               "checkId": "likeness_2",
-              "criteria": "双版正侧背并排，标明推定区域，发际线色彩与妆容符合参考",
+              "criteria": "眉头和眉峰、睫毛根部、眼线、眼睑开合缘及妆容可辨，颈部轮廓不被高领或饰物遮挡，推定部分已标明。",
               "facts": [
-                "双版正侧背对照与推定标注"
+                "完整原图的眼周和肩颈细节"
+              ]
+            },
+            {
+              "checkId": "likeness_pair",
+              "mode": "subjective",
+              "severity": "blocking",
+              "reviewer": "human",
+              "criteria": "用户已查看并确认同版全发和带妆光头两张三视图。对照身份、眉眼间距、眼睑、鼻唇、下颌、耳位与肩颈。光头无残发，保留眉睫全妆。任一图变化后重新对照确认。",
+              "facts": [
+                "两张图各自的 EditView 记录和原尺寸留证",
+                "用户对当前两图的确认记录"
               ]
             }
           ],
@@ -398,38 +451,15 @@
               "viewId": "turnaround_overlay",
               "checkIds": [
                 "likeness_1",
-                "likeness_2"
+                "likeness_2",
+                "likeness_pair"
               ]
-            }
-          ],
-          "prerequisiteCheckpointIds": []
-        },
-        {
-          "checkpointId": "hairless",
-          "goal": "无毛发版适合三维生成",
-          "skills": [
+            },
             {
-              "skillId": "remove_hair",
-              "when": "生成三维输入前或眼尾有毛丝时",
+              "viewId": "bald_sheet",
               "checkIds": [
-                "hairless_1"
-              ]
-            }
-          ],
-          "checklist": [
-            {
-              "checkId": "hairless_1",
-              "criteria": "眼尾特写区分平面眼线与突出毛丝，去发版无头发、眉毛毛丝和睫毛干扰，完整保留真实眼睑开合缘（睫毛根部）与双眼皮结构",
-              "facts": [
-                "眼尾及眉弓局部放大图"
-              ]
-            }
-          ],
-          "views": [
-            {
-              "viewId": "eye_detail",
-              "checkIds": [
-                "hairless_1"
+                "likeness_2",
+                "likeness_pair"
               ]
             }
           ],
@@ -489,6 +519,50 @@
           "componentId": "head_mesh",
           "checkpoints": [
             {
+              "checkpointId": "hairless",
+              "goal": "带妆光头模型与独立验证发型在 Blender 中可分开复核",
+              "skills": [
+                {
+                  "skillId": "model_parts",
+                  "when": "接收建模结果、重新生成或调整任一三维部件时",
+                  "checkIds": [
+                    "model_parts_3d",
+                    "model_join_3d"
+                  ]
+                }
+              ],
+              "checklist": [
+                {
+                  "checkId": "model_parts_3d",
+                  "criteria": "追溯到同一次联合确认的全发与光头三视图。Blender 中有两个独立三维结果，光头保留眉毛、睫毛、妆容及眼睑结构，独立头发能单独显隐。核查发际线、耳后、后脑和颈部，排除残留头发、衣领和缺面。",
+                  "facts": [
+                    "完整三视图版本及两份建模来源记录",
+                    "Blender 光头三视图和眼周细节"
+                  ]
+                },
+                {
+                  "checkId": "model_join_3d",
+                  "criteria": "同一机位并排核对原版、光头、拼合版正侧背。核实头发缩放、朝向、发际线、耳位、后脑包覆和穿插。切换头发时五官、头型和表情不漂移。拟合输入只含光头和原妆，验证发型单独归档。",
+                  "facts": [
+                    "Blender 原生三排三视图",
+                    "头发配准与拟合导出清单"
+                  ]
+                }
+              ],
+              "views": [
+                {
+                  "viewId": "blender_likeness",
+                  "checkIds": [
+                    "model_parts_3d",
+                    "model_join_3d"
+                  ]
+                }
+              ],
+              "prerequisiteCheckpointIds": [
+                "likeness"
+              ]
+            },
+            {
               "checkpointId": "shape",
               "goal": "头部形体与眼眶过渡准确",
               "skills": [
@@ -519,6 +593,12 @@
               ],
               "views": [
                 {
+                  "viewId": "blender_likeness",
+                  "checkIds": [
+                    "shape_1"
+                  ]
+                },
+                {
                   "viewId": "clay_views",
                   "checkIds": [
                     "shape_1",
@@ -527,7 +607,6 @@
                 }
               ],
               "prerequisiteCheckpointIds": [
-                "likeness",
                 "hairless"
               ]
             }
@@ -551,9 +630,10 @@
               "checklist": [
                 {
                   "checkId": "texture_quality_1",
-                  "criteria": "外部模型贴图及 UV 无重叠撕裂、明显接缝或残留毛丝，保留原始贴图中的妆容。",
+                  "criteria": "源贴图及 UV 无异常重叠、撕裂、漏色和残留头皮发丝，保留完整眉睫与原妆。眼线、睑缘、嘴角、发际线及颈部无投射干扰。",
                   "facts": [
-                    "贴图和 UV 截图"
+                    "无光照 UV 与底色图",
+                    "眼周及颈部特写"
                   ]
                 }
               ],
@@ -566,7 +646,6 @@
                 }
               ],
               "prerequisiteCheckpointIds": [
-                "likeness",
                 "hairless"
               ]
             }
@@ -605,8 +684,7 @@
                 }
               ],
               "prerequisiteCheckpointIds": [
-                "likeness",
-                "hairless"
+                "likeness"
               ]
             }
           ]
@@ -637,7 +715,7 @@
               "checkId": "appearance_1",
               "criteria": "UE Cine LOD0 真实关卡 PIE 固定原妆和灯光，切换有发与无发状态，用正侧背三视图确认外观。",
               "facts": [
-                "双版三视图"
+                "关卡中有发和仅关闭头发的三视图"
               ]
             },
             {
@@ -1496,14 +1574,13 @@
     {
       "deliverableId": "views",
       "assetTypeId": "turnaround",
-      "title": "双版三视图",
+      "title": "全妆带发三视图（单张）",
       "exportIds": [
-        "turnaround_pair"
+        "turnaround_sheet"
       ],
       "finalReviewer": "agent",
       "prerequisiteCheckpointIds": [
-        "likeness",
-        "hairless"
+        "likeness"
       ]
     },
     {

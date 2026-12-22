@@ -21,7 +21,9 @@ from mcp.client.streamable_http import streamable_http_client
 
 
 BASE = Path(__file__).resolve().parents[1]
-PNG_BYTES = b'\x89PNG\r\n\x1a\n'
+PNG_BYTES = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAECAIAAAA1REndAAAAFUlEQVR4nGP8//8/AyHARFAFVRUBALc9AwWd8diGAAAAAElFTkSuQmCC"
+)
 
 EXPECTED_TOOLS = {
     'studio_workbench_open',
@@ -105,6 +107,8 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(manifest["references"], [])
         self.assertEqual(manifest['enabled'], enabled)
         refdir=folder/'References'
+        if template == "metahuman":
+            manifest["services"]["preview_image_source"] = "local-image"
         manifest['sources']={'1':['Source/ghost.txt']}
         (folder/'project.json').write_text(json.dumps(manifest),encoding='utf8')
         registered = await self.call('studio_reference_register', project=key, reference_id='R-brief',
@@ -198,6 +202,8 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(copied_dirs, required)
 
             src_ext = editable_types[node['editable'][0]]['extensions'][0]
+            if node["id"] == "views":
+                src_ext = ".png"
             src_file = scratch / f'{task["id"]}-src{src_ext}'
             src_file.write_bytes(PNG_BYTES if src_ext == '.png' else ('editable-' + task['id']).encode('utf8'))
             register = self.refused if template == 'video' else self.call
@@ -206,9 +212,20 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 project=key,
                 task_id=task['id'],
                 source_path=str(src_file),
-                target_name='work' + src_ext,
+                target_name='Turnaround.png' if node['id']=='views' else 'work' + src_ext,
             )
 
+            if node["id"] == "views":
+                pair = dict(project=key, task_id=task["id"], source_path=str(src_file))
+                await self.call("studio_task_register_source", **pair, target_name="Bald.png")
+                for name in ("Turnaround.png", "Bald.png"):
+                    await self.call("studio_task_attach_evidence", **pair, target_name=name)
+                bald = await self.session.call_tool("studio_editable_preview",dict(
+                    project=key,task_id=task["id"],checkpoint_id="likeness",view_id="bald_sheet"))
+                self.assertFalse(bald.isError,bald.content)
+                frame = await self.session.call_tool("studio_editable_preview",dict(
+                    project=key,task_id=task["id"],checkpoint_id="likeness",view_id="turnaround_overlay"))
+                self.assertFalse(frame.isError,frame.content)
             measurements = {}
             for art_id in node['exports']:
                 art_cfg = artifact_types[art_id]
@@ -274,7 +291,7 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 target_name='review.txt',
             )
 
-            if template == 'video':
+            if template == 'video' or node['id'] == 'views':
                 ident = dict(project=key, task_id=task['id'])
                 if measurements:
                     await self.refused('studio_task_validate', decision='pass', note='fixture', results={}, **ident)
@@ -363,6 +380,7 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
             config.write_text(
                 json.dumps(
                     {
+                        'previewProviders': {'local-image':dict(renderer='image',slots=['preview_image_source'])},
                         'review_policy': {'default': 'auto'}, 'roots': [
                             dict(path=str(first), default='metahuman'),
                             dict(path=str(second), default='video'),
@@ -459,23 +477,24 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(report["results"]["bake_image_spec"]["status"], "error")
                 await self.refused("studio_task_validate", decision="pass", note="test", results={}, **params)
 
-                assessment = await self.call("studio_task_create", project="normal", target_id="asset:turnaround",
-                                             target_goal_ids=["hairless"], issue="Review hairline")
+                assessment = await self.call("studio_task_create", project="normal", target_id="asset:aligned_model",
+                                             target_goal_ids=["hairless"], issue="Review 3D head and hair")
                 ident = {"project":"normal", "task_id":assessment["id"]}
                 await self.call("studio_task_attach_evidence", **ident, target_name="proof.md", content="hair visible")
                 result = await self.call("studio_task_validate", **ident,
-                                         decision="fail", note="review", results={"hairless_1":dict(
-                                             outcome="fail", reason="hair visible", evidence=["Evidence/proof.md"])})
+                                         decision="fail", note="review", results={key:dict(
+                                             outcome="fail", reason=key+" hair visible", evidence=["Evidence/proof.md"])
+                                             for key in ("model_parts_3d", "model_join_3d")})
                 self.assertEqual(result["state"], "已退回")
                 await self.refused("studio_task_publish", **ident)
                 for status in ("failed","stale"):
                     if status=="stale":
-                        await self.call("studio_asset_invalidate", project="normal", asset_id="turnaround",
-                                        check_ids=["hairless_1"], reason="source updated")
+                        await self.call("studio_asset_invalidate", project="normal", asset_id="aligned_model",
+                                        check_ids=["model_parts_3d","model_join_3d"], reason="source updated")
                     view = await self.call("studio_project_get", project="normal")
-                    states = view["assets"][0]["instances"]["turnaround"]["goalStatuses"]
+                    states = view["assets"][1]["instances"]["aligned_model"]["goalStatuses"]
                     self.assertEqual(states["hairless"]["status"], status)
-                    self.assertEqual(states["likeness"]["status"], "passed")
+                    self.assertEqual(view["assets"][0]["instances"]["turnaround"]["goalStatuses"]["likeness"]["status"], "passed")
 
                 export_res = await self.call('studio_artifact_export', project='demo', target_dir=str(exported), deliverable_id='outline')
                 self.assertEqual(export_res['count'], 1)

@@ -16,6 +16,10 @@
       "title": "Blender 编辑"
     }
   ],
+  "candidateIndex": {
+    "path": "Work/blenderCandidates.json",
+    "extensions": [".blend"]
+  },
   "previewSlot": {
     "id": "preview_blender_scene",
     "title": "Blender 3D 工程预览",

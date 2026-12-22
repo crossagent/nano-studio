@@ -17,6 +17,10 @@
       "title": "图像编辑"
     }
   ],
+  "candidateIndex": {
+    "path": "Work/imageCandidates.json",
+    "extensions": [".png", ".jpg", ".jpeg", ".webp"]
+  },
   "previewSlot": {
     "id": "preview_image_source",
     "title": "分层图像工程预览",

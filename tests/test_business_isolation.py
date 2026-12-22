@@ -47,14 +47,14 @@ def fixture(folder, schemas):
     )
     contract = jread(catalog.ROOT / "video/asset-types/outline.json")
     contract["assetTypeId"] = "character"
-    contract["exports"][0]["artifactTypeId"] = "turnaround_pair"
+    contract["exports"][0]["artifactTypeId"] = "turnaround_sheet"
     source = catalog.load("video", "editable", "markdown_source")
     source["candidateIndex"] = dict(path="Work/editableCandidates.json", extensions=[".md"])
     source["previewSlot"]["previewTypeId"] = "ue_character_preview"
     files = {
         "pipeline": template,
         "asset-types/character": contract,
-        "artifacts/turnaround_pair": catalog.load("video", "artifacts", "markdown_doc"),
+        "artifacts/turnaround_sheet": catalog.load("video", "artifacts", "markdown_doc"),
         "editable/markdown_source": source,
         "previews/ue_character_preview": dict(label="校对文稿", defaults={}),
     }
@@ -102,7 +102,7 @@ class BusinessIsolation(unittest.TestCase):
             ("Source/story.md", "source"),
             ("Work/alternate.md", "alternate"),
             ("Evidence/Review/proof.md", "original"),
-            ("Output/turnaround_pair/text.md", "result"),
+            ("Output/turnaround_sheet/text.md", "result"),
         ]:
             file = self.task / path
             file.parent.mkdir(parents=True, exist_ok=True)
@@ -114,7 +114,7 @@ class BusinessIsolation(unittest.TestCase):
         result = present(projects.view("demo"))
         types = result["types"]
         for table, key, field in [
-            ("artifactTypes", "turnaround_pair", "artifactView"),
+            ("artifactTypes", "turnaround_sheet", "artifactView"),
             ("previewTypes", "ue_character_preview", "previewView"),
             ("editableTypes", "markdown_source", "editorView"),
         ]:
@@ -150,6 +150,30 @@ class BusinessIsolation(unittest.TestCase):
             jwrite(self.index, {"A": path})
             with self.assertRaises(ValueError):
                 views.editable_view("demo", self.tid, params=dict(candidate="A"))
+
+    def test_review_file_is_scoped_to_view_and_distinct_from_artifact(self):
+        services.bind("demo", "preview_markdown_source", "sample")
+        path = self.project / "project.json"
+        manifest = jread(path)
+        view = manifest["pipeline"]["views"][0]
+        view["editablePreview"] = dict(sourceType="markdown_source", reviewFile="Work/Review/notes.md")
+        view["artifactPreview"] = dict(layout="file", params=dict(filename="final.md"))
+        jwrite(path, manifest)
+        folder = self.task / "Work/Review"
+        folder.mkdir()
+        with self.assertRaises(ValueError):
+            views.editable_view("demo", self.tid)
+        (folder / "notes.md").write_text("editable")
+        self.assertEqual(views.editable_view("demo", self.tid)["text"], "editable")
+        with self.assertRaises(ValueError):
+            views.artifact_view("demo", self.tid)
+        (self.task / "Evidence").mkdir(exist_ok=True)
+        (self.task / "Evidence/final.md").write_text("frozen copy")
+        self.assertEqual(views.artifact_view("demo", self.tid)["text"], "frozen copy")
+        for name in ("Work/Review/../notes.md", "Work/notes.md", "Work/Review/notes.blend"):
+            view["editablePreview"]["reviewFile"] = name
+            with self.assertRaises(ValueError):
+                pipelines.compile_definition("sample", manifest["pipeline"])
 
     def test_mcp_params_and_declared_choices(self):
         import server
@@ -244,6 +268,22 @@ class BusinessIsolation(unittest.TestCase):
                       validation_results={c["id"]: dict(outcome="pass", reason=c["text"],
                                                         evidence=["Evidence/Review/proof.md"])
                                           for c in query.get("demo", self.tid)["criteria"]})["validation"]
+
+    def test_required_artifact_must_be_readable_from_validation_snapshot(self):
+        path = self.project / "project.json"
+        manifest = jread(path)
+        view = manifest["pipeline"]["views"][0]
+        view["artifactPreview"] = dict(layout="file", requiredOnPass=True,
+                                       params=dict(filename="final.md"))
+        jwrite(path, manifest)
+        with self.assertRaisesRegex(ValueError, "outline_ready / outline 留证不可用"):
+            self.validate_revision()
+        evidence = self.task / "Evidence/final.md"
+        evidence.write_text("reviewed")
+        version = self.validate_revision()
+        evidence.write_text("different")
+        result = views.artifact_view("demo", self.tid, validation_id=version["id"])
+        self.assertEqual(result["text"], "reviewed")
 
     def test_file_views_use_original_bytes_for_audio_video_and_image_pair(self):
         from infrastructure.renderers.temp_media import read_chunk

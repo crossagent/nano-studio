@@ -9,18 +9,9 @@
     "artifactView": "image_preview",
     "viewProps": {}
   },
-  "metahuman/turnaround_pair": {
-    "artifactView": "image_pair_compare",
-    "viewProps": {
-      "labels": [
-        "无毛发三视图",
-        "带毛发三视图"
-      ],
-      "modes": [
-        "side-by-side",
-        "overlay"
-      ]
-    }
+  "metahuman/turnaround_sheet": {
+    "artifactView": "image_preview",
+    "viewProps": {}
   },
   "metahuman/look_pair": {
     "artifactView": "image_pair_compare",

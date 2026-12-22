@@ -35,24 +35,24 @@ def anchor():
 
 def request():
     return {"schema_version": 2, "record_type": "external_handoff", "anchor": anchor(),
-            "prompt": "同一个角色分别制作带发型和无发型两版三视图。",
+            "prompt": "同一个角色分别制作素颜和带妆图。",
             "inputs": [{"kind":"reference","reference_id":"R-front","object_key":"a"*64}],
-            "required_outputs": [{"artifact_type":"turnaround_pair","shape":"pair","coverage":"whole",
+            "required_outputs": [{"artifact_type":"look_pair","shape":"pair","coverage":"whole",
                                   "min_files":2,"max_files":2}]}
 
 
 def result():
     return {"schema_version": 2, "record_type": "external_result", "anchor": anchor(),
             "outcome": "completed", "candidates": [
-                {"artifact_type":"turnaround_pair","task_path":"Output/turnaround_pair/无毛发.png"},
-                {"artifact_type":"turnaround_pair","task_path":"Output/turnaround_pair/带毛发.png"},
+                {"artifact_type":"look_pair","task_path":"Output/look_pair/素颜.png"},
+                {"artifact_type":"look_pair","task_path":"Output/look_pair/带妆.png"},
             ]}
 
 
 class ExternalExecutionContractTest(unittest.TestCase):
     def setUp(self):
         self.paths = frozenset(c["task_path"] for c in result()["candidates"])
-        self.node = {"id":"views", "editable":["image_source"], "exports":["turnaround_pair"]}
+        self.node = {"id":"views", "editable":["image_source"], "exports":["look_pair"]}
         self.ctx = TaskExecutionContext(
             project=anchor()["project"],
             task={"id":anchor()["task_id"],"pipeline":"metahuman","deliverableId":"views","state":DRAFT},
@@ -163,12 +163,12 @@ class ExternalExecutionContractTest(unittest.TestCase):
         saved = validate_handoff(request(),self.ctx)
         with self.assertRaisesRegex(ValueError,"成对"):
             validate_receipt({**result(),"candidates":result()["candidates"][:1]},saved,self.ctx)
-        for path in ("D:/x.png","Output/turnaround_pair/../x.png","Output/turnaround_pair/PRN.png",
-                     "Output/image_single/x.png","Output/turnaround_pair/a.png:payload"):
+        for path in ("D:/x.png","Output/look_pair/../x.png","Output/look_pair/PRN.png",
+                     "Output/image_single/x.png","Output/look_pair/a.png:payload"):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 WIRE.validate_python({**result(),"candidates":[
-                    {"artifact_type":"turnaround_pair","task_path":path},result()["candidates"][1]]})
-        wrong={"artifact_type":"turnaround_pair","task_path":"Output/turnaround_pair/plain.txt"}
+                    {"artifact_type":"look_pair","task_path":path},result()["candidates"][1]]})
+        wrong={"artifact_type":"look_pair","task_path":"Output/look_pair/plain.txt"}
         with self.assertRaisesRegex(ValueError,"扩展名"):
             validate_receipt({**result(),"candidates":[wrong,result()["candidates"][1]]},saved,
                              replace(self.ctx,staged_outputs={*self.paths,wrong["task_path"]}))

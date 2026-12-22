@@ -38,7 +38,8 @@ def main():
             roots.append(dict(path=str(path), default=template))
         fixture = root / "people" / "ui-fixture"
         fixture.mkdir()
-        manifest = dict(name=fixture.name, description="Existing", pipeline="metahuman", enabled=[])
+        manifest = dict(name=fixture.name, description="Existing", pipeline="metahuman", enabled=[],
+                        services={"preview_image_source": "local-image"})
         source = Path(__file__).resolve().parents[1] / "pipelines/metahuman/pipeline.json"
         manifest.update(pipeline=json.loads(source.read_text(encoding="utf8")), tasks=[], references=[], invalidations=[])
         (fixture / "project.json").write_text(json.dumps(manifest), encoding="utf8")
@@ -46,6 +47,7 @@ def main():
         config = root / "config.json"
         config.write_text(json.dumps(dict(roots=roots, previewProviders={
             "local-text": {"renderer": "text", "slots": ["preview_markdown_source"]},
+            "local-image": {"renderer": "image", "slots": ["preview_image_source"]},
         })), encoding="utf8")
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
@@ -66,7 +68,7 @@ def main():
                     time.sleep(0.1)
             else:
                 raise TimeoutError("Test MCP did not listen")
-            subprocess.run(["node", tests / "test_ui.mjs", str(port), root, host, str(host_port)],
+            subprocess.run(["node", tests / "test_ui.mjs", str(port), root, host, str(host_port), sys.executable, server.parent],
                            check=True, timeout=120)
         finally:
             process.terminate()

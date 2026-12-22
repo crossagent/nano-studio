@@ -23,7 +23,9 @@ with tempfile.TemporaryDirectory() as td:
         from application.workspace import manifest, save_manifest
         from ui.bindings import binding, present
 
-PNG_BYTES = b"\x89PNG\r\n\x1a\n"
+PNG_BYTES = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAwAAAAECAIAAAA1REndAAAAFUlEQVR4nGP8//8/AyHARFAFVRUBALc9AwWd8diGAAAAAElFTkSuQmCC"
+)
 
 
 def _stage_valid_outputs(task_dir, node, registry, payload="artifact"):
@@ -116,8 +118,61 @@ class PipelineTest(unittest.TestCase):
         d = p.root("甲") / "Tasks" / task["id"]
         _, nodes = p.definition(p.root("甲"))
         _stage_valid_outputs(d, nodes[step - 1], p.type_registry(nodes), payload="mesh")
+        if step == 1:
+            self.preview_sheet(d)
         (d / "Evidence" / "proof.png").write_bytes(PNG_BYTES)
         return task["id"], d
+
+    def preview_sheet(self, d):
+        from application.previews.views import editable_view
+        from application.services import bind
+        from application.tasks import checks
+        original = next((d / "Output" / "turnaround_sheet").glob("*"), None)
+        (d / "Source/Turnaround.png").write_bytes(original.read_bytes() if original else PNG_BYTES)
+        (d / "Source/Bald.png").write_bytes(PNG_BYTES + b"bald")
+        evidence = ["Evidence/Turnaround.png", "Evidence/Bald.png"]
+        for path in evidence:
+            shutil.copyfile(d / "Source" / Path(path).name, d / path)
+        config = {"previewProviders":{"images":{"renderer":"image","slots":["preview_image_source"]}}}
+        with patch("infrastructure.renderers.providers.config_file", return_value=config):
+            bind("甲", "preview_image_source", "images")
+            frame = editable_view("甲", d.name, "likeness", "turnaround_overlay")
+            editable_view("甲", d.name, "likeness", "bald_sheet")
+        rule = checks.get("甲", d.name)["results"]["likeness_pair"]["criterion"]
+        checks.record_human("甲", d.name, rule, True, "fixture", evidence)
+        return frame
+
+    def test_sheet_preview_tracks_original_and_delivery(self):
+        tid, d = self.candidate()
+        (d / "Work/EditView/bald_sheet.json").unlink()
+        with self.assertRaisesRegex(ValueError, "EditView"):
+            self._validation("甲", 1, tid)
+        self.preview_sheet(d)
+        record = d / "Work/EditView/turnaround_overlay.json"
+        record.unlink()
+        with self.assertRaisesRegex(ValueError, "EditView"):
+            self._validation("甲", 1, tid)
+        frame = self.preview_sheet(d)
+        self.assertEqual(set(frame["layerBlobs"]), {"original"})
+        self.assertNotIn("rowLabels", frame)
+        (d / "Source/Turnaround.png").write_bytes(PNG_BYTES + b"new")
+        with self.assertRaisesRegex(ValueError, "留证"):
+            self._validation("甲", 1, tid)
+        self.preview_sheet(d)
+        (d / "Output/turnaround_sheet/item_1.png").write_bytes(PNG_BYTES + b"new")
+        with self.assertRaisesRegex(ValueError, "EditView"):
+            self._validation("甲", 1, tid)
+
+    def test_replacing_bald_sheet_requires_fresh_human_decision(self):
+        from application.previews.views import editable_view
+        tid, d = self.candidate()
+        for folder in ("Source", "Evidence"):
+            (d / folder / "Bald.png").write_bytes(PNG_BYTES + b"replacement")
+        config = {"previewProviders":{"images":{"renderer":"image","slots":["preview_image_source"]}}}
+        with patch("infrastructure.renderers.providers.config_file", return_value=config):
+            editable_view("甲", tid, "likeness", "bald_sheet")
+        with self.assertRaisesRegex(ValueError, "重新人工确认"):
+            self._validation("甲", 1, tid)
 
     def test_reference_metadata_is_read_once_and_not_pinned(self):
         from application import references
@@ -292,6 +347,13 @@ class PipelineTest(unittest.TestCase):
             (case/"90.webp").write_bytes(b"RIFF0000WEBPdata")
             result = ue.body_frame(root,task,binding,90,None)
             self.assertEqual(result["candidate"],"Sample")
+            native = dict(capturePath="creator_viewport")
+            (case/"90.json").write_text(json.dumps(dict(params=params, telemetry=native)))
+            with self.assertRaisesRegex(ValueError, "留证不匹配"):
+                ue.body_frame(root, task, binding, 90, None)
+            params["lightRotation"] = 0
+            (case/"90.json").write_text(json.dumps(dict(params=params, telemetry=native)))
+            self.assertEqual(ue.body_frame(root, task, binding, 90, None)["params"]["lightRotation"], 0)
             self.assertEqual(result["measurements"]["Fat"]["actual"],-1)
             with self.assertRaisesRegex(ValueError,"留证缺失"):
                 ue.body_frame(root,task,binding,90,"../Sample")
@@ -455,7 +517,7 @@ class PipelineTest(unittest.TestCase):
             (directory / "Evidence" / name).write_bytes(PNG_BYTES)
         row = p.view("甲")["tasks"][0]
         self.assertEqual(row["working_files"]["Evidence"], [
-            "Evidence/a.png", "Evidence/proof.png", "Evidence/z.png",
+            "Evidence/a.png", "Evidence/Bald.png", "Evidence/proof.png", "Evidence/Turnaround.png", "Evidence/z.png",
         ])
         self.assertTrue(row["working_files"]["Output"])
         for action in ("validate", "approve", "publish"):
@@ -629,6 +691,10 @@ class PipelineTest(unittest.TestCase):
                         rule["evidenceRequirements"] = rule.pop("facts")
         task = legacy["tasks"][0]
         task["pipelineVersion"] = 5
+        for snapshot in [task, *task["validation_history"], task["validation"]]:
+            for result in snapshot.get("checkResults", {}).values():
+                rule = result["criterion"]
+                rule["evidence"] = "、".join(rule.pop("facts"))
         archives, decisions = [], []
         for record in [*task.pop("validation_history"), task.pop("validation")]:
             record.pop("exports")
@@ -713,14 +779,14 @@ class PipelineTest(unittest.TestCase):
         self.assertRaises(ValueError, p.preview, "乙", i, key)
         act("approve")
         self.assertEqual(p.view("甲")["targets"][1]["requires"], [])
-        (d / "Output" / "turnaround_pair" / "item_1.png").write_bytes(b"\x89PNG\r\n\x1a\nnew")
+        (d / "Output" / "turnaround_sheet" / "item_1.png").write_bytes(b"\x89PNG\r\n\x1a\nnew")
         old = act("publish")
-        obj = next(a["path"] for a in old["files"] if a["kind"] == "turnaround_pair")
+        obj = next(a["path"] for a in old["files"] if a["kind"] == "turnaround_sheet")
         self.assertEqual(base64.b64decode(p.preview("甲",i,obj)["image"].split(",")[1]),PNG_BYTES)
         child, folder = self.candidate(2, inputs=[i])
         p.change("甲", 2, "prepare", task_id=child)
         self.assertEqual(
-            (folder / "Inputs" / i / "turnaround_pair" / "item_1.png").read_bytes(), PNG_BYTES
+            (folder / "Inputs" / i / "turnaround_sheet" / "item_1.png").read_bytes(), PNG_BYTES
         )
         self.assertEqual(self._validation("甲", 2, child)["inputs"]["input:0"], i)
         self._transition("甲", 2, "approve", task_id=child)
@@ -740,7 +806,7 @@ class PipelineTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "已提取输入"):
             self._validation("甲", 2, child)
         p.change("甲", 2, "prepare", task_id=child)
-        f = folder / "Inputs" / upstream / "turnaround_pair" / "item_1.png"
+        f = folder / "Inputs" / upstream / "turnaround_sheet" / "item_1.png"
         f.write_bytes(b"changed")
         with self.assertRaisesRegex(ValueError, "副本已修改"):
             self._validation("甲", 2, child)
@@ -1113,13 +1179,14 @@ class PipelineTest(unittest.TestCase):
         base = self.base / "甲"
         raw = manifest(base)["pipeline"]
         cp = raw["assets"][0]["checkpoints"][0]
-        check, diagnostic = cp["checklist"]
+        check, diagnostic, _ = cp["checklist"]
         check.update(mode="subjective", reviewer="human")
         diagnostic.update(mode="automatic", severity="warning", validator=dict(
             validatorId="image_spec", version=1, assertions=[dict(metric="width", operator="gte", expected=1)]))
         update_project(base, pipeline=raw)
         task = p.change("甲", "asset:turnaround", "create", "本机核对", target_goal_ids=["likeness"])
         tid = task["id"]
+        self.preview_sheet(base / "Tasks" / tid)
         (base / "Tasks" / tid / "Evidence" / "manual.txt").write_text("review")
         rule = checks.get("甲", tid)["results"][check["checkId"]]["criterion"]
         checks.record_human("甲", tid, rule, False, "redo", ["Evidence/manual.txt"])
@@ -1183,7 +1250,8 @@ class PipelineTest(unittest.TestCase):
         self.assertTrue(next(a for a in view["tasks"][0]["availableActions"] if a["id"]=="publish")["disabled"])
         states=view["assets"][0]["instances"]["turnaround"]["goalStatuses"]
         self.assertEqual(states["likeness"]["status"],"stale")
-        self.assertEqual(states["hairless"]["status"],"passed")
+        self.assertNotIn("hairless",states)
+        self.assertIn("hairless",data["assets"][1]["goalOrder"])
 
     def test_native_body_after_dna(self):
         character = templates.specification("metahuman")["assets"][2]
@@ -1374,9 +1442,9 @@ class PipelineTest(unittest.TestCase):
         self.assertIn("previewTypes", info["types"])
         self.assertEqual(info["types"]["previewTypes"]["image_preview"]["previewView"], "image_preview")
         self.assertNotIn("previewView", p.view("甲")["types"]["previewTypes"]["image_preview"])
-        self.assertEqual(info["types"]["artifactTypes"]["turnaround_pair"]["shape"], "pair")
+        self.assertEqual(info["types"]["artifactTypes"]["turnaround_sheet"]["shape"], "single")
         self.assertEqual(
-            info["types"]["artifactTypes"]["turnaround_pair"]["artifactView"], "image_pair_compare"
+            info["types"]["artifactTypes"]["turnaround_sheet"]["artifactView"], "image_preview"
         )
         self.assertNotIn("types", p.catalog())
         self.assertNotIn("types", p.catalog()["pipelines"])
@@ -1429,40 +1497,39 @@ class PipelineTest(unittest.TestCase):
         for name in ("editors", "views"):
             (local / name).mkdir(parents=True)
             p.jwrite(local / name / "bindings.json", {})
-        p.jwrite(local / "views" / "bindings.json", {"metahuman/turnaround_pair": {"artifactView": "brand_new_view"}})
+        p.jwrite(local / "views" / "bindings.json", {"metahuman/turnaround_sheet": {"artifactView": "brand_new_view"}})
         with patch.object(bindings, "ROOT", local):
             original = p.view("甲")
             projected = present(original)
             self.assertEqual(
-                projected["types"]["artifactTypes"]["turnaround_pair"]["artifactView"], "brand_new_view"
+                projected["types"]["artifactTypes"]["turnaround_sheet"]["artifactView"], "brand_new_view"
             )
-            self.assertNotIn("artifactView", original["types"]["artifactTypes"]["turnaround_pair"])
+            self.assertNotIn("artifactView", original["types"]["artifactTypes"]["turnaround_sheet"])
             (local / "views" / "bindings.json").write_text("{")
             with self.assertLogs("ui.bindings", level="WARNING"):
                 self.assertIn("types", present(p.view("film")))
             self.assertEqual(self._validation("film", 1, task["id"])["state"], "待终审")
         broken = Path(shutil.copytree(contracts.ROOT, self.base / "contracts"))
-        (broken / "metahuman" / "artifacts" / "turnaround_pair.json").write_text("{")
+        (broken / "metahuman" / "artifacts" / "turnaround_sheet.json").write_text("{")
         with patch.object(contracts, "ROOT", broken):
             catalog = p.catalog()
             self.assertIn("metahuman/pipeline.json", catalog["errors"])
             self.assertIn("film", catalog["projects"])
             self.assertEqual(p.view("film")["tasks"][0]["id"], task["id"])
 
-    def test_webp_preview_for_allowed_pair(self):
-        import base64
-
+    def test_turnaround_reviews_both_sheets_and_exports_only_full_look(self):
+        spec = templates.specification("metahuman")
+        views, model = spec["targets"][:2]
+        self.assertEqual(views["exports"], ["turnaround_sheet"])
+        self.assertEqual(views["targetGoalIds"], ["likeness"])
+        self.assertIn("hairless", model["includedGoalIds"])
+        self.assertEqual(spec["assets"][1]["components"][0]["checkpoints"][0]["prerequisiteCheckpointIds"], ["likeness"])
+        self.assertEqual({v["editablePreview"]["turnaround"] for v in spec["views"]
+                          if v.get("editablePreview", {}).get("turnaround")}, {"sheet", "blender"})
         task_id, folder = self.candidate()
-        for image in (folder / "Output" / "turnaround_pair").glob("*.png"):
-            image.unlink()
-        payload = base64.b64decode("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA")
-        for role in ["a", "b"]:
-            (folder / "Output" / "turnaround_pair" / (role + ".webp")).write_bytes(payload)
         frozen = self._validation("甲", 1, task_id)
-        item = next(a for a in frozen["files"] if a["kind"] == "turnaround_pair")
-        self.assertTrue(
-            p.preview("甲", task_id, item["path"])["image"].startswith("data:image/webp;base64,")
-        )
+        item, = [a for a in frozen["files"] if a["kind"] == "turnaround_sheet"]
+        self.assertTrue(p.preview("甲", task_id, item["path"])["image"].startswith("data:image/png;base64,"))
 
     def test_manual_and_staged_source_share_rules(self):
         i, d = self.candidate()
@@ -1494,35 +1561,23 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(set(actions()), {"validate_pass", "validate_fail"})
         self.assertNotIn("availableActions", stored_task(d))
 
-    def test_pair_and_single_artifact_shape_validation(self):
-        # mh1 requires turnaround_pair (shape=pair, extensions=[.png, .jpg, .jpeg, .webp])
-        task = p.change("甲", 1, "create", "测试 pair 形态校验")
+    def test_single_sheet_artifact_shape_validation(self):
+        task = p.change("甲", 1, "create", "测试单张三视图")
         d = p.root("甲") / "Tasks" / task["id"]
         (d / "Evidence" / "check.png").write_bytes(PNG_BYTES)
-        out = d / "Output" / "turnaround_pair"
+        out = d / "Output" / "turnaround_sheet"
         out.mkdir()
-
-        # 1 file should fail pair validation
-        (out / "bald.png").write_bytes(PNG_BYTES)
-        with self.assertRaisesRegex(ValueError, "pair 形态.*2 个"):
-            self._validation("甲", 1, task["id"])
-
-        # 3 files should also fail pair validation
-        (out / "haired.png").write_bytes(PNG_BYTES)
+        (out / "sheet.png").write_bytes(PNG_BYTES)
+        self.preview_sheet(d)
         (out / "extra.png").write_bytes(PNG_BYTES)
-        with self.assertRaisesRegex(ValueError, "pair 形态.*2 个"):
+        with self.assertRaisesRegex(ValueError, "single 形态.*1 个"):
             self._validation("甲", 1, task["id"])
-
-        # Wrong extension should fail
         (out / "extra.png").unlink()
-        (out / "haired.png").unlink()
-        (out / "haired.txt").write_text("not an image", encoding="utf8")
+        (out / "sheet.png").rename(out / "wrong.txt")
         with self.assertRaisesRegex(ValueError, "扩展名"):
             self._validation("甲", 1, task["id"])
-
-        # Exactly 2 valid PNG files should pass
-        (out / "haired.txt").unlink()
-        (out / "haired.png").write_bytes(PNG_BYTES)
+        (out / "wrong.txt").rename(out / "sheet.png")
+        self.preview_sheet(d)
         validated = self._validation("甲", 1, task["id"])
         self.assertEqual(validated["state"], "待终审")
 

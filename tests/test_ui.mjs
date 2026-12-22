@@ -6,7 +6,7 @@ import {mkdir, readFile, readdir, rename, writeFile} from "node:fs/promises";
 import assert from "node:assert/strict";
 
 const {chromium} = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || "playwright");
-const [port, root, host, hostPort] = process.argv.slice(2);
+const [port, root, host, hostPort, python, mcpDir] = process.argv.slice(2);
 
 const hostUrl = "http://127.0.0.1:" + hostPort;
 const mcp = hostUrl+"/mcp";
@@ -112,7 +112,7 @@ const create=async(name,template,folder,optional=false)=>{
 };
 const action=(suffix,params={})=>produce("studio_task_"+suffix,{project:currentProject,task_id:currentTask,...params});
 const validateAndApprove=async(outcome="pass")=>{
-  const results = Object.fromEntries((await action("get")).criteria.map(({id, text}) => [
+  const results = Object.fromEntries((await action("get")).criteria.filter(c=>c.reviewer!=="human").map(({id, text}) => [
     id, {outcome, reason: `Fixture ${id} (${text}): ${outcome}`, evidence: ["Evidence/check.png"]},
   ]));
   validationId=(await action("validate",{decision:outcome,results,note:"Fixture evidence"})).validation.id;
@@ -178,6 +178,7 @@ try {
     assert.equal(await button("设置").count(),0);
     assert.equal(await button("创建项目").count(),0);
     await create("Demo","metahuman","people");
+    await produce("studio_service_bind",{project:"Demo",slot:"preview_image_source",service_key:"local-image"});
     await create("Film","video","films");
     await create("Optional","metahuman","films",true);
     await click("刷新项目列表");
@@ -189,7 +190,7 @@ try {
     await see("工程进度");
     await see("尚未开始 · 0 个任务");
     assert.equal(await app.locator(".flow-node").count(),25);
-    await app.locator('button[data-key="character:facial_trace"]').click();
+    await app.locator('button[data-key="character:facial_trace"]').press("Enter");
     const links = app.locator('.flow-info .flow-links:visible');
     await links.getByRole("button",{name:/空间对齐与变换烘焙达标/}).click();
     await app.locator('button[data-key="aligned_model:alignment"][aria-pressed="true"]').waitFor();
@@ -197,7 +198,7 @@ try {
     await app.locator('button[data-key="character:facial_trace"][aria-pressed="true"]').waitFor();
     assert.match(await app.locator('button[data-key="turnaround:likeness"]').innerText(), /未开始/);
     assert.match(await app.locator('button[data-key="delivery:views"]').innerText(), /等待前置条件/);
-    await app.locator('button[data-key="character:outfit_fit"]').click();
+    await app.locator('button[data-key="character:outfit_fit"]').press("Enter");
     await see("服装 · outfit");
     await see("核验事实 · 肩带侧面特写和皮肤距离记录");
     assert.equal(await app.getByText(/核验此目标|创建交付任务|标记需复核/).count(),0);
@@ -367,16 +368,24 @@ try {
     await click("切换项目"); await open("Demo");
     await initialMain();
     const people=join(root,"people","Demo");
-    await newTask(1,"Isolated image pair");
-    await buildOutput(await folderFor(people,"Isolated image pair"),"turnaround_pair",{"bald.png":img,"hair.png":img},img);
+    await newTask(1,"Isolated turnaround sheet");
+    const sheetDir = await folderFor(people,"Isolated turnaround sheet");
+    await buildOutput(sheetDir,"turnaround_sheet",{"Turnaround.png":img},img);
+    for (const [name,view_id] of [["Turnaround.png","turnaround_overlay"],["Bald.png","bald_sheet"]]) {
+      for (const dir of ["Source","Evidence"]) await writeFile(join(sheetDir,dir,name),img);
+      await produce("studio_editable_preview",{project:currentProject,task_id:currentTask,
+        checkpoint_id:"likeness",view_id});
+    }
+    execFileSync(python,[join(mcpDir,"..","tests","review_fixture.py"),currentProject,currentTask],
+      {env:{...process.env,STUDIO_CONFIG:join(root,"config.json")}});
     await validateAndApprove();await publish();
     await click("进度");
-    await app.locator('button[data-key="delivery:views"]').click();
+    await app.locator('button[data-key="delivery:views"]').press("Enter");
     await app.getByRole("button",{name:/查看相关产物.*v1/}).click();
     await app.locator('[data-view="artifact"]').waitFor();
     await click("← 返回进度");
     await app.locator('button[data-key="delivery:views"][aria-pressed="true"]').waitFor();
-    await click("产物"); await card("双版三视图对照").click();
+    await click("产物"); await card("完整造型三视图").click();
     const image=app.locator(".artifact-zoom-surface img"); await image.evaluate(i=>i.decode());
     const size=()=>image.evaluate(i=>i.getBoundingClientRect().width);
     const fit=await size(); await click("放大"); assert(await size()>fit);
@@ -386,14 +395,12 @@ try {
     await see(downloadFallback);
     assert.equal(await button("下载原文件").count(),0);
     assert.equal(await image.getAttribute("src"),"data:image/png;base64,"+img64);
-    await app.getByLabel("选择交付文件").selectOption("1");
-    await image.evaluate(i=>i.decode());
-    assert.equal(await image.getAttribute("alt"),"hair.png");
-    await see("对照此交付物的两张图");
-    console.log("PASS isolated published paired artifact image chooser, zoom, fit, fullscreen exact preview and honest download fallback");
+    assert.equal(await app.getByLabel("选择交付文件").count(),0);
+    assert.equal(await image.getAttribute("alt"),"Turnaround.png");
+    console.log("PASS single published turnaround sheet, zoom, fit, fullscreen and download fallback");
 
     await click("任务");
-    await newTask(2,"Isolated static GLB",{input_task_ids:[(await folderFor(people,"Isolated image pair")).split(/[\\/]/).pop()]});
+    await newTask(2,"Isolated static GLB",{input_task_ids:[(await folderFor(people,"Isolated turnaround sheet")).split(/[\\/]/).pop()]});
     const bytes=glbFixture();
     await action("pull_inputs");
     await buildOutput(await folderFor(people,"Isolated static GLB"),"mesh_bundle",{"head.glb":bytes,"manifest.obj":"v 0 0 0"},img);
@@ -429,7 +436,7 @@ try {
     const taskNames=()=>table("任务").locator("tbody td[data-column=title]").allTextContents();
     assert.equal((await taskNames()).length,2);
     await stageFilter.selectOption("1");
-    assert.deepEqual(await taskNames(),["Isolated image pair"]);
+    assert.deepEqual(await taskNames(),["Isolated turnaround sheet"]);
     await stageFilter.selectOption("2");
     assert.deepEqual(await taskNames(),["Isolated static GLB"]);
     await stageFilter.selectOption("");
