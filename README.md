@@ -119,4 +119,4 @@ V5 一个注册实例对应一个源文件。创建任务用 `asset_id` 指定�
 
 远程 Agent 可通过 `studio_task_read_source` 读取任务绑定的注册源，用 `studio_task_update_source` 携带旧摘要原位修订。源文件、交付候选和证据共用 `upload_chunk` 分块上传，见[远程文件上传和修订](docs/pipeline.md#远程文件上传和修订)。
 
-登记只对尚未跟踪的指定文件执行 Git 暂存。提交版本时将登记信息所在的 `project.json` 与资产修改一并提交。任务通过 `studio_task_link_native_source` 关联同类型登记文件。旧工程可按需登记原路径，历史快照保持原样。任务内的候选文件、证据与输出沿用原有归档流程。
+登记时，MCP 仅对通过校验且尚未跟踪的指定源文件执行 `git add -f -- <path>`，即使该文件被忽略也会暂存。已跟踪文件的暂存内容保持不变。提交版本时将登记信息所在的 `project.json` 与资产修改一并提交。任务通过 `studio_task_link_native_source` 关联同类型登记文件。旧工程可按需登记原路径，历史快照保持原样。任务内的候选文件、证据与输出沿用原有归档流程。

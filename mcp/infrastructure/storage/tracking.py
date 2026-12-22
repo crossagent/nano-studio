@@ -23,4 +23,5 @@ def tracked(p, path):
 
 
 def track(p, path):
-    _git(p, "add", "--", path)
+    """Stage only the validated source explicitly selected for registration."""
+    _git(p, "add", "-f", "--", path)

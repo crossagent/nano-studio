@@ -173,11 +173,14 @@ class PipelineTest(unittest.TestCase):
         (folder / other).write_bytes(b"other")
         (folder / ".gitignore").write_text("Other.uasset")
         (folder / "Source/test.txt").write_text("test")
-        for kind, filename in [("unknown", path), ("character", other),
+        for kind, filename in [("unknown", path),
                                ("character", "Source/../project.json"),
                                ("character", "Source/test.txt")]:
             with self.assertRaises(ValueError):
                 register("甲", kind, "head", filename)
+        with patch("application.assets.track", side_effect=ValueError("Git failure")):
+            with self.assertRaisesRegex(ValueError, "Git failure"):
+                register("甲", "character", "head", other)
         self.assertEqual(p.view("甲")["assetFiles"], [])
         entry = register("甲", "character", "head", path)
         (folder / path).write_bytes(b"second")
@@ -191,6 +194,25 @@ class PipelineTest(unittest.TestCase):
         _git(folder, "update-index", "--force-remove", "--", path)
         with self.assertRaisesRegex(ValueError, "Git"):
             require_registered(folder, {"assetTypeId": "character"}, [path])
+
+    def test_register_ignored_previs_stages_only_requested_file(self):
+        from application.assets import register
+        from infrastructure.storage.tracking import _git
+
+        self.create_project("film", "video")
+        folder = p.root("film")
+        (folder / ".gitignore").write_text("*\n!*/\n")
+        (folder / "Source/previs").mkdir(parents=True)
+        path = "Source/previs/S01-020-previs.blend"
+        for name in (path, path + "1", "Source/previs/S01-030-previs.blend"):
+            (folder / name).write_bytes(b"scene")
+        ignored = _git(folder, "ls-files", "--others", "--ignored", "--exclude-standard")
+        self.assertIn(path.encode(), ignored.splitlines())
+        with self.assertRaises(ValueError):
+            register("film", "previs", "backup", path + "1")
+        record = register("film", "previs", "S01-020-previs", path)
+        self.assertEqual(p.view("film")["assetFiles"], [record])
+        self.assertEqual(_git(folder, "ls-files", "-z"), path.encode() + b"\0")
 
     def test_native_source_members_are_per_task_not_folder_fallback(self):
         from application.tasks.staging import link_native_source
