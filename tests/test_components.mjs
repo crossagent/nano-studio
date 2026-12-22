@@ -179,8 +179,8 @@ test('video candidates load on request and preview only the selected run', async
   const context = {
     add, click, project: 'demo',
     editableTypes: () => ({ timeline_edit: { previewSlot: { previewTypeId: 'video_preview' } } }),
-    previewTypes: () => ({ video_preview: { previewView: 'ue_preview' } }),
-    PREVIEW_VIEWS: { ue_preview: load('previews/ue_preview/render.js') },
+    previewTypes: () => ({ video_preview: { previewView: 'generic_preview' } }),
+    PREVIEW_VIEWS: { generic_preview: load('previews/generic_preview/render.js') },
     tool: async (name, args) => {
       calls.push([name, args]);
       if (name === 'studio_video_candidates') return { candidates };
@@ -384,7 +384,7 @@ test('review view delegates protocol and evidence selection to MCP, preserving t
   const calls = [];
   const tool = async (name, args) => {
     calls.push([name, args]);
-    if (args.angle === 30) throw Error('缺少帧');
+    if (args.params.angle === 30) throw Error('缺少帧');
     return {origin:name === 'studio_editable_preview' ? 'live' : 'draft', source:'pair',
       image:'data:image/png;base64,AA=='};
   };
@@ -399,7 +399,7 @@ test('review view delegates protocol and evidence selection to MCP, preserving t
   box.open = true;
   await box.ontoggle();
   assert.deepEqual(JSON.parse(JSON.stringify(calls[0])), ['studio_artifact_preview',
-    {project:'demo',task_id:'t1',checkpoint_id:'identity',view_id:'different_id',angle:0}]);
+    {project:'demo',task_id:'t1',checkpoint_id:'identity',view_id:'different_id',params:{angle:0}}]);
   assert.equal(all(box).find(e => e.tag === 'img').src,'data:image/png;base64,AA==');
   await byLabel(box,'30°').onclick();
   assert.equal(calls[1][0],'studio_artifact_preview');
@@ -407,12 +407,12 @@ test('review view delegates protocol and evidence selection to MCP, preserving t
   assert.ok(all(box).some(el => el.textContent?.includes('缺少帧')));
   await byLabel(box,'实时渲染登记源').onclick();
   assert.equal(calls[2][0],'studio_editable_preview');
-  assert.equal(calls[2][1].angle,30);
+  assert.equal(calls[2][1].params.angle,30);
 });
 
 test('Save Pose reports only registered task DNA and distinguishes a missing file', () => {
   const path = 'Source/DNA/Body.dna';
-  const db = {directory:'D:/Example', assetFiles:[{path},{path:'Source/Other.dna'}], existingAssetPaths:[path]};
+  const db = {pipeline:'metahuman',directory:'D:/Example', assetFiles:[{path},{path:'Source/Other.dna'}], existingAssetPaths:[path]};
   const render = vm.runInNewContext(readFileSync(new URL('pipeline.js',ui),'utf8')+'\nrenderCheckpointGuide',{db,add});
   function show(members) {
     const host = element('div');
@@ -430,7 +430,7 @@ test('body review compares evidence via MCP and keeps live controls separate', a
   const tool = async (name, args) => {
     calls.push({...args,name});
     return name === 'studio_editable_preview' ? {origin:'live',image:'live',source:'registered'} :
-      {origin:'draft', source:'frame', image:args.candidate || 'A', candidate:args.candidate || 'A',
+      {origin:'draft', source:'frame', image:args.params.candidate || 'A', candidate:args.params.candidate || 'A',
        candidates:['A','B'], measurements:{Fat:{actual:-1,pinned:true,target:-1}}};
   };
   const render = vm.runInNewContext(readFileSync(new URL('pipeline.js',ui),'utf8')+'\nrenderCheckpointGuide',
@@ -448,12 +448,62 @@ test('body review compares evidence via MCP and keeps live controls separate', a
   compare.value='B';
   await compare.onchange();
   await byLabel(box,'侧面').onclick();
-  assert.deepEqual(calls.slice(-2).map(x=>[x.angle,x.candidate,x.name]),[[90,'A','studio_artifact_preview'],[90,'B','studio_artifact_preview']]);
+  assert.deepEqual(calls.slice(-2).map(x=>[x.params.angle,x.params.candidate,x.name]),[[90,'A','studio_artifact_preview'],[90,'B','studio_artifact_preview']]);
   assert.deepEqual(all(box).filter(x=>x.tag==='img').map(x=>x.src),['A','B']);
   frame.value='neck'; skin.value='editable';
   await byLabel(box,'实时渲染登记源').onclick();
   const last = calls.at(-1);
-  assert.equal(last.candidate,undefined);
-  assert.equal(last.camera_frame,'neck');
-  assert.equal(last.skin_mode,'editable');
+  assert.equal(last.params.candidate,undefined);
+  assert.equal(last.params.cameraFrame,'neck');
+  assert.equal(last.params.skinMode,'editable');
+});
+
+test('checkpoint renders text and sends only declared typed options and matching candidates', async () => {
+  const calls = [];
+  const tool = async (name, args) => {
+    calls.push([name, args]);
+    return {origin:'live', source:'candidate:A', text:'<script>text</script>'};
+  };
+  const render = vm.runInNewContext(readFileSync(new URL('pipeline.js',ui),'utf8')+'\nrenderReviewViews',
+    {project:'demo',db:{},add,click,tool});
+  const host = element('div');
+  render(host, {id:'T', candidatesByType:{doc:['A'],other:['B']}}, 'fit', {
+    viewId:'proof', title:'Proof', editablePreview:{
+      sourceType:'doc',source:'Source/proof.md',angles:[0],params:{size:1},
+      options:{size:[1,3]},allowCandidates:true,
+    },
+  });
+  const [size, source] = all(host).filter(el=>el.tag==='select');
+  assert.deepEqual(source.children.map(el=>el.value),['','A']);
+  size.value='1'; source.value='A';
+  await byLabel(host,'实时渲染所选源').onclick();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[0][1].params)),{angle:0,size:3,candidate:'A'});
+  assert.equal(all(host).find(el=>el.tag==='pre').textContent,'<script>text</script>');
+});
+
+test('historical checkpoint chooses its frozen view and plays original media', async () => {
+  for (const kind of ['video','audio']) {
+    const calls=[];
+    const tool = async (name,args) => {
+      calls.push([name,args]);
+      return {origin:'frozen',source:'proof',[kind]:{token:kind}};
+    };
+    const loadPreviewMedia = async media => 'blob:'+media.token;
+    const render = vm.runInNewContext(readFileSync(new URL('pipeline.js',ui),'utf8')+'\nrenderCheckpointGuide',
+      {project:'demo',db:{pipeline:'sample'},add,click,tool,loadPreviewMedia});
+    const host=element('div');
+    const view={viewId:'pose_file',title:'Same short ID',checkIds:['proof'],artifactPreview:{layout:'file',angles:[0]}};
+    const cp={checkpointId:'check',goal:'Goal',skills:[],views:[view]};
+    const task={id:'T',viewSubmissionId:'s1',submission:{viewSnapshot:{}},
+      checkpoints:[{...cp,views:[{...view,viewId:'old'}]}]};
+    render(host,cp,[task]);
+    const box=all(host).find(el=>el.ontoggle);
+    box.open=true;
+    await box.ontoggle();
+    assert.equal(calls.length,1);
+    assert.equal(calls[0][0],'studio_artifact_preview');
+    assert.equal(calls[0][1].view_id,'old');
+    assert.equal(calls[0][1].submission_id,'s1');
+    assert.equal(all(box).find(el=>el.tag===kind).src,'blob:'+kind);
+  }
 });

@@ -49,7 +49,7 @@ def load(name, folder, ref):
         elif folder == "artifacts":
             validate_artifact(tid, cfg)
         elif folder == "previews":
-            schema = PREVIEW_SCHEMAS / (tid + ".json")
+            schema = PREVIEW_SCHEMAS / path.parent.parent.name / (tid + ".json")
             try:
                 capability = jread(schema)
             except (OSError, ValueError) as exc:

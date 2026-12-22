@@ -5,28 +5,30 @@ import struct
 from pathlib import Path
 
 from compat.legacy_assets import preview_adopted
-
-from infrastructure.storage import versions
-from infrastructure.storage.roots import root
-from infrastructure.storage.files import contained_file
-from application.task_store import find_task
+from domain.acceptance.policy import check_candidate
+from domain.tasks.records import records
 from domain.tasks.transitions import PUBLISHED, SUBMITTED, editable
+from infrastructure.storage import versions
+from infrastructure.storage.files import contained_file
+from infrastructure.storage.roots import root
+
+from application.task_store import find_task
 from application.workspace import definition, manifest
 
 
 def at_submission(task, submission_id):
+    if submission_id is None:
+        if editable(task) or not task.get("submission"):
+            return task
+        submission_id = task["submission"]["id"]
     if not submission_id:
-        return task
+        raise ValueError("提交 ID 无效")
     for sub in [task.get("submission", {}), *task.get("submission_history", [])]:
         if sub.get("id") == submission_id:
-            return (
-                dict(task, files=sub["files"], state=SUBMITTED)
-                if (
-                    task.get("submission", {}).get("id") != submission_id
-                    or editable(task)
-                )
-                else task
-            )
+            if task.get("submission", {}).get("id") == submission_id and not editable(task):
+                check_candidate(task, sub)
+                return task
+            return dict(task, files=sub["files"], submission=sub, state=SUBMITTED)
     raise ValueError("此任务没有对应的提交版本")
 
 
@@ -48,14 +50,23 @@ def evidence(p, task, path, limit):
 def preview(project, task_id, path, submission_id=None):
     p = root(project)
     if task_id.startswith("adopted-"):
-        if submission_id:
+        if submission_id is not None:
             raise ValueError("已采用文件请使用登记路径")
         return preview_adopted(p, manifest(p), task_id, path)
     data = manifest(p)
-    task = find_task(p, *definition(p, data), task_id, data)
+    task = (
+        records(data).get(task_id)
+        if submission_id is not None
+        else find_task(p, *definition(p, data), task_id, data)
+    )
     if not task:
         raise ValueError("找不到当前项目的任务")
     task = at_submission(task, submission_id)
+    return read_file(p, task, path)
+
+
+def read_file(p, task, path):
+    task_id = task["id"]
     is_model = Path(path).suffix.lower() == ".glb"
     if is_model and (task["state"] != PUBLISHED or not path.startswith("Output/")):
         raise ValueError("仅已发布交付结果中的 GLB 可交互预览")
@@ -69,7 +80,10 @@ def preview(project, task_id, path, submission_id=None):
     if not item:
         raise ValueError("文件不属于此任务提交")
     size, _ = versions.inspect(p, task_id, [item])[path]
-    if size > 8 * 1024 * 1024:
+    from infrastructure.renderers.temp_media import MAX_TOTAL_BYTES
+
+    limit = MAX_TOTAL_BYTES if Path(path).suffix.lower() in {".mp4", ".wav", ".mp3"} else 8 * 1024 * 1024
+    if size > limit:
         return {"info": "此文件超出在线预览范围，请在原生工具中打开。"}
     with versions.materialize(p, task_id, item) as file:
         result = preview_model(file) if is_model else preview_object(file, path)
@@ -90,6 +104,13 @@ def preview_model(f):
 
 
 def preview_object(f, path):
+    name = Path(path)
+    if name.suffix.lower() in {".mp4", ".wav", ".mp3"}:
+        from infrastructure.renderers.media import original_audio, original_mp4
+
+        if name.suffix.lower() == ".mp4":
+            return {"video": original_mp4(f, name.name)}
+        return {"audio": original_audio(f, name.name)}
     size = f.stat().st_size
     if size <= 5 * 1024 * 1024:
         data = f.read_bytes()
@@ -103,12 +124,28 @@ def preview_object(f, path):
         if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
             mime = "webp"
         if mime:
-            return {
-                "image": "data:image/"
-                + mime
-                + ";base64,"
-                + base64.b64encode(data).decode()
-            }
+            return {"image": "data:image/" + mime + ";base64," + base64.b64encode(data).decode()}
         if Path(path).suffix.lower() in (".md", ".txt") and size <= 1024 * 1024:
             return {"text": data.decode("utf-8", errors="replace")}
     raise ValueError("仅支持 5 MiB 内 PNG/JPEG/WebP 图像或 1 MiB 内 UTF-8 文稿预览")
+
+
+def file_evidence(p, task, binding):
+    def read(filename):
+        folder = binding.get("evidenceFolder")
+        path = f"Evidence/{folder}/{filename}" if folder else f"Evidence/{filename}"
+        if not editable(task) and not any(
+            item["path"] == path and item["kind"] == "Evidence" for item in task["files"]
+        ):
+            raise ValueError(f"预览留证缺失 · {path}")
+        payload = read_file(p, task, path)
+        if "info" in payload:
+            raise ValueError(payload["info"])
+        return payload
+
+    params = binding["params"]
+    result = read(params["filename"])
+    result["payloadKind"] = next(k for k in ("image", "text", "video", "audio") if k in result)
+    if other := params.get("compareFilename"):
+        result["comparison"] = read(other)
+    return result

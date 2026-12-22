@@ -1,140 +1,57 @@
-"""Resolve a task's declared review view for both the MCP client and the workbench."""
+"""Execute exactly the preview binding of the chosen task or frozen submission."""
 
-import base64
-import json
 import re
 
-from application.previews.artifact import at_submission, evidence
-from application.pipelines import type_registry
-from domain.previews.selection import check_fit, select_view
-from application.previews.editable import preview
-from infrastructure.storage.roots import root
-from application.task_store import find_task
-from domain.tasks.transitions import editable
-from application.workspace import definition, manifest
 from domain.pipelines.targets import task_target
+from domain.previews.selection import (
+    apply_options,
+    frozen,
+    parameters,
+    select_angle,
+    select_view,
+)
+from domain.tasks.records import records
+from domain.tasks.transitions import editable
+from infrastructure.storage.roots import root
+
+from application.pipelines import type_registry
+from application.previews.artifact import at_submission, file_evidence
+from application.previews.editable import preview
+from application.previews.registry import adapter, evidence_reader
+from application.task_store import find_task
+from application.workspace import definition, manifest
 
 
-def recorded_frame(p, task, binding, angle):
-    """Read only the selected task's native frames. Never follow paths in renderer output."""
-    folder = binding.get("evidenceFolder")
-    if not folder:
-        return None
-    prefix = f"Evidence/{folder}/"
-    draft = editable(task)
-
-    def lookup(name):
-        return evidence(p, task, prefix + name, 5 * 1024 * 1024)
-
-    result = lookup("result.json")
-    if result is None:
-        if lookup("request.json") or lookup("frames/frame_0000.png"):
-            raise ValueError("已有预览留证但缺少 result.json，不能切换到其他模型")
-        return None
-    if len(result) > 1024 * 1024:
-        raise ValueError("原生预览记录过大")
-    meta = json.loads(result.decode("utf-8-sig"))
-    telemetry = meta.get("telemetry", {})
-    check_fit(telemetry, binding["params"], historical=not draft)
-    frames = meta.get("frames", [])
-    matches = [i for i, f in enumerate(frames) if f.get("label") == f"yaw {angle}°"]
-    if len(matches) != 1:
-        raise ValueError(f"原生记录缺少唯一的 {angle}° 机位")
-    index = frames[matches[0]].get("frame", matches[0])
-    if type(index) is not int or index not in range(len(frames)):
-        raise ValueError("无效的原生帧索引")
-    name = f"frames/frame_{index:04d}.png"
-    image = lookup(name)
-    if not image or len(image) > 5 * 1024 * 1024:
-        raise ValueError(f"缺少 {angle}° 原生帧或超过 5 MiB")
-    raw = image
-    if not raw.startswith(b"\x89PNG\r\n\x1a\n"):
-        raise ValueError("原生帧不是 PNG")
-    return dict(
-        origin="draft" if draft else "frozen",
-        source=prefix + name,
-        payloadKind="image",
-        image="data:image/png;base64," + base64.b64encode(raw).decode(),
-        telemetry=telemetry,
-    )
-
-
-def body_frame(p, task, binding, angle, candidate):
-    """Native stills and Creator measurements, scoped to draft or frozen evidence."""
-    folder = binding["evidenceFolder"]
-    draft = editable(task)
-
-    def read(name, limit, optional=False):
-        rel = f"Evidence/{folder}/{name}"
-        raw = evidence(p, task, rel, limit)
-        if raw is None and not optional:
-            raise ValueError(f"预览留证缺失 · {rel}")
-        return raw
-
-    raw = read("index.json", 65536, optional=True)
-    if raw is None:
-        if candidate is not None:
-            raise ValueError("预览留证缺失 · 没有候选索引")
-        return None
-    names = json.loads(raw)
-    if (
-        not isinstance(names, list)
-        or not names
-        or not all(
-            isinstance(n, str) and re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", n)
-            for n in names
-        )
-    ):
-        raise ValueError("预览留证异常 · 候选索引无效")
-    name = names[0] if candidate is None else candidate
-    if name not in names:
-        raise ValueError(f"预览留证缺失 · 可选候选 {names}")
-    stem = f"{name}/{angle}"
-    meta = json.loads(read(stem + ".json", 1024 * 1024))
-    expected = dict(binding["params"], yaw=angle, lightRotation=angle)
-    if any(meta["params"].get(k) != v for k, v in expected.items()):
-        raise ValueError("预览留证不匹配 · 机位或显示参数与 View 不一致")
-    img = read(stem + ".webp", 5 * 1024 * 1024)
-    if img[:4] != b"RIFF" or img[8:12] != b"WEBP":
-        raise ValueError("预览留证异常 · 需要原生 WebP 帧")
-    return dict(
-        candidate=name,
-        candidates=names,
-        origin="draft" if draft else "frozen",
-        source=f"Evidence/{folder}/{stem}.webp",
-        payloadKind="image",
-        measurements=json.loads(read(name + "/measurements.json", 131072)),
-        params=meta["params"],
-        telemetry=meta["telemetry"],
-        image="data:image/webp;base64," + base64.b64encode(img).decode(),
-    )
-
-
-def resolve(project, task_id, checkpoint_id, view_id, angle, field):
+def resolve(project, task_id, checkpoint_id, view_id, options, field, submission_id=None):
     p = root(project)
     data = manifest(p)
-    spec, nodes = definition(p, data)
-    task = find_task(p, spec, nodes, task_id, data)
+    task = records(data).get(task_id)
     if not task:
         raise ValueError("找不到当前项目的任务")
-    node = task_target(spec, nodes, task)
+    if field == "artifactPreview" and (submission_id is not None or not editable(task)):
+        task = at_submission(task, submission_id)
+        node = frozen(task.get("submission", {}))
+    else:
+        spec, nodes = definition(p, data)
+        task = find_task(p, spec, nodes, task_id, data)
+        node = task_target(spec, nodes, task)
     cid, view = select_view(node, checkpoint_id, view_id, field)
     binding = view[field]
-    angles = binding["angles"]
-    if angle is None:
-        angle = 0 if 0 in angles else angles[0]
-    if angle not in angles:
-        raise ValueError(f"请使用 View 声明的机位 {angles}")
     result = dict(
         checkpointId=cid,
         viewId=view["viewId"],
         title=view["title"],
         checkIds=view["checkIds"],
-        angle=angle,
-        angles=angles,
+        angle=select_angle(binding, options),
+        angles=binding["angles"],
         assetId=task["assetId"],
         taskId=task_id,
     )
+    if "candidate" in options and (
+        not isinstance(options["candidate"], str)
+        or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", options["candidate"])
+    ):
+        raise ValueError("候选名称无效")
     return p, data, node, task, binding, result
 
 
@@ -146,24 +63,23 @@ def artifact_view(
     angle=None,
     candidate=None,
     submission_id=None,
+    params=None,
 ):
+    options = parameters(params, angle=angle, candidate=candidate)
     p, _, _, task, binding, result = resolve(
-        project, task_id, checkpoint_id, view_id, angle, "artifactPreview"
+        project, task_id, checkpoint_id, view_id, options, "artifactPreview", submission_id
     )
-    task = at_submission(task, submission_id)
-    angle = result["angle"]
-    if binding["layout"] == "body_compare":
-        frame = body_frame(p, task, binding, angle, candidate)
-    elif candidate is not None:
-        raise ValueError("该留证视图未提供候选切换")
+    layout = binding["layout"]
+    if layout == "file":
+        apply_options(binding, {}, options)
+        frame = file_evidence(p, task, binding)
     else:
-        frame = recorded_frame(p, task, binding, angle)
+        frame = evidence_reader(layout)(p, task, binding, result["angle"], options)
     if not frame:
         raise ValueError("预览留证缺失 · 请明确选择可编辑源实时预览")
     if not editable(task):
-        result["gitCommit"] = next(
-            f["gitCommit"] for f in task["files"] if f["path"] == frame["source"]
-        )
+        result["submissionId"] = task["submission"]["id"]
+        result["gitCommit"] = next(f["gitCommit"] for f in task["files"] if f["path"] == frame["source"])
     return {**result, **frame}
 
 
@@ -176,52 +92,46 @@ def editable_view(
     camera_frame=None,
     skin_mode=None,
     candidate=None,
+    params=None,
 ):
-    _, data, node, task, binding, result = resolve(
-        project, task_id, checkpoint_id, view_id, angle, "editablePreview"
+    options = parameters(
+        params, angle=angle, cameraFrame=camera_frame, skinMode=skin_mode, candidate=candidate
     )
-    angle = result["angle"]
+    _, data, node, task, binding, result = resolve(
+        project, task_id, checkpoint_id, view_id, options, "editablePreview"
+    )
     source_type = binding["sourceType"]
     registry = type_registry([node])
-    pid = registry["editableTypes"][source_type]["previewSlot"]["previewTypeId"]
+    contract = registry["editableTypes"][source_type]
+    pid = contract["previewSlot"]["previewTypeId"]
+    protocol = registry["previewTypes"][pid]
     result["protocol"] = pid
-    body = binding.get("bodyReview")
-    if not body and (camera_frame or skin_mode or candidate is not None):
-        raise ValueError("预览能力未提供 · 此 View 没有身体对照配置")
-    if body:
-        result["bodyReview"] = body
-    params = dict(binding["params"])
-    if "yaw" in registry["previewTypes"][pid]["paramsSchema"]["properties"]:
-        params["yaw"] = angle
-    if body:
-        camera_frame = camera_frame or params["cameraFrame"]
-        skin_mode = skin_mode or params["skinMode"]
-        if camera_frame not in body["frames"] or skin_mode not in body["skins"]:
-            raise ValueError(f"预览能力未提供 · 此 View 支持 {body}")
-        params.update(cameraFrame=camera_frame, skinMode=skin_mode, lightRotation=angle)
-    reference = binding.get("referenceFileId")
+    inputs = dict(binding["params"])
+    if "yaw" in protocol["paramsSchema"].get("properties", {}):
+        inputs["yaw"] = result["angle"]
     paths = [m["path"] for m in task.get("source_members", [])]
-    if reference:
-        targets = [
-            f["path"]
-            for f in data.get("assetFiles", [])
-            if f["fileId"] == reference and f["assetTypeId"] == task["assetTypeId"]
-        ]
-        if len(targets) != 1:
-            raise ValueError(f"请登记唯一的只读参考文件 {reference}")
-        params["fitTarget"] = targets[0]
-        paths = [path for path in paths if path != targets[0]]
-    if len(paths) != 1:
-        raise ValueError("View 需要唯一的已登记主资产")
-    source = "candidate:" + candidate if candidate is not None else "native:" + paths[0]
+    extension = adapter(protocol)
+    if extension:
+        paths = extension.live_inputs(data, task, binding, result, inputs, options, paths)
+    allowed = binding.get("allowCandidates", bool(binding.get("bodyReview")))
+    candidate = options.pop("candidate", None) if allowed and "candidateIndex" in contract else None
+    apply_options(binding, inputs, options)
+    if candidate:
+        source = "candidate:" + candidate
+    elif binding.get("source"):
+        if paths:
+            raise ValueError("View 的任务源与已登记主资产冲突")
+        source = binding["source"]
+    elif len(paths) == 1:
+        source = "native:" + paths[0]
+    else:
+        raise ValueError("View 需要唯一的已登记主资产或指定任务 Source 文件")
     try:
-        payload = preview(
-            project, task["assetId"], task_id, source_type, source, params
-        )
+        payload = preview(project, task["assetId"], task_id, source_type, source, inputs)
     except (ValueError, FileNotFoundError) as exc:
         raise ValueError(f"预览请求未满足 · {result['viewId']} · {exc}") from exc
     except Exception as exc:
         raise ValueError(f"预览接口异常 · {result['viewId']} / {pid} · {exc}") from exc
-    if reference:
-        check_fit(payload["telemetry"], params)
+    if extension:
+        extension.verify_view(binding, payload, inputs)
     return {**result, **payload, "origin": "live"}

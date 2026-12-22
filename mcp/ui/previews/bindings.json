@@ -1,29 +1,29 @@
 {
-  "image_preview": {
+  "shared/image_preview": {
     "previewView": "image_preview",
     "viewProps": {}
   },
-  "viewport_3d_preview": {
+  "shared/viewport_3d_preview": {
     "previewView": "image_preview",
     "viewProps": {
       "presetAngles": [0, 45, 90, 135, 180, -45, -90]
     }
   },
-  "ue_character_preview": {
+  "metahuman/ue_character_preview": {
     "previewView": "ue_preview",
     "viewProps": {
       "presetAngles": [0, 45, 90, 135, 180, -45, -90]
     }
   },
-  "text_preview": {
+  "video/text_preview": {
     "previewView": "generic_preview",
     "viewProps": {}
   },
-  "video_preview": {
-    "previewView": "ue_preview",
+  "video/video_preview": {
+    "previewView": "generic_preview",
     "viewProps": {}
   },
-  "media_preview": {
+  "shared/media_preview": {
     "previewView": "image_preview",
     "viewProps": {}
   }

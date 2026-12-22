@@ -9,7 +9,14 @@ from infrastructure.storage.config import config_file
 
 def _provider(key, cfg, types):
     if types is not None and isinstance(cfg, dict) and isinstance(cfg.get("slots"), list):
-        active = [s for s in cfg["slots"] if isinstance(s, str) and s.removeprefix("preview_") in types]
+        active = []
+        for ref in cfg["slots"]:
+            if not isinstance(ref, str):
+                continue
+            owner, sep, slot = ref.rpartition("/")
+            tid = slot.removeprefix("preview_")
+            if tid in types and (not sep or types[tid].get("qualifiedId") == f"{owner}/{tid}"):
+                active.append(slot)
         if not active:
             return None
         cfg = dict(cfg, slots=active)
@@ -23,7 +30,7 @@ def _provider(key, cfg, types):
         or not isinstance(cfg.get("slots"), list)
         or not cfg["slots"]
         or not all(
-            isinstance(s, str) and re.fullmatch("preview_[a-z0-9_-]+", s)
+            isinstance(s, str) and re.fullmatch("(?:[a-z][a-z0-9_-]*/)?preview_[a-z0-9_-]+", s)
             for s in cfg["slots"]
         )
     ):

@@ -25,16 +25,16 @@ def register(app, *, read_chunk):
         camera_frame: str | None = None, skin_mode: str | None = None, candidate: str | None = None,
     ) -> dict:
         """实时渲染可编辑源。检查点按任务 editablePreview 指定 checkpoint_id 和 view_id，
-        机位与显示模式使用 angle、camera_frame、skin_mode。candidate 取自任务 editableCandidates，省略使用登记源。自由预览改传 asset_id、source_type、
+        在 params 中传 View 允许的 angle、cameraFrame、skinMode、candidate 或 options。候选取自任务 candidatesByType。自由预览改传 asset_id、source_type、
         source 及 params。查看历史文件和候选留证请用 studio_artifact_preview。"""
         if view_id is not None or checkpoint_id is not None:
-            if any(x is not None for x in (asset_id,source_type,source,params)):
-                raise ValueError("View 已指定源和参数，请勿混用自由预览参数")
-            return views.editable_view(project,task_id,checkpoint_id,view_id,angle,camera_frame,skin_mode,candidate)
+            if any(x is not None for x in (asset_id,source_type,source)):
+                raise ValueError("View 已指定源，请勿混用自由预览参数")
+            return views.editable_view(project,task_id,checkpoint_id,view_id,angle,camera_frame,skin_mode,candidate,params)
         if not (asset_id and source_type and source) or any(x is not None for x in (angle,camera_frame,skin_mode,candidate)):
             raise ValueError("请指定 View 或完整的可编辑源")
         result = editable_preview(project, asset_id, task_id, source_type, source, params)
-        if result.get("protocol") == "video_preview" and result.get("video", {}).get("token"):
+        if result.get("video", {}).get("token"):
             result["next"] = {
                 "tool": "studio_preview_media_read",
                 "arguments": {"token": result["video"]["token"], "offset": 0},
@@ -191,15 +191,15 @@ def register(app, *, read_chunk):
     def studio_artifact_preview(
         project: str, task_id: str, path: str | None = None, submission_id: str | None = None,
         checkpoint_id: str | None = None, view_id: str | None = None,
-        angle: int | None = None, candidate: str | None = None,
+        angle: int | None = None, candidate: str | None = None, params: dict | None = None,
     ) -> dict:
         """读取已有文件。指定任务相对 path，或按 artifactPreview 传 checkpoint_id、view_id、
-        angle 和可选 candidate。制作中读取 Evidence/Output，历史提交使用 submission_id 定位 Git 版本。
+        在 params 中传允许的 angle 和 candidate。制作中读取 Evidence/Output，历史提交使用 submission_id 定位 Git 版本。
         无留证时报告缺失，不自动渲染当前源。"""
         if path is not None:
-            if any(x is not None for x in (checkpoint_id,view_id,angle,candidate)):
+            if any(x is not None for x in (checkpoint_id,view_id,angle,candidate,params)):
                 raise ValueError("文件路径与 View 不能混用")
             return preview.preview(project,task_id,path,submission_id)
         if not (checkpoint_id or view_id):
             raise ValueError("需要文件相对路径或 View")
-        return views.artifact_view(project,task_id,checkpoint_id,view_id,angle,candidate,submission_id)
+        return views.artifact_view(project,task_id,checkpoint_id,view_id,angle,candidate,submission_id,params)

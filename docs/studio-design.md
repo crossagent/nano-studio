@@ -120,6 +120,23 @@ graph TD
 
 [自动检查](../mcp/application/tasks/checks.py)读取任务和标准后释放工程锁，再运行测量。写入证据前重新取得锁，复核任务、标准、交付契约与输入版本。交付文件比较 Git 对象 ID，其他输入比较文件标识、大小和修改时间。期间发生变化时丢弃本次结果，调用方应重新检查。
 
+### 业务模块隔离
+
+在新增业务前，先判断需要的是新的视图配置、专业规则，还是新的原生渲染能力。以 Video 和 MetaHuman 为例，前者可以直接读取 MP4，后者需要验证 UE 工程引用、投影和原生帧记录。两者共用任务授权、检查点选择、文件版本读取和 MCP 参数校验。
+
+| 变化 | 归属和约束 |
+| --- | --- |
+| 同名源、交付或预览类型 | [类型解析](../mcp/domain/contracts.py)保留 `qualifiedId`。工程内继续用短 ID，组件注册按 `video/text_preview`、`shared/image_preview` 等完整 ID 查找。缺少绑定时使用通用组件。 |
+| 新增文稿、图片或媒体检查 | 在[业务模板](../pipelines/README.md)配置 View。预览参数范围由 `mcp/Schema/previews/<owner>/<id>.json` 决定，选项进一步限制调用者可以调整的值。 |
+| 新增专业检查 | 在[视图协议](../mcp/Schema/views.py)注册协议规则和留证布局，在[应用注册表](../mcp/application/previews/registry.py)接入对应执行模块。业务 JSON 只能选择已注册能力，不能指定 Python 模块或脚本。 |
+| 新增候选机制 | 简单候选由源类型声明任务内索引。特殊工作区、生成记录和原片访问分别由 [UE](../mcp/application/previews/ue.py) 与 [Video](../mcp/application/previews/video.py) 模块处理。 |
+| 变更验收视图 | [提交策略](../mcp/domain/acceptance/policy.py)为本次选中的检查点冻结 `viewSnapshot`，包括标题、说明、检查项 ID 和执行配置。[选择逻辑](../mcp/domain/previews/selection.py)使用快照解析提交时的绑定，文件来自同一份提交的 Git 清单。 |
+| 可选模块不可用 | 原生渲染、专业视图、服务适配器和测量实现按注册项加载。导入失败时报告对应能力，其他能力仍可用。原生预览不切换引擎，不从其他模型补图。 |
+
+[应用服务](../mcp/application/services.py)只在执行对应的项目操作时加载专业处理函数。例如 [H3 输入核验](../mcp/application/h3_inputs.py)负责首次生成前检查素材。查询进度和恢复已有运行直接使用原记录，其他服务不加载 H3 的依赖。
+
+[业务隔离集成测试](../tests/test_business_isolation.py)只在临时目录创建 `sample`。它复用两条真实业务的短 ID，验证候选、服务槽、组件、协议和 Git 历史互不影响，并在独立进程中模拟适配器导入失败。
+
 ### 如何验证独立演进
 
 - **流程编译**。应用将 [配置读取函数](../mcp/infrastructure/storage/catalog.py) 传给 [编译器](../mcp/domain/pipelines/compiler.py)。用内存中的资产类型和配置表即可测试编译、检查点选择与建任务，见 [领域测试](../tests/test_domain.py)。
@@ -153,7 +170,7 @@ graph TD
 ### 模块间的约定
 
 - 类型文件名去掉 `.json` 后就是类型 ID。资产类型用 `adapterId` 和 `artifactTypeId` 引用契约，模板不覆盖 UI。源和产物均使用小写扩展名。产物的空扩展名列表允许任意后缀。
-- 工作流和任务执行只读取业务契约。项目读取接口通过 [bindings.py](../mcp/ui/bindings.py) 给返回副本增加展示信息，维持 `types.editableTypes`、`types.artifactTypes` 与 `types.previewTypes` 的结构。工作台按类型 ID 查找数据，不依赖注册表顺序。无效绑定降级为普通文件列表或通用编辑器/预览壳子。
+- 工作流和任务执行只读取业务契约。项目读取接口通过 [bindings.py](../mcp/ui/bindings.py) 给返回副本增加展示信息，维持 `types.editableTypes`、`types.artifactTypes` 与 `types.previewTypes` 的结构。工作台在工程内按短 ID 查找数据，展示绑定按 `qualifiedId` 解析，不依赖注册表顺序。无效绑定降级为普通文件列表或通用编辑器/预览壳子。
 - 工作台只展示审核记录。Agent 通过 MCP 工具管理任务，后端校验状态和终审权限。Editor 中的创作工具接手按钮仅作预留。
 - 新模块直接引用职责所属模块。`core/pipeline.py` 仅为旧脚本保留常用导入。业务层不能引用工作台、工具、MCP SDK 或兼容入口。
 - 改变接口语义时要单独考虑存量任务。例如更改节点 ID、类型 ID 或将六张图改为两张图，需要按当前规范迁移。当前实现不会改写旧任务。

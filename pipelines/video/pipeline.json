@@ -109,7 +109,16 @@
     {
       "viewId": "outline",
       "title": "剧情因果与场次目标复核",
-      "instructions": "并排阅读节拍表与场次索引，追踪同一角色的目标变化。"
+      "instructions": "并排阅读节拍表与场次索引，追踪同一角色的目标变化。",
+      "editablePreview": {
+        "sourceType": "markdown_source"
+      },
+      "artifactPreview": {
+        "layout": "file",
+        "params": {
+          "filename": "outline.md"
+        }
+      }
     },
     {
       "viewId": "text_board",
@@ -124,7 +133,17 @@
     {
       "viewId": "character",
       "title": "角色识别与造型连续性复核",
-      "instructions": "对照正侧面和实际入镜尺度，核对脸、手和服装。"
+      "instructions": "对照正侧面和实际入镜尺度，核对脸、手和服装。",
+      "editablePreview": {
+        "sourceType": "image_source"
+      },
+      "artifactPreview": {
+        "layout": "file",
+        "params": {
+          "filename": "character.png",
+          "compareFilename": "reference.png"
+        }
+      }
     },
     {
       "viewId": "environment",
@@ -169,7 +188,13 @@
     {
       "viewId": "voice",
       "title": "对白表演与同步复核",
-      "instructions": "带画面听辨对白，再独听分轨核对字句和停顿。"
+      "instructions": "带画面听辨对白，再独听分轨核对字句和停顿。",
+      "artifactPreview": {
+        "layout": "file",
+        "params": {
+          "filename": "voice.wav"
+        }
+      }
     },
     {
       "viewId": "music",
@@ -184,7 +209,16 @@
     {
       "viewId": "edit",
       "title": "粗剪与镜头衔接复核",
-      "instructions": "连续播放粗剪，再逐切点检查前后镜。"
+      "instructions": "连续播放粗剪，再逐切点检查前后镜。",
+      "editablePreview": {
+        "sourceType": "timeline_edit"
+      },
+      "artifactPreview": {
+        "layout": "file",
+        "params": {
+          "filename": "edit.mp4"
+        }
+      }
     },
     {
       "viewId": "edit_sound",

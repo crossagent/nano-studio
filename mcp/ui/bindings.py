@@ -63,10 +63,11 @@ def present(result):
             continue
         types[table] = dict(types[table])
         for tid, cfg in types[table].items():
-            if tid not in bindings:
+            qualified = cfg.get("qualifiedId")
+            if qualified not in bindings:
                 continue
             try:
-                types[table][tid] = {**cfg, **binding(bindings[tid], field)}
+                types[table][tid] = {**cfg, **binding(bindings[qualified], field)}
             except ValueError as exc:
                 log.warning("Ignoring %s in %s: %s", tid, path, exc)
     return {**result, "types": types}

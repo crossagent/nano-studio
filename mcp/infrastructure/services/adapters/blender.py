@@ -6,7 +6,7 @@ import uuid
 from infrastructure.storage.config import config_file
 from infrastructure.storage.files import BASE, safe
 
-BLENDER_KEY = "blender-mcp"
+from infrastructure.services.store import BLENDER_KEY
 BLENDER_LOCK = Lock()
 
 

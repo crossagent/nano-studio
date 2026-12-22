@@ -14,11 +14,12 @@ from infrastructure.storage.members import members
 from infrastructure.storage.files import contained_file, safe
 from infrastructure.storage.roots import ROOTS, new_folder, projects, root
 from domain.acceptance import policy
+from domain.previews.selection import projected
 from infrastructure.storage.locks import CREATE_LOCK, project_lock
 from application.task_store import tasks
 from domain.tasks.check_results import current
-from domain.tasks.transitions import PUBLISHED, SUBMITTED, available_actions
-from application.previews.candidates import body_candidates
+from domain.tasks.transitions import PUBLISHED, SUBMITTED, available_actions, editable
+from application.previews.candidates import candidates
 from application.workspace import definition, manifest, save_manifest
 from application.pipelines import compile_definition, specification, template_source
 from domain.pipelines.definition import graph, options
@@ -133,10 +134,10 @@ def _task_files(directory, folder):
     ]
 
 
-def _add_task_files(p, task):
+def _add_task_files(p, task, node, types):
     directory = p / "Tasks" / task["id"]
     try:
-        task["editableCandidates"] = list(body_candidates(p, task))
+        task.update(candidates(p, task, node, types))
     except (ValueError, OSError) as exc:
         task["candidateError"] = str(exc)
     task["source"] = _task_files(directory, "Source")
@@ -160,7 +161,10 @@ def _add_task_status(t, node, rows, invalidations):
     t["checks"] = node["checks"]
     if any(c.get("mode") for c in node["checks"]):
         t["checkResults"] = current(t, node)
-    t["checkpoints"] = node["checkpoints"]
+    submission = None if editable(t) else t.get("submission")
+    t["checkpoints"] = projected(node, submission)
+    if submission:
+        t["viewSubmissionId"] = submission["id"]
     t["availableActions"] = available_actions(t, node)
     if t.get("submission"):
         candidate = t["submission"]
@@ -218,7 +222,8 @@ def view(project):
             result["reference_error"] = str(exc)
         result["invalidations"] = info["invalidations"]
         for t in rows:
-            _add_task_files(p, t)
-            _add_task_status(t, task_target(spec, nodes, t), rows, info["invalidations"])
+            node = task_target(spec, nodes, t)
+            _add_task_files(p, t, node, registry["editableTypes"])
+            _add_task_status(t, node, rows, info["invalidations"])
         result["assets"] = inventory(spec, rows, result["invalidations"], result["assetFiles"])
         return result

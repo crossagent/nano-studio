@@ -1,0 +1,217 @@
+"""UE project membership, read-only model references and native evidence."""
+
+import base64
+import json
+import re
+from pathlib import PurePosixPath
+
+from domain.previews.selection import apply_options
+from domain.tasks.transitions import editable
+from infrastructure.storage.files import contained_file, safe
+from infrastructure.storage.members import members
+from Schema.ue_views import check_fit
+
+from application.previews.artifact import evidence
+
+
+def registered_pair(p, files, task, source, target, workspace):
+    """Resolve a read-only companion without granting a second editable membership."""
+    paths = {r["path"] for r in files if r["assetTypeId"] == task["assetTypeId"]}
+    if target not in paths or source not in paths or target == source:
+        raise ValueError("请选择已登记且不同于主资产的外部头模")
+    companion = contained_file(p, target, "Source")
+    projects = [PurePosixPath(path) for path in paths if path.lower().endswith(".uproject")]
+    matches = [
+        path
+        for path in projects
+        if all(PurePosixPath(item).is_relative_to(path.parent / "Content") for item in (source, target))
+    ]
+    if workspace:
+        matches = [path for path in matches if p / path == workspace]
+    if len(matches) != 1:
+        raise ValueError("角色与外部头模需要同一已登记的 UE 工程，且工程必须唯一")
+    return contained_file(p, matches[0].as_posix(), "Source"), companion
+
+
+def candidate_workspace(p, task_id, path):
+    # A candidate must belong to one isolated task project, never search upwards into the registered project.
+    content = next(
+        (
+            x
+            for x in path.parents
+            if x.name == "Content" and x.is_relative_to(p / "Tasks" / task_id / "Work")
+        ),
+        None,
+    )
+    choices = list(content.parent.glob("*.uproject")) if content else []
+    if len(choices) != 1 or not choices[0].is_file():
+        raise ValueError("候选必须在任务内唯一 UE 工程的 Content 目录中")
+    return safe(choices[0])
+
+
+def prepare(p, data, task, path, record, workspace, normalized, engine):
+    target = normalized.get("fitTarget")
+    if any(normalized.get(k) for k in ("fitLayer", "fitStyle", "poseView", "fitPoint")) and not target:
+        raise ValueError("拟合图层需要外部头模")
+    if target:
+        normalized.setdefault("poseView", "initial")
+        if (
+            not engine.fit_pair
+            or not record
+            or path.suffix.lower() != ".uasset"
+            or normalized.get("mode") != "still"
+        ):
+            raise ValueError("拟合对照需要已登记的 UE 工程和静帧模式")
+        if task.get("fileId"):
+            workspace, companion = registered_pair(
+                p, data["assetFiles"], task, record["path"], target, workspace
+            )
+        else:
+            companion = next(
+                (
+                    f
+                    for r, f in members(p, task)
+                    if r["path"] == target and r.get("workspace") == record.get("workspace")
+                ),
+                None,
+            )
+        if not workspace or not companion or companion.suffix.lower() != ".uasset" or companion == path:
+            raise ValueError("请选择同一任务及工程登记的外部头模")
+        return workspace, companion
+    return workspace, None
+
+
+def live_inputs(data, task, binding, result, params, options, paths):
+    angle = result["angle"]
+    body = binding.get("bodyReview")
+    if body:
+        result["bodyReview"] = body
+        camera_frame = options.pop("cameraFrame", params["cameraFrame"])
+        skin_mode = options.pop("skinMode", params["skinMode"])
+        if camera_frame not in body["frames"] or skin_mode not in body["skins"]:
+            raise ValueError(f"预览能力未提供 · 此 View 支持 {body}")
+        params.update(cameraFrame=camera_frame, skinMode=skin_mode, lightRotation=angle)
+    reference = binding.get("referenceFileId")
+    if reference:
+        targets = [
+            f["path"]
+            for f in data.get("assetFiles", [])
+            if f["fileId"] == reference and f["assetTypeId"] == task["assetTypeId"]
+        ]
+        if len(targets) != 1:
+            raise ValueError(f"请登记唯一的只读参考文件 {reference}")
+        params["fitTarget"] = targets[0]
+        paths = [path for path in paths if path != targets[0]]
+    return paths
+
+
+def recorded_frame(p, task, binding, angle):
+    """Read only the selected task's native frames. Never follow paths in renderer output."""
+    folder = binding.get("evidenceFolder")
+    if not folder:
+        return None
+    prefix = f"Evidence/{folder}/"
+    draft = editable(task)
+
+    def lookup(name):
+        return evidence(p, task, prefix + name, 5 * 1024 * 1024)
+
+    result = lookup("result.json")
+    if result is None:
+        if lookup("request.json") or lookup("frames/frame_0000.png"):
+            raise ValueError("已有预览留证但缺少 result.json，不能切换到其他模型")
+        return None
+    if len(result) > 1024 * 1024:
+        raise ValueError("原生预览记录过大")
+    meta = json.loads(result.decode("utf-8-sig"))
+    telemetry = meta.get("telemetry", {})
+    check_fit(telemetry, binding["params"], historical=not draft)
+    frames = meta.get("frames", [])
+    matches = [i for i, f in enumerate(frames) if f.get("label") == f"yaw {angle}°"]
+    if len(matches) != 1:
+        raise ValueError(f"原生记录缺少唯一的 {angle}° 机位")
+    index = frames[matches[0]].get("frame", matches[0])
+    if type(index) is not int or index not in range(len(frames)):
+        raise ValueError("无效的原生帧索引")
+    name = f"frames/frame_{index:04d}.png"
+    image = lookup(name)
+    if not image or len(image) > 5 * 1024 * 1024:
+        raise ValueError(f"缺少 {angle}° 原生帧或超过 5 MiB")
+    raw = image
+    if not raw.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise ValueError("原生帧不是 PNG")
+    return dict(
+        origin="draft" if draft else "frozen",
+        source=prefix + name,
+        payloadKind="image",
+        image="data:image/png;base64," + base64.b64encode(raw).decode(),
+        telemetry=telemetry,
+    )
+
+
+def body_frame(p, task, binding, angle, candidate):
+    """Native stills and Creator measurements, scoped to draft or frozen evidence."""
+    folder = binding["evidenceFolder"]
+    draft = editable(task)
+
+    def read(name, limit, optional=False):
+        rel = f"Evidence/{folder}/{name}"
+        raw = evidence(p, task, rel, limit)
+        if raw is None and not optional:
+            raise ValueError(f"预览留证缺失 · {rel}")
+        return raw
+
+    raw = read("index.json", 65536, optional=True)
+    if raw is None:
+        if candidate is not None:
+            raise ValueError("预览留证缺失 · 没有候选索引")
+        return None
+    names = json.loads(raw)
+    if (
+        not isinstance(names, list)
+        or not names
+        or not all(isinstance(n, str) and re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", n) for n in names)
+    ):
+        raise ValueError("预览留证异常 · 候选索引无效")
+    name = names[0] if candidate is None else candidate
+    if name not in names:
+        raise ValueError(f"预览留证缺失 · 可选候选 {names}")
+    stem = f"{name}/{angle}"
+    meta = json.loads(read(stem + ".json", 1024 * 1024))
+    expected = dict(binding["params"], yaw=angle, lightRotation=angle)
+    if any(meta["params"].get(k) != v for k, v in expected.items()):
+        raise ValueError("预览留证不匹配 · 机位或显示参数与 View 不一致")
+    img = read(stem + ".webp", 5 * 1024 * 1024)
+    if img[:4] != b"RIFF" or img[8:12] != b"WEBP":
+        raise ValueError("预览留证异常 · 需要原生 WebP 帧")
+    return dict(
+        candidate=name,
+        candidates=names,
+        origin="draft" if draft else "frozen",
+        source=f"Evidence/{folder}/{stem}.webp",
+        payloadKind="image",
+        measurements=json.loads(read(name + "/measurements.json", 131072)),
+        params=meta["params"],
+        telemetry=meta["telemetry"],
+        image="data:image/webp;base64," + base64.b64encode(img).decode(),
+    )
+
+
+def verify_source(payload, companion):
+    if companion and not payload.get("telemetry", {}).get("fit"):
+        raise ValueError("Unreal 未返回双网格预览记录")
+
+
+def verify_view(binding, payload, params):
+    if binding.get("referenceFileId"):
+        check_fit(payload["telemetry"], params)
+
+
+def evidence_frame(p, task, binding, angle, options):
+    candidate = options.pop("candidate", None) if binding["layout"] == "body_compare" else None
+    apply_options(binding, {}, options)
+    if binding["layout"] == "body_compare":
+        return body_frame(p, task, binding, angle, candidate)
+    if binding["layout"] == "fit_pair":
+        return recorded_frame(p, task, binding, angle)
+    raise ValueError("未注册的 UE 证据读取方式")

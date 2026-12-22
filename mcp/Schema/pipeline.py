@@ -1,10 +1,11 @@
 """The single Pipeline schema for shared templates and project instances."""
 
-from typing import Annotated, Literal, get_args
+from typing import Literal, get_args
 
-from pydantic import Field, StringConstraints, model_validator
+from pydantic import Field, model_validator
 
-from .common import Contract, FileId, Id, Ids, Text
+from .views import ReviewView
+from .common import Contract, Id, Ids, Text
 
 PipelineVersion = Literal[5]
 CURRENT_VERSION, = get_args(PipelineVersion)
@@ -65,53 +66,6 @@ class SkillUse(Contract):
     skillId: Id
     when: Text
     checkIds: Ids
-
-
-class BodyReview(Contract):
-    frames: list[Literal["body", "neck", "hands", "feet"]] = Field(min_length=1)
-    skins: list[Literal["clay", "topology", "editable"]] = Field(min_length=1)
-
-
-class ViewPreview(Contract):
-    """The editable slot owns the protocol and provider. The view selects its inputs."""
-    sourceType: Id
-    referenceFileId: FileId | None = None
-    params: dict = Field(default_factory=dict)
-    angles: list[Annotated[int, Field(ge=-180, le=180)]] = Field(default_factory=lambda: [0], min_length=1, max_length=36)
-    bodyReview: BodyReview | None = None
-
-    @model_validator(mode="after")
-    def check_inputs(self):
-        if len(self.angles) != len(set(self.angles)):
-            raise ValueError("View 机位重复")
-        if {"fitTarget", "yaw"} & self.params.keys():
-            raise ValueError("使用 referenceFileId 和 angles 指定参考与机位")
-        return self
-
-
-class ArtifactPreview(Contract):
-    layout: Literal["body_compare", "fit_pair"]
-    evidenceFolder: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
-    angles: list[Annotated[int, Field(ge=-180, le=180)]] = Field(min_length=1, max_length=36)
-    params: dict
-
-    @model_validator(mode="after")
-    def check_layout(self):
-        if len(set(self.angles)) != len(self.angles):
-            raise ValueError("留证机位重复")
-        if self.layout == "body_compare" and self.params.get("cameraFrame") != "body":
-            raise ValueError("身体对照需要 Creator Body")
-        if {"fitTarget", "yaw"} & self.params.keys():
-            raise ValueError("留证按机位读取，不能重指定模型")
-        return self
-
-
-class ReviewView(Contract):
-    viewId: Id
-    title: Text
-    instructions: Text
-    editablePreview: ViewPreview | None = None
-    artifactPreview: ArtifactPreview | None = None
 
 
 class ViewUse(Contract):

@@ -166,7 +166,8 @@ for module in sys.argv[2:]:
             for path in catalog.ROOT.glob(f"*/{folder}/*.json"):
                 owner = path.parent.parent.name
                 ref = "shared/" + path.stem if owner == "shared" else path.stem
-                types[table][path.stem] = catalog.load(owner, folder, ref)
+                qualified = f"{owner}/{path.stem}"
+                types[table][qualified] = dict(catalog.load(owner, folder, ref), qualifiedId=qualified)
         projected = present({"types": types})["types"]
         for table, folder, key in [
             ("editableTypes", "editors", "editorView"),
