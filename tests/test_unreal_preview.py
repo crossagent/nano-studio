@@ -18,7 +18,7 @@ if str(MCP) not in sys.path:
     sys.path.insert(0, str(MCP))
 
 from Schema import preview as preview_contract
-from core.editors import providers, render, temp_media
+from infrastructure.renderers import providers, render, temp_media
 
 
 def _make_png(path: Path, color: tuple[int, int, int]) -> None:
@@ -123,7 +123,7 @@ class UnrealContractAndRenderTests(unittest.TestCase):
         )
 
     def test_ue_character_preview_contract_defaults_and_payload_kinds(self):
-        from core.contracts import load
+        from infrastructure.storage.catalog import load
         spec = load("metahuman", "previews", "ue_character_preview")
         preview_contract.validate("ue_character_preview", spec)
         params = preview_contract.validate_params("ue_character_preview", spec, {})

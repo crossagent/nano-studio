@@ -15,4 +15,4 @@
 
 [协议设计总纲](../../docs/protocol-design.md) 规定演进方向。[共享模板](../../pipelines/) 表达制作经验。工程可以保留定制规范，所有实例均使用同一份 Pipeline Schema。Task 的执行日志与历史快照保留原始内容，不参与旧版规则推断。
 
-模型只负责数据约束。[pipelines](../core/pipelines/) 编译流程并校验跨文件引用，[checkpoints](../core/checkpoints/) 校验检查点图和核验范围。MCP 启动时检查当前模板与工程，在 `studio_project_list.errors` 查看异常。修改协议后，应覆盖当前模板、工程实例、旧格式拒绝和同版本缺字段四类测试。
+模型只负责数据约束。[pipelines](../domain/pipelines/) 编译流程并校验跨文件引用，[checkpoints](../domain/checkpoints/) 校验检查点图和核验范围。MCP 启动时检查当前模板与工程，在 `studio_project_list.errors` 查看异常。修改协议后，应覆盖当前模板、工程实例、旧格式拒绝和同版本缺字段四类测试。

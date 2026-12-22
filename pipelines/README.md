@@ -1,6 +1,6 @@
 # 业务配置
 
-每个业务目录完整描述一条生产流程。[影视](video/pipeline.json) 和 [数字人](metahuman/pipeline.json) 共用 [MCP Schema](../mcp/Schema/) 及[引用校验](../mcp/core/contracts.py)。新增流程可在现有能力范围内创建一个目录，目录名须与 `pipelineId` 相同。项目列表发现含 `pipeline.json` 的业务目录，保留名 `shared` 只存放公共配置。
+每个业务目录完整描述一条生产流程。[影视](video/pipeline.json) 和 [数字人](metahuman/pipeline.json) 共用 [MCP Schema](../mcp/Schema/) 及[引用校验](../mcp/domain/contracts.py)。新增流程可在现有能力范围内创建一个目录，目录名须与 `pipelineId` 相同。项目列表发现含 `pipeline.json` 的业务目录，保留名 `shared` 只存放公共配置。
 
 | 位置 | 业务决定什么 | 例子 |
 | --- | --- | --- |

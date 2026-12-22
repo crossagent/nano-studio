@@ -9,9 +9,9 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp"))
 
-from core import contracts
-from core.storage.files import jread, jwrite
-from core.pipelines.definition import specification
+from infrastructure.storage import catalog as contracts
+from infrastructure.storage.files import jread, jwrite
+from application.pipelines import specification, type_registry
 
 
 class BusinessConfigTest(unittest.TestCase):
@@ -21,7 +21,7 @@ class BusinessConfigTest(unittest.TestCase):
         self.enterContext(patch.object(contracts, "ROOT", self.root))
 
     def types(self, name):
-        return contracts.type_registry(specification(name)["targets"])
+        return type_registry(specification(name)["targets"])
 
     def test_business_specific_names_and_no_implicit_fallback(self):
         shared = self.root / "shared" / "editable" / "image_source.json"
@@ -82,14 +82,14 @@ class BusinessConfigTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             specification("shared")
         with self.assertRaises(ValueError):
-            contracts.type_registry(
+            type_registry(
                 [{"pipelineId": "video"}, {"pipelineId": "metahuman"}]
             )
         path = self.root / "shared/editable/blender_scene.json"
         config = jread(path)
         jwrite(self.root / "video/editable/blender_scene.json", config)
         with self.assertRaisesRegex(ValueError, "混用"):
-            contracts.type_registry(
+            type_registry(
                 [
                     dict(
                         pipelineId="video",

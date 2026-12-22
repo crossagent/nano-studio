@@ -4,9 +4,9 @@ import argparse
 import json
 import sys
 
-from core.projects import commands as projects
-from core.acceptance.policy import ACTIONS
-from core.tasks import checks, lifecycle
+from application import projects
+from domain.acceptance.policy import ACTIONS
+from application.tasks import checks, lifecycle
 
 
 def main():

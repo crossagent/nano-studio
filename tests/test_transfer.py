@@ -16,12 +16,15 @@ with tempfile.TemporaryDirectory() as td:
     with patch.dict(os.environ, STUDIO_CONFIG=str(cfg)):
         from Schema.transfer import BLOCK_BYTES, FILE_BYTES, UploadChunk
         from core import pipeline
-        from core.projects import roots as project
-        from core.artifacts.ingress import validate_content
-        from core.assets.registry import _git, register
-        from core.tasks import checks, registered_source as bound, transitions
-        from core.tasks.transfer import receive
-        from core.projects.manifest import manifest, save_manifest
+        from infrastructure.storage import roots as project
+        from infrastructure.validators.ingress import validate_content
+        from application.assets import register
+        from infrastructure.storage.tracking import _git
+        from domain.tasks import transitions
+        from application.tasks import registered_source as bound
+        from domain.tasks import check_results
+        from infrastructure.storage.transfer import receive
+        from application.workspace import manifest, save_manifest
 
 
 def chunk(data, start, stop):
@@ -77,9 +80,9 @@ class TransferTest(unittest.TestCase):
         item = dict(outcome="pass", reason="reviewed previous source", evidence=[])
         task = dict(state=transitions.RETURNED, submission=dict(id="S", criteria=[check]),
                     validation=dict(submissionId="S", results={"quality": item}))
-        self.assertEqual(checks.current(task, dict(checks=[check]))["quality"]["status"], "pending")
+        self.assertEqual(check_results.current(task, dict(checks=[check]))["quality"]["status"], "pending")
         task["state"] = transitions.PUBLISHED
-        self.assertEqual(checks.current(task, dict(checks=[check]))["quality"]["status"], "passed")
+        self.assertEqual(check_results.current(task, dict(checks=[check]))["quality"]["status"], "passed")
 
     def test_shared_registered_source(self):
         key = self.root.as_posix()

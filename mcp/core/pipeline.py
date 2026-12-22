@@ -1,16 +1,17 @@
 """Compatibility imports for scripts. New modules import their dependencies directly."""
 
-from core.artifacts.export import export_artifact
-from core.artifacts.preview import preview
-from core.artifacts.validation import validate_outputs
-from core.contracts import type_registry
-from core.storage.files import jwrite
-from core.projects.roots import root
-from core.projects.commands import catalog, create, view
-from core.tasks.lifecycle import change
-from core.tasks.staging import attach_evidence, register_source, stage_output
-from core.projects.manifest import definition
-from core.pipelines.definition import graph, specification
+from application.export import export_artifact
+from application.previews.artifact import preview
+from domain.artifacts.validation import validate_outputs
+from application.pipelines import type_registry
+from infrastructure.storage.files import jwrite
+from infrastructure.storage.roots import root
+from application.projects import catalog, create, view
+from application.tasks.lifecycle import change
+from application.tasks.staging import attach_evidence, register_source, stage_output
+from application.workspace import definition
+from domain.pipelines.definition import graph
+from application.pipelines import specification
 
 __all__ = [
     "export_artifact",

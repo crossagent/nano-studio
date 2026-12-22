@@ -52,24 +52,84 @@ graph TD
 
 ## 1. 按修改目的查找模块
 
+### 四层架构设计原则
+
+**按变化的原因划分职责，让各模块能独立修改和验证。** 同一条生产规则可以用于任务执行、工程进度查询和工作台展示。规则只在一处定义，各用例向它提供事实并使用判断结果。协议保持稳定时，更换存储、接入工具或调整界面，都应能沿用原有的规则和测试。
+
+| 层 | 负责回答的问题 | 以发布交付物为例 |
+|---|---|---|
+| 表现层 · [tools](../mcp/tools/) 和 [ui](../mcp/ui/) | 客户端如何发起请求、理解结果？ | MCP 工具适配请求与返回值，工作台展示审核记录和已发布版本 |
+| 应用层 · [application](../mcp/application/) | 一次操作需要哪些数据，按什么顺序调用各模块？ | [任务流转](../mcp/application/tasks/lifecycle.py)取得写锁、读取任务，待领域规则确认允许发布后保存结果 |
+| 生产领域层 · [domain](../mcp/domain/) | 根据给定事实，生产状态如何计算、哪些操作允许执行？ | [验收规则](../mcp/domain/acceptance/policy.py)和[任务状态规则](../mcp/domain/tasks/transitions.py)判断本次提交是否满足终审和发布条件 |
+| 基础设施层 · [infrastructure](../mcp/infrastructure/) | 如何完成存储、外部服务调用、原生渲染和测量？ | [存储模块](../mcp/infrastructure/storage/)提供文件锁、读写和 Git 快照校验 |
+
+**生产规则独立于执行环境。** 检查点是否有效、任务能否发布，取决于输入版本、证据和验收记录。把这些判断放在生产领域层，工程查询与任务调度就能复用同一结论，也能直接用内存数据测试。应用层负责取得可信的输入，再按判断结果执行操作。
+
+**工程管理与任务调度是应用层的两组用例。** [工程管理](../mcp/application/projects.py)负责建项和查询，[任务调度](../mcp/application/tasks/)负责创建任务、准备输入、提交、核验与发布。两者共享[工程清单访问](../mcp/application/workspace.py)和[任务记录访问](../mcp/application/task_store.py)。工程查询无需启动任务执行，任务流转也无需读取工程页面的汇总结果。
+
+[协议总纲中的三层模型](protocol-design.md#1-三层模型)描述 Pipeline、Asset、Task 分别记录什么。这里的四层描述代码职责。两者通过 [Schema](../mcp/Schema/) 约定数据结构，具体业务的流程和验收标准由[业务配置](../pipelines/README.md)及工程实例提供。
+
+### 一级模块的划分标准
+
+一级模块指某一层内直接承担一项职责的包或文件。划分时先问三个问题。它负责什么决定？调用方需要提供什么、能得到什么？能否单独验证其行为？
+
+- 一组规则有独立的变化原因和明确的输入输出时，**在所属层独立成模块**。例如 [checkpoints](../mcp/domain/checkpoints/) 负责前置关系、核验范围和状态计算。即使定义保存在 Pipeline、核验记录保存在 Task，检查点规则仍能独立演进。
+- 只服务于某个用例、随该用例一起变化的步骤，**保留在所属模块内**。例如[收集候选文件](../mcp/application/tasks/submission.py)属于任务提交过程，拆成独立文件即可。
+- 同一概念跨层时，**按职责拆分**。例如[工程服务绑定](../mcp/application/services.py)决定本项目使用哪个提供者，[服务接入](../mcp/infrastructure/services/)负责注册、凭证和调用。新增提供者时，沿用已有槽位和调用契约就可以保留原有任务规则。
+
+### 运行时依赖方向
+
+[server.py](../mcp/server.py) 组装 MCP 工具、工作台展示绑定和媒体读取入口。工具参数与返回格式在 [tools/](../mcp/tools/) 适配，工作台在 [ui/](../mcp/ui/) 展示结果。两者各自维护，工作台通过 MCP 调用应用能力。
+
+以下箭头表示仓库内的主要 Python 导入方向。浏览器从工作台发起的 MCP 请求属于运行时通信。
+
+```mermaid
+graph TD
+  Server[server.py] --> UI[ui 工作台]
+  Server --> Tools[tools MCP 接口]
+  Server --> Infra[infrastructure 基础设施]
+  Tools --> App[application 应用编排]
+  App --> Domain[domain 生产领域]
+  App --> Infra
+  App --> Compat[compat 旧工程只读适配]
+  Compat --> Infra
+  Domain --> Schema[Schema 协议]
+  Infra --> Schema
+  Tools --> Schema
+  App --> Schema
+```
+
+生产领域层和基础设施层互不导入，二者都可以引用 Schema。应用层向领域模块传入数据或读取函数，按判断结果调用基础设施。旧工程的[只读查询](../mcp/compat/legacy_assets.py)由应用层显式调用，兼容代码只依赖基础设施中的存储模块。
+
+### 如何验证独立演进
+
+- **流程编译**。应用将 [配置读取函数](../mcp/infrastructure/storage/catalog.py) 传给 [编译器](../mcp/domain/pipelines/compiler.py)。用内存中的资产类型和配置表即可测试编译、检查点选择与建任务，见 [领域测试](../tests/test_domain.py)。
+- **自动核验**。[测量程序](../mcp/infrastructure/validators/measurements.py)读取媒体或运行 Blender，[断言规则](../mcp/domain/acceptance/assertions.py)处理测量值和阈值，[任务检查](../mcp/application/tasks/checks.py)记录输入版本和证据。调整阈值时用固定测量值验证通过与失败的边界。新增测量项时同步检查[指标声明](../mcp/domain/acceptance/capabilities.py)和测量实现。
+- **工程与任务**。查询进度直接复用[检查结果计算](../mcp/domain/tasks/check_results.py)。分别加载工程查询与任务流转入口，验证它们不会相互加载，也不会提前加载测量程序或[原生渲染器](../mcp/infrastructure/renderers/render.py)。
+- **工作台展示**。使用固定的工具返回数据运行[组件测试](../tests/test_components.mjs)。调整展示方式时应能保留原有 MCP 返回结构和生产规则。
+
+[架构测试](../tests/test_boundaries.py)检查允许的跨层依赖、入口独立加载以及文件和包之间的静态导入环，包含相对导入和函数内导入。按 `domain`、`infrastructure` 和 `application` 下的一级模块统计，各层根目录的独立文件各算一个模块。旧脚本入口 `core.pipeline` 单独检查，仓库内的运行时代码不得导入它。
+
+### 模块索引
+
 **改双图对比时，只打开 [双图组件](../mcp/ui/views/image_pair_compare/) 和 [组件测试](../tests/test_components.mjs)。** 本地执行 `node --test --test-name-pattern=image_pair_compare tests/test_components.mjs` 即可验证并排、叠图和透明度滑块。组件不需要项目目录、服务管理器或 MCP 连接。
 
 | 需求 | 修改入口 | 该模块拥有的决定 |
 |---|---|---|
 | 增加目标或交付或调整依赖 | [pipelines/](../pipelines/) | 资产引用的类型 ID、上游、验收说明、可选项 |
-| 改上游选择和剪辑顺序 | [tasks/dependencies.py](../mcp/core/tasks/dependencies.py) | 从已发布任务中解析输入版本，校验锁版记录 |
+| 改上游选择和剪辑顺序 | [tasks/dependencies.py](../mcp/domain/tasks/dependencies.py) | 从已发布任务中解析输入版本，校验锁版记录 |
 | 修改单个源类型 | [业务目录下的 editable/](../pipelines/README.md) | 源文件扩展名和服务槽。字段规则见 [file_types.py](../mcp/Schema/file_types.py) |
-| 修改单个交付要求 | [业务目录下的 artifacts/](../pipelines/README.md) | 文件数量和扩展名。字段规则见 [file_types.py](../mcp/Schema/file_types.py)，文件验收见 [validation.py](../mcp/core/artifacts/validation.py) |
+| 修改单个交付要求 | [业务目录下的 artifacts/](../pipelines/README.md) | 文件数量和扩展名。字段规则见 [file_types.py](../mcp/Schema/file_types.py)，文件验收见 [validation.py](../mcp/domain/artifacts/validation.py) |
 | 修改现有 Editor、Preview 或 View | [editors/](../mcp/ui/editors/)、[previews/](../mcp/ui/previews/) 或 [views/](../mcp/ui/views/) 下对应目录 | 组件私有的 render.js 和可选 style.css |
 | 修改预览协议 | [预览能力](../mcp/Schema/previews/) | 预览参数 JSON Schema 与载荷类型。通用规则在 [preview.py](../mcp/Schema/preview.py) |
 | 为类型换展示组件或调整展示选项 | [Editor 绑定](../mcp/ui/editors/bindings.json)、[Preview 绑定](../mcp/ui/previews/bindings.json)、[View 绑定](../mcp/ui/views/bindings.json) | 一个类型只选一个默认组件，多个类型可以复用同一个组件 |
-| 修改验收规则或测量方式 | [acceptance/policy.py](../mcp/core/acceptance/policy.py)、[acceptance/validators.py](../mcp/core/acceptance/validators.py) | 证据校验、审核授权、终审条件、审计记录和自动测量 |
-| 修改任务状态及允许的操作 | [tasks/transitions.py](../mcp/core/tasks/transitions.py) | 合法流转和可用操作。执行编排在 [lifecycle.py](../mcp/core/tasks/lifecycle.py) |
-| 修改工程管理 | [projects/roots.py](../mcp/core/projects/roots.py)、[projects/commands.py](../mcp/core/projects/commands.py)、[projects/manifest.py](../mcp/core/projects/manifest.py)、[projects/references.py](../mcp/core/projects/references.py) | 工程目录、创建与查询、工程清单、参考资料 |
-| 修改源登记或复核记录 | [assets/registry.py](../mcp/core/assets/registry.py)、[assets/invalidations.py](../mcp/core/assets/invalidations.py) | 维护资产实例与源文件的绑定，按实例记录需要复核的检查项 |
-| 修改检查点视图或卡片缩略图 | [previews/views.py](../mcp/core/previews/views.py)、[previews/cards.py](../mcp/core/previews/cards.py)、[previews/model_card.py](../mcp/core/previews/model_card.py) | 选择视图和卡片内容。可编辑源与产物的预览实现分别在 editors/ 和 artifacts/ |
-| 修改存储实现 | [storage/files.py](../mcp/core/storage/files.py)、[storage/resources.py](../mcp/core/storage/resources.py)、[storage/versions.py](../mcp/core/storage/versions.py) | 路径、原子写入、哈希、Git 快照 |
-| 修改项目绑定、接入点、凭证或 MCP 参数 | [services/dispatch.py](../mcp/core/services/dispatch.py)、[services/registry.py](../mcp/core/services/registry.py)、[services/vault.py](../mcp/core/services/vault.py)、[tools/](../mcp/tools/) | 解析项目配置、传输、工具签名与参数适配 |
+| 修改验收规则或测量方式 | [acceptance/policy.py](../mcp/domain/acceptance/policy.py)、[validators/measurements.py](../mcp/infrastructure/validators/measurements.py) | 证据校验、审核授权、终审条件、审计记录和自动测量 |
+| 修改任务状态及允许的操作 | [tasks/transitions.py](../mcp/domain/tasks/transitions.py) | 合法流转和可用操作。执行编排在 [lifecycle.py](../mcp/application/tasks/lifecycle.py) |
+| 修改工程管理 | [storage/roots.py](../mcp/infrastructure/storage/roots.py)、[application/projects.py](../mcp/application/projects.py)、[projects/manifest.py](../mcp/domain/projects/manifest.py)、[application/references.py](../mcp/application/references.py) | 工程目录、创建与查询、工程清单、参考资料 |
+| 修改源登记或复核记录 | [assets/registration.py](../mcp/domain/assets/registration.py)、[application/assets.py](../mcp/application/assets.py) | 维护资产实例与源文件的绑定，按实例记录需要复核的检查项 |
+| 修改检查点视图或卡片缩略图 | [previews/selection.py](../mcp/domain/previews/selection.py)、[application/previews/](../mcp/application/previews/)、[renderers/model_card.py](../mcp/infrastructure/renderers/model_card.py) | 选择视图和卡片内容。可编辑源与产物的预览用例分别在 editable.py 和 artifact.py |
+| 修改存储实现 | [storage/files.py](../mcp/infrastructure/storage/files.py)、[storage/resources.py](../mcp/infrastructure/storage/resources.py)、[storage/versions.py](../mcp/infrastructure/storage/versions.py) | 路径、原子写入、哈希、Git 快照 |
+| 修改项目绑定、接入点、凭证或 MCP 参数 | [application/services.py](../mcp/application/services.py)、[services/registry.py](../mcp/infrastructure/services/registry.py)、[services/vault.py](../mcp/infrastructure/services/vault.py)、[tools/](../mcp/tools/) | 解析项目配置、传输、工具签名与参数适配 |
 
 ### 模块间的约定
 
@@ -87,12 +147,12 @@ graph TD
 |---|---|
 | [各业务的 asset-types](../pipelines/README.md) | 物理组件、原生资源适配器和导出能力 |
 | [Schema/](../mcp/Schema/) | 当前协议的字段、嵌套结构和校验约束 |
-| [pipelines/definition.py](../mcp/core/pipelines/definition.py)、[compiler.py](../mcp/core/pipelines/compiler.py) | 读写共享模板，编译资产类型、组件和交付要求，选择启用的交付 |
-| [pipelines/targets.py](../mcp/core/pipelines/targets.py) | 将选中的检查点、可编辑源和交付要求组合为任务目标 |
-| [checkpoints/graph.py](../mcp/core/checkpoints/graph.py) | 校验全局检查点 ID、前置关系、测量指标和必检项，生成拓扑顺序 |
-| [checkpoints/projection.py](../mcp/core/checkpoints/projection.py) | 将 Skill 和 View 绑定到 Checklist，区分交付涉及的前置范围和本次实际核验范围 |
-| [checkpoints/status.py](../mcp/core/checkpoints/status.py) | 对照当前标准、提交时的证据要求、核验结果和失效记录，计算各检查点的当前结论 |
-| [assets/inventory.py](../mcp/core/assets/inventory.py) | 按实例汇集注册源、任务、检查点状态和已发布版本 |
+| [pipelines/definition.py](../mcp/domain/pipelines/definition.py)、[compiler.py](../mcp/domain/pipelines/compiler.py) | 编译资产类型、组件和交付要求，选择启用的交付。共享模板读写由 [application/pipelines.py](../mcp/application/pipelines.py) 协调 |
+| [pipelines/targets.py](../mcp/domain/pipelines/targets.py) | 将选中的检查点、可编辑源和交付要求组合为任务目标 |
+| [checkpoints/graph.py](../mcp/domain/checkpoints/graph.py) | 校验全局检查点 ID、前置关系、测量指标和必检项，生成拓扑顺序 |
+| [checkpoints/projection.py](../mcp/domain/checkpoints/projection.py) | 将 Skill 和 View 绑定到 Checklist，区分交付涉及的前置范围和本次实际核验范围 |
+| [checkpoints/status.py](../mcp/domain/checkpoints/status.py) | 对照当前标准、提交时的证据要求、核验结果和失效记录，计算各检查点的当前结论 |
+| [assets/inventory.py](../mcp/domain/assets/inventory.py) | 按实例汇集注册源、任务、检查点状态和已发布版本 |
 
 Checkpoint 在代码中单独成包，定义仍随 Pipeline 保存在资产或组件下。Task 保存实际核验记录，Asset 查询时按实例汇总。检查点模块不读写工程清单，也不维护独立状态表。一次任务可以覆盖多个检查点，同一检查点也可以跨任务复核。
 
@@ -198,6 +258,9 @@ Codex、Muse 等 Agent 可在全局设置中注册，能力可填工具 ID 列�
 ```powershell
 # 仅测前端组件，不需要 Python
 node --test tests/test_components.mjs
+
+# 用内存数据验证生产规则，不需要工程目录或 Blender
+.venv/Scripts/python.exe -B -m unittest discover -s tests -p test_domain.py -v
 
 # 仅测模块边界与工作台组装，不需要本机项目配置
 .venv/Scripts/python.exe -B -m unittest discover -s tests -p test_boundaries.py -v

@@ -2,11 +2,11 @@
 
 from typing import Literal
 
-from core.assets.invalidations import invalidate
-from core.tasks import checks, lifecycle, query
+from application.assets import invalidate
+from application.tasks import checks, lifecycle, query
 from typing_extensions import TypedDict
 
-from tools import RO, RW, RW_IDEMPOTENT, VISIBILITY_BOTH, VISIBILITY_MODEL
+from tools.annotations import RO, RW, RW_IDEMPOTENT, VISIBILITY_BOTH, VISIBILITY_MODEL
 
 
 class CriterionResult(TypedDict):

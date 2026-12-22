@@ -6,6 +6,12 @@ Nano Studio 是一个通用工作流适配器，将项目的流程定义、交�
 
 [MCP Schema](mcp/Schema/) 统一定义协议字段与能力约束。[业务配置](pipelines/) 按 `video`（影视）和 `metahuman`（角色制作）分开存放，共用配置由 `shared/` 显式提供。`platform/` 提供共享工具。项目根目录由本机配置；项目 ID 就是该目录下的项目文件夹名，例如 `starcraft`。Nano Studio 管理项目中的 `References/` 和 `Tasks/`，文件版本由各项目 Git 管理。旧项目的已采用文件按原清单只读查阅，不把旧目录或名称当成新建任务的规范。详见[目录与归档规则](DIRECTORY.md)。
 
+## 软件架构
+
+Nano Studio 采用[四层架构](docs/studio-design.md#四层架构设计原则)。表现层包括 [MCP 工具](mcp/tools/)和[工作台](mcp/ui/)。[应用层](mcp/application/)负责工程管理和任务调度，协调另外两层完成操作。[生产领域层](mcp/domain/)判断生产状态和操作权限，[基础设施层](mcp/infrastructure/)提供存储、服务接入、原生渲染和测量。生产领域层与基础设施层互不导入。
+
+开发前可查阅[一级模块的划分标准](docs/studio-design.md#一级模块的划分标准)、[依赖方向](docs/studio-design.md#运行时依赖方向)和[模块索引](docs/studio-design.md#模块索引)。
+
 ## 制作流程和服务
 
 设计资产类型、划分检查点或调整工具权限前，先读[协议设计总纲](docs/protocol-design.md)。总纲说明 Pipeline、Asset、Task 的职责，以及文件依赖和成品注册的归属。

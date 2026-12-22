@@ -8,13 +8,13 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "mcp"))
 
-from core.contracts import type_registry
+from application.pipelines import type_registry
 from Schema.execution import (
     DirectExecution, ExternalExecution, FrozenReference, FrozenUpstreamArtifact, ServiceExecution,
     WIRE, wire_schema,
 )
-from core.tasks.execution_contract import TaskExecutionContext, validate_handoff, validate_receipt
-from core.tasks.transitions import APPROVED, DRAFT, PUBLISHED, RETURNED, SUBMITTED
+from domain.tasks.execution_contract import TaskExecutionContext, validate_handoff, validate_receipt
+from domain.tasks.transitions import APPROVED, DRAFT, PUBLISHED, RETURNED, SUBMITTED
 
 
 def service(mode="external"):

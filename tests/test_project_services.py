@@ -12,9 +12,10 @@ with tempfile.TemporaryDirectory() as td:
     config = Path(td) / "config.json"
     config.write_text(json.dumps({"roots": [{"path": td, "default": "video"}]}))
     with patch.dict(os.environ, STUDIO_CONFIG=str(config)):
-        from core.projects import roots as project
-        from core.services import dispatch as services, client as service_client
-        from core.tasks.lifecycle import change
+        from infrastructure.storage import roots as project
+        from application import services, projects
+        from infrastructure.services import client as service_client
+        from application.tasks.lifecycle import change
 
 
 class ProjectServices(unittest.TestCase):
@@ -37,7 +38,7 @@ class ProjectServices(unittest.TestCase):
         p = Path(tmp.name)
         self.enterContext(patch.dict(project.ROOTS, {str(p): (p, "video")}, clear=True))
         for name in ("alpha", "beta"):
-            project.create_folder(name, str(p), dict(name=name, pipeline="video", preserved=42))
+            projects.create_folder(name, str(p), dict(name=name, pipeline="video", preserved=42))
         config = p / "studio.json"
         config.write_text('{"serviceManagerPort":14658}')
         self.enterContext(patch.dict(os.environ, STUDIO_CONFIG=str(config)))
@@ -70,8 +71,8 @@ class ProjectServices(unittest.TestCase):
         self.assertEqual(services.manifest(project.root("alpha"))["preserved"], 42)
 
     def test_readonly_preview_can_share_provider_without_operator_dispatch(self):
-        from core.editors.preview import preview
-        from core.tasks.staging import register_source
+        from application.previews.editable import preview
+        from application.tasks.staging import register_source
         cfg = Path(os.environ["STUDIO_CONFIG"])
         data = json.loads(cfg.read_text())
         data["previewProviders"] = {

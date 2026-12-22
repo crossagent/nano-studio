@@ -2,16 +2,16 @@
 
 from Schema.common import FileId
 from Schema.transfer import Sha256, UploadChunk
-from core.artifacts import export, preview
-from core.editors import temp_media
-from core.previews import views
-from core.editors.preview import preview as editable_preview, video_candidates
-from core.tasks import registered_source, staging
+from application import export
+from application.previews import artifact as preview
+from application.previews import views
+from application.previews.editable import preview as editable_preview, video_candidates
+from application.tasks import registered_source, staging
 
-from tools import RO, RW, RW_DESTRUCTIVE, VISIBILITY_BOTH, VISIBILITY_MODEL
+from tools.annotations import RO, RW, RW_DESTRUCTIVE, VISIBILITY_BOTH, VISIBILITY_MODEL
 
 
-def register(app):
+def register(app, *, read_chunk):
     @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
     def studio_video_candidates(project: str, task_id: str) -> dict:
         """列出剪辑候选或已发布的 previs 白模完整 MP4。按每项 preview.tool 和 preview.arguments 调用。白模直接读取原片，剪辑候选先预览再按 next 读取。"""
@@ -46,7 +46,7 @@ def register(app):
         token: str, offset: int = 0, max_bytes: int = 1572864
     ) -> dict:
         """用 studio_editable_preview 返回的临时媒体 token 读取 dataBase64。若 eof 为 false，将 offset 加上 length 后继续读取。"""
-        return temp_media.read_chunk(token, offset, max_bytes)
+        return read_chunk(token, offset, max_bytes)
 
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
     def studio_task_register_source(

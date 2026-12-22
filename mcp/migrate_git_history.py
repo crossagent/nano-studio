@@ -4,8 +4,8 @@ import hashlib
 import json
 from pathlib import Path
 
-from core.storage import versions
-from core.storage.files import jread, jwrite, safe
+from infrastructure.storage import versions
+from infrastructure.storage.files import jread, jwrite, safe
 
 
 def digest(path):
@@ -191,8 +191,9 @@ def install(p, directory):
     """Switch only the verified project. Keep old bytes offline until the operator verifies."""
     import tempfile
 
-    from core.tasks.store import mutation_lock, tasks
-    from core.projects.manifest import definition, save_manifest
+    from infrastructure.storage.locks import mutation_lock
+    from application.task_store import tasks
+    from application.workspace import definition, save_manifest
 
     git = versions.git
     with mutation_lock(p, migrating=True):

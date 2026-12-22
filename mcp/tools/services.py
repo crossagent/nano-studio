@@ -2,8 +2,8 @@
 import asyncio
 from typing import Literal
 
-from core.services import credential_entry, dispatch as services
-from tools import RO, RW, RW_DESTRUCTIVE, VISIBILITY_APP, VISIBILITY_BOTH, VISIBILITY_MODEL
+from application import credential_entry, services
+from tools.annotations import RO, RW, RW_DESTRUCTIVE, VISIBILITY_APP, VISIBILITY_BOTH, VISIBILITY_MODEL
 
 
 def register(app):

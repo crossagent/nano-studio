@@ -9,7 +9,8 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp"))
-from core.services import credential_entry, http as service_http, registry, vault as service_vault
+from application import credential_entry
+from infrastructure.services import http as service_http, registry, vault as service_vault
 
 
 class CatalogTests(unittest.TestCase):
