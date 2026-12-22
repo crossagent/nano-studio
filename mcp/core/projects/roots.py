@@ -41,21 +41,24 @@ def configuration():
 ROOTS = configuration()
 
 
-def projects():
+def projects(*, matching=None):
+    """Filter directory names before filesystem checks, retaining case conflicts."""
+    folded = matching.casefold() if matching is not None else None
     for base, default in ROOTS.values():
-        if safe(base).is_dir():
-            for p in sorted(base.iterdir(), key=lambda x: x.name.casefold()):
-                if (
-                    not p.name.startswith(".")
-                    and p.is_dir()
-                    and not p.is_symlink()
-                    and p.resolve() == p.absolute()
-                ):
-                    yield p.name, p, default
+        if not safe(base).is_dir():
+            continue
+        paths = base.iterdir()
+        if folded is None:
+            paths = sorted(paths, key=lambda p: p.name.casefold())
+        for p in paths:
+            if p.name.startswith(".") or (folded is not None and p.name.casefold() != folded):
+                continue
+            if p.is_dir() and not p.is_symlink() and p.resolve() == p.absolute():
+                yield p.name, p, default
 
 
 def root(name):
-    matches = [(key, path) for key, path, _ in projects() if key.casefold() == name.casefold()]
+    matches = list(projects(matching=name))
     if len(matches) > 1:
         raise ValueError("多个根目录下有同名项目，请先改名")
     if matches and matches[0][0] == name:
@@ -68,7 +71,7 @@ def create_folder(name, root_key, config):
         raise ValueError("名称限 1–48 个文字、数字、下划线或短横线")
     if root_key not in ROOTS:
         raise ValueError("请选择项目列表提供的根目录")
-    if any(name.casefold() == key.casefold() for key, _, _ in projects()):
+    if any(projects(matching=name)):
         raise ValueError("已有同名项目")
     path = safe(ROOTS[root_key][0] / name)
     template = config["pipeline"]

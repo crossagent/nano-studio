@@ -78,15 +78,6 @@ def create(name, template, root_key, enabled=(), description=""):
         )
 
 
-def _record_mtime_utc(path):
-    try:
-        return datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat(
-            timespec="seconds"
-        )
-    except (OSError, OverflowError, ValueError):
-        return None
-
-
 def _published_utc(task):
     if task.get("state") != PUBLISHED:
         return None
@@ -104,6 +95,76 @@ def _published_utc(task):
     return None
 
 
+def _existing_assets(p, files):
+    paths = []
+    for entry in files:
+        try:
+            references.contained_file(p, entry["path"], "Source")
+        except (ValueError, OSError):
+            continue
+        paths.append(entry["path"])
+    return paths
+
+
+def _task_files(directory, folder):
+    paths = safe(directory / folder).rglob("*")
+    if folder != "Source":
+        paths = sorted(paths)
+    return [
+        safe(f).relative_to(directory).as_posix()
+        for f in paths
+        if f.is_file()
+    ]
+
+
+def _add_task_files(p, task):
+    directory = p / "Tasks" / task["id"]
+    try:
+        task["editableCandidates"] = list(body_candidates(p, task))
+    except (ValueError, OSError) as exc:
+        task["candidateError"] = str(exc)
+    task["source"] = _task_files(directory, "Source")
+    try:
+        task["source"].extend(r["path"] for r, _ in members(p, task))
+    except (ValueError, OSError) as exc:
+        task["source_error"] = str(exc)
+    if task["state"] != PUBLISHED:
+        task["working_files"] = {
+            folder: _task_files(directory, folder)
+            for folder in ("Output", "Evidence")
+        }
+
+
+def _add_task_status(t, node, rows, invalidations):
+    try:
+        t["current_inputs"] = resolve_inputs(rows, t)
+    except ValueError as e:
+        t["input_blocker"] = str(e)
+        t["current_inputs"] = {}
+    t["checks"] = node["checks"]
+    if any(c.get("mode") for c in node["checks"]):
+        t["checkResults"] = current(t, node)
+    t["checkpoints"] = node["checkpoints"]
+    t["availableActions"] = available_actions(t, node)
+    if t.get("submission"):
+        candidate = t["submission"]
+        stale = stale_checks(
+            invalidations, t["assetId"], candidate["capturedAt"]
+        )
+        t["staleCheckIds"] = [
+            c["id"] for c in candidate["criteria"] if c["id"] in stale
+        ]
+        if t["staleCheckIds"]:
+            for action in t["availableActions"]:
+                if action["id"] in ("validate_pass", "approve", "publish"):
+                    action["disabled"] = True
+    if t["state"] == SUBMITTED:
+        t["candidateValidation"] = policy.candidate(t, node)
+    t["published"] = t["state"] == PUBLISHED
+    t.setdefault("record_updated_utc", None)
+    t["published_utc"] = _published_utc(t)
+
+
 def view(project):
     p = root(project)
     with LOCK:
@@ -113,15 +174,9 @@ def view(project):
         name = spec["pipelineId"]
         rows = tasks(p, spec, nodes, info)
         sources = adopted(p, info)
-        existing = []
-        for entry in info.get("assetFiles", []):
-            try:
-                references.contained_file(p, entry["path"], "Source")
-            except (ValueError, OSError):
-                continue
-            existing.append(entry["path"])
+        deliverable_ids = {node["deliverableId"] for node in nodes}
         result = {
-            "existingAssetPaths": existing,
+            "existingAssetPaths": _existing_assets(p, info.get("assetFiles", [])),
             "project": project,
             "name": info["name"],
             "description": info.get("description", ""),
@@ -133,7 +188,7 @@ def view(project):
             "deliverables": [
                 d
                 for d in spec["deliverables"]
-                if d["deliverableId"] in {n["deliverableId"] for n in nodes}
+                if d["deliverableId"] in deliverable_ids
             ],
             "types": registry,
             "directory": p.as_posix(),
@@ -142,68 +197,12 @@ def view(project):
             "references": [],
         }
         try:
-            result["references"] = references.catalog(p, info)
-            for reference in result["references"]:
-                path = references.contained_file(
-                    p, reference["path"], "References", require=False
-                )
-                reference["file_modified_utc"] = (
-                    _record_mtime_utc(path) if reference["available"] else None
-                )
+            result["references"] = references.catalog(p, info, include_mtime=True)
         except (ValueError, OSError, TypeError) as exc:
             result["reference_error"] = str(exc)
         result["invalidations"] = info["invalidations"]
         for t in rows:
-            d = p / "Tasks" / t["id"]
-            try:
-                t["editableCandidates"]=list(body_candidates(p,t))
-            except (ValueError,OSError) as exc:
-                t["candidateError"]=str(exc)
-            t["source"] = [
-                safe(f).relative_to(d).as_posix()
-                for f in safe(d / "Source").rglob("*")
-                if f.is_file()
-            ]
-            try:
-                t["source"].extend(r["path"] for r, _ in members(p, t))
-            except (ValueError, OSError) as exc:
-                t["source_error"] = str(exc)
-            if t["state"] != PUBLISHED:
-                t["working_files"] = {
-                    folder: [
-                        safe(f).relative_to(d).as_posix()
-                        for f in sorted(safe(d / folder).rglob("*"))
-                        if f.is_file()
-                    ]
-                    for folder in ("Output", "Evidence")
-                }
-            try:
-                t["current_inputs"] = resolve_inputs(rows, t)
-            except ValueError as e:
-                t["input_blocker"] = str(e)
-                t["current_inputs"] = {}
-            node = task_target(spec, nodes, t)
-            t["checks"] = node["checks"]
-            if any(c.get("mode") for c in node["checks"]):
-                t["checkResults"] = current(t, node)
-            t["checkpoints"] = node["checkpoints"]
-            t["availableActions"] = available_actions(t, node)
-            if t.get("submission"):
-                candidate = t["submission"]
-                stale = stale_checks(
-                    result["invalidations"], t["assetId"], candidate["capturedAt"]
-                )
-                t["staleCheckIds"] = [
-                    c["id"] for c in candidate["criteria"] if c["id"] in stale
-                ]
-                if t["staleCheckIds"]:
-                    for action in t["availableActions"]:
-                        if action["id"] in ("validate_pass", "approve", "publish"):
-                            action["disabled"] = True
-            if t["state"] == SUBMITTED:
-                t["candidateValidation"] = policy.candidate(t, node)
-            t["published"] = t["state"] == PUBLISHED
-            t.setdefault("record_updated_utc", None)
-            t["published_utc"] = _published_utc(t)
+            _add_task_files(p, t)
+            _add_task_status(t, task_target(spec, nodes, t), rows, info["invalidations"])
         result["assets"] = inventory(spec, rows, result["invalidations"], result["assetFiles"])
         return result
