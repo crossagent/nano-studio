@@ -385,28 +385,28 @@ test('review view delegates protocol and evidence selection to MCP, preserving t
   const tool = async (name, args) => {
     calls.push([name, args]);
     if (args.angle === 30) throw Error('缺少帧');
-    return {origin:args.mode === 'live' ? 'live' : 'draft', source:'pair',
+    return {origin:name === 'studio_editable_preview' ? 'live' : 'draft', source:'pair',
       image:'data:image/png;base64,AA=='};
   };
   const render = vm.runInNewContext(readFileSync(new URL('pipeline.js',ui),'utf8')+'\nrenderCheckpointGuide',
     {project:'demo', db:{}, add, click, tool});
   const host = element('div');
   const view = {viewId:'different_id', title:'双色验收', instructions:'同机位', checkIds:['shape'],
-    preview:{angles:[-30,0,30],evidenceFolder:'Frames',params:{}}};
+    editablePreview:{angles:[-30,0,30],params:{}},artifactPreview:{angles:[-30,0,30],evidenceFolder:'Frames',params:{}}};
   render(host,{checkpointId:'identity',goal:'角色',skills:[],views:[view]},[{id:'t1'}]);
   const box = all(host).find(e => e.ontoggle);
   assert.equal(calls.length,0);
   box.open = true;
   await box.ontoggle();
-  assert.deepEqual(JSON.parse(JSON.stringify(calls[0])), ['studio_checkpoint_preview',
-    {project:'demo',task_id:'t1',checkpoint_id:'identity',view_id:'different_id',angle:0,mode:'auto'}]);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[0])), ['studio_artifact_preview',
+    {project:'demo',task_id:'t1',checkpoint_id:'identity',view_id:'different_id',angle:0}]);
   assert.equal(all(box).find(e => e.tag === 'img').src,'data:image/png;base64,AA==');
   await byLabel(box,'30°').onclick();
-  assert.equal(calls[1][1].mode,'evidence');
+  assert.equal(calls[1][0],'studio_artifact_preview');
   assert.equal(calls.length,2);
   assert.ok(all(box).some(el => el.textContent?.includes('缺少帧')));
   await byLabel(box,'实时渲染登记源').onclick();
-  assert.equal(calls[2][1].mode,'live');
+  assert.equal(calls[2][0],'studio_editable_preview');
   assert.equal(calls[2][1].angle,30);
 });
 
@@ -423,4 +423,37 @@ test('Save Pose reports only registered task DNA and distinguishes a missing fil
   db.existingAssetPaths = [];
   assert.match(show([{path}]), /未找到/);
   assert.match(show([]), /尚未关联/);
+});
+
+test('body review compares evidence via MCP and keeps live controls separate', async () => {
+  const calls = [];
+  const tool = async (name, args) => {
+    calls.push({...args,name});
+    return name === 'studio_editable_preview' ? {origin:'live',image:'live',source:'registered'} :
+      {origin:'draft', source:'frame', image:args.candidate || 'A', candidate:args.candidate || 'A',
+       candidates:['A','B'], measurements:{Fat:{actual:-1,pinned:true,target:-1}}};
+  };
+  const render = vm.runInNewContext(readFileSync(new URL('pipeline.js',ui),'utf8')+'\nrenderCheckpointGuide',
+    {project:'demo',db:{},add,click,tool});
+  const host = element('div');
+  const view = {viewId:'custom',title:'body',instructions:'',checkIds:['shape'],artifactPreview:{angles:[0,90,180]},editablePreview:{
+    angles:[0,90,180,45],params:{cameraFrame:'body',skinMode:'clay'},evidenceFolder:'Native',
+    bodyReview:{frames:['body','neck'],skins:['clay','editable']}}};
+  render(host,{checkpointId:'fit',goal:'shape',skills:[],views:[view]},[{id:'t1'}]);
+  const box = all(host).find(e=>e.ontoggle);
+  box.open=true;
+  await box.ontoggle();
+  const [frame,skin,primary,compare] = all(box).filter(e=>e.tag==='select');
+  assert.equal(primary.value,'A');
+  compare.value='B';
+  await compare.onchange();
+  await byLabel(box,'侧面').onclick();
+  assert.deepEqual(calls.slice(-2).map(x=>[x.angle,x.candidate,x.name]),[[90,'A','studio_artifact_preview'],[90,'B','studio_artifact_preview']]);
+  assert.deepEqual(all(box).filter(x=>x.tag==='img').map(x=>x.src),['A','B']);
+  frame.value='neck'; skin.value='editable';
+  await byLabel(box,'实时渲染登记源').onclick();
+  const last = calls.at(-1);
+  assert.equal(last.candidate,undefined);
+  assert.equal(last.camera_frame,'neck');
+  assert.equal(last.skin_mode,'editable');
 });

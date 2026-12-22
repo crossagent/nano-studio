@@ -4,7 +4,7 @@ Nano Studio 是一个通用工作流适配器，将项目的流程定义、交�
 
 ## 目录结构
 
-`pipelines/` 定义 `video`（影视）和 `metahuman`（角色制作），`contracts/` 定义可编辑源与交付类型，`platform/` 提供共享工具。项目根目录由本机配置；项目 ID 就是该目录下的项目文件夹名，例如 `starcraft`。Nano Studio 管理项目中的 `References/`、`Tasks/` 和 `Objects/`。旧项目的已采用文件按原清单只读查阅，不把旧目录或名称当成新建任务的规范。详见[目录与归档规则](DIRECTORY.md)。
+`pipelines/` 定义 `video`（影视）和 `metahuman`（角色制作），`contracts/` 定义可编辑源与交付类型，`platform/` 提供共享工具。项目根目录由本机配置；项目 ID 就是该目录下的项目文件夹名，例如 `starcraft`。Nano Studio 管理项目中的 `References/` 和 `Tasks/`，文件版本由各项目 Git 管理。旧项目的已采用文件按原清单只读查阅，不把旧目录或名称当成新建任务的规范。详见[目录与归档规则](DIRECTORY.md)。
 
 ## 制作流程和服务
 
@@ -18,7 +18,8 @@ Nano Studio 是一个通用工作流适配器，将项目的流程定义、交�
 
 ### Preview Service 原生渲染约定
 
-检查点验收时先读 `studio_task_get` 的 `previews`，按返回的 `tool` 和 `arguments` 请求 `studio_checkpoint_preview`。工作台「制作方法与验收视图」使用同一入口。已绑定的视图执行失败时报告原因，不能换成通用渲染。没有执行绑定的视图继续按其说明取证。详见[检查点预览协议](docs/pipeline.md#检查点预览协议)。
+检查点验收先读 `studio_task_get.previews`。工作台和 MCP 按同一 View 选择两种入口。实时查看登记源或可编辑候选用 `studio_editable_preview`，读取任务文件、留证或指定历史提交用 `studio_artifact_preview`。缺少执行配置、输入或留证时说明原因，不用另一种来源补位。详见[检查点预览协议](docs/pipeline.md#检查点预览协议)。
+
 
 MetaHuman 全身三视图验收统一使用 UE 原生预览的 Body 档。读取当前角色，固定姿态、材质、画幅和相对光照，按角色轴取正面 0°、侧面 90°、背面 180°，俯仰角为 0°。单张静帧的 lightRotation 与 yaw 取相同值。转身前按 Creator 的头身合并包围盒、默认视场角和取景半径计算机距，统一后退 4% 留出脚尖空间。检查头顶与脚底完整可见。三张图保持同尺度，不逐张裁切放大。Far 用于补充远景，Face、Hands、Feet 用于局部检查。初始拟合和 Save Pose 对照仍按各自专用规则取景。
 

@@ -71,7 +71,7 @@ def register(app):
 
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
     def studio_task_submit(project: str, task_id: str) -> dict:
-        """校验 Output/资产类型/ 与 Evidence/，按 SHA-256 冻结文件到 Objects/ 并进入待验收状态。直接使用返回的 submission.id 和 submission.criteria 做 Validation，不必再读项目。"""
+        """校验 Output/资产类型/ 与 Evidence/，按路径提交至项目 Git 并进入待验收状态。直接使用返回的 submission.id 和 submission.criteria 做 Validation，不必再读项目。"""
         return lifecycle.change(project, None, "submit", task_id=task_id)
 
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)

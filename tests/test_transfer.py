@@ -110,7 +110,7 @@ class TransferTest(unittest.TestCase):
                 bound.update_source("film", b, "story", old, **chunk(pending, 4, None))
             self.assertEqual(source.read_bytes(), b"revised")
             self.assertEqual(_git(p, "show", ":Source/story.md"), b"original")
-            self.assertEqual((p / "Objects" / old).read_bytes(), b"original")
+            self.assertEqual(_git(p,"show","studio-versions:Source/story.md"), b"original")
             records = {t["id"]: t for t in manifest(p)["tasks"]}
             self.assertEqual(len(records[a]["sourceRevisions"]), 1)
             self.assertNotIn("sourceRevisions", records[b])

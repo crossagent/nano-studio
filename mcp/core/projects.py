@@ -16,6 +16,7 @@ from core.tasks.store import LOCK, tasks
 from core.tasks.checks import current
 from core.tasks.transitions import PUBLISHED, SUBMITTED, available_actions
 from core.workflow import definition as workflow
+from core.editors.preview import body_candidates
 from core.workflow.definition import (
     definition,
     manifest,
@@ -160,6 +161,10 @@ def view(project):
         result["invalidations"] = info["invalidations"]
         for t in rows:
             d = p / "Tasks" / t["id"]
+            try:
+                t["editableCandidates"]=list(body_candidates(p,t))
+            except (ValueError,OSError) as exc:
+                t["candidateError"]=str(exc)
             t["source"] = [
                 safe(f).relative_to(d).as_posix()
                 for f in safe(d / "Source").rglob("*")

@@ -4,6 +4,8 @@ import base64
 from io import BytesIO
 from PIL import Image
 import hashlib
+import subprocess
+import os
 import json
 import multiprocessing
 from pathlib import Path
@@ -22,6 +24,8 @@ class RemoteImageTest(unittest.IsolatedAsyncioTestCase):
             root = Path(tmp)
             project = root / "films" / "smoke"
             project.mkdir(parents=True)
+            env = {k:v for k,v in os.environ.items() if not k.upper().startswith("GIT_")}
+            subprocess.run(["git","init","-q"],cwd=project,env=env,check=True)
             manifest = dict(name="smoke", enabled=[])
             source = Path(__file__).resolve().parents[1] / "pipelines/metahuman.json"
             manifest.update(pipeline=json.loads(source.read_text(encoding="utf8")), tasks=[], references=[], invalidations=[])
@@ -88,7 +92,7 @@ class RemoteImageTest(unittest.IsolatedAsyncioTestCase):
                     await rpc("attach_evidence",**{**args,"target_name":"checks.webp","content_base64":enc(c)})
                     await rpc("submit",**ident)
                     await rpc("stage_output",fail=True,asset_kind="turnaround_pair",**args)
-                    preview = await session.call_tool("studio_artifact_preview",{"project":"smoke",**ident,"key":second["sha256"]})
+                    preview = await session.call_tool("studio_artifact_preview",{"project":"smoke",**ident,"path":second["path"]})
                     self.assertFalse(preview.isError,preview.content)
                     self.assertIn(enc(b),preview.content[0].text)
             finally:

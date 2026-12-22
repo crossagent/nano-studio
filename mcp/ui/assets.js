@@ -19,7 +19,7 @@ function refs(p, map) {
 function artifactEntries() {
   const rows = (db.adoptedSources || []).map(a => ({
     taskId: a.id, kind: a.kind, title: a.title, adopted: a,
-    files: [{path:a.path,key:a.sha256}],
+    files: [{path:a.path}],
   }));
   for (const t of db.tasks.filter(t => t.published)) {
     const byKind = new Map();
@@ -102,7 +102,7 @@ function renderArtifactView({taskId,kind}) {
     const boundProject = project;
     const fileName = item.path.split('/').pop();
     downloads.replaceChildren();
-    const preview = () => tool('studio_artifact_preview',{project:boundProject,task_id:taskId,key:item.key});
+    const preview = () => tool('studio_artifact_preview',{project:boundProject,task_id:taskId,path:item.path});
     const mount = add(stage,'div',undefined,'artifact-content');
     const path = item.path;
     const isImage = /\.(png|jpe?g|webp)$/i.test(path);

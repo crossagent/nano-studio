@@ -12,7 +12,8 @@ from core.editors.sources import validate_source
 from core.files import safe
 from core.project import root
 from core.references import contained_file
-from core.resources import copy_atomic, freeze, verify
+from core.resources import copy_atomic
+from core import versions
 from core.tasks.store import LOCK, find_task, mutation_lock, utc_now
 from core.tasks.transfer import receive, sha256
 from core.tasks.transitions import editable
@@ -83,16 +84,18 @@ def update_source(project, task_id, file_id, expected_sha256, *, content=None,
 
         def commit(part, previous, digest):
             now = utc_now()
+            before = source.stat()
+            old = dict(path=source.relative_to(p).as_posix(), project_member=True)
+            old["gitCommit"] = versions.store(p,{old["path"]:source},task_id+" before source edit")
             for record in data["tasks"]:
                 if record.get("fileId") == file_id and editable(record):
                     record["checkResults"] = {}
                     record["record_updated_utc"] = record["updated_at"] = now
                     if record["id"] == task_id:
                         record.setdefault("sourceRevisions", []).append(
-                            dict(fileId=file_id, previous=previous, sha256=digest, utc=now)
+                            dict(fileId=file_id, gitCommit=old["gitCommit"], previous=previous, sha256=digest, utc=now)
                         )
-            before = source.stat()
-            if freeze(p, source) != previous:
+            if sha256(source) != previous:
                 raise ValueError("保存旧版期间源文件已变化，请重新读取")
             if _version(before) != _version(safe(source).stat()):
                 raise ValueError("源文件已变化，请重新读取")
@@ -101,7 +104,8 @@ def update_source(project, task_id, file_id, expected_sha256, *, content=None,
                 save_manifest(p, data)
             except Exception:
                 if sha256(source) == digest:
-                    copy_atomic(verify(p, previous), source)
+                    with versions.materialize(p,task_id,old) as saved:
+                        copy_atomic(saved, source)
                 raise
 
         result = receive(

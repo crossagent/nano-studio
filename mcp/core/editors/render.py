@@ -326,7 +326,7 @@ def _render_unreal(
 
 
 def original_mp4(src: Path, filename: str) -> dict:
-    """Read an MP4 or its verified, content-addressed snapshot without transcoding."""
+    """Read an MP4 or its Git revision without transcoding."""
     if Path(filename).suffix.lower() != ".mp4":
         raise ValueError("视频预览仅支持 MP4")
     if src.stat().st_size > temp_media.MAX_TOTAL_BYTES:

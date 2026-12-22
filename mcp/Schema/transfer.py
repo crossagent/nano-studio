@@ -28,6 +28,7 @@ class UploadChunk(Contract):
 
 class SourceRevision(Contract):
     fileId: FileId
+    gitCommit: str = Field(pattern=r"^(?:[a-f0-9]{40}|[a-f0-9]{64})$")
     previous: Sha256
     sha256: Sha256
     utc: str

@@ -17,7 +17,9 @@ function renderCheckpointGuide(host, cp, tasks = []) {
     return;
   }
   const guide = add(host, 'details');
-  add(guide, 'summary', '制作方法与验收视图 · ' + cp.goal);
+  const missing = cp.views.filter(v => !v.editablePreview && !v.artifactPreview).map(v => v.viewId);
+  add(guide, 'summary', '制作方法与验收视图 · ' + cp.goal +
+    (missing.length ? ' · 预览能力未提供（缺少执行配置） · '+missing.join('、') : ''));
   for (const skill of cp.skills) {
     add(guide, 'strong', skill.title + ' · ' + skill.when);
     add(guide, 'p', skill.instructions);
@@ -25,27 +27,16 @@ function renderCheckpointGuide(host, cp, tasks = []) {
   }
   for (const view of cp.views) {
     add(guide, 'p', view.title + ' · ' + view.instructions);
-    if (view.preview) {
+    if (!view.editablePreview && !view.artifactPreview) add(guide,'small','预览能力未提供 · '+view.viewId+' 未声明 editablePreview 或 artifactPreview','muted');
+    if (view.editablePreview || view.artifactPreview) {
       for (const task of tasks) {
         const box = add(guide, 'details');
         add(box, 'summary', view.title + ' · ' + task.id);
-        renderCheckpointPreview(box, task, cp.checkpointId, view);
-        if (view.preview.referenceFileId && view.preview.params.poseView === 'initial') {
+        renderReviewViews(box, task, cp.checkpointId, view);
+        if (view.editablePreview?.referenceFileId && view.editablePreview.params.poseView === 'initial') {
           const creator = add(box,'details');
           add(creator,'summary','MetaHuman Creator · 自由查看当前登记源');
-          renderFitPreview(creator, task, view.preview.referenceFileId);
-        }
-      }
-    } else if (['neutral_compare','pose_overlap'].includes(view.viewId)) {
-      for (const task of tasks) {
-        const box = add(guide, 'details');
-        const initial = view.viewId === 'neutral_compare';
-        add(box, 'summary', (initial ? '初始拟合姿态' : 'Save Pose 基准网格') + ' · ' + task.id);
-        renderPoseEvidence(box, task, initial);
-        if (task.source_members?.some(m => /\/MHC_[^/]+\.uasset$/i.test(m.path))) {
-          const creator = add(box,'details');
-          add(creator,'summary','MetaHuman Creator · 初始姿态机位、灯光与材质');
-          renderFitPreview(creator, task);
+          renderFitPreview(creator, task, view.editablePreview?.referenceFileId);
         }
       }
     }
@@ -53,13 +44,34 @@ function renderCheckpointGuide(host, cp, tasks = []) {
   }
 }
 
-function renderCheckpointPreview(box, task, checkpointId, view) {
+function renderReviewViews(box, task, checkpointId, view) {
   const bound = project;
   const row = add(box, 'div', undefined, 'row');
+  const live = view.editablePreview;
+  const saved = view.artifactPreview;
+  const body = live?.bodyReview;
+  const controls = (body || saved?.layout === 'body_compare') && add(box, 'div', undefined, 'row');
+  function choose(label, values) {
+    const select = add(add(controls, 'label', label+' '), 'select');
+    for (const [value, title] of Object.entries(values)) add(select,'option',title).value = value;
+    return select;
+  }
+  const labels = {body:'全身',neck:'肩颈',hands:'双手',feet:'双脚',clay:'灰模',topology:'几何',editable:'材质'};
+  const options = keys => Object.fromEntries(keys.map(k => [k,labels[k]]));
+  const frame = body && choose('实时机位',options(body.frames));
+  const skin = body && choose('实时显示',options(body.skins));
+  if (body) {
+    frame.value = view.editablePreview.params.cameraFrame;
+    skin.value = view.editablePreview.params.skinMode;
+  }
+  const sources = task.editableCandidates || [];
+  const model = body && sources.length && choose('实时源',{'':'登记源',...Object.fromEntries(sources.map(n=>[n,n]))});
+  if (task.candidateError) add(box,'small',task.candidateError);
+  let candidate, compare;
   const stage = add(box, 'div');
   let request = 0;
-  let mode = 'auto';
-  let selected = view.preview.angles.includes(0) ? 0 : view.preview.angles[0];
+  let mode = saved ? 'evidence' : 'live';
+  let selected = (saved || live).angles.includes(0) ? 0 : (saved || live).angles[0];
   const origins = {draft:'任务留证 · 未冻结', frozen:'已冻结留证', live:'当前登记源 · 实时'};
   async function show(angle, nextMode) {
     const current = ++request;
@@ -68,17 +80,61 @@ function renderCheckpointPreview(box, task, checkpointId, view) {
     stage.replaceChildren();
     const status = add(stage,'small','正在读取验收视图…');
     try {
-      const result = await tool('studio_checkpoint_preview', {
-        project:bound, task_id:task.id, checkpoint_id:checkpointId, view_id:view.viewId, angle, mode,
+      const load = name => tool(mode==='live' ? 'studio_editable_preview' : 'studio_artifact_preview', {
+        ...(mode==='live' ? (body ? {camera_frame:frame.value,skin_mode:skin.value,...(model?.value?{candidate:model.value}:{})} : {}) :
+          name ? {candidate:name} : {}),
+        project:bound, task_id:task.id, checkpoint_id:checkpointId, view_id:view.viewId, angle,
       }, {timeoutMs:500000});
+      const result = await load(candidate?.value);
       if (current !== request) return;
       if (!result.image) throw Error('未返回原生图像');
       mode = result.origin === 'live' ? 'live' : 'evidence';
-      status.textContent = [origins[result.origin], angle+'°', result.source].join(' · ');
-      const img = add(stage,'img');
+      status.textContent = [result.source?.startsWith('candidate:')?'可编辑候选 · 实时':origins[result.origin], angle+'°', result.source].join(' · ');
+      const images = add(stage,'div');
+      const img = add(images,'img');
       img.alt = view.title + ' · ' + angle + '°';
       img.style.cssText='display:block;width:100%;max-width:768px;height:auto';
       img.src = result.image;
+      if (result.candidates) {
+        if (!candidate) {
+          const names = Object.fromEntries(result.candidates.map(n=>[n,n]));
+          candidate = choose('留证候选',names);
+          candidate.value = result.candidate;
+          compare = choose('同机位对照',{'':'关闭',...names});
+          candidate.onchange = compare.onchange = () => show(saved.angles.includes(selected)?selected:saved.angles[0],'evidence');
+        }
+        const pair = compare.value && compare.value !== result.candidate ? await load(compare.value) : null;
+        if (current !== request) return;
+        images.style.cssText='display:flex;position:relative;max-width:100%';
+        if (pair) {
+          status.textContent += ' · 对照 '+pair.candidate;
+          const ref = add(images,'img');
+          ref.src = pair.image;
+          ref.alt = pair.candidate;
+          img.style.width = ref.style.width = '50%';
+          const slider = add(add(stage,'label','叠图透明度（0 为并排）'),'input');
+          slider.type='range'; slider.min=0; slider.max=100; slider.value=0;
+          slider.oninput = () => {
+            const alpha = Number(slider.value)/100;
+            images.style.maxWidth = alpha ? '768px' : '100%';
+            img.style.width = ref.style.width = alpha ? '100%' : '50%';
+            Object.assign(ref.style,{inset:'0',position:alpha?'absolute':'static',opacity:alpha||1});
+          };
+        }
+        const table = add(stage,'table');
+        const header = add(table,'tr');
+        add(header,'th','Creator 参数 · 实际值（锁定目标）');
+        const items = pair ? [result,pair] : [result];
+        for (const item of items) add(header,'th',item.candidate);
+        for (const key of Object.keys(result.measurements)) {
+          const tr = add(table,'tr');
+          add(tr,'td',key);
+          for (const item of items) {
+            const m = item.measurements[key];
+            add(tr,'td',m ? m.actual.toFixed(2)+(m.pinned?' ('+m.target.toFixed(2)+')':'') : '—');
+          }
+        }
+      }
       const info = add(stage, 'details');
       add(info, 'summary', '来源与预览参数');
       const {image, ...metadata} = result;
@@ -87,59 +143,17 @@ function renderCheckpointPreview(box, task, checkpointId, view) {
       if (current === request) status.textContent = '验收预览失败 · ' + error.message;
     }
   }
-  for (const angle of view.preview.angles) {
-    click(row, angle === 0 ? '正面' : angle+'°', () => show(angle, mode));
+  for (const angle of new Set([...(saved?.angles || []),...(live?.angles || [])])) {
+    const label = body && ({90:'侧面',180:'背面',45:'斜侧面'})[angle];
+    const liveOnly = saved && !saved.angles.includes(angle);
+    const savedOnly = live && !live.angles.includes(angle);
+    click(row, (label || (angle === 0 ? '正面' : angle+'°')) +
+      (liveOnly ? ' · 实时' : savedOnly ? ' · 留证' : ''),
+      () => show(angle, liveOnly ? 'live' : savedOnly ? 'evidence' : mode));
   }
-  if (view.preview.evidenceFolder) click(row, '查看任务留证', () => show(selected, 'evidence'));
-  click(row, '实时渲染登记源', () => show(selected, 'live'));
-  box.ontoggle = () => { if (box.open && !request) return show(selected, 'auto'); };
-}
-
-function renderPoseEvidence(box, task, initial) {
-  const folder = initial ? 'SolveUE' : 'AnchorUE';
-  const bound = project;
-  const frames = [-90,-45,0,45,90].map((angle,i) => ({
-    angle, item:(task.files || []).find(f => f.path === 'Evidence/' + folder + '/frames/frame_000' + i + '.png')
-  }));
-  if (!frames[2].item) {
-    add(box,'p','缺少已归档的 UE 原生正交帧，无法显示此姿态。','muted');
-    return;
-  }
-  add(box,'p','UE 原生正交 · 橙色外部头模 / 蓝色' + (initial ? '提交前 LOD0' : 'DNA 基准网格'),'muted');
-  const snapshot = task.files?.find(f => f.path === 'Evidence/save_pose.txt');
-  if (!initial && snapshot) {
-    const details = add(box,'details');
-    add(details,'summary','快照时间、校验值与偏差');
-    details.ontoggle = async () => {
-      if (!details.open || details.querySelector('pre')) return;
-      const pre = add(details,'pre','正在读取记录…');
-      pre.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere';
-      try {
-        const r = await tool('studio_artifact_preview',{project:bound,task_id:task.id,key:snapshot.key});
-        pre.textContent = r.text;
-      } catch (e) { pre.textContent = e.message; }
-    };
-  }
-  const row = add(box,'div',undefined,'row');
-  const stage = add(box,'div');
-  let request = 0;
-  async function show({angle,item}) {
-    const current = ++request;
-    stage.replaceChildren();
-    const status = add(stage,'small','读取原生帧…');
-    try {
-      const result = await tool('studio_artifact_preview',{project:bound,task_id:task.id,key:item.key});
-      if (current !== request) return;
-      if (!result.image) throw Error('未返回图像');
-      status.textContent = angle + '° · SHA-256 ' + item.key.slice(0,12);
-      const img = add(stage,'img');
-      img.alt = folder + ' · ' + angle + '°';
-      img.style.cssText = 'display:block;width:100%;max-width:768px;height:auto';
-      img.src = result.image;
-    } catch (err) { status.textContent = '读取失败 · ' + err.message; }
-  }
-  for (const f of frames) if (f.item) click(row,f.angle ? f.angle+'°' : '正面',()=>show(f));
-  box.ontoggle = () => { if (box.open && !request) show(frames[2]); };
+  if (saved) click(row, '查看任务留证', () => show(saved.angles.includes(selected)?selected:saved.angles[0], 'evidence'));
+  if (live) click(row, model ? '实时渲染所选源' : '实时渲染登记源', () => show(live.angles.includes(selected)?selected:live.angles[0], 'live'));
+  box.ontoggle = () => { if (box.open && !request) return show(selected, mode); };
 }
 
 function renderFitPreview(box, task, referenceId) {
@@ -199,13 +213,13 @@ function renderFitPreview(box, task, referenceId) {
           project:bound, asset_id:task.assetId, task_id:task.id, source_type:'ue_project', source, params,
         }, {timeoutMs:500000});
         if (source !== 'native:' + role.value || params.fitTarget !== target.value || !msg.isConnected) return;
-        if (!payload.telemetry?.fit || !payload.targetSha256 || payload.telemetry.poseView !== 'initial') throw Error('服务未返回双网格原生渲染记录，请更新 Unreal 预览服务。');
+        if (!payload.telemetry?.fit || payload.targetSource !== params.fitTarget || payload.telemetry.poseView !== 'initial') throw Error('服务未返回双网格原生渲染记录，请更新 Unreal 预览服务。');
         msg.textContent = [payload.provider, params.lighting, style.selectedOptions[0].textContent, camera.disabled?'正交 28 cm':camera.selectedOptions[0].textContent, angle+'°'].join(' · ');
         mountPreviewRenderer(add(output,'div'), {protocolId:payload.protocol, protocol:previewTypes()[payload.protocol],
           mode:'inline', source, payload, params:payload.params});
         const record = add(output,'details');
-        add(record,'summary','源文件、变换与 SHA-256');
-        add(record,'pre',JSON.stringify({...payload.telemetry.fit,sha256:payload.sha256,targetSha256:payload.targetSha256}, null, 2));
+        add(record,'summary','源文件与变换');
+        add(record,'pre',JSON.stringify({...payload.telemetry.fit,source:payload.source,targetSource:payload.targetSource}, null, 2));
       } catch (error) { msg.textContent = 'UE 预览失败 · ' + error.message; }
     });
   }

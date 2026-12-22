@@ -6,11 +6,11 @@ from core.asset_files import require_registered
 from core.contracts import type_registry
 from core.editors.sources import validate_source
 from core.files import safe
-from core.resources import freeze, verify
+from core import versions
 from core.review import policy
 
 
-def submit(p, d, node, task=None):
+def submit(p, d, node, task=None, *, recorded=None):
     registry = type_registry([node])
     candidates = []
     for folder in ("Source", "Output", "Evidence"):
@@ -51,8 +51,17 @@ def submit(p, d, node, task=None):
         raise ValueError("请放入交付文件和验收证据")
     validate_outputs(node, files, registry)
     policy.validate_evidence(files)
-    frozen = [dict(meta, key=freeze(p, safe(f))) for meta, f in candidates]
+    expected = {}
+    for cid, result in (recorded or {}).items():
+        measured = result.get("measuredOutput")
+        if measured:
+            # Reuse Git's normal write result. Never reopen or decode a submitted file.
+            if not measured.get("gitBlob"):
+                raise ValueError(f"{cid} 为旧版检查记录，请重新检查")
+            expected[cid] = (versions.task_path(d.name, measured), measured["gitBlob"])
+    frozen = versions.snapshot(p, d.name, candidates, d.name + " submission", expected=expected)
     for item in frozen:
         if item["kind"] == "audio_track":
-            validate_audio(verify(p, item["key"]), item["path"])
+            with versions.materialize(p,d.name,item) as src:
+                validate_audio(src, item["path"])
     return frozen

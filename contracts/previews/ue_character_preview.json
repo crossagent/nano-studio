@@ -22,7 +22,7 @@
       },
       "cameraFrame": {
         "type": "string",
-        "enum": ["face", "body", "far", "hands", "feet", "auto", "selected_point"],
+        "enum": ["face", "body", "far", "neck", "hands", "feet", "auto", "selected_point"],
         "default": "face"
       },
       "yaw": {

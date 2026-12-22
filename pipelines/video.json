@@ -200,12 +200,10 @@
   "assets": [
     {
       "assetTypeId": "outline",
-      "components": [],
       "checkpoints": [
         {
           "checkpointId": "outline_ready",
           "goal": "剧情因果与场次目标",
-          "prerequisiteCheckpointIds": [],
           "skills": [
             {
               "skillId": "outline",
@@ -214,18 +212,8 @@
                 "outline_ready_1",
                 "outline_ready_2",
                 "outline_ready_3",
-                "outline_ready_4"
-              ]
-            }
-          ],
-          "views": [
-            {
-              "viewId": "outline",
-              "checkIds": [
-                "outline_ready_1",
-                "outline_ready_2",
-                "outline_ready_3",
-                "outline_ready_4"
+                "outline_ready_4",
+                "outline_ready_5"
               ]
             }
           ],
@@ -269,37 +257,45 @@
               "mode": "subjective",
               "severity": "blocking",
               "reviewer": "agent"
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "assetTypeId": "text_board",
-      "components": [],
-      "checkpoints": [
-        {
-          "checkpointId": "text_board_ready",
-          "goal": "逐镜时长与切点",
-          "prerequisiteCheckpointIds": [
-            "outline_ready"
-          ],
-          "skills": [
+            },
             {
-              "skillId": "text_board",
-              "when": "制作或复验逐镜时长与切点时",
-              "checkIds": [
-                "text_board_ready_1",
-                "text_board_ready_2",
-                "text_board_ready_3",
-                "text_board_ready_4",
-                "text_board_ready_5"
-              ]
+              "checkId": "outline_ready_5",
+              "criteria": "人物关系、年龄与性格必须与原著一致，并逐项引用小说原文出处；无原文出处的人物设定不通过。",
+              "evidenceRequirements": [
+                "逐人关系/年龄/性格与小说原文出处对照（章节或原文摘录位置）"
+              ],
+              "mode": "subjective",
+              "severity": "blocking",
+              "reviewer": "agent"
             }
           ],
           "views": [
             {
-              "viewId": "text_board",
+              "viewId": "outline",
+              "checkIds": [
+                "outline_ready_1",
+                "outline_ready_2",
+                "outline_ready_3",
+                "outline_ready_4",
+                "outline_ready_5"
+              ]
+            }
+          ],
+          "prerequisiteCheckpointIds": []
+        }
+      ],
+      "components": []
+    },
+    {
+      "assetTypeId": "text_board",
+      "checkpoints": [
+        {
+          "checkpointId": "text_board_ready",
+          "goal": "逐镜时长与切点",
+          "skills": [
+            {
+              "skillId": "text_board",
+              "when": "制作或复验逐镜时长与切点时",
               "checkIds": [
                 "text_board_ready_1",
                 "text_board_ready_2",
@@ -360,20 +356,32 @@
               "severity": "blocking",
               "reviewer": "agent"
             }
+          ],
+          "views": [
+            {
+              "viewId": "text_board",
+              "checkIds": [
+                "text_board_ready_1",
+                "text_board_ready_2",
+                "text_board_ready_3",
+                "text_board_ready_4",
+                "text_board_ready_5"
+              ]
+            }
+          ],
+          "prerequisiteCheckpointIds": [
+            "outline_ready"
           ]
         }
-      ]
+      ],
+      "components": []
     },
     {
       "assetTypeId": "script",
-      "components": [],
       "checkpoints": [
         {
           "checkpointId": "script_ready",
           "goal": "可拍摄的剧本",
-          "prerequisiteCheckpointIds": [
-            "outline_ready"
-          ],
           "skills": [
             {
               "skillId": "script",
@@ -382,18 +390,8 @@
                 "script_ready_1",
                 "script_ready_2",
                 "script_ready_3",
-                "script_ready_4"
-              ]
-            }
-          ],
-          "views": [
-            {
-              "viewId": "script",
-              "checkIds": [
-                "script_ready_1",
-                "script_ready_2",
-                "script_ready_3",
-                "script_ready_4"
+                "script_ready_4",
+                "script_ready_5"
               ]
             }
           ],
@@ -437,21 +435,43 @@
               "mode": "subjective",
               "severity": "blocking",
               "reviewer": "agent"
+            },
+            {
+              "checkId": "script_ready_5",
+              "criteria": "不得编造原著外的人物伤病、债务或身份；改编骨架必须单独标注，并与原著内容明确区分。",
+              "evidenceRequirements": [
+                "原著内容与改编新增内容对照清单，逐项标注出处或改编标记"
+              ],
+              "mode": "subjective",
+              "severity": "blocking",
+              "reviewer": "agent"
             }
+          ],
+          "views": [
+            {
+              "viewId": "script",
+              "checkIds": [
+                "script_ready_1",
+                "script_ready_2",
+                "script_ready_3",
+                "script_ready_4",
+                "script_ready_5"
+              ]
+            }
+          ],
+          "prerequisiteCheckpointIds": [
+            "outline_ready"
           ]
         }
-      ]
+      ],
+      "components": []
     },
     {
       "assetTypeId": "character_design",
-      "components": [],
       "checkpoints": [
         {
           "checkpointId": "character_ready",
           "goal": "角色识别与造型连续性",
-          "prerequisiteCheckpointIds": [
-            "script_ready"
-          ],
           "skills": [
             {
               "skillId": "character",
@@ -461,19 +481,9 @@
                 "character_ready_2",
                 "character_ready_3",
                 "character_ready_4",
-                "character_decode"
-              ]
-            }
-          ],
-          "views": [
-            {
-              "viewId": "character",
-              "checkIds": [
-                "character_ready_1",
-                "character_ready_2",
-                "character_ready_3",
-                "character_ready_4",
-                "character_decode"
+                "character_ready_5",
+                "character_decode",
+                "character_ready_6"
               ]
             }
           ],
@@ -519,6 +529,26 @@
               "reviewer": "agent"
             },
             {
+              "checkId": "character_ready_5",
+              "criteria": "每个主要角色必须有突出记忆点：至少3个一眼可辨的记忆锚点（如独特剪影、标志性服装/道具、伤疤纹身、发型发色、标志性配色、体态习惯），主要角色之间形成强对比，远景、背影与镜头尺寸缩略图下仍能立刻认出是谁；无记忆点的通用造型不通过。",
+              "evidenceRequirements": [
+                "逐人记忆锚点清单（每人至少3个）与远景/背影/缩略图可辨认对照"
+              ],
+              "mode": "subjective",
+              "severity": "blocking",
+              "reviewer": "agent"
+            },
+            {
+              "checkId": "character_ready_6",
+              "criteria": "角色造型与性格必须与原著人物一致，年龄、体格、发型发色、身份装束与性格外化均须有原著依据；与原著人物不符的造型不通过。",
+              "evidenceRequirements": [
+                "逐人造型/性格与原著描写出处对照"
+              ],
+              "mode": "subjective",
+              "severity": "blocking",
+              "reviewer": "agent"
+            },
+            {
               "checkId": "character_decode",
               "criteria": "交付图像可完整解码为 RGB 或 RGBA。",
               "evidenceRequirements": [
@@ -538,36 +568,38 @@
                 ]
               }
             }
+          ],
+          "views": [
+            {
+              "viewId": "character",
+              "checkIds": [
+                "character_ready_1",
+                "character_ready_2",
+                "character_ready_3",
+                "character_ready_4",
+                "character_ready_5",
+                "character_decode",
+                "character_ready_6"
+              ]
+            }
+          ],
+          "prerequisiteCheckpointIds": [
+            "script_ready"
           ]
         }
-      ]
+      ],
+      "components": []
     },
     {
       "assetTypeId": "environment",
-      "components": [],
       "checkpoints": [
         {
           "checkpointId": "environment_ready",
           "goal": "环境空间与光向",
-          "prerequisiteCheckpointIds": [
-            "script_ready"
-          ],
           "skills": [
             {
               "skillId": "environment",
               "when": "制作或复验环境空间与光向时",
-              "checkIds": [
-                "environment_ready_1",
-                "environment_ready_2",
-                "environment_ready_3",
-                "environment_ready_4",
-                "environment_decode"
-              ]
-            }
-          ],
-          "views": [
-            {
-              "viewId": "environment",
               "checkIds": [
                 "environment_ready_1",
                 "environment_ready_2",
@@ -638,36 +670,36 @@
                 ]
               }
             }
+          ],
+          "views": [
+            {
+              "viewId": "environment",
+              "checkIds": [
+                "environment_ready_1",
+                "environment_ready_2",
+                "environment_ready_3",
+                "environment_ready_4",
+                "environment_decode"
+              ]
+            }
+          ],
+          "prerequisiteCheckpointIds": [
+            "script_ready"
           ]
         }
-      ]
+      ],
+      "components": []
     },
     {
       "assetTypeId": "style",
-      "components": [],
       "checkpoints": [
         {
           "checkpointId": "style_ready",
           "goal": "美术与摄影基准",
-          "prerequisiteCheckpointIds": [
-            "script_ready"
-          ],
           "skills": [
             {
               "skillId": "style",
               "when": "制作或复验美术与摄影基准时",
-              "checkIds": [
-                "style_ready_1",
-                "style_ready_2",
-                "style_ready_3",
-                "style_ready_4",
-                "style_decode"
-              ]
-            }
-          ],
-          "views": [
-            {
-              "viewId": "style",
               "checkIds": [
                 "style_ready_1",
                 "style_ready_2",
@@ -738,40 +770,36 @@
                 ]
               }
             }
+          ],
+          "views": [
+            {
+              "viewId": "style",
+              "checkIds": [
+                "style_ready_1",
+                "style_ready_2",
+                "style_ready_3",
+                "style_ready_4",
+                "style_decode"
+              ]
+            }
+          ],
+          "prerequisiteCheckpointIds": [
+            "script_ready"
           ]
         }
-      ]
+      ],
+      "components": []
     },
     {
       "assetTypeId": "board",
-      "components": [],
       "checkpoints": [
         {
           "checkpointId": "board_ready",
           "goal": "镜头构图与运动设计",
-          "prerequisiteCheckpointIds": [
-            "text_board_ready",
-            "script_ready",
-            "environment_ready",
-            "style_ready",
-            "character_ready"
-          ],
           "skills": [
             {
               "skillId": "board",
               "when": "制作或复验镜头构图与运动设计时",
-              "checkIds": [
-                "board_ready_1",
-                "board_ready_2",
-                "board_ready_3",
-                "board_ready_4",
-                "board_decode"
-              ]
-            }
-          ],
-          "views": [
-            {
-              "viewId": "board",
               "checkIds": [
                 "board_ready_1",
                 "board_ready_2",
@@ -842,34 +870,40 @@
                 ]
               }
             }
+          ],
+          "views": [
+            {
+              "viewId": "board",
+              "checkIds": [
+                "board_ready_1",
+                "board_ready_2",
+                "board_ready_3",
+                "board_ready_4",
+                "board_decode"
+              ]
+            }
+          ],
+          "prerequisiteCheckpointIds": [
+            "text_board_ready",
+            "script_ready",
+            "environment_ready",
+            "style_ready",
+            "character_ready"
           ]
         }
-      ]
+      ],
+      "components": []
     },
     {
       "assetTypeId": "previs",
-      "components": [],
       "checkpoints": [
         {
           "checkpointId": "previs_ready",
           "goal": "白模工程与机位复现",
-          "prerequisiteCheckpointIds": [
-            "board_ready"
-          ],
           "skills": [
             {
               "skillId": "previs",
               "when": "制作或复验白模工程与机位复现时",
-              "checkIds": [
-                "previs_ready_1",
-                "previs_ready_3",
-                "previs_ready_5"
-              ]
-            }
-          ],
-          "views": [
-            {
-              "viewId": "previs",
               "checkIds": [
                 "previs_ready_1",
                 "previs_ready_3",
@@ -908,28 +942,28 @@
               "severity": "blocking",
               "reviewer": "agent"
             }
+          ],
+          "views": [
+            {
+              "viewId": "previs",
+              "checkIds": [
+                "previs_ready_1",
+                "previs_ready_3",
+                "previs_ready_5"
+              ]
+            }
+          ],
+          "prerequisiteCheckpointIds": [
+            "board_ready"
           ]
         },
         {
           "checkpointId": "previs_motion_ready",
           "goal": "白模运动与遮挡",
-          "prerequisiteCheckpointIds": [
-            "previs_ready"
-          ],
           "skills": [
             {
               "skillId": "previs_motion",
               "when": "制作或复验白模运动与遮挡时",
-              "checkIds": [
-                "previs_ready_2",
-                "previs_ready_4",
-                "previs_motion_decode"
-              ]
-            }
-          ],
-          "views": [
-            {
-              "viewId": "previs_motion",
               "checkIds": [
                 "previs_ready_2",
                 "previs_ready_4",
@@ -983,38 +1017,34 @@
                 ]
               }
             }
+          ],
+          "views": [
+            {
+              "viewId": "previs_motion",
+              "checkIds": [
+                "previs_ready_2",
+                "previs_ready_4",
+                "previs_motion_decode"
+              ]
+            }
+          ],
+          "prerequisiteCheckpointIds": [
+            "previs_ready"
           ]
         }
-      ]
+      ],
+      "components": []
     },
     {
       "assetTypeId": "key",
-      "components": [],
       "checkpoints": [
         {
           "checkpointId": "key_ready",
           "goal": "关键帧构图与连续性",
-          "prerequisiteCheckpointIds": [
-            "board_ready",
-            "style_ready",
-            "previs_motion_ready"
-          ],
           "skills": [
             {
               "skillId": "key",
               "when": "制作或复验关键帧构图与连续性时",
-              "checkIds": [
-                "key_ready_1",
-                "key_ready_2",
-                "key_ready_3",
-                "key_ready_4",
-                "key_decode"
-              ]
-            }
-          ],
-          "views": [
-            {
-              "viewId": "key",
               "checkIds": [
                 "key_ready_1",
                 "key_ready_2",
@@ -1085,35 +1115,38 @@
                 ]
               }
             }
+          ],
+          "views": [
+            {
+              "viewId": "key",
+              "checkIds": [
+                "key_ready_1",
+                "key_ready_2",
+                "key_ready_3",
+                "key_ready_4",
+                "key_decode"
+              ]
+            }
+          ],
+          "prerequisiteCheckpointIds": [
+            "board_ready",
+            "style_ready",
+            "previs_motion_ready"
           ]
         }
-      ]
+      ],
+      "components": []
     },
     {
       "assetTypeId": "shot",
-      "components": [],
       "checkpoints": [
         {
           "checkpointId": "shot_ready",
           "goal": "镜头技术规格与选段",
-          "prerequisiteCheckpointIds": [
-            "previs_motion_ready",
-            "key_ready"
-          ],
           "skills": [
             {
               "skillId": "shot",
               "when": "制作或复验镜头技术规格与选段时",
-              "checkIds": [
-                "shot_ready_1",
-                "shot_ready_2",
-                "shot_decode"
-              ]
-            }
-          ],
-          "views": [
-            {
-              "viewId": "shot",
               "checkIds": [
                 "shot_ready_1",
                 "shot_ready_2",
@@ -1167,28 +1200,29 @@
                 ]
               }
             }
+          ],
+          "views": [
+            {
+              "viewId": "shot",
+              "checkIds": [
+                "shot_ready_1",
+                "shot_ready_2",
+                "shot_decode"
+              ]
+            }
+          ],
+          "prerequisiteCheckpointIds": [
+            "previs_motion_ready",
+            "key_ready"
           ]
         },
         {
           "checkpointId": "shot_motion_ready",
           "goal": "镜头运动与视觉可信度",
-          "prerequisiteCheckpointIds": [
-            "shot_ready"
-          ],
           "skills": [
             {
               "skillId": "shot_motion",
               "when": "制作或复验镜头运动与视觉可信度时",
-              "checkIds": [
-                "shot_ready_3",
-                "shot_ready_4",
-                "shot_ready_5"
-              ]
-            }
-          ],
-          "views": [
-            {
-              "viewId": "shot_motion",
               "checkIds": [
                 "shot_ready_3",
                 "shot_ready_4",
@@ -1227,35 +1261,34 @@
               "severity": "blocking",
               "reviewer": "agent"
             }
+          ],
+          "views": [
+            {
+              "viewId": "shot_motion",
+              "checkIds": [
+                "shot_ready_3",
+                "shot_ready_4",
+                "shot_ready_5"
+              ]
+            }
+          ],
+          "prerequisiteCheckpointIds": [
+            "shot_ready"
           ]
         }
-      ]
+      ],
+      "components": []
     },
     {
       "assetTypeId": "voice",
-      "components": [],
       "checkpoints": [
         {
           "checkpointId": "voice_ready",
           "goal": "对白表演与同步",
-          "prerequisiteCheckpointIds": [
-            "script_ready"
-          ],
           "skills": [
             {
               "skillId": "voice",
               "when": "制作或复验对白表演与同步时",
-              "checkIds": [
-                "voice_ready_1",
-                "voice_ready_2",
-                "voice_ready_3",
-                "voice_ready_4"
-              ]
-            }
-          ],
-          "views": [
-            {
-              "viewId": "voice",
               "checkIds": [
                 "voice_ready_1",
                 "voice_ready_2",
@@ -1305,35 +1338,35 @@
               "severity": "blocking",
               "reviewer": "agent"
             }
+          ],
+          "views": [
+            {
+              "viewId": "voice",
+              "checkIds": [
+                "voice_ready_1",
+                "voice_ready_2",
+                "voice_ready_3",
+                "voice_ready_4"
+              ]
+            }
+          ],
+          "prerequisiteCheckpointIds": [
+            "script_ready"
           ]
         }
-      ]
+      ],
+      "components": []
     },
     {
       "assetTypeId": "music",
-      "components": [],
       "checkpoints": [
         {
           "checkpointId": "music_ready",
           "goal": "配乐动机与节奏",
-          "prerequisiteCheckpointIds": [
-            "script_ready"
-          ],
           "skills": [
             {
               "skillId": "music",
               "when": "制作或复验配乐动机与节奏时",
-              "checkIds": [
-                "music_ready_1",
-                "music_ready_2",
-                "music_ready_3",
-                "music_ready_4"
-              ]
-            }
-          ],
-          "views": [
-            {
-              "viewId": "music",
               "checkIds": [
                 "music_ready_1",
                 "music_ready_2",
@@ -1383,35 +1416,35 @@
               "severity": "blocking",
               "reviewer": "agent"
             }
+          ],
+          "views": [
+            {
+              "viewId": "music",
+              "checkIds": [
+                "music_ready_1",
+                "music_ready_2",
+                "music_ready_3",
+                "music_ready_4"
+              ]
+            }
+          ],
+          "prerequisiteCheckpointIds": [
+            "script_ready"
           ]
         }
-      ]
+      ],
+      "components": []
     },
     {
       "assetTypeId": "sfx",
-      "components": [],
       "checkpoints": [
         {
           "checkpointId": "sfx_ready",
           "goal": "环境音与动作同步",
-          "prerequisiteCheckpointIds": [
-            "script_ready"
-          ],
           "skills": [
             {
               "skillId": "sfx",
               "when": "制作或复验环境音与动作同步时",
-              "checkIds": [
-                "sfx_ready_1",
-                "sfx_ready_2",
-                "sfx_ready_3",
-                "sfx_ready_4"
-              ]
-            }
-          ],
-          "views": [
-            {
-              "viewId": "sfx",
               "checkIds": [
                 "sfx_ready_1",
                 "sfx_ready_2",
@@ -1461,36 +1494,35 @@
               "severity": "blocking",
               "reviewer": "agent"
             }
+          ],
+          "views": [
+            {
+              "viewId": "sfx",
+              "checkIds": [
+                "sfx_ready_1",
+                "sfx_ready_2",
+                "sfx_ready_3",
+                "sfx_ready_4"
+              ]
+            }
+          ],
+          "prerequisiteCheckpointIds": [
+            "script_ready"
           ]
         }
-      ]
+      ],
+      "components": []
     },
     {
       "assetTypeId": "timeline",
-      "components": [],
       "checkpoints": [
         {
           "checkpointId": "edit_ready",
           "goal": "粗剪与镜头衔接",
-          "prerequisiteCheckpointIds": [
-            "shot_motion_ready",
-            "voice_ready",
-            "music_ready",
-            "sfx_ready"
-          ],
           "skills": [
             {
               "skillId": "edit",
               "when": "制作或复验粗剪与镜头衔接时",
-              "checkIds": [
-                "edit_ready_1",
-                "edit_ready_2"
-              ]
-            }
-          ],
-          "views": [
-            {
-              "viewId": "edit",
               "checkIds": [
                 "edit_ready_1",
                 "edit_ready_2"
@@ -1518,27 +1550,30 @@
               "severity": "blocking",
               "reviewer": "agent"
             }
+          ],
+          "views": [
+            {
+              "viewId": "edit",
+              "checkIds": [
+                "edit_ready_1",
+                "edit_ready_2"
+              ]
+            }
+          ],
+          "prerequisiteCheckpointIds": [
+            "shot_motion_ready",
+            "voice_ready",
+            "music_ready",
+            "sfx_ready"
           ]
         },
         {
           "checkpointId": "edit_sound_ready",
           "goal": "整场声画复核",
-          "prerequisiteCheckpointIds": [
-            "edit_ready"
-          ],
           "skills": [
             {
               "skillId": "edit_sound",
               "when": "制作或复验整场声画复核时",
-              "checkIds": [
-                "edit_ready_3",
-                "edit_ready_4"
-              ]
-            }
-          ],
-          "views": [
-            {
-              "viewId": "edit_sound",
               "checkIds": [
                 "edit_ready_3",
                 "edit_ready_4"
@@ -1566,30 +1601,27 @@
               "severity": "blocking",
               "reviewer": "human"
             }
+          ],
+          "views": [
+            {
+              "viewId": "edit_sound",
+              "checkIds": [
+                "edit_ready_3",
+                "edit_ready_4"
+              ]
+            }
+          ],
+          "prerequisiteCheckpointIds": [
+            "edit_ready"
           ]
         },
         {
           "checkpointId": "final_ready",
           "goal": "成片交付与终审",
-          "prerequisiteCheckpointIds": [
-            "edit_sound_ready"
-          ],
           "skills": [
             {
               "skillId": "final",
               "when": "制作或复验成片交付与终审时",
-              "checkIds": [
-                "final_ready_1",
-                "final_ready_2",
-                "final_ready_3",
-                "final_ready_4",
-                "final_decode"
-              ]
-            }
-          ],
-          "views": [
-            {
-              "viewId": "final",
               "checkIds": [
                 "final_ready_1",
                 "final_ready_2",
@@ -1665,9 +1697,25 @@
                 ]
               }
             }
+          ],
+          "views": [
+            {
+              "viewId": "final",
+              "checkIds": [
+                "final_ready_1",
+                "final_ready_2",
+                "final_ready_3",
+                "final_ready_4",
+                "final_decode"
+              ]
+            }
+          ],
+          "prerequisiteCheckpointIds": [
+            "edit_sound_ready"
           ]
         }
-      ]
+      ],
+      "components": []
     }
   ],
   "deliverables": [

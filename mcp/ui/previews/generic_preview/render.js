@@ -19,7 +19,7 @@ function render(container, data, { add }) {
     add(
       wrap,
       'small',
-      '提供者 · ' + payload.provider + (payload.sha256 ? ' · SHA-256 · ' + payload.sha256.slice(0, 12) : ''),
+      '提供者 · ' + payload.provider + (payload.source ? ' · 来源 · ' + payload.source : ''),
       'muted',
     );
   }

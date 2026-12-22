@@ -1,15 +1,15 @@
 function renderArtifactFile(p, t, a) {
   const d = add(p, 'details');
   add(d, 'summary', a.path);
-  add(d, 'code', db.directory + '/Objects/' + a.key);
+  add(d, 'code', a.gitCommit ? 'Git · ' + a.gitCommit.slice(0,12) : a.path);
   if (/\.(png|jpe?g|webp)$/i.test(a.path))
     click(d, '查看图片', async () => {
-      const r = await tool('studio_artifact_preview', { project, task_id: t.id, key: a.key });
+      const r = await tool('studio_artifact_preview', { project, task_id: t.id, path: a.path });
       (d.querySelector('img') || add(d, 'img')).src = r.image;
     });
   else if (/\.(md|txt)$/i.test(a.path))
     click(d, '阅读文稿', async () => {
-      const r = await tool('studio_artifact_preview', { project, task_id: t.id, key: a.key });
+      const r = await tool('studio_artifact_preview', { project, task_id: t.id, path: a.path });
       const pre = d.querySelector('pre') || add(d, 'pre');
       pre.style.whiteSpace = 'pre-wrap';
       pre.textContent = r.text || '';
@@ -25,7 +25,7 @@ function renderArtifactGroup(container, typeId, task, files) {
     return;
   }
   const preview = (item) =>
-    tool('studio_artifact_preview', { project, task_id: task.id, key: item.key });
+    tool('studio_artifact_preview', { project, task_id: task.id, path: item.path });
   const { label, shape, viewProps = {} } = typeDef;
   const mount = add(container, 'div');
   try {

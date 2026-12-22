@@ -22,6 +22,8 @@ class RemoteTextTest(unittest.IsolatedAsyncioTestCase):
             root = Path(tmp)
             project = root / "films" / "smoke"
             project.mkdir(parents=True)
+            env = {k:v for k,v in os.environ.items() if not k.upper().startswith("GIT_")}
+            subprocess.run(["git","init","-q"],cwd=project,env=env,check=True)
             manifest = dict(name="smoke", enabled=[])
             source = Path(__file__).resolve().parents[1] / "pipelines/video.json"
             manifest.update(pipeline=json.loads(source.read_text(encoding="utf8")), tasks=[], references=[], invalidations=[])
@@ -109,7 +111,7 @@ class RemoteTextTest(unittest.IsolatedAsyncioTestCase):
                         await rpc(fn, fail=True, **fields)
                     await rpc("review",  decision="approve", note="isolated fixture", **ident)
                     await rpc("publish",  **ident)
-                    self.assertEqual((project / "Objects" / a2["sha256"]).read_bytes(),revised.encode())
+                    self.assertEqual(subprocess.check_output(["git","show",f"studio-versions:Tasks/{ident['task_id']}/{a2['path']}"],cwd=project,env={k:v for k,v in os.environ.items() if not k.upper().startswith("GIT_")}),revised.encode())
 
                     async def chunks(tool, payload, fields, dest, old=None):
                         digest = hashlib.sha256(payload).hexdigest()
@@ -184,7 +186,7 @@ class RemoteTextTest(unittest.IsolatedAsyncioTestCase):
                     revised_source = ("# remote revision\n" + "a" * 270000).encode()
                     done = await chunks("update_source", revised_source, pin, native, text.encode())
                     self.assertTrue(done["changed"])
-                    self.assertEqual((project / "Objects" / meta["sha256"]).read_bytes(), text.encode())
+                    self.assertEqual(subprocess.check_output(["git","show","studio-versions:Source/"+name],cwd=project,env={k:v for k,v in os.environ.items() if not k.upper().startswith("GIT_")}), text.encode())
                     self.assertFalse(list((project / "Tasks" / bound["id"] / "Source").iterdir()))
                     await rpc("update_source", fail=True, **pin, content="stale edit")
                     await rpc("read_source", fail=True, **pin, offset=4)

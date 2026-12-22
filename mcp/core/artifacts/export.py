@@ -4,7 +4,8 @@ from pathlib import Path
 
 from core.files import BASE, TOOL_DIR_NAMES, jwrite, safe
 from core.project import root
-from core.resources import copy_atomic, verify
+from core.resources import copy_atomic
+from core import versions
 from core.tasks.store import LOCK, mutation_lock, tasks, utc_now
 from core.workflow.definition import definition
 
@@ -20,10 +21,10 @@ def export_artifact(project, target_dir, deliverable_id="", task_id="", asset_ki
         target == BASE
         or BASE.is_relative_to(target)
         or any(target.is_relative_to(d) or d.is_relative_to(target) for d in tool_dirs)
-        or target.is_relative_to(p / "Objects")
+        or target.is_relative_to(p / ".git")
         or target.is_relative_to(p / "Tasks")
     ):
-        raise ValueError("导出目录不得与工具目录或项目内部 Objects/Tasks 重叠")
+        raise ValueError("导出目录不得与工具目录或项目内部 .git/Tasks 重叠")
 
     with LOCK, mutation_lock(p):
         spec, nodes = definition(p)
@@ -59,14 +60,14 @@ def export_artifact(project, target_dir, deliverable_id="", task_id="", asset_ki
                     continue
                 if asset_kind and item["kind"] != asset_kind:
                     continue
-                src = verify(p, item["key"])
                 dest = safe(
                     target
                     / (f"{t['deliverableId']}-{t['fileId']}-v{t['version']}" if t.get("fileId")
                        else f"{t['deliverableId']}-v{t['version']}")
                     / rel.relative_to("Output")
                 )
-                sha256, size = copy_atomic(src, dest)
+                with versions.materialize(p,t["id"],item) as src:
+                    sha256, size = copy_atomic(src,dest)
                 exported.append(
                     dict(
                         task_id=t["id"],

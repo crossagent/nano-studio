@@ -11,9 +11,9 @@ from Schema import preview as preview_contract
 from core.editors import providers
 from core.editors.members import members
 from core.editors.render import original_mp4, render
-from core.resources import verify
-from core.tasks.transitions import PUBLISHED
-from core.files import safe
+from core import versions
+from core.tasks.transitions import PUBLISHED, editable
+from core.files import safe, jread
 from core.project import root
 from core.references import contained_file
 from core.tasks.store import find_task
@@ -39,8 +39,9 @@ def video_candidates(project: str, task_id: str) -> dict:
             source = item["path"]
             if item["kind"] != "video_clip" or not re.fullmatch(r"Output/video_clip/[^/]+\.[mM][pP]4", source):
                 continue
-            video = original_mp4(verify(p, item["key"]), Path(source).name)
-            rows.append(dict(source=source, sha256=item["key"], bytes=video["bytes"], video=video,
+            with versions.materialize(p,task_id,item) as file:
+                video = original_mp4(file,Path(source).name)
+            rows.append(dict(source=source, gitCommit=item["gitCommit"], bytes=video["bytes"], video=video,
                              preview={"tool": "studio_preview_media_read",
                                       "arguments": {"token": video["token"], "offset": 0}}))
         return dict(taskId=task_id, assetId=task["assetId"], candidates=rows,
@@ -77,6 +78,11 @@ def video_candidates(project: str, task_id: str) -> dict:
                             "调用 studio_preview_media_read。runId 仅标识生成记录，候选视频不使用 studio_artifact_preview。")
 
 
+def source_stamp(path: Path):
+    state = safe(path).stat()
+    return state.st_dev, state.st_ino, state.st_size, state.st_mtime_ns
+
+
 def digest(path: Path) -> str:
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
@@ -97,6 +103,26 @@ def registered_pair(p, files, task, source, target, workspace):
     if len(matches) != 1:
         raise ValueError("角色与外部头模需要同一已登记的 UE 工程，且工程必须唯一")
     return contained_file(p, matches[0].as_posix(), "Source"), companion
+
+
+def body_candidates(p, task):
+    """Only local task producers can register isolated Creator workspaces."""
+    if not editable(task) or task.get("assetTypeId") != "character":
+        return {}
+    directory=p/"Tasks"/task["id"]
+    index=contained_file(directory,"Work/editableCandidates.json","Work",require=False)
+    if not index.is_file():
+        return {}
+    if index.stat().st_size>65536:
+        raise ValueError("候选索引过大")
+    records=jread(index)
+    if not isinstance(records,dict) or not all(
+        re.fullmatch(r"[A-Za-z0-9_-]{1,64}",name) and isinstance(path,str)
+        and path.startswith("Work/") and path.lower().endswith(".uasset")
+        for name,path in records.items()
+    ):
+        raise ValueError("任务可编辑候选索引格式不正确")
+    return records
 
 
 def preview(
@@ -134,6 +160,18 @@ def preview(
     record = {}
     if source_type == "timeline_edit" and CANDIDATE.fullmatch(source):
         path = contained_file(p / "Tasks" / task_id, source, "Work")
+    elif source.startswith("candidate:") and protocol_id=="ue_character_preview":
+        rel=body_candidates(p,task).get(source.removeprefix("candidate:"))
+        if not rel:
+            raise ValueError("任务未提供这个可编辑候选")
+        path=contained_file(p/"Tasks"/task_id,rel,"Work")
+        # A candidate must belong to one isolated task project, never search upwards into the registered project.
+        content=next((x for x in path.parents if x.name=="Content" and
+                      x.is_relative_to(p/"Tasks"/task_id/"Work")),None)
+        choices=list(content.parent.glob("*.uproject")) if content else []
+        if len(choices)!=1 or not choices[0].is_file():
+            raise ValueError("候选必须在任务内唯一 UE 工程的 Content 目录中")
+        workspace=safe(choices[0])
     elif source.startswith("native:"):
         match = next(
             ((r, f) for r, f in members(p, task) if r["path"] == source[7:]), None
@@ -161,7 +199,7 @@ def preview(
                               and r.get("workspace") == record.get("workspace")), None)
         if not workspace or not companion or companion.suffix.lower() != ".uasset" or companion == path:
             raise ValueError("请选择同一任务及工程登记的外部头模")
-        target_hash = digest(companion)
+        target_stamp = source_stamp(companion)
     ext = path.suffix.lower()
     if ext not in contract["extensions"] or ext not in providers.RENDERERS[engine]:
         raise ValueError(
@@ -171,7 +209,8 @@ def preview(
     if native and not NATIVE.acquire(blocking=False):
         raise ValueError("本机三维预览正在运行，请等待结束")
     try:
-        before = digest(path)
+        before = source_stamp(path)
+        media_digest = digest(path) if protocol_id == "video_preview" else None
         context = {
             "project_root": p,
             "task_dir": p / "Tasks" / task_id,
@@ -183,14 +222,16 @@ def preview(
         data = render(cfg, path, normalized, context=context)
         if target and not data.get("telemetry", {}).get("fit"):
             raise ValueError("Unreal 未返回双网格预览记录")
-        if target and digest(companion) != target_hash:
+        if target and source_stamp(companion) != target_stamp:
             raise ValueError("外部头模已变化，请重新预览")
         preview_contract.validate_payload(protocol_id, protocol, data)
-        if digest(path) != before:
+        if source_stamp(path) != before:
             raise ValueError(f"{source} 在预览期间发生变化，请重新预览")
         payload = dict(data)
         if target:
-            payload["targetSha256"] = target_hash
+            payload["targetSource"] = target
+        if media_digest:
+            payload["sha256"] = media_digest
         actual_kind = payload.pop("payloadKind", protocol["payloadKind"])
         return dict(
             protocol=protocol_id,
@@ -198,7 +239,6 @@ def preview(
             assetId=asset_id,
             taskId=task_id,
             source=source,
-            sha256=before,
             provider=key,
             params=normalized,
             **payload,

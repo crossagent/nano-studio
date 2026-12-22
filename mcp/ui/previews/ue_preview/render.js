@@ -11,7 +11,7 @@ function render(container, data, { add, click, loadMedia }) {
   function renderMeta(host) {
     const items = [];
     if (payload.provider) items.push('提供者 · ' + payload.provider);
-    if (payload.sha256) items.push('SHA-256 · ' + payload.sha256.slice(0, 12));
+    if (payload.source) items.push('来源 · ' + payload.source);
     const tel = payload.telemetry || {};
     if (tel.lighting) items.push('光照 · ' + tel.lighting);
     if (tel.quality) items.push('画质 · ' + tel.quality);

@@ -25,28 +25,13 @@
 
 ### 检查点预览协议
 
-Checkpoint 通过 `views[].viewId` 和 `checkIds` 选择验收视图。顶层 `views[]` 可用 `preview` 声明执行方式，不在工程中存放 HTML、脚本、可执行路径或服务地址。只含文字的旧视图继续提供验收说明。
+Checkpoint 通过 `views[].viewId` 和 `checkIds` 指定验收视图。顶层 View 可以单独或同时声明 `editablePreview`、`artifactPreview`。任务查询返回可执行的 `previews` 列表。工作台和 Agent 使用相同的两种工具，服务端共用 View 解析。没有执行配置时返回 `previewDiagnostics`。两种入口不互相回退。
 
-下面是 Auto Solve 的执行绑定，放在 `neutral_compare` 的 `preview` 字段内。
-
-```json
-{
-  "sourceType": "ue_project",
-  "referenceFileId": "head_target",
-  "params": {
-    "mode": "still", "poseView": "initial", "fitStyle": "comparison",
-    "fitLayer": "both", "cameraFrame": "face", "lighting": "studio", "quality": "epic"
-  },
-  "angles": [-90, -45, 0, 45, 90],
-  "evidenceFolder": "SolveUE"
-}
-```
-
-- `sourceType` 必须属于该资产。其 `previewSlot` 决定预览协议和服务槽，`params` 受对应协议的参数模式约束。当前支持静帧。机位由 `angles` 限定，默认正面或首项。
-- V5 用任务的唯一注册源作为主模型。`referenceFileId` 通过项目 `assetFiles` 指向同类型的只读参考。模板约定外部头模登记为 `head_target`，已有项目按实际 fileId 填写。两个不同的 .uasset 必须在同一个已登记 .uproject 的 Content 下。参考不加入任务源成员，不改变提交归属。
-- `studio_task_get` 的 `previews` 列出可直接调用的工具和参数。Web 与 Agent 都用 `studio_checkpoint_preview(project, task_id, checkpoint_id?, view_id?, angle?, mode?)`。只允许当前任务核验的检查点。多个检查点有执行绑定时应明确选择，省略视图时使用所选检查点声明顺序中的第一个可执行视图。
-- `mode=auto` 优先显示该任务的原生留证。制作中和退回任务从工作目录读取，已提交任务从冻结对象读取。`evidenceFolder` 当前支持 UE 双模型正交帧，读取 `Evidence/<目录>/result.json` 中的角度及帧号和对应的 `frames/frame_NNNN.png`。返回的 `origin` 为 `draft` 或 `frozen`，并附图片摘要。留证可来自隔离候选，不能据此推断登记源已更新。
-- 制作中无此留证时自动调用原生预览。`mode=evidence` 只读留证，`mode=live` 明确请求当前登记源并返回源摘要。已冻结任务缺图、记录损坏、参考缺失或服务失败时报告原因，不用其他模型或通用预览补位。预览不写入 Evidence，不改变验收状态。
+- `studio_editable_preview` 根据 `project, task_id, checkpoint_id, view_id` 选择登记源、适配器和预览参数。支持协议声明的 `angle`。Auto Solve 用 `referenceFileId` 绑定同一 UE 工程中的已登记参考头模。直接自由预览使用 `asset_id, source_type, source, params`，不能混用两套参数。
+- Creator Body 的 `editablePreview.bodyReview` 限定 `camera_frame`、`skin_mode`。本机制作工具可在任务 `Work/editableCandidates.json` 登记候选名到任务相对路径的映射，例如 `{"A":"Work/Study/Content/A/MHC.uasset"}`。候选必须在独立 UE 工程的 Content 下。指定 `candidate` 实时渲染 `editableCandidates` 中的模型，省略时读取登记源。这不会改变注册归属。
+- `studio_artifact_preview` 接受 `project, task_id, path`。制作中按任务相对路径读取 `Evidence/`、`Output/`。提交后由服务端从任务清单解析 Git 提交和文件路径，从 `studio_task_get.submissionHistory` 选择提交的 `id` 作为 `submission_id`，可以回看同一任务早期提交。文件名在不同目录重复时使用完整相对路径。
+- 以 `checkpoint_id, view_id` 替代 `path` 可查看协议指定的留证。此时 `artifactPreview` 指定 `layout, evidenceFolder, angles, params`。双模型 `fit_pair` 从 `Evidence/<evidenceFolder>/result.json` 确认角度和姿态，读取对应 `frames/frame_NNNN.png`。身体对照使用 `body_compare`。
+- 身体对照制作时在 `Evidence/<evidenceFolder>/index.json` 写入有序候选名数组，首项为默认展示项。候选名使用 1 至 64 位英文字母、数字、下划线或短横线。每个同名子目录保存 Creator 的 `measurements.json`（参数名映射到 actual、pinned、target）、原生服务返回的 `<角度>.webp` 和对应 `<角度>.json`（params、telemetry）。以 `candidate` 从返回的 `candidates` 选择留证。同机位对照分别读取两项，工作台可调叠图透明度。叠图仅比较画面轮廓，不代表世界坐标或绝对尺寸。
 
 ### 一实例一注册源文件
 
@@ -115,7 +100,7 @@ V5 的检查点关系表达质量依赖。任务创建时可另传有序的 `inp
    }
    ```
 
-4. 发生版本冲突时重新读取并合并改动。已绑定的注册源只接受原位更新，不能传目标路径或另建副本。文件须仍在工程 Git 跟踪中。更新前将旧内容保存在 `Objects/<旧摘要>`，发起修订的任务在 `sourceRevisions` 记录前后摘要和时间。相同内容重试返回 `changed=false`。更新会清除同源可编辑任务的检查结果，原有提交快照和发布记录保留。更新不会自动暂存或提交 Git，也不自动重做 Output。
+4. 发生版本冲突时重新读取并合并改动。已绑定的注册源只接受原位更新，不能传目标路径或另建副本。文件须仍在工程 Git 跟踪中。更新前按注册路径将旧内容提交至项目 Git 的 `studio-versions` 分支，发起修订的任务在 `sourceRevisions` 记录 Git 提交、前后摘要和时间。相同内容重试返回 `changed=false`。更新会清除同源可编辑任务的检查结果，原有提交快照和发布记录保留。更新不改动用户工作分支或暂存区，也不自动重做 Output。
 
 ### H3 诊断
 
@@ -191,7 +176,9 @@ H3 白模加首帧工作流要求宽高分别为 32 的倍数，帧数满足 17n
 | `tasks` | 按创建时间从新到旧排列，包含输入、冻结提交、核验、审核和发布记录 |
 | `invalidations` | 资产检查项的显式失效事件 |
 
-初始三个记录数组为空。通过 `studio_project_get` 读取工程时即可生成目标与交付图。无须创建占位任务或单独保存进度。任务文件按需放到 `Tasks/<任务 ID>/`，已冻结的文件保存在 `Objects/`。
+初始三个记录数组为空。通过 `studio_project_get` 读取工程时即可生成目标与交付图。无须创建占位任务或单独保存进度。任务文件按需放到 `Tasks/<任务 ID>/`，已冻结文件保存在项目 Git 的 `studio-versions` 分支。迁移、备份及跨机同步需要包含该分支及当前工程清单。预览按任务及相对路径定位，调用方无需计算文件摘要。媒体检查记录使用 Git 在提交时已生成的 blob 标识判断被测输出是否改动，不额外读回或重跑检查。
+
+旧工程按项目逐个迁移。先运行 `.venv/Scripts/python.exe mcp/migrate_git_history.py prepare <工程目录> <同盘工程外的新备份目录>`，准备阶段写入本地版本分支并逐文件核对，保留原工作树。检查 `report.json` 后用相同路径运行 `install`。安装只切换该工程，原目录移至备份下的 `retired`。旧文件已被 Git 跟踪时，安装会在当前工程分支生成迁移提交。存在旧文件或清单的暂存改动时安装会停止。未切换工程保留旧记录，迁移前暂停写入和旧版本预览。
 
 工程内标准由 Agent 直接编辑 `project.json` 的 `pipeline` 字段，不提供专用接口。保留其他字段，避免与正在执行的任务写入并发。工程读取时只编译自身实例，共享类型仍由 `contracts/` 提供。旧工程应先将分散的元数据显式合并，保留任务 ID、锁定输入、时间与审核历史。
 

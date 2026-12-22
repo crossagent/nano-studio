@@ -1,15 +1,372 @@
 {
   "pipelineId": "metahuman",
   "version": 5,
+  "skills": [
+    {
+      "skillId": "lock_identity",
+      "title": "锁定身份与正交机位",
+      "instructions": "固定中立表情、机位和头部比例，局部去发，标出推定补全区域。"
+    },
+    {
+      "skillId": "remove_hair",
+      "title": "清理毛发",
+      "instructions": "逐区清理眉毛、睫毛和发丝，保留睑缘和双眼皮结构。"
+    },
+    {
+      "skillId": "bake_alignment",
+      "title": "空间对齐与变换烘焙",
+      "instructions": "只移动外部头模匹配默认参考头，将变换写入顶点，归零原点，独立重导检查。"
+    },
+    {
+      "skillId": "clean_mesh",
+      "title": "头模清理",
+      "instructions": "清除衣领与肩部并保留裸颈，局部修整眼尾和眉弓，复查 UV 与轮廓。"
+    },
+    {
+      "skillId": "inspect_uv",
+      "title": "检查 UV 与源贴图",
+      "instructions": "重导检查贴图路径、UV 岛与重叠，区分毛丝和妆容，清除残留毛丝并保留原妆。"
+    },
+    {
+      "skillId": "split_accessories",
+      "title": "分离附件",
+      "instructions": "从副本分离附件，保持世界位置，恢复材质，排查面部碎片。"
+    },
+    {
+      "skillId": "inspect_assembly",
+      "title": "关卡组装验收",
+      "instructions": "在 Cine LOD0 的实际 PIE 中复核有发和无发版本，检查闭眼、接缝、服装和依赖。"
+    },
+    {
+      "skillId": "review_performance",
+      "title": "连续表演复核",
+      "instructions": "播放带声整句并慢放关键音节，再换一段动作检查穿插和跟随。"
+    },
+    {
+      "skillId": "test_build",
+      "title": "独立程序复验",
+      "instructions": "在目标平台脱离编辑器运行，按审核版镜头逐项比对。"
+    },
+    {
+      "skillId": "bake_color",
+      "title": "Cycles 底色烘焙",
+      "instructions": "关闭 LOD、碰撞导出。保留独立的 Save Pose 皮肤基准副本，目标与基准按相同方式分离皮肤，不改 UV。用 Cycles 将原始妆容无光照投射到 4096 × 4096 Base Color。检查时指定 scene、source、target、reference、image。"
+    },
+    {
+      "skillId": "override_color",
+      "title": "面部底色覆写",
+      "instructions": "启用 Texture Overrides，将贴图绑定 Face Base Color，检查噪点并调整身体底色。保留原妆，仅针对还原偏差修正。"
+    },
+    {
+      "skillId": "trace_features",
+      "title": "Trace Facial Features",
+      "instructions": "记录画幅、相机和网格，执行 UE 原生追踪，逐眼检查开合缘，核对唇线和鼻翼。"
+    },
+    {
+      "skillId": "verify_projection",
+      "title": "相机反投影核对",
+      "instructions": "核对相机方位、画幅、FOV 与投影类型。对采样点做射线命中测试，先纠正投影再求解，独立命中数和 UE 有效配对数分别记录。"
+    },
+    {
+      "skillId": "retrace",
+      "title": "去材质重新标定",
+      "instructions": "回到特征标定，固定机位并去材质重扫，必要时手动修线，重新核验后再求解。"
+    },
+    {
+      "skillId": "preset_keys",
+      "title": "Preset Key Points",
+      "instructions": "修正眼睑描线，双眼各配对 4 个标准眼周锚点，复位偏移并复验开合缘。"
+    },
+    {
+      "skillId": "auto_solve",
+      "title": "Auto Solve",
+      "instructions": "沿用已验收曲线和头模，选择 Head Only 求解，保存并冷重开，读取 LOD0 测量。"
+    },
+    {
+      "skillId": "custom_keys",
+      "title": "Custom Key Points",
+      "instructions": "主动建立模板顶点与外部头模表面的三维配对。嘴部优先试双嘴角、双唇峰、上唇中央与下唇三点，按当前拓扑重取坐标。保存无点基线，仅改变 Key 后重跑 Auto Solve，冷重开并检查未约束区域。"
+    },
+    {
+      "skillId": "refine_vertices",
+      "title": "Refine Vertices",
+      "instructions": "保留原候选，精修一次并复查破面、局部形变和截面误差。没有约定阈值时展示实测差值供验收。"
+    },
+    {
+      "skillId": "save_pose",
+      "title": "保存校准姿态",
+      "instructions": "执行 Save Pose，记录时间戳，用 Generate Skeletal Mesh 验证可还原。"
+    },
+    {
+      "skillId": "edit_native_body",
+      "title": "原生身体调参",
+      "instructions": "仅使用 MetaHuman Creator「头部与身体 → 身体参数」（Body Constraints）调整体型。禁止使用「混合」预设、外部身体生成或拟合。对照参考核对比例并标明推定部分。核对胸腰胯、四肢和手脚，检查头颈与双肩交界。 先整体后局部，从选定版本开始，保留头模与 Save Pose。按 Creator 界面顺序先调 Masculine/Feminine，再单独调 Fat，必要时调 Muscularity。每次只改变一个全局参数，不额外锁定身高、腿长及围度。逐步记录目标和实际值，用 body_compare 复查同机位三视图。整体轮廓接近目标后再逐项拟合剩余偏差，复查肩颈、腰臀和四肢联动。需要显腿长时避免直接拉高整身。"
+    },
+    {
+      "skillId": "test_rig",
+      "title": "绑定与复位",
+      "instructions": "先核对静态定稿记录，用户确认后再进行面部绑定。用 Control Rig 测试左右单眼及双眼闭合，记录联动及复位顶点差。"
+    },
+    {
+      "skillId": "test_expression",
+      "title": "表情检查",
+      "instructions": "在 Sequencer 慢放眨眼、抬眉、张嘴和闭唇，核对眼睑变形。"
+    },
+    {
+      "skillId": "fit_groom",
+      "title": "毛发定位",
+      "instructions": "对照参考调整头发与眉睫，闭眼穿插在绑定后的整体外观检查中复验。"
+    },
+    {
+      "skillId": "fit_clothes",
+      "title": "服装贴合",
+      "instructions": "适配服装，执行静态相交测试并测量肩带到皮肤的距离。"
+    },
+    {
+      "skillId": "attach_head",
+      "title": "头部附件绑定",
+      "instructions": "校准位绑骨前备份网格和骨架，核对权重与还原差值。独立附件使用 Socket 时检查刚性跟随。"
+    }
+  ],
+  "views": [
+    {
+      "viewId": "turnaround_overlay",
+      "title": "双版叠图",
+      "instructions": "同尺度正侧背并排，切换显示去发前后的五官轮廓。"
+    },
+    {
+      "viewId": "eye_detail",
+      "title": "眼周特写",
+      "instructions": "并排查看两眼的开合缘、眉弓和眼尾。"
+    },
+    {
+      "viewId": "head_alignment",
+      "title": "同原点正交叠图",
+      "instructions": "使用 Blender head_alignment 模板，外部头橙色，默认 LOD0 蓝色。保持共同坐标，展示双 Pivot、缩放和截面测量。"
+    },
+    {
+      "viewId": "clay_views",
+      "title": "灰模轮廓与眼尾特写",
+      "instructions": "以统一比例展示正侧背灰模和眼尾斜侧白模。"
+    },
+    {
+      "viewId": "uv_texture",
+      "title": "UV 与贴图对照",
+      "instructions": "并列显示 UV、无光照底色及接缝局部。"
+    },
+    {
+      "viewId": "accessory_mesh",
+      "title": "独立网格对照",
+      "instructions": "显示主体、附件及同坐标叠加结果。"
+    },
+    {
+      "viewId": "assembly_review",
+      "title": "组装验收",
+      "instructions": "固定原妆与灯光显示有发和无发三视图、闭眼及脸颈肩特写、依赖记录。"
+    },
+    {
+      "viewId": "performance_review",
+      "title": "表演回放",
+      "instructions": "同步播放声音与画面，展示唇齿、眼睑及第二段动作抽帧。"
+    },
+    {
+      "viewId": "build_review",
+      "title": "实机对照",
+      "instructions": "展示启动记录、实机与审核版同帧对照。"
+    },
+    {
+      "viewId": "bake_review",
+      "title": "UE MetaHuman Creator 面部贴图验收",
+      "instructions": "在正式 MHC 上启用 Face Base Color 覆写与原生眼球。使用 Creator Face 带材质视图，正面及左右 45° 对照原妆，复核眼球、眼线、鼻孔、唇缝与边缘。Blender 仅用于烘焙诊断。",
+      "editablePreview": {
+        "sourceType": "ue_project",
+        "params": {
+          "mode": "still",
+          "cameraFrame": "face",
+          "skinMode": "editable",
+          "lighting": "portrait",
+          "quality": "epic"
+        },
+        "angles": [
+          -45,
+          0,
+          45
+        ]
+      }
+    },
+    {
+      "viewId": "skin_review",
+      "title": "肤色衔接",
+      "instructions": "展示底色覆写设置、原妆参考与 UE 近景、同光照脸颈肩及全身肤色对照。"
+    },
+    {
+      "viewId": "facial_trace",
+      "title": "绿色描线叠图",
+      "instructions": "同机位显示真实追踪点和曲线，可放大眼睑与嘴部并对照无标记底图。"
+    },
+    {
+      "viewId": "neutral_compare",
+      "title": "初始拟合 · 双色叠图",
+      "instructions": "UE 原生正交 28 cm，橙色外部头模与蓝色初始拟合 LOD0 在原坐标叠加。检查正面、双侧斜面及侧面。另保留冷重开后的同尺度局部对照。",
+      "editablePreview": {
+        "sourceType": "ue_project",
+        "referenceFileId": "head_target",
+        "params": {
+          "mode": "still",
+          "poseView": "initial",
+          "fitStyle": "comparison",
+          "fitLayer": "both",
+          "cameraFrame": "face",
+          "lighting": "studio",
+          "quality": "epic"
+        },
+        "angles": [
+          -90,
+          -45,
+          0,
+          45,
+          90
+        ]
+      },
+      "artifactPreview": {
+        "layout": "fit_pair",
+        "evidenceFolder": "SolveUE",
+        "angles": [
+          -90,
+          -45,
+          0,
+          45,
+          90
+        ],
+        "params": {
+          "mode": "still",
+          "poseView": "initial",
+          "fitStyle": "comparison",
+          "fitLayer": "both",
+          "cameraFrame": "face",
+          "lighting": "studio",
+          "quality": "epic"
+        }
+      }
+    },
+    {
+      "viewId": "lip_compare",
+      "title": "嘴部局部对照",
+      "instructions": "同尺度展示外部头、无 Key 基线及有 Key 候选的正侧面。相机平移需注明。"
+    },
+    {
+      "viewId": "face_sections",
+      "title": "截面及位置复核",
+      "instructions": "显示脸颊、鼻尖与下颌测量表，分列世界偏移及共用解剖基准下的局部差异。"
+    },
+    {
+      "viewId": "pose_overlap",
+      "title": "校准网格叠图",
+      "instructions": "显示时间戳及生成网格与外部头模的世界坐标对照。",
+      "artifactPreview": {
+        "layout": "fit_pair",
+        "evidenceFolder": "AnchorUE",
+        "angles": [
+          -90,
+          -45,
+          0,
+          45,
+          90
+        ],
+        "params": {
+          "poseView": "baseline",
+          "fitStyle": "comparison",
+          "fitLayer": "both"
+        }
+      }
+    },
+    {
+      "viewId": "body_compare",
+      "title": "身体比例检查",
+      "instructions": "通过 Creator Body 正侧背全身图对照候选、参考及参数回读。检查登记源时切换几何、灰模和材质，补看正面与斜侧肩颈、双手和双脚。仅以对应版本的留证验收。",
+      "editablePreview": {
+        "sourceType": "ue_project",
+        "params": {
+          "mode": "still",
+          "cameraFrame": "body",
+          "skinMode": "clay",
+          "lighting": "portrait",
+          "quality": "epic",
+          "pitch": 0,
+          "preset": "none"
+        },
+        "angles": [
+          0,
+          90,
+          180,
+          45
+        ],
+        "bodyReview": {
+          "frames": [
+            "body",
+            "neck",
+            "hands",
+            "feet"
+          ],
+          "skins": [
+            "clay",
+            "topology",
+            "editable"
+          ]
+        }
+      },
+      "artifactPreview": {
+        "layout": "body_compare",
+        "evidenceFolder": "BodyCompare",
+        "angles": [
+          0,
+          90,
+          180
+        ],
+        "params": {
+          "mode": "still",
+          "cameraFrame": "body",
+          "skinMode": "clay",
+          "lighting": "portrait",
+          "quality": "epic",
+          "pitch": 0,
+          "preset": "none"
+        }
+      }
+    },
+    {
+      "viewId": "rig_review",
+      "title": "驱动复位",
+      "instructions": "先展示绑定前静态定稿和确认记录。展示中立、闭眼、恢复三帧及复位数据。"
+    },
+    {
+      "viewId": "expression_review",
+      "title": "表情慢放",
+      "instructions": "正面及斜侧展示半闭、全闭和重开过程。"
+    },
+    {
+      "viewId": "groom_review",
+      "title": "毛发与睫毛",
+      "instructions": "显示发际线、侧后轮廓与睁眼眉睫局部。"
+    },
+    {
+      "viewId": "outfit_review",
+      "title": "服装贴合检查",
+      "instructions": "展示肩带侧面、间距和相交报告。"
+    },
+    {
+      "viewId": "attachment_review",
+      "title": "附件跟随",
+      "instructions": "正侧动画抽帧，配合权重及骨架还原数据。"
+    }
+  ],
   "assets": [
     {
       "assetTypeId": "turnaround",
-      "components": [],
       "checkpoints": [
         {
           "checkpointId": "likeness",
           "goal": "双版五官与身份一致",
-          "prerequisiteCheckpointIds": [],
           "skills": [
             {
               "skillId": "lock_identity",
@@ -44,12 +401,12 @@
                 "likeness_2"
               ]
             }
-          ]
+          ],
+          "prerequisiteCheckpointIds": []
         },
         {
           "checkpointId": "hairless",
           "goal": "无毛发版适合三维生成",
-          "prerequisiteCheckpointIds": [],
           "skills": [
             {
               "skillId": "remove_hair",
@@ -75,147 +432,18 @@
                 "hairless_1"
               ]
             }
-          ]
+          ],
+          "prerequisiteCheckpointIds": []
         }
-      ]
+      ],
+      "components": []
     },
     {
       "assetTypeId": "aligned_model",
-      "components": [
-        {
-          "componentId": "head_mesh",
-          "checkpoints": [
-            {
-              "checkpointId": "shape",
-              "goal": "头部形体与眼眶过渡准确",
-              "prerequisiteCheckpointIds": [
-                "likeness",
-                "hairless"
-              ],
-              "skills": [
-                {
-                  "skillId": "clean_mesh",
-                  "when": "出现衣领、肩部、碎片或眼眶异常时",
-                  "checkIds": [
-                    "shape_1",
-                    "shape_2"
-                  ]
-                }
-              ],
-              "checklist": [
-                {
-                  "checkId": "shape_1",
-                  "criteria": "外部模型灰模正侧背与参考轮廓吻合，眼口开合缘与上下睑缘清楚；外部模型只保留头部与干净颈段，不含肩身、衣物或高领，颈部无衣领残片",
-                  "evidenceRequirements": [
-                    "正侧背灰模对照"
-                  ]
-                },
-                {
-                  "checkId": "shape_2",
-                  "criteria": "斜侧白模特写确认眼尾无凸边、眉尾与眼眶过渡无压平",
-                  "evidenceRequirements": [
-                    "修形前后眼尾斜侧白模特写"
-                  ]
-                }
-              ],
-              "views": [
-                {
-                  "viewId": "clay_views",
-                  "checkIds": [
-                    "shape_1",
-                    "shape_2"
-                  ]
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "componentId": "texture",
-          "checkpoints": [
-            {
-              "checkpointId": "texture_quality",
-              "goal": "源贴图与 UV 完整干净",
-              "prerequisiteCheckpointIds": [
-                "likeness",
-                "hairless"
-              ],
-              "skills": [
-                {
-                  "skillId": "inspect_uv",
-                  "when": "模型导入或贴图出现缺失、接缝时",
-                  "checkIds": [
-                    "texture_quality_1"
-                  ]
-                }
-              ],
-              "checklist": [
-                {
-                  "checkId": "texture_quality_1",
-                  "criteria": "外部模型贴图及 UV 对照无重叠撕裂、无明显接缝，且未写死毛发或高反差浓妆",
-                  "evidenceRequirements": [
-                    "贴图和 UV 截图"
-                  ]
-                }
-              ],
-              "views": [
-                {
-                  "viewId": "uv_texture",
-                  "checkIds": [
-                    "texture_quality_1"
-                  ]
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "componentId": "head_attachment",
-          "checkpoints": [
-            {
-              "checkpointId": "attachment_source",
-              "goal": "头部附件源网格独立且无干扰",
-              "prerequisiteCheckpointIds": [
-                "likeness",
-                "hairless"
-              ],
-              "skills": [
-                {
-                  "skillId": "split_accessories",
-                  "when": "外部模型带有眼镜或饰品时",
-                  "checkIds": [
-                    "attachment_source_1"
-                  ]
-                }
-              ],
-              "checklist": [
-                {
-                  "checkId": "attachment_source_1",
-                  "criteria": "眼镜/耳饰/发饰等头部附件完全独立于主体头部网格之外（不留在主体脸上干扰眼睑追踪）；若从外部模型副本分离，不残留脸部或眼球碎片、相对世界坐标零偏移且原材质已赋回",
-                  "evidenceRequirements": [
-                    "附件独立网格与材质截图"
-                  ]
-                }
-              ],
-              "views": [
-                {
-                  "viewId": "accessory_mesh",
-                  "checkIds": [
-                    "attachment_source_1"
-                  ]
-                }
-              ]
-            }
-          ]
-        }
-      ],
       "checkpoints": [
         {
           "checkpointId": "alignment",
           "goal": "空间对齐与变换烘焙达标",
-          "prerequisiteCheckpointIds": [
-            "shape"
-          ],
           "skills": [
             {
               "skillId": "bake_alignment",
@@ -250,12 +478,317 @@
                 "alignment_2"
               ]
             }
+          ],
+          "prerequisiteCheckpointIds": [
+            "shape"
+          ]
+        }
+      ],
+      "components": [
+        {
+          "componentId": "head_mesh",
+          "checkpoints": [
+            {
+              "checkpointId": "shape",
+              "goal": "头部形体与眼眶过渡准确",
+              "skills": [
+                {
+                  "skillId": "clean_mesh",
+                  "when": "出现衣领、肩部、碎片或眼眶异常时",
+                  "checkIds": [
+                    "shape_1",
+                    "shape_2"
+                  ]
+                }
+              ],
+              "checklist": [
+                {
+                  "checkId": "shape_1",
+                  "criteria": "外部模型灰模正侧背与参考轮廓吻合，眼口开合缘与上下睑缘清楚；外部模型只保留头部与干净颈段，不含肩身、衣物或高领，颈部无衣领残片",
+                  "evidenceRequirements": [
+                    "正侧背灰模对照"
+                  ]
+                },
+                {
+                  "checkId": "shape_2",
+                  "criteria": "斜侧白模特写确认眼尾无凸边、眉尾与眼眶过渡无压平",
+                  "evidenceRequirements": [
+                    "修形前后眼尾斜侧白模特写"
+                  ]
+                }
+              ],
+              "views": [
+                {
+                  "viewId": "clay_views",
+                  "checkIds": [
+                    "shape_1",
+                    "shape_2"
+                  ]
+                }
+              ],
+              "prerequisiteCheckpointIds": [
+                "likeness",
+                "hairless"
+              ]
+            }
+          ]
+        },
+        {
+          "componentId": "texture",
+          "checkpoints": [
+            {
+              "checkpointId": "texture_quality",
+              "goal": "源贴图与 UV 完整干净",
+              "skills": [
+                {
+                  "skillId": "inspect_uv",
+                  "when": "模型导入或贴图出现缺失、接缝时",
+                  "checkIds": [
+                    "texture_quality_1"
+                  ]
+                }
+              ],
+              "checklist": [
+                {
+                  "checkId": "texture_quality_1",
+                  "criteria": "外部模型贴图及 UV 无重叠撕裂、明显接缝或残留毛丝，保留原始贴图中的妆容。",
+                  "evidenceRequirements": [
+                    "贴图和 UV 截图"
+                  ]
+                }
+              ],
+              "views": [
+                {
+                  "viewId": "uv_texture",
+                  "checkIds": [
+                    "texture_quality_1"
+                  ]
+                }
+              ],
+              "prerequisiteCheckpointIds": [
+                "likeness",
+                "hairless"
+              ]
+            }
+          ]
+        },
+        {
+          "componentId": "head_attachment",
+          "checkpoints": [
+            {
+              "checkpointId": "attachment_source",
+              "goal": "头部附件源网格独立且无干扰",
+              "skills": [
+                {
+                  "skillId": "split_accessories",
+                  "when": "外部模型带有眼镜或饰品时",
+                  "checkIds": [
+                    "attachment_source_1"
+                  ]
+                }
+              ],
+              "checklist": [
+                {
+                  "checkId": "attachment_source_1",
+                  "criteria": "眼镜/耳饰/发饰等头部附件完全独立于主体头部网格之外（不留在主体脸上干扰眼睑追踪）；若从外部模型副本分离，不残留脸部或眼球碎片、相对世界坐标零偏移且原材质已赋回",
+                  "evidenceRequirements": [
+                    "附件独立网格与材质截图"
+                  ]
+                }
+              ],
+              "views": [
+                {
+                  "viewId": "accessory_mesh",
+                  "checkIds": [
+                    "attachment_source_1"
+                  ]
+                }
+              ],
+              "prerequisiteCheckpointIds": [
+                "likeness",
+                "hairless"
+              ]
+            }
           ]
         }
       ]
     },
     {
       "assetTypeId": "character",
+      "checkpoints": [
+        {
+          "checkpointId": "appearance",
+          "goal": "整体外观与组装质量符合要求",
+          "skills": [
+            {
+              "skillId": "inspect_assembly",
+              "when": "绑定及表情测试通过后，或更换材质、服装后",
+              "checkIds": [
+                "appearance_1",
+                "appearance_2",
+                "appearance_3",
+                "appearance_4",
+                "appearance_5"
+              ]
+            }
+          ],
+          "checklist": [
+            {
+              "checkId": "appearance_1",
+              "criteria": "UE Cine LOD0 真实关卡 PIE 固定原妆和灯光，切换有发与无发状态，用正侧背三视图确认外观。",
+              "evidenceRequirements": [
+                "双版三视图"
+              ]
+            },
+            {
+              "checkId": "appearance_2",
+              "criteria": "闭眼近景检查睫毛无穿插、眼睑无留缝",
+              "evidenceRequirements": [
+                "闭眼特写"
+              ]
+            },
+            {
+              "checkId": "appearance_3",
+              "criteria": "同光照脸身对照无肤色断层或黑圈",
+              "evidenceRequirements": [
+                "脸颈与肩部同帧对照"
+              ]
+            },
+            {
+              "checkId": "appearance_4",
+              "criteria": "检查身体底色与衣物组合，无残留衣物图案或灰层",
+              "evidenceRequirements": [
+                "身体底色与着装渲染对照"
+              ]
+            },
+            {
+              "checkId": "appearance_5",
+              "criteria": "重开蓝图用 Reference Viewer 核对依赖零缺失",
+              "evidenceRequirements": [
+                "蓝图依赖报告"
+              ]
+            }
+          ],
+          "views": [
+            {
+              "viewId": "assembly_review",
+              "checkIds": [
+                "appearance_1",
+                "appearance_2",
+                "appearance_3",
+                "appearance_4",
+                "appearance_5"
+              ]
+            }
+          ],
+          "prerequisiteCheckpointIds": [
+            "expression"
+          ]
+        },
+        {
+          "checkpointId": "performance",
+          "goal": "连续表演自然",
+          "skills": [
+            {
+              "skillId": "review_performance",
+              "when": "角色组装通过后",
+              "checkIds": [
+                "performance_1",
+                "performance_2",
+                "performance_3",
+                "performance_4"
+              ]
+            }
+          ],
+          "checklist": [
+            {
+              "checkId": "performance_1",
+              "criteria": "带声常速回放整句普通话，检查眨眼、表情与语音协同",
+              "evidenceRequirements": [
+                "带声常速整句回放"
+              ]
+            },
+            {
+              "checkId": "performance_2",
+              "criteria": "慢放逐帧对照唇齿接触与圆唇，验证 /f/ 与 /u/",
+              "evidenceRequirements": [
+                "标注音素的口型关键帧"
+              ]
+            },
+            {
+              "checkId": "performance_3",
+              "criteria": "换动作复验服装及头部附件跟随、肩带贴合与动态穿插",
+              "evidenceRequirements": [
+                "第二段动作与服装特写"
+              ]
+            },
+            {
+              "checkId": "performance_4",
+              "criteria": "回放近景确认肤色、衣物叠层和眼睑外观自然",
+              "evidenceRequirements": [
+                "回放近景抽帧"
+              ]
+            }
+          ],
+          "views": [
+            {
+              "viewId": "performance_review",
+              "checkIds": [
+                "performance_1",
+                "performance_2",
+                "performance_3",
+                "performance_4"
+              ]
+            }
+          ],
+          "prerequisiteCheckpointIds": [
+            "appearance",
+            "expression"
+          ]
+        },
+        {
+          "checkpointId": "standalone",
+          "goal": "目标平台运行正常",
+          "skills": [
+            {
+              "skillId": "test_build",
+              "when": "启用独立程序交付时",
+              "checkIds": [
+                "standalone_1",
+                "standalone_2"
+              ]
+            }
+          ],
+          "checklist": [
+            {
+              "checkId": "standalone_1",
+              "criteria": "目标平台脱离编辑器启动程序成功",
+              "evidenceRequirements": [
+                "目标平台启动日志"
+              ]
+            },
+            {
+              "checkId": "standalone_2",
+              "criteria": "实机复验角色贴图、毛发、附件和动画与审核版本一致",
+              "evidenceRequirements": [
+                "目标平台实机画面"
+              ]
+            }
+          ],
+          "views": [
+            {
+              "viewId": "build_review",
+              "checkIds": [
+                "standalone_1",
+                "standalone_2"
+              ]
+            }
+          ],
+          "prerequisiteCheckpointIds": [
+            "performance"
+          ]
+        }
+      ],
       "components": [
         {
           "componentId": "face_material",
@@ -263,9 +796,6 @@
             {
               "checkpointId": "face_texture_bake",
               "goal": "原始头模贴图转移与 UV 烘焙",
-              "prerequisiteCheckpointIds": [
-                "body_fit"
-              ],
               "skills": [
                 {
                   "skillId": "bake_color",
@@ -403,9 +933,9 @@
                   "mode": "subjective",
                   "severity": "blocking",
                   "reviewer": "agent",
-                  "criteria": "对照带妆原图，核实眼线、双眼皮、唇线及嘴角无明显漂移，妆容和底色保真。",
+                  "criteria": "在 UE MetaHuman Creator 核实 Face Base Color 覆写和原生眼球，参照原妆复核虹膜、眼睑、眼线、唇线与嘴角。",
                   "evidenceRequirements": [
-                    "原头与投射后正面、眼周与唇部同机位近景"
+                    "原妆参考与 UE Creator 带材质面部正面近景、覆写设置"
                   ]
                 },
                 {
@@ -415,7 +945,7 @@
                   "reviewer": "agent",
                   "criteria": "检查侧面、边缘与采样异常位置，无大面积拉丝、黑洞、重影或新增光照阴影。",
                   "evidenceRequirements": [
-                    "侧面、边缘及异常位置原生对照图"
+                    "UE Creator 左右 45° 面部、鼻孔、唇缝与边缘对照图"
                   ]
                 }
               ],
@@ -433,29 +963,37 @@
                     "bake_surface"
                   ]
                 }
+              ],
+              "prerequisiteCheckpointIds": [
+                "body_fit"
               ]
             },
             {
               "checkpointId": "skin",
-              "goal": "UE 面部覆写与肤色衔接达标",
-              "prerequisiteCheckpointIds": [
-                "face_texture_bake"
-              ],
+              "goal": "面部贴图应用与全身肤色统一",
               "skills": [
                 {
                   "skillId": "override_color",
-                  "when": "完成烘焙或脸颈出现色差时",
+                  "when": "面部贴图烘焙通过后",
                   "checkIds": [
-                    "skin_1"
+                    "skin_1",
+                    "skin_makeup"
                   ]
                 }
               ],
               "checklist": [
                 {
                   "checkId": "skin_1",
-                  "criteria": "UE 开启 Texture Overrides = True，将烘焙贴图绑定到 Face → Base Color，清理背面及边缘红点噪点；固定灯光下比较两套妆容与参考，脸部、颈部与肩部无色差断层或黑圈",
+                  "criteria": "UE 开启 Texture Overrides，将烘焙贴图绑定到 Face → Base Color，清理背面及边缘噪点。调整身体底色，固定灯光下脸、颈、肩及全身肤色过渡自然，无色差断层或黑圈。",
                   "evidenceRequirements": [
-                    "固定灯光两版妆容与脸颈肩对照"
+                    "覆写设置、固定灯光下脸颈肩同帧特写及全身图"
+                  ]
+                },
+                {
+                  "checkId": "skin_makeup",
+                  "criteria": "沿用原始贴图妆容，不叠加额外彩妆。对照源贴图和 2D 参考复核还原度，仅修正转移或显示导致的偏差。",
+                  "evidenceRequirements": [
+                    "同一妆容的源贴图、2D 参考和 UE 面部近景对照"
                   ]
                 }
               ],
@@ -463,9 +1001,13 @@
                 {
                   "viewId": "skin_review",
                   "checkIds": [
-                    "skin_1"
+                    "skin_1",
+                    "skin_makeup"
                   ]
                 }
+              ],
+              "prerequisiteCheckpointIds": [
+                "face_texture_bake"
               ]
             }
           ]
@@ -476,10 +1018,6 @@
             {
               "checkpointId": "facial_trace",
               "goal": "面部特征标定完成",
-              "prerequisiteCheckpointIds": [
-                "alignment",
-                "texture_quality"
-              ],
               "skills": [
                 {
                   "skillId": "trace_features",
@@ -526,14 +1064,15 @@
                     "facial_trace_1"
                   ]
                 }
+              ],
+              "prerequisiteCheckpointIds": [
+                "alignment",
+                "texture_quality"
               ]
             },
             {
               "checkpointId": "identity",
               "goal": "头部形体拟合达标",
-              "prerequisiteCheckpointIds": [
-                "facial_trace"
-              ],
               "skills": [
                 {
                   "skillId": "auto_solve",
@@ -639,14 +1178,14 @@
                     "identity_3"
                   ]
                 }
+              ],
+              "prerequisiteCheckpointIds": [
+                "facial_trace"
               ]
             },
             {
               "checkpointId": "dna_anchor",
               "goal": "初始拟合校准快照已锁存",
-              "prerequisiteCheckpointIds": [
-                "identity"
-              ],
               "skills": [
                 {
                   "skillId": "save_pose",
@@ -672,6 +1211,9 @@
                     "dna_anchor_1"
                   ]
                 }
+              ],
+              "prerequisiteCheckpointIds": [
+                "identity"
               ]
             }
           ]
@@ -681,16 +1223,15 @@
           "checkpoints": [
             {
               "checkpointId": "body_fit",
-              "goal": "MetaHuman 原生身体比例与四肢末端达标",
-              "prerequisiteCheckpointIds": [
-                "dna_anchor"
-              ],
+              "goal": "身体比例与形体调整",
               "skills": [
                 {
                   "skillId": "edit_native_body",
-                  "when": "初始 DNA 已锁存后",
+                  "when": "保存初始拟合姿态后",
                   "checkIds": [
-                    "body_fit_1"
+                    "body_fit_1",
+                    "body_fit_proportions",
+                    "body_fit_seam"
                   ]
                 }
               ],
@@ -701,15 +1242,34 @@
                   "evidenceRequirements": [
                     "原生身体参数截图、身体正侧叠图、比例测量记录与手脚特写"
                   ]
+                },
+                {
+                  "checkId": "body_fit_proportions",
+                  "criteria": "按参考核对头身比、颈长、躯干与四肢比例。女性角色重点核对胸、腰、胯的比例与侧面轮廓，标注参考未覆盖的推定部分。",
+                  "evidenceRequirements": [
+                    "UE 原生正面、侧面、背面全身图与比例记录"
+                  ]
+                },
+                {
+                  "checkId": "body_fit_seam",
+                  "criteria": "中立姿态下头颈、锁骨与双肩轮廓连续，无开缝、错位或穿插。出现异常时先对照 Creator 原生视图，排除预览姿态问题。",
+                  "evidenceRequirements": [
+                    "覆盖双肩及锁骨的正面、斜侧面近景"
+                  ]
                 }
               ],
               "views": [
                 {
                   "viewId": "body_compare",
                   "checkIds": [
-                    "body_fit_1"
+                    "body_fit_1",
+                    "body_fit_proportions",
+                    "body_fit_seam"
                   ]
                 }
+              ],
+              "prerequisiteCheckpointIds": [
+                "dna_anchor"
               ]
             }
           ]
@@ -719,20 +1279,25 @@
           "checkpoints": [
             {
               "checkpointId": "rig",
-              "goal": "面部绑定可驱动并复位",
-              "prerequisiteCheckpointIds": [
-                "identity"
-              ],
+              "goal": "面部绑定、驱动与复位",
               "skills": [
                 {
                   "skillId": "test_rig",
-                  "when": "头部拟合通过后",
+                  "when": "静态外观确认后再执行绑定",
                   "checkIds": [
+                    "rig_static_review",
                     "rig_1"
                   ]
                 }
               ],
               "checklist": [
+                {
+                  "checkId": "rig_static_review",
+                  "criteria": "绑定前确认身体比例、头颈衔接、原妆与肤色、毛发和服装已定稿。启用头部附件时一并确认静态贴合。",
+                  "evidenceRequirements": [
+                    "绑定前正侧背全身图、面部近景及用户确认记录"
+                  ]
+                },
                 {
                   "checkId": "rig_1",
                   "criteria": "Control Rig 单眼和双眼分别闭合、复位，无意外联动且复位后顶点回到原位",
@@ -745,17 +1310,20 @@
                 {
                   "viewId": "rig_review",
                   "checkIds": [
+                    "rig_static_review",
                     "rig_1"
                   ]
                 }
+              ],
+              "prerequisiteCheckpointIds": [
+                "skin",
+                "groom_fit",
+                "outfit_fit"
               ]
             },
             {
               "checkpointId": "expression",
               "goal": "眨眼与表情自然",
-              "prerequisiteCheckpointIds": [
-                "rig"
-              ],
               "skills": [
                 {
                   "skillId": "test_expression",
@@ -790,6 +1358,9 @@
                     "expression_2"
                   ]
                 }
+              ],
+              "prerequisiteCheckpointIds": [
+                "rig"
               ]
             }
           ]
@@ -799,14 +1370,11 @@
           "checkpoints": [
             {
               "checkpointId": "groom_fit",
-              "goal": "毛发位置符合设计",
-              "prerequisiteCheckpointIds": [
-                "identity"
-              ],
+              "goal": "毛发与眉睫静态定位",
               "skills": [
                 {
                   "skillId": "fit_groom",
-                  "when": "头部拟合通过后",
+                  "when": "全身肤色确认后",
                   "checkIds": [
                     "groom_fit_1"
                   ]
@@ -815,9 +1383,9 @@
               "checklist": [
                 {
                   "checkId": "groom_fit_1",
-                  "criteria": "发际线、鬓角、后脑与睫毛位置符合参考，闭眼近景睫毛无穿插",
+                  "criteria": "中立睁眼状态下，发际线、鬓角、后脑、眉毛和睫毛的位置与参考一致，无明显漂浮或穿插。",
                   "evidenceRequirements": [
-                    "发际线、后脑与眼部特写"
+                    "发际线、侧后轮廓及睁眼眉睫特写"
                   ]
                 }
               ],
@@ -828,6 +1396,9 @@
                     "groom_fit_1"
                   ]
                 }
+              ],
+              "prerequisiteCheckpointIds": [
+                "skin"
               ]
             }
           ]
@@ -838,13 +1409,10 @@
             {
               "checkpointId": "outfit_fit",
               "goal": "服装贴合且无穿插",
-              "prerequisiteCheckpointIds": [
-                "body_fit"
-              ],
               "skills": [
                 {
                   "skillId": "fit_clothes",
-                  "when": "原生身体比例确认后",
+                  "when": "身体比例与毛发定位确认后",
                   "checkIds": [
                     "outfit_fit_1",
                     "outfit_fit_2"
@@ -875,6 +1443,10 @@
                     "outfit_fit_2"
                   ]
                 }
+              ],
+              "prerequisiteCheckpointIds": [
+                "body_fit",
+                "groom_fit"
               ]
             }
           ]
@@ -885,13 +1457,10 @@
             {
               "checkpointId": "head_attachment_fit",
               "goal": "头部附件刚性绑定且骨架姿态无损",
-              "prerequisiteCheckpointIds": [
-                "dna_anchor"
-              ],
               "skills": [
                 {
                   "skillId": "attach_head",
-                  "when": "启用附件且完成校准后",
+                  "when": "启用附件且毛发定位通过后",
                   "checkIds": [
                     "head_attachment_fit_1"
                   ]
@@ -913,183 +1482,9 @@
                     "head_attachment_fit_1"
                   ]
                 }
-              ]
-            }
-          ]
-        }
-      ],
-      "checkpoints": [
-        {
-          "checkpointId": "appearance",
-          "goal": "整体外观与组装质量符合要求",
-          "prerequisiteCheckpointIds": [
-            "skin",
-            "groom_fit",
-            "outfit_fit",
-            "rig"
-          ],
-          "skills": [
-            {
-              "skillId": "inspect_assembly",
-              "when": "角色组装或更换材质、服装后",
-              "checkIds": [
-                "appearance_1",
-                "appearance_2",
-                "appearance_3",
-                "appearance_4",
-                "appearance_5"
-              ]
-            }
-          ],
-          "checklist": [
-            {
-              "checkId": "appearance_1",
-              "criteria": "UE Cine LOD0 真实关卡 PIE 固定妆容切换毛发，双版三视图确认烘焙外观",
-              "evidenceRequirements": [
-                "双版三视图"
-              ]
-            },
-            {
-              "checkId": "appearance_2",
-              "criteria": "闭眼近景检查睫毛无穿插、眼睑无留缝",
-              "evidenceRequirements": [
-                "闭眼特写"
-              ]
-            },
-            {
-              "checkId": "appearance_3",
-              "criteria": "同光照脸身对照无肤色断层或黑圈",
-              "evidenceRequirements": [
-                "脸颈与肩部同帧对照"
-              ]
-            },
-            {
-              "checkId": "appearance_4",
-              "criteria": "检查身体底色与衣物组合，无残留衣物图案或灰层",
-              "evidenceRequirements": [
-                "身体底色与着装渲染对照"
-              ]
-            },
-            {
-              "checkId": "appearance_5",
-              "criteria": "重开蓝图用 Reference Viewer 核对依赖零缺失",
-              "evidenceRequirements": [
-                "蓝图依赖报告"
-              ]
-            }
-          ],
-          "views": [
-            {
-              "viewId": "assembly_review",
-              "checkIds": [
-                "appearance_1",
-                "appearance_2",
-                "appearance_3",
-                "appearance_4",
-                "appearance_5"
-              ]
-            }
-          ]
-        },
-        {
-          "checkpointId": "performance",
-          "goal": "连续表演自然",
-          "prerequisiteCheckpointIds": [
-            "appearance",
-            "expression"
-          ],
-          "skills": [
-            {
-              "skillId": "review_performance",
-              "when": "角色组装通过后",
-              "checkIds": [
-                "performance_1",
-                "performance_2",
-                "performance_3",
-                "performance_4"
-              ]
-            }
-          ],
-          "checklist": [
-            {
-              "checkId": "performance_1",
-              "criteria": "带声常速回放整句普通话，检查眨眼、表情与语音协同",
-              "evidenceRequirements": [
-                "带声常速整句回放"
-              ]
-            },
-            {
-              "checkId": "performance_2",
-              "criteria": "慢放逐帧对照唇齿接触与圆唇，验证 /f/ 与 /u/",
-              "evidenceRequirements": [
-                "标注音素的口型关键帧"
-              ]
-            },
-            {
-              "checkId": "performance_3",
-              "criteria": "换动作复验服装及头部附件跟随、肩带贴合与动态穿插",
-              "evidenceRequirements": [
-                "第二段动作与服装特写"
-              ]
-            },
-            {
-              "checkId": "performance_4",
-              "criteria": "回放近景确认肤色、衣物叠层和眼睑外观自然",
-              "evidenceRequirements": [
-                "回放近景抽帧"
-              ]
-            }
-          ],
-          "views": [
-            {
-              "viewId": "performance_review",
-              "checkIds": [
-                "performance_1",
-                "performance_2",
-                "performance_3",
-                "performance_4"
-              ]
-            }
-          ]
-        },
-        {
-          "checkpointId": "standalone",
-          "goal": "目标平台运行正常",
-          "prerequisiteCheckpointIds": [
-            "performance"
-          ],
-          "skills": [
-            {
-              "skillId": "test_build",
-              "when": "启用独立程序交付时",
-              "checkIds": [
-                "standalone_1",
-                "standalone_2"
-              ]
-            }
-          ],
-          "checklist": [
-            {
-              "checkId": "standalone_1",
-              "criteria": "目标平台脱离编辑器启动程序成功",
-              "evidenceRequirements": [
-                "目标平台启动日志"
-              ]
-            },
-            {
-              "checkId": "standalone_2",
-              "criteria": "实机复验角色贴图、毛发、附件和动画与审核版本一致",
-              "evidenceRequirements": [
-                "目标平台实机画面"
-              ]
-            }
-          ],
-          "views": [
-            {
-              "viewId": "build_review",
-              "checkIds": [
-                "standalone_1",
-                "standalone_2"
+              ],
+              "prerequisiteCheckpointIds": [
+                "groom_fit"
               ]
             }
           ]
@@ -1161,266 +1556,6 @@
       "prerequisiteCheckpointIds": [
         "standalone"
       ]
-    }
-  ],
-  "skills": [
-    {
-      "skillId": "lock_identity",
-      "title": "锁定身份与正交机位",
-      "instructions": "固定中立表情、机位和头部比例，局部去发，标出推定补全区域。"
-    },
-    {
-      "skillId": "remove_hair",
-      "title": "清理毛发",
-      "instructions": "逐区清理眉毛、睫毛和发丝，保留睑缘和双眼皮结构。"
-    },
-    {
-      "skillId": "bake_alignment",
-      "title": "空间对齐与变换烘焙",
-      "instructions": "只移动外部头模匹配默认参考头，将变换写入顶点，归零原点，独立重导检查。"
-    },
-    {
-      "skillId": "clean_mesh",
-      "title": "头模清理",
-      "instructions": "清除衣领与肩部并保留裸颈，局部修整眼尾和眉弓，复查 UV 与轮廓。"
-    },
-    {
-      "skillId": "inspect_uv",
-      "title": "检查 UV 与源贴图",
-      "instructions": "重导检查贴图路径、UV 岛与重叠，清除写入底色的毛发和高反差妆容。"
-    },
-    {
-      "skillId": "split_accessories",
-      "title": "分离附件",
-      "instructions": "从副本分离附件，保持世界位置，恢复材质，排查面部碎片。"
-    },
-    {
-      "skillId": "inspect_assembly",
-      "title": "关卡组装验收",
-      "instructions": "在 Cine LOD0 的实际 PIE 中复核有发和无发版本，检查闭眼、接缝、服装和依赖。"
-    },
-    {
-      "skillId": "review_performance",
-      "title": "连续表演复核",
-      "instructions": "播放带声整句并慢放关键音节，再换一段动作检查穿插和跟随。"
-    },
-    {
-      "skillId": "test_build",
-      "title": "独立程序复验",
-      "instructions": "在目标平台脱离编辑器运行，按审核版镜头逐项比对。"
-    },
-    {
-      "skillId": "bake_color",
-      "title": "Cycles 底色烘焙",
-      "instructions": "关闭 LOD、碰撞导出。保留独立的 Save Pose 皮肤基准副本，目标与基准按相同方式分离皮肤，不改 UV。用 Cycles 将原始妆容无光照投射到 4096 × 4096 Base Color。检查时指定 scene、source、target、reference、image。"
-    },
-    {
-      "skillId": "override_color",
-      "title": "面部底色覆写",
-      "instructions": "启用 Texture Overrides，将贴图绑定 Face Base Color，检查噪点并调整身体底色。"
-    },
-    {
-      "skillId": "trace_features",
-      "title": "Trace Facial Features",
-      "instructions": "记录画幅、相机和网格，执行 UE 原生追踪，逐眼检查开合缘，核对唇线和鼻翼。"
-    },
-    {
-      "skillId": "verify_projection",
-      "title": "相机反投影核对",
-      "instructions": "核对相机方位、画幅、FOV 与投影类型。对采样点做射线命中测试，先纠正投影再求解，独立命中数和 UE 有效配对数分别记录。"
-    },
-    {
-      "skillId": "retrace",
-      "title": "去材质重新标定",
-      "instructions": "回到特征标定，固定机位并去材质重扫，必要时手动修线，重新核验后再求解。"
-    },
-    {
-      "skillId": "preset_keys",
-      "title": "Preset Key Points",
-      "instructions": "修正眼睑描线，双眼各配对 4 个标准眼周锚点，复位偏移并复验开合缘。"
-    },
-    {
-      "skillId": "auto_solve",
-      "title": "Auto Solve",
-      "instructions": "沿用已验收曲线和头模，选择 Head Only 求解，保存并冷重开，读取 LOD0 测量。"
-    },
-    {
-      "skillId": "custom_keys",
-      "title": "Custom Key Points",
-      "instructions": "主动建立模板顶点与外部头模表面的三维配对。嘴部优先试双嘴角、双唇峰、上唇中央与下唇三点，按当前拓扑重取坐标。保存无点基线，仅改变 Key 后重跑 Auto Solve，冷重开并检查未约束区域。"
-    },
-    {
-      "skillId": "refine_vertices",
-      "title": "Refine Vertices",
-      "instructions": "保留原候选，精修一次并复查破面、局部形变和截面误差。没有约定阈值时展示实测差值供验收。"
-    },
-    {
-      "skillId": "save_pose",
-      "title": "保存校准姿态",
-      "instructions": "执行 Save Pose，记录时间戳，用 Generate Skeletal Mesh 验证可还原。"
-    },
-    {
-      "skillId": "edit_native_body",
-      "title": "原生身体调参",
-      "instructions": "仅调 MetaHuman 原生身体，不生成或拟合外部身体。对照参考核对比例并标明推定部分。"
-    },
-    {
-      "skillId": "test_rig",
-      "title": "绑定与复位",
-      "instructions": "用 Control Rig 测试左右单眼及双眼闭合，记录联动及复位顶点差。"
-    },
-    {
-      "skillId": "test_expression",
-      "title": "表情检查",
-      "instructions": "在 Sequencer 慢放眨眼、抬眉、张嘴和闭唇，核对眼睑变形。"
-    },
-    {
-      "skillId": "fit_groom",
-      "title": "毛发定位",
-      "instructions": "依据参考调整发际线、鬓角、后脑和睫毛位置，再闭眼复查。"
-    },
-    {
-      "skillId": "fit_clothes",
-      "title": "服装贴合",
-      "instructions": "适配服装，执行静态相交测试并测量肩带到皮肤的距离。"
-    },
-    {
-      "skillId": "attach_head",
-      "title": "头部附件绑定",
-      "instructions": "校准位绑骨前备份网格和骨架，核对权重与还原差值。独立附件使用 Socket 时检查刚性跟随。"
-    }
-  ],
-  "views": [
-    {
-      "viewId": "turnaround_overlay",
-      "title": "双版叠图",
-      "instructions": "同尺度正侧背并排，切换显示去发前后的五官轮廓。"
-    },
-    {
-      "viewId": "eye_detail",
-      "title": "眼周特写",
-      "instructions": "并排查看两眼的开合缘、眉弓和眼尾。"
-    },
-    {
-      "viewId": "head_alignment",
-      "title": "同原点正交叠图",
-      "instructions": "使用 Blender head_alignment 模板，外部头橙色，默认 LOD0 蓝色。保持共同坐标，展示双 Pivot、缩放和截面测量。"
-    },
-    {
-      "viewId": "clay_views",
-      "title": "灰模轮廓与眼尾特写",
-      "instructions": "以统一比例展示正侧背灰模和眼尾斜侧白模。"
-    },
-    {
-      "viewId": "uv_texture",
-      "title": "UV 与贴图对照",
-      "instructions": "并列显示 UV、无光照底色及接缝局部。"
-    },
-    {
-      "viewId": "accessory_mesh",
-      "title": "独立网格对照",
-      "instructions": "显示主体、附件及同坐标叠加结果。"
-    },
-    {
-      "viewId": "assembly_review",
-      "title": "组装验收",
-      "instructions": "固定妆容与灯光显示双版三视图、闭眼及脸颈肩特写、依赖记录。"
-    },
-    {
-      "viewId": "performance_review",
-      "title": "表演回放",
-      "instructions": "同步播放声音与画面，展示唇齿、眼睑及第二段动作抽帧。"
-    },
-    {
-      "viewId": "build_review",
-      "title": "实机对照",
-      "instructions": "展示启动记录、实机与审核版同帧对照。"
-    },
-    {
-      "viewId": "bake_review",
-      "title": "烘焙检查",
-      "instructions": "展示原生同原点叠图、导出与烘焙记录、原尺寸贴图及源图与投射后的眼唇对照。结合自动检查报告复核异常面。"
-    },
-    {
-      "viewId": "skin_review",
-      "title": "肤色衔接",
-      "instructions": "同光照下对比双版妆容与脸颈肩同帧特写。"
-    },
-    {
-      "viewId": "facial_trace",
-      "title": "绿色描线叠图",
-      "instructions": "同机位显示真实追踪点和曲线，可放大眼睑与嘴部并对照无标记底图。"
-    },
-    {
-      "viewId": "neutral_compare",
-      "title": "初始拟合 · 双色叠图",
-      "instructions": "UE 原生正交 28 cm，橙色外部头模与蓝色初始拟合 LOD0 在原坐标叠加。检查正面、双侧斜面及侧面。另保留冷重开后的同尺度局部对照。",
-      "preview": {
-        "sourceType": "ue_project",
-        "referenceFileId": "head_target",
-        "params": {
-          "mode": "still",
-          "poseView": "initial",
-          "fitStyle": "comparison",
-          "fitLayer": "both",
-          "cameraFrame": "face",
-          "lighting": "studio",
-          "quality": "epic"
-        },
-        "angles": [
-          -90,
-          -45,
-          0,
-          45,
-          90
-        ],
-        "evidenceFolder": "SolveUE"
-      }
-    },
-    {
-      "viewId": "lip_compare",
-      "title": "嘴部局部对照",
-      "instructions": "同尺度展示外部头、无 Key 基线及有 Key 候选的正侧面。相机平移需注明。"
-    },
-    {
-      "viewId": "face_sections",
-      "title": "截面及位置复核",
-      "instructions": "显示脸颊、鼻尖与下颌测量表，分列世界偏移及共用解剖基准下的局部差异。"
-    },
-    {
-      "viewId": "pose_overlap",
-      "title": "校准网格叠图",
-      "instructions": "显示时间戳及生成网格与外部头模的世界坐标对照。"
-    },
-    {
-      "viewId": "body_compare",
-      "title": "身体比例检查",
-      "instructions": "同尺度正侧对照，展示原生参数及手脚特写。"
-    },
-    {
-      "viewId": "rig_review",
-      "title": "驱动复位",
-      "instructions": "展示中立、闭眼、恢复三帧及复位数据。"
-    },
-    {
-      "viewId": "expression_review",
-      "title": "表情慢放",
-      "instructions": "正面及斜侧展示半闭、全闭和重开过程。"
-    },
-    {
-      "viewId": "groom_review",
-      "title": "毛发与睫毛",
-      "instructions": "显示发际线、侧后轮廓与闭眼局部。"
-    },
-    {
-      "viewId": "outfit_review",
-      "title": "服装贴合检查",
-      "instructions": "展示肩带侧面、间距和相交报告。"
-    },
-    {
-      "viewId": "attachment_review",
-      "title": "附件跟随",
-      "instructions": "正侧动画抽帧，配合权重及骨架还原数据。"
     }
   ],
   "validators": [

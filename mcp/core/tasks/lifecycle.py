@@ -188,12 +188,7 @@ def change(
                 t.update(inputs=refs, prepared_inputs=refs, files=[])
             elif action == "submit":
                 recorded = policy.recorded_checks(t, node)
-                t["files"] = submit(p, d, node, t)
-                for cid, result in recorded.items():
-                    measured = result.get("measuredOutput")
-                    if measured and not any(f["path"] == measured["path"] and f["key"] == measured["key"]
-                                            for f in t["files"]):
-                        raise ValueError(f"{cid} 交付文件已变化，请重新检查")
+                t["files"] = submit(p, d, node, t, recorded=recorded)
                 if "submission" in t:
                     t.setdefault("submission_history", []).append(t["submission"])
                 t["submission"] = policy.new_submission(t, node, recorded=recorded)

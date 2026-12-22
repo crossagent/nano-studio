@@ -1,11 +1,9 @@
 """Extract and verify immutable upstream inputs."""
 
-import hashlib
-import shutil
 from pathlib import Path
 
 from core.files import safe
-from core.resources import verify
+from core import versions
 
 
 def input_files(p, taskdir, rows, refs, *, copy=False):
@@ -23,22 +21,9 @@ def input_files(p, taskdir, rows, refs, *, copy=False):
                 raise ValueError("上游包含无效的产物路径")
             included = True
             dest = safe(taskdir / "Inputs" / tid / path.relative_to("Output"))
-            src = verify(p, item["key"])
-            if not dest.is_file() and copy:
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                with src.open("rb") as source, dest.open("xb") as target:
-                    shutil.copyfileobj(source, target)
-            verify_extracted(dest, item["key"])
+            versions.extract(p,tid,item,dest,copy)
         if not included:
             raise ValueError("上游没有可提取的输出文件")
-
-
-def verify_extracted(dest, digest):
-    if not dest.is_file():
-        raise ValueError("缺少已提取的输入文件，请先提取上游")
-    with dest.open("rb") as existing:
-        if hashlib.file_digest(existing, "sha256").hexdigest() != digest:
-            raise ValueError("输入副本已修改，请恢复或将改动移到 Source")
 
 
 def checked_inputs(p, taskdir, rows, refs, task):

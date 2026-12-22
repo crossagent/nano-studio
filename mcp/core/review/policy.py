@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from core.resources import verify
+from core import versions
 from core.artifacts.audio import validate_audio
 
 VALIDATE = frozenset({"validate_pass", "validate_fail"})
@@ -117,12 +117,11 @@ def check_candidate(p, task, submission, *, publishing=False):
     if task["files"] != submission["files"]:
         raise ValueError("冻结文件与提交记录不一致")
     validate_evidence(submission["files"])
-    verified = {}
+    verified = versions.inspect(p,task["id"],submission["files"])
     for item in submission["files"]:
-        if item["key"] not in verified:
-            verified[item["key"]] = verify(p, item["key"])
         if publishing and item.get("kind") == "audio_track":
-            validate_audio(verified[item["key"]], item["path"])
+            with versions.materialize(p,task["id"],item) as src:
+                validate_audio(src,item["path"])
     return verified
 
 
@@ -133,7 +132,7 @@ def validate(p, task, submission, expected, action, note, results):
         raise ValueError("本次提交已通过 Validation")
     verified = check_candidate(p, task, submission)
     evidence = {
-        item["path"]: item["key"]
+        item["path"]: item["gitCommit"]
         for item in submission["files"]
         if item["path"].startswith("Evidence/")
     }
@@ -170,11 +169,11 @@ def validate(p, task, submission, expected, action, note, results):
         ):
             raise ValueError("核验只能引用本次冻结提交的 Evidence 文件")
         for path in paths:
-            if not verified[evidence[path]].stat().st_size:
+            if not verified[path][0]:
                 raise ValueError("核验证据不能为空")
         if (task.get("pipeline") == "video"
                 and criterion in required and outcome == "pass" and rules[criterion].get("mode") == "subjective"):
-            signature = ("".join(reason.split()).casefold(), frozenset(evidence[path] for path in paths))
+            signature = ("".join(reason.split()).casefold(), frozenset(verified[path][1] for path in paths))
             if signature in observations:
                 raise ValueError(f"{observations[signature]} 和 {criterion} 使用完全相同的理由与证据。"
                                  "请逐项说明实际观察、帧段或文稿位置；可以引用同一份报告。")
@@ -183,7 +182,7 @@ def validate(p, task, submission, expected, action, note, results):
             outcome=outcome,
             reason=reason.strip(),
             evidence=[
-                dict(path=path, key=evidence[path]) for path in dict.fromkeys(paths)
+                dict(path=path, gitCommit=evidence[path]) for path in dict.fromkeys(paths)
             ],
         )
     passed = all(result["outcome"] == "pass" or rules[cid].get("severity") == "warning"

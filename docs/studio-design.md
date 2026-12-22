@@ -161,7 +161,7 @@ Codex、Muse 等 Agent 可在全局设置中注册，能力可填工具 ID 列�
 | `Tasks/<任务ID>/Source/` | 当前任务可编辑文件 |
 | `Tasks/<任务ID>/Output/<artifact_type_id>/` | 按强类型 ID 分目录存放的候选交付文件 |
 | `Tasks/<任务ID>/Evidence/` | 验收材料 |
-| `Objects/` | 按内容标识保存的项目内快照 |
+| Git 分支 `studio-versions` | 通过提交和原路径追溯各版文件 |
 
 ## 5. 两条流程如何复用这套设计
 
@@ -209,7 +209,7 @@ node --test tests/test_components.mjs
 {"references":[{"id":"R-front","title":"人物正面","path":"References/photos/front.png","origin":"拍摄资料","category":"人物","description":"正面中性表情"}]}
 ```
 
-Task 创建时可显式提供 reference_ids。每份选中的原件在当时冻结到本项目 Objects 并复制到本任务 Inputs/References/<id>/。project.json 中对应任务的 reference_inputs 记录来源、原路径、不可变对象键、任务内输入路径。原件后续修改不会污染旧任务。参考输入不能替代目标要求的上游已发布 Artifact。大文件仍能选择和核验；内嵌预览仅限支持的类型与大小。
+Task 创建时可显式提供 reference_ids。每份选中的原件在当时提交到本项目 Git 并复制到本任务 Inputs/References/<id>/。project.json 中对应任务的 reference_inputs 记录来源、原路径、Git 提交、任务内输入路径。原件后续修改不会污染旧任务。参考输入不能替代目标要求的上游已发布 Artifact。大文件仍能选择和核验；内嵌预览仅限支持的类型与大小。
 
 对于不能搬散的 UE 包，可由迁移程序在具体 Task 显式登记 source_members，每项为 {path,workspace?}。path 是完整原生工程中、项目 Source/ 下的相对文件，workspace 是其可选 .uproject。仍只有该 Task 的 Editor 展示这些成员，同一原生工程可被多个任务使用；发布只包括 Output 的冻结文件，不发布可编辑源。孤立原生包不是独立可运行的 UE 工程。没有可靠依赖或验收记录的任务保留待补齐状态。
 

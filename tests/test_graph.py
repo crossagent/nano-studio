@@ -49,7 +49,6 @@ EXPECTED_TOOLS = {
     'studio_artifact_export',
     'studio_artifact_preview',
     'studio_editable_preview',
-    'studio_checkpoint_preview',
     'studio_video_candidates',
     'studio_preview_media_read',
     'studio_service_list',
@@ -175,7 +174,7 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 pin,=task['reference_inputs']
                 self.assertEqual((work/pin['input_path']).read_bytes(), b'original')
                 (refdir/'brief.txt').write_bytes(b'new reference')
-                self.assertEqual((folder/'Objects'/pin['key']).read_bytes(),b'original')
+                self.assertEqual(subprocess.check_output(['git','show',pin['gitCommit']+':'+pin['path']],cwd=folder,env={k:v for k,v in os.environ.items() if not k.upper().startswith("GIT_")}),b'original')
                 (work/pin['input_path']).unlink()
                 await self.call('studio_task_pull_inputs',project=key,task_id=task['id'])
                 self.assertEqual((work/pin['input_path']).read_bytes(),b'original')
@@ -485,10 +484,10 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 foreign = next(t for t in film if t['step'] == 1)
                 wrong = await session.call_tool(
                     'studio_artifact_preview',
-                    {'project': 'optional', 'task_id': foreign['id'], 'key': foreign['files'][0]['key']},
+                    {'project': 'optional', 'task_id': foreign['id'], 'path': foreign['files'][0]['path']},
                 )
                 self.assertTrue(wrong.isError)
-                self.assertIn('文件不属于此任务', wrong.content[0].text)
+                self.assertIn('找不到当前项目的任务', wrong.content[0].text)
 
                 (first / 'broken').mkdir()
                 (first / 'broken' / 'project.json').write_text('{', encoding='utf8')

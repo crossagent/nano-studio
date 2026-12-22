@@ -86,7 +86,7 @@ def find_task(p, spec, nodes, task_id, data=None):
 
 
 @contextmanager
-def mutation_lock(p):
+def mutation_lock(p, *, migrating=False):
     """Exclude a second local process, e.g. operator console vs MCP."""
     path = safe(p / ".studio-task-write.lock")
     try:
@@ -98,6 +98,8 @@ def mutation_lock(p):
     try:
         with handle:
             handle.write("Nano Studio task mutation\n")
+        if not migrating and (p / "Objects").exists():
+            raise ValueError("此工程仍使用旧版文件存储，请先迁移到 Git 后再修改")
         yield
     finally:
         path.unlink()

@@ -1,7 +1,7 @@
 """Run production checks before submission and retain their evidence on the task."""
-import hashlib
 import uuid
 
+from core import versions
 from core.files import jwrite, safe
 from core.project import root
 from core.review.validators import inspect_check, task_file
@@ -83,11 +83,10 @@ def run(project, task_id, inputs, check_ids=None):
                 target = task_file(directory, name, ("Output",))
                 if target.parent != directory / "Output" / kind:
                     raise ValueError(f"请检查实际交付文件 Output/{kind}/")
-                with target.open("rb") as stream:
-                    digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                blob = versions.git(p, "hash-object", "--no-filters", "--", str(target)).decode().strip()
             result = inspect_check(directory, rules[cid], inputs)
             if target:
-                result["measuredOutput"] = {"path": name, "key": digest}
+                result["measuredOutput"] = {"path": name, "gitBlob": blob}
             path = f"Evidence/Checks/{run_id}/{cid}.json"
             result.update(runId=run_id, utc=utc_now(), evidence=[path])
             file = safe(directory / path)

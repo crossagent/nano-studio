@@ -12,7 +12,7 @@ from threading import BoundedSemaphore
 from core import references
 from core.files import BASE, jread, safe
 from core.project import root
-from core.resources import verify
+from core import versions
 from core.tasks.store import find_task
 from core.tasks.transitions import PUBLISHED
 from core.workflow.definition import definition, manifest
@@ -101,21 +101,23 @@ def _result(path, suffix, label):
             base64.b64encode(data).decode("ascii")}
 
 
-def _from_frozen(p, files, label):
+def _from_frozen(p, task_id, files, label):
     # An image intentionally delivered in the same typed output group is authentic preview material.
     def order(item):
         suffix = Path(item["path"]).suffix.lower()
         return (0 if suffix in IMAGE else 1 if suffix == ".glb" else 2, item["path"])
     examined = 0
-    for f in islice(sorted(files, key=order), 12):
+    selected = [f for f in islice(sorted(files, key=order), 12)
+                if _eligible(Path(f["path"]).suffix.lower())]
+    sizes = versions.inspect(p, task_id, selected) if selected else {}
+    for f in selected:
         suffix = Path(f["path"]).suffix.lower()
-        if not _eligible(suffix):
-            continue
-        frozen = safe(p / "Objects" / f["key"])
-        if not _path_size(frozen, suffix):
+        limit = MAX_MODEL_BYTES if suffix == ".glb" else MAX_MEDIA_BYTES
+        if not 0 < sizes[f["path"]][0] <= limit:
             continue
         examined += 1
-        out = _result(verify(p, f["key"]), suffix, label)
+        with versions.materialize(p,task_id,f) as file:
+            out = _result(file, suffix, label)
         if out or examined >= 2:
             return out
     return {}
@@ -183,7 +185,7 @@ def preview(project, category, identifier, artifact_kind=""):
             return _from_task_directory(p, record)
         if record["state"] != PUBLISHED or category not in {"task","artifact"}:
             return {}
-        return _from_frozen(p, [
+        return _from_frozen(p, record["id"], [
             f for f in record["files"] if f["path"].startswith("Output/") and
             (category == "task" or f["kind"] == artifact_kind)
         ], "已发布 · ")

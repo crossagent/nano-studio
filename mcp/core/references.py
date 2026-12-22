@@ -5,7 +5,7 @@ from pathlib import PurePosixPath
 
 from core.files import safe
 from core.workflow.definition import manifest
-from core.resources import copy_atomic, freeze, verify
+from core import versions
 
 ID = re.compile(r"R-[a-zA-Z0-9_-]{1,64}\Z")
 
@@ -54,13 +54,12 @@ def selected(project, ids):
 
 
 def pin(project, records):
-    return [{**r, "key":freeze(project, contained_file(project, r["path"], "References")),
-             "input_path":"Inputs/References/"+r["id"]+"/"+PurePosixPath(r["path"]).name}
-            for r in records]
+    rows = [(dict(r,input_path=f"Inputs/References/{r['id']}/{PurePosixPath(r['path']).name}"),
+             contained_file(project,r["path"],"References")) for r in records]
+    return versions.snapshot(project,"",rows,"Pin project references")
 
 
 def extract(project, taskdir, records, create=False):
-    from core.tasks.inputs import verify_extracted
     for r in records:
         if not ID.fullmatch(r["id"]):
             raise ValueError("参考标识无效")
@@ -68,11 +67,7 @@ def extract(project, taskdir, records, create=False):
         expected = f"Inputs/References/{r['id']}/{filename}"
         if r["input_path"] != expected or not filename or ":" in filename or "\\" in filename:
             raise ValueError("参考输入路径无效")
-        src = verify(project, r["key"])
-        dest = safe(taskdir / expected)
-        if create and not dest.exists():
-            copy_atomic(src, dest)
-        verify_extracted(dest, r["key"])
+        versions.extract(project,"",r,safe(taskdir / expected),create)
 
 
 def preview(project, ref_id):

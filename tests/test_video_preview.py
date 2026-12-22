@@ -66,14 +66,14 @@ class VideoPreviewTest(unittest.TestCase):
             self.assertEqual(actual, self.data)
 
     def test_published_previs_reads_only_verified_output(self):
-        key = hashlib.sha256(self.data).hexdigest()
-        obj = self.root / "Objects" / key
-        obj.parent.mkdir()
+        import subprocess
+        from core.versions import snapshot
+        subprocess.run(["git","init","-q",str(self.root)],check=True,env={k:v for k,v in os.environ.items() if not k.upper().startswith("GIT_")})
+        obj = self.root/"test.mp4"
         obj.write_bytes(self.data)
-        task = dict(assetId="previs/demo", step=1, state=preview.PUBLISHED, files=[
-            dict(kind="video_clip", path="Output/video_clip/clay.mp4", key=key),
-            dict(kind="Evidence", path="Evidence/test.mp4", key=key),
-        ])
+        files = snapshot(self.root,self.task,[(dict(kind="video_clip",path="Output/video_clip/clay.mp4"),obj),
+              (dict(kind="Evidence",path="Evidence/test.mp4"),obj)],"previs")
+        task = dict(assetId="previs/demo",step=1,state=preview.PUBLISHED,files=files)
         preview.definition.return_value = ({}, [{"assetTypeId": "previs", "editable": ["blender_scene"]}])
         preview.find_task.return_value = task
         row, = preview.video_candidates("demo", self.task)["candidates"]
@@ -82,7 +82,8 @@ class VideoPreviewTest(unittest.TestCase):
         self.assertEqual(base64.b64decode(chunk["dataBase64"]), self.data)
         self.assertTrue(chunk["eof"])
         obj.write_bytes(b"changed")
-        with self.assertRaisesRegex(ValueError, "校验失败"):
+        files[0]["gitCommit"]="0"*40
+        with self.assertRaisesRegex(ValueError,"Git"):
             preview.video_candidates("demo", self.task)
         task["state"] = "制作中"
         with self.assertRaisesRegex(ValueError, "尚未发布"):

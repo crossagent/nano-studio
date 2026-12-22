@@ -67,13 +67,18 @@ class SkillUse(Contract):
     checkIds: Ids
 
 
+class BodyReview(Contract):
+    frames: list[Literal["body", "neck", "hands", "feet"]] = Field(min_length=1)
+    skins: list[Literal["clay", "topology", "editable"]] = Field(min_length=1)
+
+
 class ViewPreview(Contract):
     """The editable slot owns the protocol and provider. The view selects its inputs."""
     sourceType: Id
     referenceFileId: FileId | None = None
     params: dict = Field(default_factory=dict)
     angles: list[Annotated[int, Field(ge=-180, le=180)]] = Field(default_factory=lambda: [0], min_length=1, max_length=36)
-    evidenceFolder: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,64}$")] | None = None
+    bodyReview: BodyReview | None = None
 
     @model_validator(mode="after")
     def check_inputs(self):
@@ -84,11 +89,29 @@ class ViewPreview(Contract):
         return self
 
 
+class ArtifactPreview(Contract):
+    layout: Literal["body_compare", "fit_pair"]
+    evidenceFolder: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
+    angles: list[Annotated[int, Field(ge=-180, le=180)]] = Field(min_length=1, max_length=36)
+    params: dict
+
+    @model_validator(mode="after")
+    def check_layout(self):
+        if len(set(self.angles)) != len(self.angles):
+            raise ValueError("留证机位重复")
+        if self.layout == "body_compare" and self.params.get("cameraFrame") != "body":
+            raise ValueError("身体对照需要 Creator Body")
+        if {"fitTarget", "yaw"} & self.params.keys():
+            raise ValueError("留证按机位读取，不能重指定模型")
+        return self
+
+
 class ReviewView(Contract):
     viewId: Id
     title: Text
     instructions: Text
-    preview: ViewPreview | None = None
+    editablePreview: ViewPreview | None = None
+    artifactPreview: ArtifactPreview | None = None
 
 
 class ViewUse(Contract):

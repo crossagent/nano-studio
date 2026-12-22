@@ -182,15 +182,68 @@ class PipelineTest(unittest.TestCase):
                     dict(evidenceFolder="../Other")):
             raw = workflow.template_source("metahuman")
             view = next(v for v in raw["views"] if v["viewId"] == "neutral_compare")
-            view["preview"].update(bad)
+            view["editablePreview"].update(bad)
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 workflow.compile_definition("metahuman", raw)
 
-    def test_checkpoint_preview_reads_task_evidence_and_registered_pair(self):
+    def test_face_bake_uses_creator_skin_on_registered_character(self):
         from core.asset_files import register
-        from core.editors import checkpoint, preview
+        from core import views as checkpoint
         from core.tasks import query
-        from core.resources import freeze
+
+        path = "Source/UE/Content/MHC_One.uasset"
+        file = p.root("甲") / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(b"character")
+        register("甲", "character", "role", path)
+        task = p.change("甲", "asset:character", "create", "UE 面部验收",
+                        target_goal_ids=["face_texture_bake"], asset_id="role")
+        tid = task["id"]
+        call = query.get("甲", tid)["previews"][0]
+        self.assertEqual(call["arguments"]["view_id"], "bake_review")
+        with patch.object(checkpoint, "preview", return_value={}) as render:
+            for angle in (None, -45, 45):
+                result = checkpoint.editable_view("甲", tid, angle=angle)
+                self.assertEqual(result["protocol"], "ue_character_preview")
+                source_type, source, params = render.call_args.args[-3:]
+                self.assertEqual((source_type, source), ("ue_project", "native:" + path))
+                self.assertEqual((params["cameraFrame"], params["skinMode"], params["yaw"]),
+                                 ("face", "editable", angle or 0))
+
+    def test_body_compare_capabilities_and_evidence(self):
+        from core import views as checkpoint
+        raw = workflow.template_source("metahuman")
+        view = next(v for v in raw["views"] if v["viewId"] == "body_compare")
+        binding = view["artifactPreview"]
+        self.assertTrue({0, 90, 180}.issubset(binding["angles"]))
+        node = {"checkpoints": [{"checkpointId":"fit","views":[{"viewId":"manual"}]}]}
+        with self.assertRaisesRegex(ValueError, "预览能力未提供"):
+            checkpoint.select_view(node, "fit", "manual","editablePreview")
+        with tempfile.TemporaryDirectory() as td, patch.object(checkpoint, "editable", return_value=True):
+            root = Path(td)
+            task = {"id":"t1","state":"制作中"}
+            folder = root/"Tasks"/"t1"/"Evidence"/binding["evidenceFolder"]
+            case = folder/"Sample"
+            case.mkdir(parents=True)
+            (folder/"index.json").write_text('["Sample"]')
+            (case/"measurements.json").write_text('{"Fat":{"actual":-1}}')
+            params = dict(binding["params"],yaw=90,lightRotation=90)
+            (case/"90.json").write_text(json.dumps(dict(params=params,telemetry={})))
+            (case/"90.webp").write_bytes(b"RIFF0000WEBPdata")
+            result = checkpoint.body_frame(root,task,binding,90,None)
+            self.assertEqual(result["candidate"],"Sample")
+            self.assertEqual(result["measurements"]["Fat"]["actual"],-1)
+            with self.assertRaisesRegex(ValueError,"留证缺失"):
+                checkpoint.body_frame(root,task,binding,90,"../Sample")
+            with self.assertRaisesRegex(ValueError,"留证缺失"):
+                checkpoint.body_frame(root,task,binding,180,"Sample")
+
+    def test_review_views_read_task_evidence_and_registered_pair(self):
+        from core.asset_files import register
+        from core.editors import preview
+        from core import views as checkpoint
+        from core.tasks import query
+        from core.versions import snapshot
 
         folder = p.root("甲")
         role = "Source/UE/Content/MHC_One.uasset"
@@ -205,7 +258,8 @@ class PipelineTest(unittest.TestCase):
                      target_goal_ids=["identity"], asset_id="role")
         tid = t["id"]
         call = query.get("甲", tid)["previews"][0]
-        self.assertEqual(call["tool"], "studio_checkpoint_preview")
+        self.assertEqual(call["tool"], "studio_artifact_preview")
+        self.assertEqual(query.get("甲", tid)["previews"][1]["tool"],"studio_editable_preview")
         self.assertEqual(call["arguments"]["view_id"], "neutral_compare")
         telemetry = dict(fit=dict(layer="both"), poseView="initial", projection="orthographic", orthoWidthCm=28)
         with patch.object(preview.services, "listing", return_value={}), \
@@ -213,7 +267,7 @@ class PipelineTest(unittest.TestCase):
                 patch.object(preview.providers, "providers", return_value={"test-ue": {"renderer": "unreal"}}), \
                 patch.object(preview, "render", return_value=dict(image="data:image/png;base64,AA==",
                                                                   telemetry=telemetry)) as render:
-            out = checkpoint.run(**call["arguments"], angle=45)
+            out = checkpoint.editable_view(**call["arguments"], angle=45)
             self.assertEqual(out["origin"], "live")
             self.assertEqual(out["params"]["yaw"], 45)
             self.assertEqual(out["params"]["fitTarget"], target)
@@ -221,9 +275,9 @@ class PipelineTest(unittest.TestCase):
             self.assertEqual(render.call_args.kwargs["context"]["fit_target"], folder / target)
             self.assertEqual(query.get("甲", tid)["source_members"], [{"path": role}])
             for kwargs in [dict(view_id="lip_compare"), dict(checkpoint_id="dna_anchor"),
-                           dict(angle=60), dict(mode="evidence")]:
+                           dict(angle=60), dict(skin_mode="clay")]:
                 with self.assertRaises(ValueError):
-                    checkpoint.run("甲", tid, **kwargs)
+                    checkpoint.editable_view("甲", tid, **kwargs)
             with self.assertRaises(ValueError):
                 preview.preview("甲", "role", tid, "ue_project", "native:" + role,
                                 dict(fitTarget="Source/UE/Content/Other.uasset"))
@@ -237,16 +291,15 @@ class PipelineTest(unittest.TestCase):
         meta = dict(telemetry=telemetry, frames=[dict(label="yaw 0°", path="outside.png")])
         (ev / "result.json").write_text(json.dumps(meta))
         with patch.object(checkpoint, "preview") as live:
-            result = checkpoint.run("甲", tid)
+            result = checkpoint.artifact_view("甲", tid)
             self.assertEqual(result["origin"], "draft")
             with self.assertRaises(ValueError):
-                checkpoint.run("甲", tid, angle=45)
+                checkpoint.artifact_view("甲", tid, angle=45)
             stored = stored_task(base)
-            stored.update(state="已完成", files=[dict(path=f.relative_to(base).as_posix(),
-                          key=freeze(folder, f), kind="Evidence") for f in (frame, ev / "result.json")])
+            stored.update(state="已完成", files=snapshot(folder,tid,[(dict(path=f.relative_to(base).as_posix(),kind="Evidence"),f) for f in (frame,ev/"result.json")],"test"))
             replace_task(base, stored)
             frame.write_bytes(b"changed")
-            frozen = checkpoint.run("甲", tid)
+            frozen = checkpoint.artifact_view("甲", tid)
             self.assertEqual(frozen["origin"], "frozen")
             self.assertEqual(frozen["image"], result["image"])
             live.assert_not_called()
@@ -357,7 +410,7 @@ class PipelineTest(unittest.TestCase):
         original = struct.pack("<4sII", b"glTF", 2, 28) + b"0123456789abcdef"
         target = folder / "Output" / "mesh_bundle" / "model.glb"
         target.write_bytes(original)
-        key = hashlib.sha256(original).hexdigest()
+        key = target.relative_to(folder).as_posix()
         source = folder / "Source" / "extra.blend"
         source.write_bytes(b"editable")
         with self.assertRaises(ValueError):
@@ -482,15 +535,15 @@ class PipelineTest(unittest.TestCase):
         act("submit")
         self._validation("甲", 1, i, "fail")
         t = act("submit")
-        key = next(a["key"] for a in t["files"] if a["path"].startswith("Evidence/"))
+        key = next(a["path"] for a in t["files"] if a["path"].startswith("Evidence/"))
         self.assertIn("image/png", p.preview("甲", i, key)["image"])
         self.assertRaises(ValueError, p.preview, "乙", i, key)
         act("approve")
         self.assertEqual(p.view("甲")["targets"][1]["requires"], [])
         (d / "Output" / "turnaround_pair" / "item_1.png").write_bytes(b"\x89PNG\r\n\x1a\nnew")
         old = act("publish")
-        obj = next(a["key"] for a in old["files"] if a["kind"] == "turnaround_pair")
-        self.assertEqual((p.root("甲") / "Objects" / obj).read_bytes(), PNG_BYTES)
+        obj = next(a["path"] for a in old["files"] if a["kind"] == "turnaround_pair")
+        self.assertEqual(base64.b64decode(p.preview("甲",i,obj)["image"].split(",")[1]),PNG_BYTES)
         child, folder = self.candidate(2, inputs=[i])
         p.change("甲", 2, "prepare", task_id=child)
         self.assertEqual(
@@ -504,8 +557,7 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(act("publish")["version"], 2)
         self.assertNotIn(i, stored_task(folder)["prepared_inputs"].values())
         p.change("甲", 2, "publish", task_id=child)
-        # mh1 pair PNGs + evidence share identical PNG_BYTES hash (1 object) + mh2 mesh_bundle obj (1 object) = 2 objects
-        self.assertEqual(len(list((p.root("甲") / "Objects").iterdir())), 2)
+        self.assertFalse((p.root("甲")/"Objects").exists())
 
     def test_cannot_submit_without_intact_extracted_inputs(self):
         upstream, _ = self.candidate()
@@ -598,7 +650,8 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(report["metrics"]["flat_run"], 18)
         self.assertEqual(report["metrics"]["frames"], 18)
         self.assertTrue(report["findings"])
-        self.assertEqual(report["measuredOutput"]["key"], hashlib.sha256(out.read_bytes()).hexdigest())
+        self.assertEqual(report["measuredOutput"]["path"], name)
+        self.assertRegex(report["measuredOutput"]["gitBlob"], r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
         with self.assertRaisesRegex(ValueError, "人工|检查记录"):
             p.change("film", None, "submit", task_id=task["id"])
         (d / "Evidence/check.md").write_text("fixture")
@@ -654,11 +707,11 @@ class PipelineTest(unittest.TestCase):
         self.addCleanup(mount.stop)
         (a,) = p.view("starcraft")["adoptedSources"]
         self.assertNotIn("text", a)
-        self.assertEqual(p.preview("starcraft", a["id"], a["sha256"])["text"], original)
+        self.assertEqual(p.preview("starcraft", a["id"], a["path"])["text"], original)
         self.assertFalse((root / "Tasks").exists())
         path.write_text(original + " updated", encoding="utf8")
         with self.assertRaisesRegex(ValueError, "已变更"):
-            p.preview("starcraft", a["id"], a["sha256"])
+            p.preview("starcraft", a["id"], a["path"])
 
     def test_independent_template_and_root(self):
         self.create_project("视频", "video", self.other.as_posix())
@@ -679,11 +732,77 @@ class PipelineTest(unittest.TestCase):
             path.write_text(json.dumps({"roots":[{"path":self.other.as_posix(),"default":"video"}]}))
             self.assertEqual(set(project.configuration()), {self.other.as_posix()})
 
+    def test_artifact_preview_resolves_same_path_by_submission(self):
+        tid, directory = self.candidate()
+        path = "Evidence/proof.png"
+        first = p.change("甲", 1, "submit", task_id=tid)["submission"]
+        self._validation("甲", 1, tid, "fail")
+        (directory / path).write_bytes(PNG_BYTES + b"second")
+
+        def read(**kwargs):
+            response = p.preview("甲", tid, path, **kwargs)
+            return base64.b64decode(response["image"].split(",")[1])
+
+        self.assertEqual(read(), PNG_BYTES + b"second")
+        self.assertEqual(read(submission_id=first["id"]), PNG_BYTES)
+        second = p.change("甲", 1, "submit", task_id=tid)["submission"]
+        self.assertNotEqual(first["id"], second["id"])
+        self.assertEqual(read(submission_id=first["id"]), PNG_BYTES)
+        self.assertEqual(read(), PNG_BYTES + b"second")
+        with self.assertRaisesRegex(ValueError, "提交版本"):
+            read(submission_id="missing")
+        self.assertFalse((directory.parent.parent / "Objects").exists())
+
+    def test_git_migration_preserves_staging_and_unreferenced_bytes(self):
+        from core import versions
+        from core.tasks.store import mutation_lock
+        from migrate_git_history import prepare, install
+
+        tid, directory = self.candidate()
+        root = directory.parent.parent
+        backup = self.other / "backup"
+        p.change("甲", 1, "submit", task_id=tid)
+        task = stored_task(directory)
+        legacy = root / "Objects"
+        legacy.mkdir()
+        for rows in [task["files"], task["submission"]["files"]]:
+            for row in rows:
+                row.pop("gitCommit")
+                raw = (directory / row["path"]).read_bytes()
+                row["key"] = hashlib.sha256(raw).hexdigest()
+                (legacy / row["key"]).write_bytes(raw)
+        replace_task(directory, task)
+        extra = hashlib.sha256(b"unlinked").hexdigest()
+        (legacy / extra).write_bytes(b"unlinked")
+        versions.git(root, "add", "project.json", "Objects")
+        versions.git(root, "commit", "-m", "legacy project")
+        (root / "pending.txt").write_bytes(b"staged")
+        versions.git(root, "add", "pending.txt")
+        (root / "pending.txt").write_bytes(b"working")
+        with self.assertRaisesRegex(ValueError, "迁移到 Git"), mutation_lock(root):
+            self.fail("legacy project should be protected")
+        prepare(root, backup)
+        prepared = (backup / "project.json").read_bytes()
+        (backup / "project.json").write_bytes(prepared + b" ")
+        with self.assertRaisesRegex(ValueError, "准备记录"):
+            install(root, backup)
+        self.assertTrue(legacy.is_dir())
+        (backup / "project.json").write_bytes(prepared)
+        install(root, backup)
+        self.assertFalse(legacy.exists())
+        self.assertEqual((backup / "retired" / extra).read_bytes(), b"unlinked")
+        self.assertEqual(versions.git(root, "show", ":pending.txt"), b"staged")
+        self.assertEqual((root / "pending.txt").read_bytes(), b"working")
+        self.assertEqual(versions.git(root, "ls-files", "Objects"), b"")
+        self.assertEqual(versions.git(root, "show", "studio-versions:Migration/unlinked/file-0000"), b"unlinked")
+        self.assertEqual(p.preview("甲", tid, "Evidence/proof.png")["origin"], "frozen")
+
     def test_tampering(self):
         i, d = self.candidate()
         t = p.change("甲", 1, "submit", task_id=i)
-        key = t["files"][0]["key"]
-        (p.root("甲") / "Objects" / key).write_bytes(b"corrupt")
+        key = t["files"][0]["path"]
+        t["files"][0]["gitCommit"]="0"*40
+        replace_task(d,t)
         self.assertRaises(ValueError, p.change, "甲", 1, "approve", task_id=i)
         self.assertRaises(ValueError, p.preview, "甲", i, key)
         t["id"] = "../fake"
@@ -1169,7 +1288,7 @@ class PipelineTest(unittest.TestCase):
         frozen = p.change("甲", 1, "submit", task_id=task_id)
         item = next(a for a in frozen["files"] if a["kind"] == "turnaround_pair")
         self.assertTrue(
-            p.preview("甲", task_id, item["key"])["image"].startswith("data:image/webp;base64,")
+            p.preview("甲", task_id, item["path"])["image"].startswith("data:image/webp;base64,")
         )
 
     def test_manual_and_staged_source_share_rules(self):
@@ -1262,7 +1381,7 @@ class PipelineTest(unittest.TestCase):
         (p.root("film_check") / "Tasks" / t_nano["id"] / "Output" / "markdown_doc" / "b.md").unlink()
         ok = p.change("film_check", 1, "submit", task_id=t_nano["id"])
         self.assertEqual(ok["state"], "待验收")
-        md_key = next(a["key"] for a in ok["files"] if a["kind"] == "markdown_doc")
+        md_key = next(a["path"] for a in ok["files"] if a["kind"] == "markdown_doc")
         self.assertEqual(p.preview("film_check", t_nano["id"], md_key)["text"], "# outline 1")
 
     def test_workbench_has_no_hardcoded_project_or_service(self):

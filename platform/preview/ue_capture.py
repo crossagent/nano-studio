@@ -390,13 +390,13 @@ def _spawn_blueprint(bp_pkg: str):
 
 def _spawn_mhc(char_asset, skin_mode: str):
     sub = u.get_editor_subsystem(u.MetaHumanCharacterEditorSubsystem)
-    if skin_mode in ("clay", "topology"):
-        try:
-            char_asset.set_editor_property(
-                "preview_material_type", u.MetaHumanCharacterSkinPreviewMaterial.CLAY if skin_mode == "clay" else u.MetaHumanCharacterSkinPreviewMaterial.DEFAULT
-            )
-        except Exception:
-            pass
+    # Creator persists the last viewport mode. DEFAULT is the topology overlay.
+    material = u.MetaHumanCharacterSkinPreviewMaterial
+    char_asset.set_editor_property("preview_material_type", {
+        "editable": material.EDITABLE,
+        "clay": material.CLAY,
+        "topology": material.DEFAULT,
+    }[skin_mode])
     if not sub.is_object_added_for_editing(char_asset):
         sub.try_add_object_to_edit(char_asset)
     sub.assemble_for_preview(char_asset)
@@ -615,6 +615,10 @@ def _compute_framing(face, body, frame_mode: str) -> tuple[u.Vector, float]:
         center = u.Vector(f_orig.x, f_orig.y, f_orig.z + f_ext.z * 0.15)
         radius = max(float(max(f_ext.x, f_ext.y, f_ext.z)) * 0.92, 16.0)
         return center, radius
+    if frame_mode == "neck":
+        if not body or not body.does_socket_exist("neck_01"):
+            raise RuntimeError("Creator Body requires neck_01")
+        return body.get_socket_location("neck_01") - u.Vector(0, 0, 4), 25.
     if frame_mode == "hands" and body:
         try:
             hl = body.get_socket_location("hand_l")

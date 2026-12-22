@@ -177,11 +177,12 @@ def adopted_bytes(project,entry):
     return data
 
 
-def preview_adopted(project,manifest,task_id,key):
+def preview_adopted(project,manifest,task_id,path):
     match=next((a for a in adopted(project,manifest)
-                if a['id']==task_id and a['sha256']==key),None)
+                if a['id']==task_id and a['path']==path),None)
     if match is None:
         raise ValueError('原项目定稿未登记或已变更，请刷新')
+    key=match["sha256"]
     data=adopted_bytes(project,match)
     if match['kind']=='text':
         return {'text':data.decode('utf-8-sig'),'sha256':key}

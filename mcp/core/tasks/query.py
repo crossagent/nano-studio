@@ -1,6 +1,7 @@
 """Small, read-only task projection for resuming an external producer."""
 
 from core.project import root
+from core.editors.preview import body_candidates
 from core.review import policy
 from core.tasks import transitions
 from core.tasks.store import LOCK, find_task
@@ -31,10 +32,12 @@ def get(project, task_id):
         # Do not scan all tasks or open media to predict readiness of an action.
         actions = transitions.available_actions(task, node, state_only=True)
         previews = [
-            dict(tool="studio_checkpoint_preview", arguments=dict(
+            dict(tool=tool, arguments=dict(
                 project=project, task_id=task_id, checkpoint_id=cp["checkpointId"], view_id=view["viewId"],
             ))
-            for cp in node.get("checkpoints", []) for view in cp["views"] if view.get("preview")
+            for cp in node.get("checkpoints", []) for view in cp["views"]
+            for field,tool in (("artifactPreview","studio_artifact_preview"),("editablePreview","studio_editable_preview"))
+            if view.get(field)
         ]
         return dict(
             project=project,
@@ -51,18 +54,27 @@ def get(project, task_id):
             deliverableId=task["deliverableId"],
             targetGoalIds=task["targetGoalIds"],
             checkpoints=node["checkpoints"],
+            editableCandidates=list(body_candidates(p,task)),
             **({"previews": previews} if previews else {}),
+            previewDiagnostics=[
+                dict(checkpointId=cp["checkpointId"], viewId=v["viewId"], reason="预览能力未提供 · View 未声明 editablePreview 或 artifactPreview")
+                for cp in node.get("checkpoints", []) for v in cp["views"] if not (v.get("editablePreview") or v.get("artifactPreview"))
+            ],
             state=state,
             **({"checkResults": task["checkResults"]} if task.get("checkResults") else {}),
             version=task.get("version"),
             inputs=task["inputs"],
             prepared_inputs=task.get("prepared_inputs", {}),
             reference_inputs=[
-                {"id": r["id"], "key": r["key"]}
+                {"id": r["id"], "path": r["path"], "gitCommit": r.get("gitCommit")}
                 for r in task.get("reference_inputs", [])
             ],
             requires=node["requires"],
             finalReviewer=reviewer,
+            submissionHistory=[
+                {"id": sub["id"], "paths": [item["path"] for item in sub["files"]]}
+                for sub in [*task.get("submission_history", []), *([task["submission"]] if not submission and task.get("submission") else [])]
+            ],
             submission=(
                 {
                     "id": submission["id"],

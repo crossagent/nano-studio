@@ -1,44 +1,11 @@
-"""Content-addressed object storage, file staging, and export."""
+"""File staging and export."""
 
 import hashlib
 import os
-import re
 import uuid
 from pathlib import Path
 
 from core.files import safe, safe_filename
-
-
-def verify(p, key):
-    if not re.fullmatch("[0-9a-f]{64}", key):
-        raise ValueError("文件标识无效")
-    f = safe(p / "Objects" / key)
-    with f.open("rb") as stream:
-        if hashlib.file_digest(stream, "sha256").hexdigest() != key:
-            raise ValueError("快照校验失败")
-    return f
-
-
-def freeze(p, f):
-    safe(f)
-    directory = safe(p / "Objects")
-    directory.mkdir(exist_ok=True)
-    tmp = directory / uuid.uuid4().hex
-    digest = hashlib.sha256()
-    try:
-        with f.open("rb") as src, tmp.open("xb") as dst:
-            while block := src.read(1024 * 1024):
-                digest.update(block)
-                dst.write(block)
-        key = digest.hexdigest()
-        target = safe(directory / key)
-        if not target.exists():
-            os.replace(tmp, target)
-        else:
-            verify(p, key)
-        return key
-    finally:
-        tmp.unlink(missing_ok=True)
 
 
 def copy_atomic(src_file, dest_file):

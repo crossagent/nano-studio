@@ -70,7 +70,7 @@ def validate_references(nodes, assets):
     for node in nodes:
         for cp in node.get("checkpoints", []):
             for view in cp["views"]:
-                binding = view.get("preview")
+                binding = view.get("editablePreview")
                 if not binding:
                     continue
                 source = binding["sourceType"]
@@ -83,9 +83,14 @@ def validate_references(nodes, assets):
                     raise ValueError("Checkpoint View 当前仅支持静帧")
                 if binding.get("referenceFileId") and pid != "ue_character_preview":
                     raise ValueError("双模型参考需要 UE 角色预览协议")
-                if binding.get("evidenceFolder") and (not binding.get("referenceFileId")
-                        or params.get("fitStyle", "comparison") != "comparison"):
-                    raise ValueError("evidenceFolder 当前仅支持 UE 双模型正交留证")
+                if body := binding.get("bodyReview"):
+                    if (pid != "ue_character_preview" or binding.get("referenceFileId")
+                            or params.get("cameraFrame") != "body"
+                            or "body" not in body["frames"] or params.get("skinMode") not in body["skins"]
+                            or not {0, 90, 180}.issubset(binding["angles"])):
+                        raise ValueError("身体检查需要 UE Creator Body、默认材质模式、正侧背机位")
+                    for frame in body["frames"]:
+                        preview.validate_params(pid, protocol, dict(params, cameraFrame=frame))
                 if any(k in params for k in ("fitStyle", "fitLayer", "poseView")) and not binding.get("referenceFileId"):
                     raise ValueError("拟合 View 缺少 referenceFileId")
                 has_yaw = "yaw" in protocol["paramsSchema"].get("properties", {})

@@ -3,25 +3,15 @@
 from Schema.common import FileId
 from Schema.transfer import Sha256, UploadChunk
 from core.artifacts import export, preview
-from core.editors import checkpoint, temp_media
+from core.editors import temp_media
+from core import views
 from core.editors.preview import preview as editable_preview, video_candidates
 from core.tasks import registered_source, staging
 
-from tools import RO, RW, RW_DESTRUCTIVE, VISIBILITY_APP, VISIBILITY_BOTH, VISIBILITY_MODEL
+from tools import RO, RW, RW_DESTRUCTIVE, VISIBILITY_BOTH, VISIBILITY_MODEL
 
 
 def register(app):
-    @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
-    def studio_checkpoint_preview(
-        project: str, task_id: str, checkpoint_id: str | None = None,
-        view_id: str | None = None, angle: int | None = None, mode: str = "auto",
-    ) -> dict:
-        """检查点验收首选此工具。按任务协议执行指定 View，省略 view_id 时选第一个可执行视图。
-        auto 优先展示本任务留证，制作中无留证时调用原生服务。evidence 只读留证，live 读取当前登记源（可能与候选不同）。
-        angle 按返回的 angles 切换。失败应报告原因，不替换为通用预览。
-        """
-        return checkpoint.run(project, task_id, checkpoint_id, view_id, angle, mode)
-
     @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
     def studio_video_candidates(project: str, task_id: str) -> dict:
         """列出剪辑候选或已发布的 previs 白模完整 MP4。按每项 preview.tool 和 preview.arguments 调用。白模直接读取原片，剪辑候选先预览再按 next 读取。"""
@@ -29,14 +19,20 @@ def register(app):
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
     def studio_editable_preview(
-        project: str,
-        asset_id: str,
-        task_id: str,
-        source_type: str,
-        source: str,
-        params: dict | None = None,
+        project: str, task_id: str, asset_id: str | None = None, source_type: str | None = None,
+        source: str | None = None, params: dict | None = None, checkpoint_id: str | None = None,
+        view_id: str | None = None, angle: int | None = None,
+        camera_frame: str | None = None, skin_mode: str | None = None, candidate: str | None = None,
     ) -> dict:
-        """检查点验收优先用 studio_checkpoint_preview。此工具只读预览 Source/文件、native:Source/已登记成员或 studio_video_candidates 返回的候选路径。params 按 previewTypes[previewTypeId].paramsSchema 校验。"""
+        """实时渲染可编辑源。检查点按任务 editablePreview 指定 checkpoint_id 和 view_id，
+        机位与显示模式使用 angle、camera_frame、skin_mode。candidate 取自任务 editableCandidates，省略使用登记源。自由预览改传 asset_id、source_type、
+        source 及 params。查看历史文件和候选留证请用 studio_artifact_preview。"""
+        if view_id is not None or checkpoint_id is not None:
+            if any(x is not None for x in (asset_id,source_type,source,params)):
+                raise ValueError("View 已指定源和参数，请勿混用自由预览参数")
+            return views.editable_view(project,task_id,checkpoint_id,view_id,angle,camera_frame,skin_mode,candidate)
+        if not (asset_id and source_type and source) or any(x is not None for x in (angle,camera_frame,skin_mode,candidate)):
+            raise ValueError("请指定 View 或完整的可编辑源")
         result = editable_preview(project, asset_id, task_id, source_type, source, params)
         if result.get("protocol") == "video_preview" and result.get("video", {}).get("token"):
             result["next"] = {
@@ -182,7 +178,7 @@ def register(app):
         task_id: str = "",
         asset_kind: str = "",
     ) -> dict:
-        """校验 Objects/ 快照完整性，将已发布交付物与 export-manifest.json 导出到外部目标目录。"""
+        """从 Git 读取已发布版本，将已发布交付物与 export-manifest.json 导出到外部目标目录。"""
         return export.export_artifact(
             project,
             target_dir,
@@ -191,7 +187,19 @@ def register(app):
             asset_kind=asset_kind,
         )
 
-    @app.tool(meta=VISIBILITY_APP, annotations=RO, structured_output=False)
-    def studio_artifact_preview(project: str, task_id: str, key: str) -> dict:
-        """工作台专用：按任务与 SHA-256 键预览 PNG/JPEG/WebP 图像（最大 2.75 MiB）、UTF-8 文稿（最大 1 MiB），或已发布的 GLB 2.0（最大 8 MiB）。"""
-        return preview.preview(project, task_id, key)
+    @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
+    def studio_artifact_preview(
+        project: str, task_id: str, path: str | None = None, submission_id: str | None = None,
+        checkpoint_id: str | None = None, view_id: str | None = None,
+        angle: int | None = None, candidate: str | None = None,
+    ) -> dict:
+        """读取已有文件。指定任务相对 path，或按 artifactPreview 传 checkpoint_id、view_id、
+        angle 和可选 candidate。制作中读取 Evidence/Output，历史提交使用 submission_id 定位 Git 版本。
+        无留证时报告缺失，不自动渲染当前源。"""
+        if path is not None:
+            if any(x is not None for x in (checkpoint_id,view_id,angle,candidate)):
+                raise ValueError("文件路径与 View 不能混用")
+            return preview.preview(project,task_id,path,submission_id)
+        if not (checkpoint_id or view_id):
+            raise ValueError("需要文件相对路径或 View")
+        return views.artifact_view(project,task_id,checkpoint_id,view_id,angle,candidate,submission_id)

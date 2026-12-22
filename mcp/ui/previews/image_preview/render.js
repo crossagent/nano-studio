@@ -37,7 +37,7 @@ function render(container, data, { add, click }) {
     img.className = 'preview-image-fit';
     const meta = [];
     if (payload.provider) meta.push('提供者 · ' + payload.provider);
-    if (payload.sha256) meta.push('SHA-256 · ' + payload.sha256.slice(0, 12));
+    if (payload.source) meta.push('来源 · ' + payload.source);
     if (payload.params && Object.keys(payload.params).length) {
       meta.push(
         Object.entries(payload.params)
