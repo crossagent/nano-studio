@@ -3,7 +3,6 @@
 import hashlib
 import re
 from pathlib import Path, PurePosixPath
-from threading import BoundedSemaphore
 
 from application import services
 from application.previews.candidates import body_candidates
@@ -11,7 +10,9 @@ from application.pipelines import type_registry
 from Schema import preview as preview_contract
 from infrastructure.renderers import providers
 from infrastructure.storage.members import members
-from infrastructure.renderers.render import original_mp4, render
+from infrastructure.renderers.media import original_mp4
+from infrastructure.renderers.registry import renderer
+from infrastructure.renderers.render import render
 from infrastructure.storage import versions
 from domain.tasks.transitions import PUBLISHED
 from infrastructure.storage.files import safe
@@ -20,7 +21,6 @@ from infrastructure.storage.files import contained_file
 from application.task_store import find_task
 from application.workspace import definition, manifest
 
-NATIVE = BoundedSemaphore(1)
 CANDIDATE = re.compile(r"Work/([a-f0-9]{32})/candidate\.mp4")
 
 
@@ -135,8 +135,8 @@ def preview(
         raise ValueError(f"{asset_id}: 请先绑定 {slot}")
     registry = services.listing(project)
     services.require_service(registry, key, slot, project)
-    cfg = providers.providers(types["editableTypes"])[key]
-    engine = cfg["renderer"]
+    cfg = providers.providers(types["editableTypes"], required=key)[key]
+    engine = renderer(cfg["renderer"])
     workspace = None
     record = {}
     if source_type == "timeline_edit" and CANDIDATE.fullmatch(source):
@@ -169,7 +169,7 @@ def preview(
         raise ValueError("拟合图层需要外部头模")
     if target:
         normalized.setdefault("poseView", "initial")
-        if engine != "unreal" or not record or path.suffix.lower() != ".uasset" or normalized.get("mode") != "still":
+        if not engine.fit_pair or not record or path.suffix.lower() != ".uasset" or normalized.get("mode") != "still":
             raise ValueError("拟合对照需要已登记的 UE 工程和静帧模式")
         if task.get("fileId"):
             workspace, companion = registered_pair(
@@ -182,48 +182,41 @@ def preview(
             raise ValueError("请选择同一任务及工程登记的外部头模")
         target_stamp = source_stamp(companion)
     ext = path.suffix.lower()
-    if ext not in contract["extensions"] or ext not in providers.RENDERERS[engine]:
+    if ext not in contract["extensions"] or ext not in engine.extensions:
         raise ValueError(
-            f"{source_type}/{key}: 不支持直接预览 {ext}，支持 {sorted(set(contract['extensions']) & providers.RENDERERS[engine])}"
+            f"{source_type}/{key}: 不支持直接预览 {ext}，支持 {sorted(set(contract['extensions']) & engine.extensions)}"
         )
-    native = engine in ("blender", "unreal")
-    if native and not NATIVE.acquire(blocking=False):
-        raise ValueError("本机三维预览正在运行，请等待结束")
-    try:
-        before = source_stamp(path)
-        media_digest = digest(path) if protocol_id == "video_preview" else None
-        context = {
-            "project_root": p,
-            "task_dir": p / "Tasks" / task_id,
-            "workspace": workspace,
-            "protocol": protocol_id,
-        }
-        if target:
-            context["fit_target"] = companion
-        data = render(cfg, path, normalized, context=context)
-        if target and not data.get("telemetry", {}).get("fit"):
-            raise ValueError("Unreal 未返回双网格预览记录")
-        if target and source_stamp(companion) != target_stamp:
-            raise ValueError("外部头模已变化，请重新预览")
-        preview_contract.validate_payload(protocol_id, protocol, data)
-        if source_stamp(path) != before:
-            raise ValueError(f"{source} 在预览期间发生变化，请重新预览")
-        payload = dict(data)
-        if target:
-            payload["targetSource"] = target
-        if media_digest:
-            payload["sha256"] = media_digest
-        actual_kind = payload.pop("payloadKind", protocol["payloadKind"])
-        return dict(
-            protocol=protocol_id,
-            payloadKind=actual_kind,
-            assetId=asset_id,
-            taskId=task_id,
-            source=source,
-            provider=key,
-            params=normalized,
-            **payload,
-        )
-    finally:
-        if native:
-            NATIVE.release()
+    before = source_stamp(path)
+    media_digest = digest(path) if protocol_id == "video_preview" else None
+    context = {
+        "project_root": p,
+        "task_dir": p / "Tasks" / task_id,
+        "workspace": workspace,
+        "protocol": protocol_id,
+    }
+    if target:
+        context["fit_target"] = companion
+    data = render(cfg, path, normalized, context=context)
+    if target and not data.get("telemetry", {}).get("fit"):
+        raise ValueError("Unreal 未返回双网格预览记录")
+    if target and source_stamp(companion) != target_stamp:
+        raise ValueError("外部头模已变化，请重新预览")
+    preview_contract.validate_payload(protocol_id, protocol, data)
+    if source_stamp(path) != before:
+        raise ValueError(f"{source} 在预览期间发生变化，请重新预览")
+    payload = dict(data)
+    if target:
+        payload["targetSource"] = target
+    if media_digest:
+        payload["sha256"] = media_digest
+    actual_kind = payload.pop("payloadKind", protocol["payloadKind"])
+    return dict(
+        protocol=protocol_id,
+        payloadKind=actual_kind,
+        assetId=asset_id,
+        taskId=task_id,
+        source=source,
+        provider=key,
+        params=normalized,
+        **payload,
+    )

@@ -8,7 +8,7 @@ from unittest.mock import patch
 import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp"))
-from infrastructure.services import h3
+from infrastructure.services.adapters import h3
 
 
 class TestH3(unittest.TestCase):

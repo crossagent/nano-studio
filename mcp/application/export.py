@@ -6,7 +6,7 @@ from infrastructure.storage.files import BASE, TOOL_DIR_NAMES, jwrite, safe
 from infrastructure.storage.roots import root
 from infrastructure.storage.resources import copy_atomic
 from infrastructure.storage import versions
-from infrastructure.storage.locks import LOCK, mutation_lock
+from infrastructure.storage.locks import project_lock, mutation_lock
 from application.task_store import tasks, utc_now
 from application.workspace import definition
 
@@ -27,7 +27,7 @@ def export_artifact(project, target_dir, deliverable_id="", task_id="", asset_ki
     ):
         raise ValueError("导出目录不得与工具目录或项目内部 .git/Tasks 重叠")
 
-    with LOCK, mutation_lock(p):
+    with project_lock(p), mutation_lock(p):
         spec, nodes = definition(p)
         rows = [t for t in tasks(p, spec, nodes) if t["state"] == "已发布"]
         if task_id and deliverable_id:

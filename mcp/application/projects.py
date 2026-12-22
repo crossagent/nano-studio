@@ -14,7 +14,7 @@ from infrastructure.storage.members import members
 from infrastructure.storage.files import contained_file, safe
 from infrastructure.storage.roots import ROOTS, new_folder, projects, root
 from domain.acceptance import policy
-from infrastructure.storage.locks import LOCK
+from infrastructure.storage.locks import CREATE_LOCK, project_lock
 from application.task_store import tasks
 from domain.tasks.check_results import current
 from domain.tasks.transitions import PUBLISHED, SUBMITTED, available_actions
@@ -80,7 +80,7 @@ def create_folder(name, root_key, config):
 
 
 def create(name, template, root_key, enabled=(), description=""):
-    with LOCK:
+    with CREATE_LOCK:
         return create_folder(
             name,
             root_key,
@@ -183,7 +183,7 @@ def _add_task_status(t, node, rows, invalidations):
 
 def view(project):
     p = root(project)
-    with LOCK:
+    with project_lock(p):
         info = manifest(p)
         spec, nodes = definition(p, info)
         registry = type_registry(nodes)

@@ -101,10 +101,29 @@ graph TD
 
 生产领域层和基础设施层互不导入，二者都可以引用 Schema。应用层向领域模块传入数据或读取函数，按判断结果调用基础设施。旧工程的[只读查询](../mcp/compat/legacy_assets.py)由应用层显式调用，兼容代码只依赖基础设施中的存储模块。
 
+### 扩展生产能力
+
+业务配置只引用已注册的能力 ID。可执行实现由仓库代码显式注册，项目文件不能指定要加载的 Python 模块或脚本。增加能力时先看变更属于哪一类。
+
+| 要增加的能力 | 在哪里声明和实现 | 应保持稳定的行为 |
+|---|---|---|
+| 自动测量 | 在 [Schema/validators.py](../mcp/Schema/validators.py) 声明输入、文件参数、可读目录和完整指标，在[测量注册表](../mcp/infrastructure/validators/measurements.py)登记实现 | 流程编译仅加载声明。指标、运算符和阈值仍由领域规则核对 |
+| 交付文件内容检查 | 在 [Schema/validators.py](../mcp/Schema/validators.py) 注册内容校验 ID，在[内容检查表](../mcp/infrastructure/validators/content.py)绑定函数，由[产物契约](../pipelines/README.md#检查与验收配置)选用 | 提交和发布校验冻结文件。远程上传的格式检查仍单独执行 |
+| 服务适配器 | 在 [services/adapters/](../mcp/infrastructure/services/adapters/) 实现 `attach` 和 `invoke`，加入[派发注册表](../mcp/infrastructure/services/dispatch.py) | `attach` 返回匹配的服务元数据，未匹配返回 `None`。多重匹配报错。探测和执行使用同一适配器。应用层继续校验工程绑定与任务权限 |
+| 预览引擎 | 在 [renderers/](../mcp/infrastructure/renderers/) 实现渲染函数，在[注册表](../mcp/infrastructure/renderers/registry.py)声明扩展名、可执行程序要求和并发限制 | 一个提供者配置异常时，工程服务列表在 `previewErrors` 报告原因，其他有效提供者仍可用。指定的原生预览失败时直接报告错误 |
+
+### 耗时操作与并发边界
+
+[服务入口](../mcp/server.py)把同步工具交给工作线程运行，让 MCP 事件循环继续处理其他请求。Blender 和 Unreal 各自限制同时运行的原生预览数量。新增耗时工具时，用[隔离测试](../tests/test_extensions.py)验证其执行期间仍能查询工具列表。
+
+[工程锁](../mcp/infrastructure/storage/locks.py)按工程根路径区分。修改记录时还要持有该工程的跨进程文件锁。建项单独串行检查各根目录之间的重名冲突。服务目录、外部执行器等共享资源各自负责并发控制。
+
+[自动检查](../mcp/application/tasks/checks.py)读取任务和标准后释放工程锁，再运行测量。写入证据前重新取得锁，复核任务、标准、交付契约与输入版本。交付文件比较 Git 对象 ID，其他输入比较文件标识、大小和修改时间。期间发生变化时丢弃本次结果，调用方应重新检查。
+
 ### 如何验证独立演进
 
 - **流程编译**。应用将 [配置读取函数](../mcp/infrastructure/storage/catalog.py) 传给 [编译器](../mcp/domain/pipelines/compiler.py)。用内存中的资产类型和配置表即可测试编译、检查点选择与建任务，见 [领域测试](../tests/test_domain.py)。
-- **自动核验**。[测量程序](../mcp/infrastructure/validators/measurements.py)读取媒体或运行 Blender，[断言规则](../mcp/domain/acceptance/assertions.py)处理测量值和阈值，[任务检查](../mcp/application/tasks/checks.py)记录输入版本和证据。调整阈值时用固定测量值验证通过与失败的边界。新增测量项时同步检查[指标声明](../mcp/domain/acceptance/capabilities.py)和测量实现。
+- **自动核验**。[测量程序](../mcp/infrastructure/validators/measurements.py)读取媒体或运行 Blender，[断言规则](../mcp/domain/acceptance/assertions.py)处理测量值和阈值，[任务检查](../mcp/application/tasks/checks.py)记录输入版本和证据。调整阈值时用固定测量值验证通过与失败的边界。新增测量项时同步检查[指标声明](../mcp/Schema/validators.py)和测量实现。
 - **工程与任务**。查询进度直接复用[检查结果计算](../mcp/domain/tasks/check_results.py)。分别加载工程查询与任务流转入口，验证它们不会相互加载，也不会提前加载测量程序或[原生渲染器](../mcp/infrastructure/renderers/render.py)。
 - **工作台展示**。使用固定的工具返回数据运行[组件测试](../tests/test_components.mjs)。调整展示方式时应能保留原有 MCP 返回结构和生产规则。
 
@@ -261,6 +280,9 @@ node --test tests/test_components.mjs
 
 # 用内存数据验证生产规则，不需要工程目录或 Blender
 .venv/Scripts/python.exe -B -m unittest discover -s tests -p test_domain.py -v
+
+# 检查扩展能力、版本绑定和并发隔离
+.venv/Scripts/python.exe -B -m unittest discover -s tests -p test_extensions.py -v
 
 # 仅测模块边界与工作台组装，不需要本机项目配置
 .venv/Scripts/python.exe -B -m unittest discover -s tests -p test_boundaries.py -v

@@ -6,11 +6,12 @@ from domain.tasks.creation import draft, next_version
 from application.assets import require_registered
 from application import references
 from infrastructure.storage.files import contained_file, safe
+from infrastructure.storage.catalog import acceptance_policy
 from infrastructure.storage.roots import root
 from domain.acceptance import policy
 from domain.tasks import transitions
 from application.tasks.inputs import checked_inputs, input_files
-from infrastructure.storage.locks import LOCK, mutation_lock
+from infrastructure.storage.locks import project_lock, mutation_lock
 from application.task_store import save_task, tasks
 from application.tasks.submission import inspect_candidate, submit
 from application.workspace import definition, manifest
@@ -36,7 +37,7 @@ def change(
     extra_goal_ids=None,
 ):
     p = root(project)
-    with LOCK, mutation_lock(p):
+    with project_lock(p), mutation_lock(p):
         data = manifest(p)
         spec, nodes = definition(p, data)
         if isinstance(step, str):
@@ -105,7 +106,7 @@ def change(
                 )
                 checked_inputs(p, d, rows, refs, t)
             if action in ("approve", "publish"):
-                inspect_candidate(p, t, candidate, publishing=action == "publish")
+                inspect_candidate(p, t, candidate, publish_node=node if action == "publish" else None)
 
             if action == "prepare":
                 if not refs and not t.get("reference_inputs"):
@@ -119,15 +120,20 @@ def change(
                 t.update(inputs=refs, prepared_inputs=refs, files=[])
             elif action == "submit":
                 recorded = policy.recorded_checks(t, node)
+                acceptance = acceptance_policy(t["pipeline"])
                 t["files"] = submit(p, d, node, t, recorded=recorded)
                 if "submission" in t:
                     t.setdefault("submission_history", []).append(t["submission"])
-                t["submission"] = policy.new_submission(t, node, recorded=recorded)
+                t["submission"] = policy.new_submission(
+                    t, node, recorded=recorded, acceptance=acceptance
+                )
                 t.pop("validation", None)
             elif action in policy.VALIDATE:
                 policy.check_validation_request(t, candidate, submission_id, action)
                 verified = inspect_candidate(p, t, candidate)
-                policy.validate(t, candidate, action, note, validation_results, verified=verified)
+                # Older submissions predate the frozen policy.
+                fallback = acceptance_policy(t["pipeline"]) if "acceptance" not in candidate else None
+                policy.validate(t, candidate, action, note, validation_results, verified=verified, acceptance=fallback)
                 if not t["deliverableId"]:
                     next_state = transitions.COMPLETED
             elif action == "publish":

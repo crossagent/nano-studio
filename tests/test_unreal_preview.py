@@ -18,7 +18,7 @@ if str(MCP) not in sys.path:
     sys.path.insert(0, str(MCP))
 
 from Schema import preview as preview_contract
-from infrastructure.renderers import providers, render, temp_media
+from infrastructure.renderers import providers, render, temp_media, unreal
 
 
 def _make_png(path: Path, color: tuple[int, int, int]) -> None:
@@ -76,7 +76,10 @@ class TempMediaTests(unittest.TestCase):
             temp_media.lookup(token)
 
     def test_http_endpoint_supports_get_head_range_and_errors(self):
-        import server as srv
+        config = Path(self.tmp.name) / "studio.json"
+        config.write_text(json.dumps(dict(roots=[dict(path=self.tmp.name, default="video")])))
+        with patch.dict(os.environ, STUDIO_CONFIG=str(config)):
+            import server as srv
 
         data = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ"
         handle = temp_media.put(data, "video/mp4", "range-test.mp4")
@@ -174,7 +177,7 @@ class UnrealContractAndRenderTests(unittest.TestCase):
         role.touch()
         params = {"mode": "still", "fitTarget": "Source/Head.uasset"}
         cfg = {"renderer": "unreal", "executable": "UnrealEditor.exe"}
-        with patch.object(render.subprocess, "run") as run:
+        with patch.object(unreal.subprocess, "run") as run:
             for extra in ({}, {"fit_target": self.root / "Outside.uasset"}):
                 with self.assertRaises(ValueError):
                     render.render(cfg, role, params, context={"workspace": project, **extra})
@@ -203,7 +206,7 @@ class UnrealContractAndRenderTests(unittest.TestCase):
         cfg = {"renderer": "unreal", "executable": str(fake_ue), "ffmpeg": ffmpeg}
         ctx = {"project_root": proj_dir, "task_dir": proj_dir / "Tasks" / "T-1", "workspace": uproject}
 
-        real_run = render.subprocess.run
+        real_run = unreal.subprocess.run
 
         def fake_run(cmd, **kwargs):
             env = kwargs.get("env") or {}
@@ -236,7 +239,7 @@ class UnrealContractAndRenderTests(unittest.TestCase):
             # Real ffmpeg call
             return real_run(cmd, **kwargs)
 
-        with patch.object(render.subprocess, "run", side_effect=fake_run):
+        with patch.object(unreal.subprocess, "run", side_effect=fake_run):
             still = render.render(cfg, asset, {"mode": "still", "lighting": "studio", "quality": "epic"}, context=ctx)
             self.assertEqual(still["payloadKind"], "image")
             self.assertTrue(still["image"].startswith("data:image/webp;base64,"))

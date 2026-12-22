@@ -6,7 +6,7 @@ from infrastructure.services.registry import snapshot as registry
 from infrastructure.renderers import providers
 from application.pipelines import type_registry
 from infrastructure.storage.roots import root, projects
-from infrastructure.storage.locks import LOCK, mutation_lock
+from infrastructure.storage.locks import project_lock, mutation_lock
 from application.task_store import find_task
 from domain.tasks.transitions import editable
 from application.workspace import definition, manifest, save_manifest
@@ -45,6 +45,8 @@ def compatible(unit, slot, project):
 
 
 def require_service(result, key, slot, project):
+    if slot.startswith("preview_") and key in result.get("previewErrors", {}):
+        raise ValueError(f"预览服务 {key} 不可用: {result['previewErrors'][key]}")
     unit = result["services"].get(key)
     if not unit:
         raise ValueError(f"找不到服务 {key}，请检查项目绑定")
@@ -89,7 +91,7 @@ def bind(project, slot, service_key):
     p = root(project)
     with REGISTRY_LOCK:
         result = registry()
-        with LOCK, mutation_lock(p):
+        with project_lock(p), mutation_lock(p):
             data = manifest(p)
             _, nodes = definition(p, data)
             types = type_registry(nodes)["editableTypes"]

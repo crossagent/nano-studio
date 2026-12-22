@@ -1,5 +1,6 @@
 {
   "label": "视频成片",
+  "measuredBy": "video_spec",
   "shape": "single",
   "extensions": [
     ".mp4",

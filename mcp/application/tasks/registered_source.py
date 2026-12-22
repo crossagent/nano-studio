@@ -14,7 +14,7 @@ from infrastructure.storage.roots import root
 from infrastructure.storage.files import contained_file
 from infrastructure.storage.resources import copy_atomic
 from infrastructure.storage import versions
-from infrastructure.storage.locks import LOCK, mutation_lock
+from infrastructure.storage.locks import project_lock, mutation_lock
 from application.task_store import find_task, utc_now
 from infrastructure.storage.transfer import receive, sha256
 from domain.tasks.transitions import editable
@@ -50,7 +50,7 @@ def _bound(p, data, task_id, file_id):
 
 def read_source(project, task_id, file_id, offset=None, expected_sha256=None):
     p = root(project)
-    with LOCK:
+    with project_lock(p):
         source = _bound(p, manifest(p), task_id, file_id)
         before = source.stat()
         digest = _read_digest(source, _version(before))
@@ -78,7 +78,7 @@ def update_source(project, task_id, file_id, expected_sha256, *, content=None,
     if not expected_sha256:
         raise ValueError("先用 studio_task_read_source 获取 expected_sha256")
     p = root(project)
-    with LOCK, mutation_lock(p):
+    with project_lock(p), mutation_lock(p):
         data = manifest(p)
         source = _bound(p, data, task_id, file_id)
         validate_name(source.name, text=content is not None)

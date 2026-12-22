@@ -15,7 +15,7 @@ from infrastructure.validators.measurements import measure
 class NativeMeshChecks(unittest.TestCase):
     def test_geometry_and_misses(self):
         exe = os.environ["STUDIO_TEST_BLENDER"]
-        with tempfile.TemporaryDirectory() as td, patch("infrastructure.validators.measurements.config_file",
+        with tempfile.TemporaryDirectory() as td, patch("infrastructure.validators.blender_mesh.config_file",
                 return_value={"blenderMcp": {"executable": exe}}):
             scene = Path(td) / "Work" / "scene.blend"
             scene.parent.mkdir()

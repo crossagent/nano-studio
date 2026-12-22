@@ -17,6 +17,15 @@
 - 不跨业务查找，不按同名回退。不同业务可独立使用同一短 ID。同一业务内同一类别的短 ID 只能有一个来源，否则编译失败。编译后的任务、服务槽和预览调用继续使用短 ID。
 - 预览文件名对应 [MCP 预览能力](../mcp/Schema/previews/) 中的同名文件。能力定义参数名、类型、范围与载荷。业务配置仅声明 `label` 和 `defaults`。View 可按检查点选择机位与显示参数。服务提供者由工程 `services` 绑定。
 
+## 检查与验收配置
+
+产物类型可选用两种相互独立的检查。配置引用[已有能力](../mcp/Schema/validators.py)，新增实现见[扩展生产能力](../docs/studio-design.md#扩展生产能力)。
+
+- `measuredBy` 指定检查器从实际交付文件取样。例如[单张图像](video/artifacts/image_single.json)声明 `image_spec`。检查点仍需声明相应自动检查及阈值。任务运行该检查时必须传入对应 `Output/<类型>/<文件>`，用证据图代替会被拒绝。提交校验 Git 对象 ID，缺少对应版本的旧记录需要复测。
+- `contentValidator` 指定冻结文件的内容校验。例如[音频成品](video/artifacts/audio_track.json)使用 `audio`。提交与发布分别解码所选快照，无需为每种音频交付物修改任务流程。
+
+可选的业务文件 [acceptance.json](video/acceptance.json) 设置 `distinctSubjectiveObservations`。启用后，同一次核验中由执行者填写且结论为通过的主观项，不能同时复用相同理由和相同内容的证据。缺省关闭。新提交冻结当时的策略，尚未包含策略的历史提交按所属业务当前配置核验。
+
 ## 查看与修改
 
 `studio_project_list` 列出模板、工程及配置错误。用 `studio_pipeline_get` 查看该业务的编译结果和类型，传 `source=true` 读取原始模板。通过 `studio_pipeline_update` 修改模板前会校验当前业务引用。已建工程使用自身的 `project.json.pipeline`，查询 `studio_project_get` 可查看工程生效的类型。

@@ -1,7 +1,7 @@
 """Gather candidates once. Validate all contracts before the first snapshot."""
 
-from domain.artifacts.validation import validate_outputs
-from infrastructure.validators.audio import validate_audio
+from domain.artifacts.validation import validate_measurement, validate_outputs
+from infrastructure.validators.content import CONTENT_CHECKS
 from application.assets import require_registered
 from application.pipelines import type_registry
 from domain.assets.sources import validate_source
@@ -53,6 +53,7 @@ def submit(p, d, node, task=None, *, recorded=None):
     policy.validate_evidence(files)
     expected = {}
     for cid, result in (recorded or {}).items():
+        validate_measurement(registry["artifactTypes"], cid, result)
         measured = result.get("measuredOutput")
         if measured:
             # Reuse Git's normal write result. Never reopen or decode a submitted file.
@@ -60,21 +61,26 @@ def submit(p, d, node, task=None, *, recorded=None):
                 raise ValueError(f"{cid} 为旧版检查记录，请重新检查")
             expected[cid] = (versions.task_path(d.name, measured), measured["gitBlob"])
     frozen = versions.snapshot(p, d.name, candidates, d.name + " submission", expected=expected)
-    check_audio(p, d.name, frozen)
+    check_content(p, d.name, frozen, registry["artifactTypes"])
     return frozen
 
 
-def check_audio(p, task_id, files):
-    """Decode frozen audio on submission and again before publication."""
+def check_content(p, task_id, files, contracts):
+    """Check the exact frozen bytes on submission and again before publication."""
     for item in files:
-        if item.get("kind") == "audio_track":
+        if not item["path"].startswith("Output/"):
+            continue
+        if item.get("kind") not in contracts:
+            raise ValueError("交付类型已变化，请重新提交")
+        key = contracts[item["kind"]].get("contentValidator")
+        if key:
             with versions.materialize(p, task_id, item) as src:
-                validate_audio(src, item["path"])
+                CONTENT_CHECKS[key](src, item["path"])
 
 
-def inspect_candidate(p, task, submission, *, publishing=False):
+def inspect_candidate(p, task, submission, *, publish_node=None):
     policy.check_candidate(task, submission)
     verified = versions.inspect(p, task["id"], submission["files"])
-    if publishing:
-        check_audio(p, task["id"], submission["files"])
+    if publish_node is not None:
+        check_content(p, task["id"], submission["files"], type_registry([publish_node])["artifactTypes"])
     return verified

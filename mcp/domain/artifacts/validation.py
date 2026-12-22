@@ -51,3 +51,24 @@ def validate_outputs(node, files, registry):
 
         for item in group:
             validate_output(node, registry, art_id, item["path"])
+
+
+def measured_kinds(contracts, validator_id):
+    """Which delivered artifact must supply the file for this automatic check?"""
+    return {kind for kind, cfg in contracts.items() if cfg.get("measuredBy") == validator_id}
+
+
+def validate_measurement(contracts, check_id, result):
+    if result["status"] == "pending":
+        return
+    rule = result["criterion"].get("validator")
+    if not rule:
+        return
+    required = measured_kinds(contracts, rule["validatorId"])
+    measured = result.get("measuredOutput")
+    if required and not measured:
+        raise ValueError(f"{check_id} 缺少交付文件版本，请重新检查")
+    if measured:
+        parts = PurePath(measured["path"]).parts
+        if len(parts) != 3 or parts[0] != "Output" or parts[1] not in (required or contracts.keys()):
+            raise ValueError(f"{check_id} 检查对象与交付要求不符，请重新检查")

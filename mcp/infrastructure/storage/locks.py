@@ -5,7 +5,18 @@ from contextlib import contextmanager
 
 from infrastructure.storage.files import safe
 
-LOCK = threading.RLock()
+# Creating a project checks uniqueness across all configured roots.
+CREATE_LOCK = threading.Lock()
+_guard = threading.Lock()
+_projects = {}
+
+
+def project_lock(path):
+    """All callers pass the canonical path returned by roots.root()."""
+    with _guard:
+        if path not in _projects:
+            _projects[path] = threading.RLock()
+        return _projects[path]
 
 
 @contextmanager

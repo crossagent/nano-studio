@@ -2,6 +2,7 @@
 
 import re
 
+from .validators import CONTENT_VALIDATORS, VALIDATORS
 from .common import TYPE_ID_RE, TYPE_REF_RE
 
 EXT_RE = re.compile(r"^\.[a-z0-9]+$")
@@ -28,7 +29,16 @@ VALID_SHAPES = {"single", "pair", "set"}
 
 
 def validate_artifact(tid, cfg):
-    validate_type(tid, cfg, fields={"shape", "minFiles", "maxFiles"}, required_extensions=False)
+    fields = {"shape", "minFiles", "maxFiles", "contentValidator", "measuredBy"}
+    validate_type(tid, cfg, fields=fields, required_extensions=False)
+    if "contentValidator" in cfg and (
+        not isinstance(cfg["contentValidator"], str) or cfg["contentValidator"] not in CONTENT_VALIDATORS
+    ):
+        raise ValueError(f"{tid} 的 contentValidator 未注册")
+    if "measuredBy" in cfg:
+        key = cfg["measuredBy"]
+        if not isinstance(key, str) or key not in VALIDATORS or "Output" not in VALIDATORS[key].folders:
+            raise ValueError(f"{tid} 的 measuredBy 不支持检查交付文件")
     if cfg.get("shape") not in VALID_SHAPES:
         raise ValueError(f"产物类型 {tid} 的 shape 须为 single / pair / set")
     for key in ("minFiles", "maxFiles"):

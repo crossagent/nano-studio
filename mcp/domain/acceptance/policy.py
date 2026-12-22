@@ -40,13 +40,15 @@ def recorded_checks(task, node):
     return selected
 
 
-def new_submission(task, node, recorded=None):
+def new_submission(task, node, recorded=None, *, acceptance=None):
     snapshot = dict(
         capturedAt=datetime.now(timezone.utc).isoformat(),
         criteria=[dict(check) for check in node["checks"]],
         finalReviewer=node["finalReviewer"],
         files=[dict(item) for item in task["files"]],
     )
+    if acceptance is not None:
+        snapshot["acceptance"] = dict(acceptance)
     if recorded:
         snapshot["checkResults"] = recorded
     snapshot["id"] = uuid.uuid4().hex
@@ -123,7 +125,7 @@ def check_validation_request(task, submission, expected, action):
         raise ValueError("本次提交已通过 Validation")
 
 
-def validate(task, submission, action, note, results, *, verified):
+def validate(task, submission, action, note, results, *, verified, acceptance=None):
     """Apply verdicts using evidence sizes and digests from the verified snapshot."""
     evidence = {
         item["path"]: item["gitCommit"]
@@ -143,6 +145,7 @@ def validate(task, submission, action, note, results, *, verified):
                             reason=result["reason"], evidence=result["evidence"])
     checked = {}
     observations = {}
+    distinct = submission.get("acceptance", acceptance or {}).get("distinctSubjectiveObservations")
     for criterion in rules:
         if recorded.get(criterion, {}).get("status") == "pending":
             continue
@@ -165,8 +168,7 @@ def validate(task, submission, action, note, results, *, verified):
         for path in paths:
             if not verified[path][0]:
                 raise ValueError("核验证据不能为空")
-        if (task.get("pipeline") == "video"
-                and criterion in required and outcome == "pass" and rules[criterion].get("mode") == "subjective"):
+        if distinct and criterion in required and outcome == "pass" and rules[criterion].get("mode") == "subjective":
             signature = ("".join(reason.split()).casefold(), frozenset(verified[path][1] for path in paths))
             if signature in observations:
                 raise ValueError(f"{observations[signature]} 和 {criterion} 使用完全相同的理由与证据。"

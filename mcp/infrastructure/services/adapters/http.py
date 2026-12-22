@@ -1,11 +1,25 @@
 """Explicitly provisioned HTTPS Bearer + JSON POST. Never follow redirects."""
 from http.client import HTTPSConnection, HTTPException
 import json
+import re
 from urllib.parse import urlsplit
 
 from jsonschema import Draft202012Validator
 
 from infrastructure.services.vault import resolve
+
+
+def attach(key, unit, ep, credentials):
+    cid = unit["effectiveCredential"]
+    if ep["kind"] == "api" and not ep["adapter"] and cid:
+        cred = credentials[cid]
+        if (cred["configured"] and cred["address"] == ep["address"]
+                and re.fullmatch(r"POST /[a-zA-Z0-9_/-]+", unit["operation"])):
+            return {}
+
+
+def invoke(key, unit, ep, args, probe, project_path):
+    return execute(unit, ep, args, probe)
 
 
 def execute(unit, endpoint, inputs, probe):

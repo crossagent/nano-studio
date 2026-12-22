@@ -10,7 +10,7 @@ from domain.assets.sources import validate_source
 from application.workspace import definition, manifest, save_manifest
 from infrastructure.storage.files import contained_file
 from infrastructure.storage.roots import root
-from infrastructure.storage.locks import LOCK, mutation_lock
+from infrastructure.storage.locks import project_lock, mutation_lock
 from application.task_store import tasks
 
 
@@ -28,7 +28,7 @@ def require_registered(p, node, paths):
 
 def register(project, asset_type_id, file_id, path):
     p = root(project)
-    with LOCK, mutation_lock(p):
+    with project_lock(p), mutation_lock(p):
         data = manifest(p)
         _, nodes = definition(p, data)
         node = registration_target(nodes, asset_type_id, file_id)
@@ -54,7 +54,7 @@ def register(project, asset_type_id, file_id, path):
 
 def invalidate(project: str, asset: str, check_ids: list[str], reason: str) -> dict:
     p = root(project)
-    with LOCK, mutation_lock(p):
+    with project_lock(p), mutation_lock(p):
         data = manifest(p)
         spec, nodes = definition(p, data)
         validate_recheck(spec, tasks(p, spec, nodes, data), asset, check_ids, reason)

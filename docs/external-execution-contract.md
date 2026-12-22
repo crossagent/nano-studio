@@ -10,7 +10,7 @@
 | `execution` | `{"mode":"direct"}` 或 `{"mode":"external","executor":"orchestrator"}` | 由谁执行。外部方式不接受 Endpoint、机器、凭据等字段。 |
 | `input_schema` | `{"type":"object","properties":{"prompt":{"type":"string"}},"required":["prompt"]}` | 介绍服务需要哪些参数，和执行方式分开。v2 交接的**实际制作参数**只有 prompt 文本，角度、妆容等可以先描述在其中；锚点和冻结引用不是参数值，也不在此解析任意服务参数。 |
 
-`service_execution` 声明不是本机服务管理器的注册文件。现有直接调用仍由 [services/client.py](../mcp/infrastructure/services/client.py) 转发到操作员配置的本机服务管理器；[tools/services.py](../mcp/tools/services.py) 暴露当前管理、绑定和派发入口。它们**不读取**本契约，不改变任何已有地址、终端、凭据引用、Input Schema 或调用行为。
+本机服务管理器的注册信息由 [服务目录](../mcp/infrastructure/services/registry.py)管理。[tools/services.py](../mcp/tools/services.py) 提供管理、绑定和派发入口，[派发注册表](../mcp/infrastructure/services/dispatch.py)选择执行适配器，旧管理器调用由 [manager.py](../mcp/infrastructure/services/adapters/manager.py) 转发。上述入口均不读取本契约中的 `service_execution`。
 
 ## 同一任务上的交接与回传
 

@@ -10,7 +10,7 @@ Nano Studio 是一个通用工作流适配器，将项目的流程定义、交�
 
 Nano Studio 采用[四层架构](docs/studio-design.md#四层架构设计原则)。表现层包括 [MCP 工具](mcp/tools/)和[工作台](mcp/ui/)。[应用层](mcp/application/)负责工程管理和任务调度，协调另外两层完成操作。[生产领域层](mcp/domain/)判断生产状态和操作权限，[基础设施层](mcp/infrastructure/)提供存储、服务接入、原生渲染和测量。生产领域层与基础设施层互不导入。
 
-开发前可查阅[一级模块的划分标准](docs/studio-design.md#一级模块的划分标准)、[依赖方向](docs/studio-design.md#运行时依赖方向)和[模块索引](docs/studio-design.md#模块索引)。
+开发前可查阅[一级模块的划分标准](docs/studio-design.md#一级模块的划分标准)、[依赖方向](docs/studio-design.md#运行时依赖方向)、[扩展生产能力](docs/studio-design.md#扩展生产能力)、[并发边界](docs/studio-design.md#耗时操作与并发边界)和[模块索引](docs/studio-design.md#模块索引)。
 
 ## 制作流程和服务
 

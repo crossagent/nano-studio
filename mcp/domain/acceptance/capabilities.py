@@ -1,9 +1,4 @@
-"""Static validator contracts shared by pipeline compilation and measurement."""
+"""Only expose the metrics needed by checkpoint compilation and assertions."""
+from Schema.validators import VALIDATORS
 
-METRICS = {
-    "video_spec": {"width", "height", "frames", "fps", "duration", "flat_run", "audio_tracks"},
-    "image_spec": {"width", "height", "channels", "rgb"},
-    "mesh_transform": {"matrix_delta"},
-    "mesh_uv": {"uv_delta", "topology_match"},
-    "projection_coverage": {"coverage_ratio", "missed_samples", "samples"},
-}
+METRICS = {key: spec.metrics for key, spec in VALIDATORS.items()}

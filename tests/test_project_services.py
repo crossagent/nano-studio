@@ -14,7 +14,7 @@ with tempfile.TemporaryDirectory() as td:
     with patch.dict(os.environ, STUDIO_CONFIG=str(config)):
         from infrastructure.storage import roots as project
         from application import services, projects
-        from infrastructure.services import client as service_client
+        from infrastructure.services.adapters import manager as service_client
         from application.tasks.lifecycle import change
 
 

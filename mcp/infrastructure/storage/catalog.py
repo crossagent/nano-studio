@@ -76,3 +76,14 @@ def template_source(name):
         return jread(path)
     except (ValueError, OSError) as exc:
         raise ValueError(f"{path} · {exc}") from exc
+
+
+def acceptance_policy(name):
+    path = safe(business(name) / "acceptance.json")
+    if not path.is_file():
+        return {}
+    data = jread(path)
+    if (not isinstance(data, dict) or set(data) != {"distinctSubjectiveObservations"}
+            or type(data["distinctSubjectiveObservations"]) is not bool):
+        raise ValueError(f"{path}: 需要布尔值 distinctSubjectiveObservations")
+    return data

@@ -1,5 +1,6 @@
 {
   "label": "单张图像",
+  "measuredBy": "image_spec",
   "shape": "single",
   "extensions": [
     ".png",

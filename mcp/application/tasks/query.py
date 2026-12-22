@@ -4,7 +4,7 @@ from infrastructure.storage.roots import root
 from application.previews.candidates import body_candidates
 from domain.acceptance import policy
 from domain.tasks import transitions
-from infrastructure.storage.locks import LOCK
+from infrastructure.storage.locks import project_lock
 from application.task_store import find_task
 from application.workspace import definition, manifest
 from domain.pipelines.targets import task_target
@@ -12,7 +12,7 @@ from domain.pipelines.targets import task_target
 
 def get(project, task_id):
     p = root(project)
-    with LOCK:
+    with project_lock(p):
         data = manifest(p)
         spec, nodes = definition(p, data)
         task = find_task(p, spec, nodes, task_id, data)

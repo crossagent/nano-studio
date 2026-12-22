@@ -27,15 +27,16 @@ SCHEMA = {
 }
 
 
-def attach(state):
-    unit = state["services"].get("minimax-h3")
-    if not unit or unit["endpoint"] != "import-minimax-h3":
-        return
-    ep = state["endpoints"][unit["endpoint"]]
-    if (unit["capability"] == "generate_video" and unit["operation"] == "POST /prompt"
+def attach(key, unit, ep, credentials):
+    if (key == "minimax-h3" and unit["endpoint"] == "import-minimax-h3"
+            and unit["capability"] == "generate_video" and unit["operation"] == "POST /prompt"
             and ep["kind"] == "api" and not ep["adapter"] and not ep["address"]
             and not unit["effectiveCredential"]):
-        unit.update(bound=True, adapter="comfy-h3", schema=SCHEMA)
+        return {"schema": SCHEMA}
+
+
+def invoke(key, unit, ep, args, probe, project_path):
+    return execute(project_path, args, probe)
 
 
 def source(task, name, extensions):

@@ -9,7 +9,7 @@ from application.pipelines import type_registry
 from domain.assets.sources import validate_source
 from infrastructure.storage.roots import root
 from infrastructure.storage.resources import stage_file
-from infrastructure.storage.locks import LOCK, mutation_lock
+from infrastructure.storage.locks import project_lock, mutation_lock
 from application.task_store import locate_task, save_task, utc_now
 from infrastructure.storage.transfer import receive
 from domain.tasks.transitions import editable
@@ -40,7 +40,7 @@ def _stage_into_task(
     if upload_chunk is not None and content_base64 is None:
         raise ValueError("upload_chunk 需要 content_base64")
     p = root(project)
-    with LOCK, mutation_lock(p):
+    with project_lock(p), mutation_lock(p):
         spec, nodes = definition(p)
         _, t, d = locate_task(p, spec, nodes, task_id)
         if not editable(t):
@@ -116,7 +116,7 @@ def link_native_source(project, task_id, member_path, workspace=""):
     from infrastructure.storage.members import members
 
     p = root(project)
-    with LOCK, mutation_lock(p):
+    with project_lock(p), mutation_lock(p):
         spec, nodes = definition(p)
         _, task, d = locate_task(p, spec, nodes, task_id)
         if not editable(task):

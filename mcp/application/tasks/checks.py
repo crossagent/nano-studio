@@ -1,14 +1,17 @@
 """Run production checks before submission and retain their evidence on the task."""
 import uuid
 
+from Schema.validators import VALIDATORS
+from application.pipelines import type_registry
 from infrastructure.storage import versions
 from infrastructure.storage.files import jwrite, safe
 from infrastructure.storage.roots import root
 from domain.acceptance.assertions import evaluate
+from domain.artifacts.validation import measured_kinds
 from infrastructure.validators import measurements
 from domain.tasks import transitions
 from domain.tasks.check_results import current
-from infrastructure.storage.locks import LOCK, mutation_lock
+from infrastructure.storage.locks import project_lock, mutation_lock
 from application.task_store import find_task, save_task, utc_now
 from application.workspace import definition, manifest
 from domain.pipelines.targets import task_target
@@ -24,8 +27,9 @@ def context(p, task_id):
 
 
 def get(project, task_id):
-    with LOCK:
-        task, node = context(root(project), task_id)
+    p = root(project)
+    with project_lock(p):
+        task, node = context(p, task_id)
         results = current(task, node)
         response = dict(taskId=task_id, state=task["state"], results=results)
         if task.get("submission") and any(r["status"] in {"pending", "stale"} for r in results.values()):
@@ -45,7 +49,7 @@ def get(project, task_id):
 def inspect_check(directory, check, inputs):
     rule = check["validator"]
     key = rule["validatorId"]
-    result = dict(criterion=check, inputs={k: inputs.get(k) for k in measurements.INPUTS[key]})
+    result = dict(criterion=check, inputs={k: inputs.get(k) for k in VALIDATORS[key].inputs})
     try:
         metrics, findings = measurements.measure(directory, key, inputs)
         failures = evaluate(rule, metrics)
@@ -58,9 +62,31 @@ def inspect_check(directory, check, inputs):
                     metrics={}, findings=[])
 
 
+def _input_version(p, directory, key, inputs, contracts):
+    spec = VALIDATORS[key]
+    name = inputs.get(spec.file_input, "")
+    required = measured_kinds(contracts, key)
+    output = name.startswith("Output/")
+    if required or output:
+        target = measurements.task_file(directory, name, ("Output",))
+        allowed = required or contracts.keys()
+        parts = name.split("/")
+        if len(parts) != 3 or parts[1] not in allowed:
+            raise ValueError(f"请检查实际交付文件 Output/{sorted(allowed)}/")
+        blob = versions.git(p, "hash-object", "--no-filters", "--", str(target)).decode().strip()
+        return {"path": name, "gitBlob": blob}
+    try:
+        target = measurements.task_file(directory, name, spec.folders)
+        info = target.stat()
+        return (info.st_ino, info.st_size, info.st_mtime_ns)
+    except (OSError, ValueError):
+        # Let the measurement report missing or invalid optional input as a check error.
+        return None
+
+
 def run(project, task_id, inputs, check_ids=None):
     p = root(project)
-    with LOCK, mutation_lock(p):
+    with project_lock(p):
         task, node = context(p, task_id)
         if not transitions.editable(task):
             raise ValueError("只可在制作中或已退回任务上执行检查")
@@ -69,21 +95,24 @@ def run(project, task_id, inputs, check_ids=None):
         if not keys or len(set(keys)) != len(keys) or set(keys) - rules.keys():
             raise ValueError(f"请选择本任务自动检查项 {list(rules)}")
         directory = safe(p / "Tasks" / task_id)
+        contracts = type_registry([node])["artifactTypes"]
+        validators = {cid: rules[cid]["validator"]["validatorId"] for cid in keys}
+
+    # Native measurement may take minutes. Only commit if both the task and its inputs still match.
+    before = {key: _input_version(p, directory, key, inputs, contracts) for key in set(validators.values())}
+    results = {cid: inspect_check(directory, rules[cid], inputs) for cid in keys}
+    with project_lock(p), mutation_lock(p):
+        latest, target = context(p, task_id)
+        if latest != task or target != node or type_registry([target])["artifactTypes"] != contracts:
+            raise ValueError("检查期间任务或标准已变化，请重新检查")
+        for key, version in before.items():
+            if version != _input_version(p, directory, key, inputs, contracts):
+                raise ValueError("检查期间输入文件已变化，请重新检查")
         run_id = uuid.uuid4().hex
-        for cid in keys:
-            validator = rules[cid]["validator"]["validatorId"]
-            media = {"video_spec": ("video", "video_clip"), "image_spec": ("image", "image_single")}.get(validator)
-            target = None
-            if media and media[1] in node["exports"]:
-                field, kind = media
-                name = inputs.get(field, "")
-                target = measurements.task_file(directory, name, ("Output",))
-                if target.parent != directory / "Output" / kind:
-                    raise ValueError(f"请检查实际交付文件 Output/{kind}/")
-                blob = versions.git(p, "hash-object", "--no-filters", "--", str(target)).decode().strip()
-            result = inspect_check(directory, rules[cid], inputs)
-            if target:
-                result["measuredOutput"] = {"path": name, "gitBlob": blob}
+        for cid, result in results.items():
+            version = before[validators[cid]]
+            if isinstance(version, dict):
+                result["measuredOutput"] = version
             path = f"Evidence/Checks/{run_id}/{cid}.json"
             result.update(runId=run_id, utc=utc_now(), evidence=[path])
             file = safe(directory / path)
@@ -97,7 +126,7 @@ def run(project, task_id, inputs, check_ids=None):
 def record_human(project, task_id, check, passed, reason, evidence):
     """Only called from the interactive local operator command."""
     p = root(project)
-    with LOCK, mutation_lock(p):
+    with project_lock(p), mutation_lock(p):
         task, node = context(p, task_id)
         if not transitions.editable(task) or check not in node["checks"] or check.get("reviewer") != "human":
             raise ValueError("请重新确认任务状态和人工检查项")

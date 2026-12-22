@@ -1,5 +1,8 @@
 """Nano Studio MCP Server entrypoint. Thin bootstrap: FastMCP + UI resource + modular tools."""
 
+import asyncio
+from functools import wraps
+import inspect
 import logging
 import os
 import re
@@ -24,6 +27,23 @@ _RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
 
 class StudioMCP(FastMCP):
     """Reject undeclared arguments before FastMCP can discard them."""
+
+    def tool(self, *args, **kwargs):
+        """Keep synchronous filesystem, Git and native tool calls off the MCP event loop."""
+        register = super().tool(*args, **kwargs)
+
+        def decorate(fn):
+            if inspect.iscoroutinefunction(fn):
+                return register(fn)
+
+            @wraps(fn)
+            async def run(*args, **kwargs):
+                return await asyncio.to_thread(fn, *args, **kwargs)
+
+            register(run)
+            return fn
+
+        return decorate
 
     async def list_tools(self):
         tools = await super().list_tools()
