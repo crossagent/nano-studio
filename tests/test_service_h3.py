@@ -38,6 +38,9 @@ class TestH3(unittest.TestCase):
                 (task / "Inputs" / name).write_bytes(b"test")
             args = dict(task_id="T-test", first_frame="Inputs/key.webp", video="Inputs/clay.mp4",
                         prompt="camera", frames=141)
+            for w, h in [(912, 384), (1280, 536)]:
+                with self.assertRaisesRegex(ValueError, "32"):
+                    h3.execute(project, args | dict(width=w, height=h), False)
             for bad in ({"frames": 144}, {"video": "../clay.mp4"}, {"prompt": ""}):
                 with self.assertRaises(ValueError):
                     h3.execute(project, args | bad, False)
@@ -50,9 +53,16 @@ class TestH3(unittest.TestCase):
                 self.assertEqual(graph[node]["inputs"][field], expected)
             poll = dict(task_id="T-test", run_id=result["run_id"])
             self.assertEqual(h3.execute(project, poll, False)["status"], "pending")
-            history["abc"] = {"status": {"status_str": "error"}}
-            with self.assertRaises(ValueError):
+            detail = dict(node_id="9", node_type="SamplerCustomAdvanced",
+                          exception_type="RuntimeError", exception_message="shape invalid")
+            history["abc"] = {"status": {"status_str": "error", "messages": [["execution_error", detail]]}}
+            with self.assertRaisesRegex(ValueError, "SamplerCustomAdvanced.*RuntimeError.*shape invalid"):
                 h3.execute(project, poll, False)
+            history.clear()
+            with self.assertRaisesRegex(ValueError, "SamplerCustomAdvanced.*shape invalid"):
+                h3.execute(project, poll, False)
+            # Simulate an independent successful job using the same fixture prompt.
+            (Path(result["work"]) / "history.json").unlink()
             video = {"filename": "out.mp4", "type": "output"}
             history["abc"] = {"outputs": {"14": {"images": [video]}}}
             for _ in range(2):

@@ -3,6 +3,7 @@
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from .common import Contract, FileId, Id, Ids, TaskId, Text
+from .transfer import SourceRevision
 from .pipeline import Pipeline, PipelineVersion, require_pipeline_version
 
 
@@ -32,11 +33,14 @@ class TaskBinding(Contract):
     inputs: dict[str, TaskId]
     input_task_ids: list[TaskId] = Field(default_factory=list)
     prepared_inputs: dict[str, TaskId] = Field(default_factory=dict)
+    sourceRevisions: list[SourceRevision] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def check_input_selection(self):
         if "fileId" in self.model_fields_set and self.fileId != self.assetId:
             raise ValueError(f"任务 {self.id} 的 fileId 与 assetId 不一致")
+        if any(entry.fileId != self.fileId for entry in self.sourceRevisions):
+            raise ValueError(f"任务 {self.id} 的源文件修订记录与 fileId 不一致")
         if len(set(self.input_task_ids)) != len(self.input_task_ids):
             raise ValueError(f"任务 {self.id} 的 input_task_ids 不得重复")
         expected = {f"input:{i}": tid for i, tid in enumerate(self.input_task_ids)}

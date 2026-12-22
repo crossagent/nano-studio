@@ -2,14 +2,15 @@
 
 from pathlib import Path
 
+from core.artifacts.ingress import validate_content, validate_name
 from core.artifacts.validation import validate_output
 from core.asset_files import require_registered
 from core.contracts import type_registry
 from core.editors.sources import validate_source
 from core.project import root
 from core.resources import stage_file
-from core.tasks.inline_text import stage_image, stage_text
 from core.tasks.store import LOCK, locate_task, mutation_lock, save_task, utc_now
+from core.tasks.transfer import receive
 from core.tasks.transitions import editable
 from core.workflow.definition import definition
 
@@ -25,6 +26,7 @@ def _stage_into_task(
     content=None,
     expected_sha256=None,
     content_base64=None,
+    upload_chunk=None,
 ):
     if sum(x is not None for x in (source_path, content, content_base64)) != 1:
         raise ValueError(
@@ -34,6 +36,8 @@ def _stage_into_task(
         raise ValueError("Inline content requires target_name")
     if expected_sha256 is not None and source_path is not None:
         raise ValueError("expected_sha256 is only supported for inline payloads")
+    if upload_chunk is not None and content_base64 is None:
+        raise ValueError("upload_chunk 需要 content_base64")
     p = root(project)
     with LOCK, mutation_lock(p):
         spec, nodes = definition(p)
@@ -41,7 +45,7 @@ def _stage_into_task(
         if not editable(t):
             raise ValueError("仅「制作中」或「已退回」状态的任务允许登记文件")
         if subdir == "Source" and t.get("fileId"):
-            raise ValueError("该实例已有唯一注册源，请沿用项目源路径修改")
+            raise ValueError(f"该实例已有唯一注册源，file_id={t['fileId']}，请用 studio_task_read_source 和 studio_task_update_source 修改，勿追加任务 Source 副本")
         if validator is not None:
             node = nodes[t["step"] - 1]
             validator(node, type_registry([node]))
@@ -50,18 +54,21 @@ def _stage_into_task(
             dest, sha256, size = stage_file(
                 source_path, d / subdir, target_name=target_name
             )
-        elif content_base64 is not None:
-            dest, sha256, size, changed = stage_image(
-                d / subdir, target_name, content_base64, expected_sha256
-            )
         else:
-            dest, sha256, size, changed = stage_text(
-                d / subdir, target_name, content, expected_sha256
+            validate_name(target_name, text=content is not None, evidence=subdir == "Evidence")
+            result = receive(
+                d, d / subdir / target_name,
+                content=content, content_base64=content_base64,
+                expected_sha256=expected_sha256, upload_chunk=upload_chunk,
+                validate=lambda part: validate_content(part, target_name),
             )
+            if isinstance(result, dict):
+                return result
+            dest, sha256, size, changed = result
         if changed:
             relative = dest.relative_to(d).as_posix()
             for cid, result in list(t.get("checkResults", {}).items()):
-                if relative in result.get("inputs", {}).values() or relative in result["evidence"]:
+                if subdir == "Source" or relative in result.get("inputs", {}).values() or relative in result["evidence"]:
                     del t["checkResults"][cid]
             t["updated_at"] = utc_now()
             save_task(d, t)
@@ -84,6 +91,7 @@ def register_source(
     content=None,
     expected_sha256=None,
     content_base64=None,
+    upload_chunk=None,
 ):
     def check(node, registry):
         validate_source(node, registry, target_name or Path(source_path).name)
@@ -98,6 +106,7 @@ def register_source(
         content=content,
         expected_sha256=expected_sha256,
         content_base64=content_base64,
+        upload_chunk=upload_chunk,
     )
 
 
@@ -145,6 +154,7 @@ def stage_output(
     content=None,
     expected_sha256=None,
     content_base64=None,
+    upload_chunk=None,
 ):
     def check(node, registry):
         validate_output(
@@ -161,6 +171,7 @@ def stage_output(
         content=content,
         expected_sha256=expected_sha256,
         content_base64=content_base64,
+        upload_chunk=upload_chunk,
     )
 
 
@@ -173,6 +184,7 @@ def attach_evidence(
     content=None,
     expected_sha256=None,
     content_base64=None,
+    upload_chunk=None,
 ):
     return _stage_into_task(
         project,
@@ -183,4 +195,5 @@ def attach_evidence(
         content=content,
         expected_sha256=expected_sha256,
         content_base64=content_base64,
+        upload_chunk=upload_chunk,
     )

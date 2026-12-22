@@ -79,6 +79,48 @@ V5 的检查点关系表达质量依赖。任务创建时可另传有序的 `inp
 3. 以返回的任务 ID 调用 `studio_task_pull_inputs`。核对 `prepared_inputs`，在 `Inputs/<上游任务 ID>/` 读取冻结的交付文件。重复提取只恢复相同版本。需要换版时新建任务。检查点连线不会隐式选择最新版本。
 4. 交付任务选中对应交付的检查点。只核验某个状态时使用 `target_id="asset:shot"` 和 `target_goal_ids=["shot_motion_ready"]`。同一资产可分别做独立核验与正式交付。
 
+### 远程文件上传和修订
+
+先用 `studio_task_get` 确认任务处于制作中或已退回。按目标选择工具。表中各调用均需 `project` 和 `task_id`。
+
+| 目标 | MCP 工具 | 目标参数 |
+| --- | --- | --- |
+| 尚未绑定实例的任务源 | `studio_task_register_source` | `target_name` |
+| 任务已绑定的工程注册源 | `studio_task_update_source` | `file_id` 和当前文件的 `expected_sha256` |
+| 交付候选 | `studio_task_stage_output` | `asset_kind` 和 `target_name` |
+| 验收证据 | `studio_task_attach_evidence` | `target_name` |
+
+四个入口共用同一种上传方式。短文本可传 `content`（UTF-8，最多 256 KiB），所有合规文件都可以传 `content_base64`。两者只能选一个。Base64 使用标准编码，不带空白或 data URL 前缀。每次最多传 2.75 MiB 原始字节。前三类文件遵循工程声明的源类型和交付类型。证据可上传报告、静态图片、音视频或 PDF。静态 PNG、JPEG、WebP 限 1600 万像素。音频校验实际解码，视频检查首帧能否解码，原生工程文件仍需使用相应制作工具和检查点验收。
+
+大文件按以下步骤传输，音频、视频和原生工程沿用同一套字段。
+
+1. 计算完整文件的字节数 `total`（上限 2 GiB）和小写十六进制 SHA-256。按原始字节切块，例如每块 256 KiB，每块单独做 Base64 编码。
+2. 每次附 `upload_chunk={"offset":0,"total":3145728,"sha256":"<完整新文件的64位摘要>"}`，数字为示例。首块偏移为 0。覆盖已有文件时每块还要传相同的顶层 `expected_sha256`，它是旧文件的摘要。
+3. 收到 `status="uploading"` 就将下一块的 `offset` 设为 `next_offset`。超时可重发相同的块。未完成的分块留在任务 `Work/.uploads/`，不参与提交。完整性校验失败后从头重传。
+4. 收到 `path` 并核对 `sha256` 后才算写入成功。例如音乐用 `asset_kind="audio_track"` 和 `target_name="score.wav"`，镜头视频用 `asset_kind="video_clip"` 和 `target_name="shot.mp4"`。后续照常检查、提交和审核。
+
+#### 远程修改已注册的 Source
+
+1. 若 `studio_task_get` 返回 `fileId`，使用它的 `readSource.tool` 和 `readSource.arguments`，或直接调用 `studio_task_read_source(project, task_id, file_id)`。默认只返回元数据，保存返回的 `sha256`。已发布的任务需先用同一 `asset_id` 创建新任务。
+2. 要取完整内容，首次传 `offset=0`。每次将返回的 `content_base64` 解码后按顺序拼接，再用 `offset=next_offset` 和 `expected_sha256=旧摘要` 续读。每块最多 256 KiB，直到 `next_offset` 为空。
+3. 用 `studio_task_update_source` 上传修改后的完整文件。以下为替换大纲的参数示意，任务 ID 和摘要需换成实际值。
+
+   ```json
+   {
+     "project": "demo",
+     "task_id": "T-1111111111111111",
+     "file_id": "outline-main",
+     "expected_sha256": "<read_source 返回的旧摘要>",
+     "content": "# 第一幕\n修改后的大纲正文"
+   }
+   ```
+
+4. 发生版本冲突时重新读取并合并改动。已绑定的注册源只接受原位更新，不能传目标路径或另建副本。文件须仍在工程 Git 跟踪中。更新前将旧内容保存在 `Objects/<旧摘要>`，发起修订的任务在 `sourceRevisions` 记录前后摘要和时间。相同内容重试返回 `changed=false`。更新会清除同源可编辑任务的检查结果，原有提交快照和发布记录保留。更新不会自动暂存或提交 Git，也不自动重做 Output。
+
+### H3 诊断
+
+H3 白模加首帧工作流要求宽高分别为 32 的倍数，帧数满足 17n+5。轮询传原 `task_id` 和 `run_id`。执行失败时记录返回的节点、异常类型和摘要。MCP 已取得的失败详情保存在对应运行的 `Work/<run_id>/history.json`，之后即使 ComfyUI 清空记录也可再次轮询。尺寸符合要求仍需实测显存与生成质量。
+
 ### 视频模板的验收
 
 白模分成工程机位和运动遮挡两个检查点，镜头分成选段规格和运动可信度，剪辑分成画面衔接和整场声画。每个检查点的 Skill 写明可以改动的范围及退回路径。操作范围由执行者遵守，服务端不会逐句检查脚本。具体工具仍由项目绑定。

@@ -1,5 +1,7 @@
 # Remote task images
 
-Use the existing register_source, stage_output, and attach_evidence tools. Supply exactly one of source_path, content (Markdown or plain text), or content_base64 (images). Image uploads must include target_name, a plain basename ending in .png, .jpg, .jpeg or .webp. Send canonical Base64 only, without MIME prefixes or whitespace. The encoded payload is bounded to fit the MCP HTTP 4 MiB request cap: at most 2.75 MiB decoded and 16 megapixels per static image. File contents are validated and stored byte-for-byte. Asset source and typed candidate output contracts still apply. Use the artifact kind requested by the deliverable (for example turnaround_pair). No URL fetch, arbitrary filesystem path, video, or automatic submission/publishing.
+Use `studio_task_register_source`, `studio_task_stage_output`, or `studio_task_attach_evidence` with `target_name` and `content_base64`. For an existing registered source, use `studio_task_read_source` and `studio_task_update_source` with the bound file ID and the prior SHA-256. See the [shared upload and revision protocol](pipeline.md#远程文件上传和修订).
 
-Identical retry is safe. Replacing changed bytes needs expected_sha256 from the previous receipt and is allowed only while editable.
+For static PNG, JPEG or WebP images use a plain filename with a matching extension. The image limit is 16 megapixels. Send canonical Base64 without a MIME prefix or whitespace. The 2.75 MiB decoded limit applies per request. Send larger files in independently encoded blocks with `upload_chunk`. Only a completed upload returns a path. Contents are checked and stored byte-for-byte.
+
+Use the artifact kind requested by the deliverable, such as `turnaround_pair`. Identical retries are safe. Changing bytes requires the previous `expected_sha256` and an editable task. Uploading a file never submits, approves or publishes it.

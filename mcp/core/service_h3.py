@@ -15,7 +15,7 @@ SCHEMA = {
     "type": "object", "additionalProperties": False,
     "properties": {
         "task_id": STRING, "video": STRING, "first_frame": STRING, "prompt": STRING,
-        "frames": POSITIVE, "width": POSITIVE, "height": POSITIVE, "steps": POSITIVE,
+        "frames": POSITIVE, "width": {**POSITIVE, "multipleOf": 32}, "height": {**POSITIVE, "multipleOf": 32}, "steps": POSITIVE,
         "turbo": {"type": "boolean", "default": False,
                   "description": "使用 Ref2V Turbo LoRA，默认 4 步。单独指定 steps 不切换工作流。"},
         "seed": {"type": "integer", "minimum": 0, "maximum": 2**64-1},
@@ -96,13 +96,24 @@ def collect(client, work):
     result = dict(work=work.as_posix(), run_id=work.name, prompt_id=prompt, files=[])
     target = safe(work / "candidate.mp4")
     if not target.exists():
-        item = client.get("/history/" + prompt).raise_for_status().json().get(prompt)
-        if not item:
-            return dict(result, status="pending")
-        jwrite(work / "history.json", item)
+        history = safe(work / "history.json")
+        item = jread(history) if history.is_file() else {}
+        if item.get("status", {}).get("status_str") != "error":
+            item = client.get("/history/" + prompt).raise_for_status().json().get(prompt)
+            if not item:
+                return dict(result, status="pending")
+            jwrite(history, item)
         status = item.get("status", {})
         if status.get("status_str") == "error":
-            raise ValueError(f"H3 执行失败，详见 {work}/history.json")
+            errors = [info for event, info in status.get("messages", [])
+                      if event == "execution_error" and isinstance(info, dict)]
+            detail = ""
+            if errors:
+                error = errors[-1]
+                message = " ".join(str(error.get("exception_message", "")).split())[:500]
+                detail = (f"节点 {error.get('node_id')} {error.get('node_type')} · "
+                          f"{error.get('exception_type')} {message}")
+            raise ValueError(f"H3 执行失败 {detail} · run_id={work.name} · 详见 {work}/history.json")
         outputs = item.get("outputs", {}).get("14", {})
         video = next((v for group in outputs.values() if isinstance(group, list)
                       for v in group if isinstance(v, dict) and v.get("type") == "output"
@@ -133,6 +144,8 @@ def execute(project, args, probe):
             return dict(connected=True, version=stats["system"].get("comfyui_version"))
         error = next(Draft202012Validator(SCHEMA).iter_errors(args), None)
         if error:
+            if error.validator == "multipleOf":
+                raise ValueError("H3 宽高均须为 32 的倍数，例如 896×384、1216×512 或 1280×544")
             raise ValueError(f"H3 参数错误 {error.message[:300]}")
         task = safe(project / "Tasks" / args["task_id"])
         if "run_id" in args:

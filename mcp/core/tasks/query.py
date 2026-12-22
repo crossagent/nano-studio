@@ -43,6 +43,9 @@ def get(project, task_id):
             step=task["step"],
             assetId=task["assetId"],
             **({"fileId": task["fileId"], "source_members": task["source_members"]} if task.get("fileId") else {}),
+            **({"readSource": dict(tool="studio_task_read_source", arguments=dict(
+                project=project, task_id=task_id, file_id=task["fileId"],
+            ))} if task.get("fileId") and transitions.editable(task) else {}),
             **({"input_task_ids": task["input_task_ids"]} if "input_task_ids" in task else {}),
             assetTypeId=task["assetTypeId"],
             deliverableId=task["deliverableId"],

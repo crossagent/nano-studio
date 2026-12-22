@@ -5,6 +5,7 @@
 | 文件 | 职责 |
 | --- | --- |
 | [pipeline.py](pipeline.py) | Pipeline 版本、资产、组件、检查点、制作方法、验收视图、检查与交付 |
+| [transfer.py](transfer.py) | 通用文件分块、传输上限、完整文件摘要和注册源修订记录 |
 | [project.py](project.py) | 工程清单、注册文件和 Task 的工作流绑定与输入锁定记录 |
 | [asset_type.py](asset_type.py) | 资产类型、原生资源、组件和导出声明 |
 | [file_types.py](file_types.py) | 可编辑源和交付文件的格式、数量及服务槽约束 |

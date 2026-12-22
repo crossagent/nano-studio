@@ -110,4 +110,6 @@ MCP App 只用于成果汇报。Agent 通过 `studio_service_manage` 管理接�
 
 V5 一个注册实例对应一个源文件。创建任务用 `asset_id` 指定登记的 `fileId`，用 `input_task_ids` 选择发布版本，见[实例和任务示例](docs/pipeline.md#一实例一注册源文件)。初始化不预建文件清单。先从 `studio_project_get` 的 `targets[].assetTypeId` 选择本工程的资产类型，检查 `assetFiles` 是否已有所需文件。首次在工程 `Source/` 下创建原生文件后，调用 `studio_asset_register(project, asset_type_id, file_id, path)`。每个文件使用工程内唯一、稳定的逻辑 ID 和相对路径。已有资产沿用登记路径修改，参数和迭代说明写入任务，禁止用新 ID 为同一资产另起版本名。
 
+远程 Agent 可通过 `studio_task_read_source` 读取任务绑定的注册源，用 `studio_task_update_source` 携带旧摘要原位修订。源文件、交付候选和证据共用 `upload_chunk` 分块上传，见[远程文件上传和修订](docs/pipeline.md#远程文件上传和修订)。
+
 登记只对尚未跟踪的指定文件执行 Git 暂存。提交版本时将登记信息所在的 `project.json` 与资产修改一并提交。任务通过 `studio_task_link_native_source` 关联同类型登记文件。旧工程可按需登记原路径，历史快照保持原样。任务内的候选文件、证据与输出沿用原有归档流程。

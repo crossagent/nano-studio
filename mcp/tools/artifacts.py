@@ -1,11 +1,13 @@
 """Editable source registration, output staging, evidence attachment, and artifact export tools."""
 
+from Schema.common import FileId
+from Schema.transfer import Sha256, UploadChunk
 from core.artifacts import export, preview
 from core.editors import checkpoint, temp_media
 from core.editors.preview import preview as editable_preview, video_candidates
-from core.tasks import staging
+from core.tasks import registered_source, staging
 
-from tools import RO, RW, VISIBILITY_APP, VISIBILITY_BOTH, VISIBILITY_MODEL
+from tools import RO, RW, RW_DESTRUCTIVE, VISIBILITY_APP, VISIBILITY_BOTH, VISIBILITY_MODEL
 
 
 def register(app):
@@ -57,14 +59,16 @@ def register(app):
         source_path: str | None = None,
         target_name: str = "",
         content: str | None = None,
-        expected_sha256: str | None = None,
+        expected_sha256: Sha256 | None = None,
         content_base64: str | None = None,
+        upload_chunk: UploadChunk | None = None,
     ) -> dict:
-        """按资产 editableTypes 扩展名契约，将本机可编辑源文件拷贝登记到任务的 Source/ 目录。
+        """按资产 editableTypes 扩展名契约，将本机可编辑源文件拷贝登记到任务的 Source/ 目录。已绑定 fileId 请改用 studio_task_update_source。
 
-        Remote text: pass content and target_name (.md/.txt, 256 KiB UTF-8) instead of source_path.
-        Remote images: pass content_base64 and target_name (.png/.jpg/.jpeg/.webp, max 2.75 MiB and 16 MP).
-        Revisions of existing inline files require expected_sha256. Staging does not submit or publish.
+        远程指定 target_name，传 UTF-8 文本 content（≤256 KiB）或任意合规文件的 content_base64。
+        每次最多 2.75 MiB 原始字节。大文件逐块独立编码，附 upload_chunk={offset,total,sha256}，
+        用原始字节偏移、总字节数（≤2 GiB）和完整文件小写 SHA-256。按 next_offset 续传，返回 path 才完成。
+        修改已有文件须带旧版 expected_sha256。不可与本机 source_path 混用。
         """
         return staging.register_source(
             project,
@@ -74,6 +78,33 @@ def register(app):
             content=content,
             expected_sha256=expected_sha256,
             content_base64=content_base64,
+            upload_chunk=upload_chunk,
+        )
+
+    @app.tool(meta=VISIBILITY_MODEL, annotations=RO, structured_output=False)
+    def studio_task_read_source(
+        project: str, task_id: str, file_id: FileId,
+        offset: int | None = None, expected_sha256: Sha256 | None = None,
+    ) -> dict:
+        """读取可编辑任务绑定的工程注册源。默认返回路径、size 和 sha256。传 offset=0 获取首块
+        content_base64，之后带 expected_sha256 和 next_offset 作为 offset 续读，直到 next_offset 为空。
+        """
+        return registered_source.read_source(project, task_id, file_id, offset, expected_sha256)
+
+    @app.tool(meta=VISIBILITY_MODEL, annotations=RW_DESTRUCTIVE, structured_output=False)
+    def studio_task_update_source(
+        project: str, task_id: str, file_id: FileId, expected_sha256: Sha256,
+        content: str | None = None, content_base64: str | None = None,
+        upload_chunk: UploadChunk | None = None,
+    ) -> dict:
+        """用 studio_task_read_source 返回的 sha256 作为 expected_sha256，原位更新任务绑定的唯一注册源。
+        传 content（UTF-8 ≤256 KiB）或 content_base64（每次原始字节 ≤2.75 MiB）。大文件逐块编码，
+        每块附 upload_chunk={offset,total,sha256}（字节偏移、总字节数 ≤2 GiB、新文件完整小写摘要）。
+        按 next_offset 续传，返回 path 才完成。留存旧版并清除同源可编辑任务的检查结果，不提交或发布。
+        """
+        return registered_source.update_source(
+            project, task_id, file_id, expected_sha256, content=content,
+            content_base64=content_base64, upload_chunk=upload_chunk,
         )
 
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
@@ -91,14 +122,16 @@ def register(app):
         source_path: str | None = None,
         target_name: str = "",
         content: str | None = None,
-        expected_sha256: str | None = None,
+        expected_sha256: Sha256 | None = None,
         content_base64: str | None = None,
+        upload_chunk: UploadChunk | None = None,
     ) -> dict:
         """按交付项声明的 artifactTypes ID 与扩展名契约，将候选交付文件拷贝放入任务的 Output/<asset_kind>/ 目录。
 
-        Remote text: pass content and target_name (.md/.txt, 256 KiB UTF-8) instead of source_path.
-        Remote images: pass content_base64 and target_name (.png/.jpg/.jpeg/.webp, max 2.75 MiB and 16 MP).
-        Revisions of existing inline files require expected_sha256. Staging does not submit or publish.
+        远程指定 target_name，传 UTF-8 文本 content（≤256 KiB）或任意合规文件的 content_base64。
+        每次最多 2.75 MiB 原始字节。大文件逐块独立编码，附 upload_chunk={offset,total,sha256}，
+        用原始字节偏移、总字节数（≤2 GiB）和完整文件小写 SHA-256。按 next_offset 续传，返回 path 才完成。
+        修改已有文件须带旧版 expected_sha256。不可与本机 source_path 混用。
         """
         return staging.stage_output(
             project,
@@ -109,6 +142,7 @@ def register(app):
             content=content,
             expected_sha256=expected_sha256,
             content_base64=content_base64,
+            upload_chunk=upload_chunk,
         )
 
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
@@ -118,14 +152,16 @@ def register(app):
         source_path: str | None = None,
         target_name: str = "",
         content: str | None = None,
-        expected_sha256: str | None = None,
+        expected_sha256: Sha256 | None = None,
         content_base64: str | None = None,
+        upload_chunk: UploadChunk | None = None,
     ) -> dict:
         """将验收截图、录屏或检查报告拷贝放入任务的 Evidence/ 目录。
 
-        Remote text: pass content and target_name (.md/.txt, 256 KiB UTF-8) instead of source_path.
-        Remote images: pass content_base64 and target_name (.png/.jpg/.jpeg/.webp, max 2.75 MiB and 16 MP).
-        Revisions of existing inline files require expected_sha256. Staging does not submit or publish.
+        远程指定 target_name，传 UTF-8 文本 content（≤256 KiB）或任意合规文件的 content_base64。
+        每次最多 2.75 MiB 原始字节。大文件逐块独立编码，附 upload_chunk={offset,total,sha256}，
+        用原始字节偏移、总字节数（≤2 GiB）和完整文件小写 SHA-256。按 next_offset 续传，返回 path 才完成。
+        修改已有文件须带旧版 expected_sha256。不可与本机 source_path 混用。
         """
         return staging.attach_evidence(
             project,
@@ -135,6 +171,7 @@ def register(app):
             content=content,
             expected_sha256=expected_sha256,
             content_base64=content_base64,
+            upload_chunk=upload_chunk,
         )
 
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)

@@ -11,6 +11,8 @@ from test_ui import start_server
 import tempfile
 import unittest
 import wave
+import base64
+import hashlib
 import av
 from PIL import Image
 
@@ -40,6 +42,8 @@ EXPECTED_TOOLS = {
     'studio_task_validate',
     'studio_task_publish',
     'studio_task_register_source',
+    'studio_task_read_source',
+    'studio_task_update_source',
     'studio_task_stage_output',
     'studio_task_attach_evidence',
     'studio_artifact_export',
@@ -230,6 +234,26 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                                 for _ in range(3):
                                     movie.mux(stream.encode(av.VideoFrame.from_image(picture)))
                                 movie.mux(stream.encode())
+                    if (art_id == 'audio_track' and node['id'] != 'sfx') or (template == 'video' and art_id == 'video_clip'):
+                        args = dict(project=key, task_id=task['id'], asset_kind=art_id, target_name="item_1" + art_ext)
+                        await self.refused("studio_task_stage_output", **args, content_base64="ZmFrZQ==")
+                        data = out_file.read_bytes()
+                        digest = hashlib.sha256(data).hexdigest()
+                        if node["id"] == "music" or art_id == "video_clip":
+                            split = len(data) // 2
+                            for start in (0, 0, split):
+                                segment = data[:split] if not start else data[split:]
+                                staged = await self.call("studio_task_stage_output", **args,
+                                    content_base64=base64.b64encode(segment).decode(),
+                                    upload_chunk=dict(offset=start, total=len(data), sha256=digest))
+                                if not start:
+                                    self.assertEqual(staged["next_offset"], split)
+                                    self.assertNotIn("path", staged)
+                        else:
+                            staged = await self.call("studio_task_stage_output", **args,
+                                content_base64=base64.b64encode(data).decode())
+                        self.assertEqual(staged["sha256"], digest)
+                        continue
                     await self.call(
                         'studio_task_stage_output',
                         project=key,

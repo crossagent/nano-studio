@@ -28,7 +28,8 @@ def current(task, node):
         result = task.get("checkResults", {}).get(cid)
         verdict = task.get("validation") or {}
         submission = task.get("submission") or {}
-        if not result and verdict.get("submissionId") == submission.get("id") and cid in verdict.get("results", {}):
+        if (not result and not transitions.editable(task)
+                and verdict.get("submissionId") == submission.get("id") and cid in verdict.get("results", {})):
             item = verdict["results"][cid]
             rule = next(c for c in submission["criteria"] if c["id"] == cid)
             result = dict(criterion=rule, status="passed" if item["outcome"] == "pass" else "failed",
