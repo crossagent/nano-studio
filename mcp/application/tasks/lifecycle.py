@@ -10,7 +10,7 @@ from infrastructure.storage.catalog import acceptance_policy
 from infrastructure.storage.roots import root
 from domain.acceptance import policy
 from domain.tasks import transitions
-from application.tasks.inputs import checked_inputs, input_files
+from application.task_inputs import checked_inputs, input_files
 from infrastructure.storage.locks import project_lock, mutation_lock
 from application.task_store import save_task, tasks
 from application.tasks.submission import inspect_candidate, submit

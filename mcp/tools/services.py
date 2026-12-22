@@ -42,7 +42,10 @@ def register(app):
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
     async def studio_service_dispatch(key: str, inputs: dict, project: str = "",
                                       probe: bool = False) -> dict:
-        """按 project 和工具 key 执行静态绑定。外部 Agent 仅参与绑定。仅全局探测可省略 project。"""
+        """按 project 和工具 key 执行静态绑定。仅全局探测可省略 project。
+        H3 用 key=generate_video。inputs 仅传 task_id 列出运行，加 run_id 续查并取回。
+        带 video、first_frame 和 preflight=true 仅预检。正式生成加 prompt，建议自定
+        request_id（32 位小写十六进制），断线后用该值作 run_id 查询，勿另起请求。"""
         return await asyncio.to_thread(services.dispatch, project, key, inputs, probe)
 
     @app.tool(meta=VISIBILITY_APP, annotations=RW, structured_output=False)

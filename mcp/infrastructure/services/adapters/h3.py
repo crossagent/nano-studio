@@ -1,11 +1,13 @@
 """Local ComfyUI adapter for the verified H3 previs + first frame graph."""
 import re
+import time
 import uuid
 
 import httpx
 from jsonschema import Draft202012Validator
 
 from infrastructure.storage.files import BASE, jread, jwrite, safe, safe_filename
+from infrastructure.services.adapters import h3_media, h3_progress
 
 URL = "http://127.0.0.1:8188"
 GRAPH = BASE / "platform/comfyui/workflows/minimax-h3-previs-firstframe"
@@ -14,7 +16,11 @@ POSITIVE = {"type": "integer", "minimum": 1}
 SCHEMA = {
     "type": "object", "additionalProperties": False,
     "properties": {
-        "task_id": STRING, "video": STRING, "first_frame": STRING, "prompt": STRING,
+        "task_id": {"type": "string", "pattern": "^T-[a-zA-Z0-9_-]+$"},
+        "video": STRING, "first_frame": STRING, "prompt": STRING,
+        "preflight": {"type": "boolean", "description": "只校验素材与工作流，不上传或排队"},
+        "request_id": {"type": "string", "pattern": "^[a-f0-9]{32}$",
+                       "description": "客户端为一次生成指定的唯一运行 ID。断线重试沿用原值。"},
         "frames": POSITIVE, "width": {**POSITIVE, "multipleOf": 32}, "height": {**POSITIVE, "multipleOf": 32}, "steps": POSITIVE,
         "turbo": {"type": "boolean", "default": False,
                   "description": "使用 Ref2V Turbo LoRA，默认 4 步。单独指定 steps 不切换工作流。"},
@@ -22,7 +28,9 @@ SCHEMA = {
         "run_id": {"type": "string", "pattern": "^[a-f0-9]{32}$"},
     },
     "required": ["task_id"],
-    "oneOf": [{"required": ["video", "first_frame", "prompt"], "not": {"required": ["run_id"]}},
+    "oneOf": [{"maxProperties": 1},
+              {"required": ["video", "first_frame"], "not": {"required": ["run_id"]},
+               "anyOf": [{"required": ["prompt"]}, {"required": ["preflight"], "properties": {"preflight": {"const": True}}}]},
               {"required": ["run_id"], "maxProperties": 2}],
 }
 
@@ -41,7 +49,8 @@ def invoke(key, unit, ep, args, probe, project_path):
 
 def source(task, name, extensions):
     path = safe(task / name)
-    if (not any(path.is_relative_to(task / folder) for folder in ("Inputs", "Work"))
+    if (not path.is_relative_to(task) or path.relative_to(task).as_posix() != name
+            or not any(path.is_relative_to(task / folder) for folder in ("Inputs", "Work"))
             or path.suffix.lower() not in extensions or not path.is_file() or not path.stat().st_size):
         raise ValueError(f"需要当前任务 Inputs 或 Work 中的非空文件 {name}")
     return path
@@ -65,45 +74,132 @@ def submit(client, task, args):
                 or not node["inputs"]["strength_model"]):
             raise ValueError("Turbo 工作流未正确连接 Ref2V Turbo LoRA")
         definition["defaults"]["steps"] = graph["9"]["inputs"]["steps"]
-    run = uuid.uuid4().hex
+    run = args.get("request_id") or uuid.uuid4().hex
     values = {**definition["defaults"], **args, "prefix": f"studio/{run}"}
     if values["frames"] % 17 != 5:
         raise ValueError("H3 帧数必须满足 17n+5，例如 141 或 158")
     values["length"] = values["frames"]
+    media = h3_media.inspect(sources)
+    if args.get("preflight"):
+        return dict(status="ready", media=media)
     work = safe(task / "Work" / run)
-    work.mkdir(parents=True)
+    try:
+        work.mkdir(parents=True)
+    except FileExistsError:
+        return resume_request(client, work, args)
     jwrite(work / "inputs.json", args)
+    jwrite(work / "media.json", media)
     for key, path in sources.items():
         name = run + path.suffix.lower()
-        with path.open("rb") as stream:
-            uploaded = client.post("/upload/image", files={"image": (name, stream)}).raise_for_status().json()
+        try:
+            with path.open("rb") as stream:
+                uploaded = client.post("/upload/image", files={"image": (name, stream)}).raise_for_status().json()
+        except httpx.HTTPError as exc:
+            raise ValueError(f"H3 上传失败，尚未排队。run_id={run}，请检查连接后另建请求") from exc
+        if h3_media.fingerprint(path) != media[key]["sha256"]:
+            raise ValueError(f"H3 上传期间素材已变化，未排队：{key}")
         values[key] = "/".join(filter(None, [uploaded.get("subfolder"), uploaded["name"]]))
     for key, bindings in definition["bindings"].items():
         for binding in bindings:
             graph[binding["node"]]["inputs"][binding["input"]] = values[key]
     jwrite(work / "workflow.json", graph)
-    response = client.post("/prompt", json={"prompt": graph, "client_id": run})
+    # ComfyUI accepts a canonical UUID. Persist it BEFORE POST: a timeout may hide acceptance.
+    prompt = str(uuid.uuid4())
+    jwrite(work / "job.json", {"prompt_id": prompt, "unconfirmed": True})
+    try:
+        response = client.post("/prompt", json={"prompt": graph, "client_id": run, "prompt_id": prompt})
+    except httpx.TransportError:
+        return disconnected(work, prompt)
+    if response.status_code >= 500 or response.status_code == 408:
+        # A proxy timeout doesn't prove that the upstream server rejected the job.
+        return disconnected(work, prompt)
     if response.is_error:
+        jwrite(work / "job.json", {"prompt_id": prompt, "rejected": response.status_code})
         raise ValueError(f"ComfyUI 拒绝工作流 {response.status_code} {response.text[:1200]}")
-    job = response.json()
+    try:
+        job = response.json()
+        if (not isinstance(job, dict) or not isinstance(job.get("prompt_id"), str)
+                or not re.fullmatch("[a-zA-Z0-9_-]+", job["prompt_id"])):
+            return disconnected(work, prompt)
+    except ValueError:
+        return disconnected(work, prompt)
     jwrite(work / "job.json", job)
-    return work
+    h3_progress.watch(URL, work, job["prompt_id"])
+    return dict(status="submitted", run_id=run, work=work.as_posix(),
+                prompt_id=job["prompt_id"], files=[])
+
+
+def resume_request(client, work, args):
+    if not safe(work / "inputs.json").is_file():
+        return dict(status="initializing", run_id=work.name, files=[])
+    if jread(work / "inputs.json") != args:
+        raise ValueError("request_id 已用于不同参数，请用原 run_id 查询")
+    return collect(client, work)
+
+
+def disconnected(work, prompt):
+    return dict(status="disconnected", run_id=work.name, prompt_id=prompt, files=[],
+                progress=h3_progress.snapshot(work), retryable=True,
+                detail="连接中断或响应不完整，请只传原 task_id 和 run_id 重试查询，不要重新提交。")
+
+
+def runs(task):
+    entries = []
+    for work in safe(task / "Work").glob("*"):
+        if not re.fullmatch("[a-f0-9]{32}", work.name) or not safe(work / "inputs.json").is_file():
+            continue
+        inputs = jread(work / "inputs.json")
+        if not isinstance(inputs, dict) or not {"first_frame", "video"} <= inputs.keys():
+            continue
+        job = jread(work / "job.json") if safe(work / "job.json").is_file() else {}
+        entries.append(dict(run_id=work.name, prompt_id=job.get("prompt_id"),
+                            created=work.joinpath("inputs.json").stat().st_mtime,
+                            candidate=safe(work / "candidate.mp4").is_file(),
+                            progress=h3_progress.snapshot(work)))
+    return dict(runs=sorted(entries, key=lambda r: r["created"], reverse=True))
 
 
 def collect(client, work):
-    prompt = jread(work / "job.json")["prompt_id"]
+    if not safe(work / "job.json").is_file():
+        if not safe(work / "inputs.json").is_file():
+            raise ValueError("当前任务找不到该 H3 运行")
+        return dict(status="unsubmitted", run_id=work.name, files=[],
+                    detail="尚未发送生成请求，上传中或上传已中断")
+    job = jread(work / "job.json")
+    prompt = job["prompt_id"]
     if not re.fullmatch("[a-zA-Z0-9_-]+", prompt):
         raise ValueError("无效的 ComfyUI prompt_id")
-    result = dict(work=work.as_posix(), run_id=work.name, prompt_id=prompt, files=[])
+    if "rejected" in job:
+        raise ValueError(f"ComfyUI 拒绝工作流 {job['rejected']} · run_id={work.name}")
+    for attempt in range(2):
+        try:
+            return _collect(client, work, prompt)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code < 500 and exc.response.status_code not in (408, 429):
+                raise
+        except httpx.TransportError:
+            pass
+        if not attempt:
+            time.sleep(0.2)
+    return disconnected(work, prompt)
+
+
+def _collect(client, work, prompt):
+    result = dict(work=work.as_posix(), run_id=work.name, prompt_id=prompt, files=[],
+                  progress=h3_progress.snapshot(work))
     target = safe(work / "candidate.mp4")
     if not target.exists():
         history = safe(work / "history.json")
         item = jread(history) if history.is_file() else {}
-        if item.get("status", {}).get("status_str") != "error":
+        if not item or not (item.get("outputs") or item.get("status", {}).get("status_str") == "error"):
             item = client.get("/history/" + prompt).raise_for_status().json().get(prompt)
             if not item:
-                return dict(result, status="pending")
+                state = h3_progress.queue_status(client, prompt)
+                if state["status"] in {"running", "queued"}:
+                    h3_progress.watch(URL, work, prompt)
+                return dict(result, **state)
             jwrite(history, item)
+        h3_progress.stop(work)
         status = item.get("status", {})
         if status.get("status_str") == "error":
             errors = [info for event, info in status.get("messages", [])
@@ -132,10 +228,19 @@ def collect(client, work):
             with tmp.open("rb") as stream:
                 if stream.read(8)[4:] != b"ftyp":
                     raise ValueError("ComfyUI 返回的视频缺少 MP4 文件头")
+            h3_media.video_info(tmp, require_motion=False)
             tmp.replace(target)
         finally:
             tmp.unlink(missing_ok=True)
     return dict(result, status="completed", files=[target.as_posix()])
+
+
+def validate_args(args):
+    error = next(Draft202012Validator(SCHEMA).iter_errors(args), None)
+    if error:
+        if error.validator == "multipleOf":
+            raise ValueError("H3 宽高均须为 32 的倍数，例如 896×384、1216×512 或 1280×544")
+        raise ValueError(f"H3 参数错误 {error.message[:300]}")
 
 
 def execute(project, args, probe):
@@ -143,14 +248,14 @@ def execute(project, args, probe):
         if probe:
             stats = client.get("/system_stats").raise_for_status().json()
             return dict(connected=True, version=stats["system"].get("comfyui_version"))
-        error = next(Draft202012Validator(SCHEMA).iter_errors(args), None)
-        if error:
-            if error.validator == "multipleOf":
-                raise ValueError("H3 宽高均须为 32 的倍数，例如 896×384、1216×512 或 1280×544")
-            raise ValueError(f"H3 参数错误 {error.message[:300]}")
+        validate_args(args)
         task = safe(project / "Tasks" / args["task_id"])
         if "run_id" in args:
             return collect(client, safe(task / "Work" / args["run_id"]))
-        work = submit(client, task, args)
-        return dict(status="submitted", run_id=work.name, work=work.as_posix(),
-                    prompt_id=jread(work / "job.json")["prompt_id"], files=[])
+        if len(args) == 1:
+            return runs(task)
+        if args.get("request_id") and not args.get("preflight"):
+            work = safe(task / "Work" / args["request_id"])
+            if work.exists():
+                return resume_request(client, work, args)
+        return submit(client, task, args)

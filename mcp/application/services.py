@@ -120,12 +120,13 @@ def dispatch(project, key, inputs, probe=False):
         return execute(result, key, {}, True)
 
     p = root(project)
-    spec, nodes = definition(p)
+    data = manifest(p)
+    spec, nodes = definition(p, data)
     if key.startswith("preview_"):
         raise ValueError("预览请使用 studio_editable_preview，禁止直接派发")
     if key not in slots(nodes):
         raise ValueError(f"项目未声明工具 {key}")
-    service = manifest(p).get("services", {}).get(key)
+    service = data.get("services", {}).get(key)
     if not service:
         raise ValueError(f"项目 {project} 尚未绑定 {key}，请在项目设置中选择服务")
     result = registry()
@@ -139,7 +140,23 @@ def dispatch(project, key, inputs, probe=False):
         args["project"] = project
     task_id = args.get("task_id")
     if "task_id" in args:
-        task = find_task(p, spec, nodes, task_id) if isinstance(task_id, str) else None
+        task = find_task(p, spec, nodes, task_id, data) if isinstance(task_id, str) else None
         if not task or not editable(task) or key not in slots([nodes[task["step"] - 1]]):
             raise ValueError("任务不存在、不可编辑或未声明该工具")
+    if unit.get("adapter") == "comfy-h3" and not probe:
+        from application.h3_inputs import audit
+        from application.task_store import tasks
+        from infrastructure.services.adapters.h3 import validate_args
+
+        validate_args(args)
+        request = args.get("request_id")
+        # Recovery must not depend on today's availability of the production inputs.
+        existing = request and (p / "Tasks" / task_id / "Work" / request).exists()
+        if "video" in args and (args.get("preflight") or not existing):
+            report = audit(p, task, tasks(p, spec, nodes, data), args)
+            if report["problems"]:
+                if args.get("preflight"):
+                    return dict(status="blocked", dependencies=report)
+                raise ValueError("H3 素材检查失败：" + "；".join(report["problems"]))
+            return dict(execute(result, service, args, probe, project_path=p), dependencies=report)
     return execute(result, service, args, probe, project_path=p)
