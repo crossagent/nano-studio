@@ -1,10 +1,13 @@
 """Small, read-only task projection for resuming an external producer."""
 
+from Schema.preview_params import view_params
 from infrastructure.storage.roots import root
-from application.previews.candidates import body_candidates
+from application.previews.candidates import candidates
 from domain.acceptance import policy
+from domain.previews.selection import projected
 from domain.tasks import transitions
 from infrastructure.storage.locks import project_lock
+from application.pipelines import type_registry
 from application.task_store import find_task
 from application.workspace import definition, manifest
 from domain.pipelines.targets import task_target
@@ -33,11 +36,16 @@ def get(project, task_id):
         # These are state-level hints, not a claim that artifacts are current.
         # Do not scan all tasks or open media to predict readiness of an action.
         actions = transitions.available_actions(task, node, state_only=True)
+        checkpoints = projected(node, submission)
+        available = candidates(p, task, node, type_registry([node])["editableTypes"])
         previews = [
-            dict(tool=tool, arguments=dict(
+            dict(tool=tool, paramsSchema=view_params(
+                view[field], available["candidatesByType"].get(view[field].get("sourceType"), [])
+            ), arguments=dict(
                 project=project, task_id=task_id, checkpoint_id=cp["checkpointId"], view_id=view["viewId"],
+                **({"submission_id": submission["id"]} if submission else {}),
             ))
-            for cp in node.get("checkpoints", []) for view in cp["views"]
+            for cp in checkpoints for view in cp["views"]
             for field,tool in (("artifactPreview","studio_artifact_preview"),("editablePreview","studio_editable_preview"))
             if view.get(field)
         ]
@@ -55,12 +63,12 @@ def get(project, task_id):
             assetTypeId=task["assetTypeId"],
             deliverableId=task["deliverableId"],
             targetGoalIds=task["targetGoalIds"],
-            checkpoints=node["checkpoints"],
-            editableCandidates=list(body_candidates(p,task)),
+            checkpoints=checkpoints,
+            **available,
             **({"previews": previews} if previews else {}),
             previewDiagnostics=[
                 dict(checkpointId=cp["checkpointId"], viewId=v["viewId"], reason="预览能力未提供 · View 未声明 editablePreview 或 artifactPreview")
-                for cp in node.get("checkpoints", []) for v in cp["views"] if not (v.get("editablePreview") or v.get("artifactPreview"))
+                for cp in checkpoints for v in cp["views"] if not (v.get("editablePreview") or v.get("artifactPreview"))
             ],
             state=state,
             **({"checkResults": task["checkResults"]} if task.get("checkResults") else {}),
@@ -74,13 +82,15 @@ def get(project, task_id):
             requires=node["requires"],
             finalReviewer=reviewer,
             submissionHistory=[
-                {"id": sub["id"], "paths": [item["path"] for item in sub["files"]]}
+                {"id": sub["id"], "paths": [item["path"] for item in sub["files"]],
+                 "viewSnapshot": sub.get("viewSnapshot")}
                 for sub in [*task.get("submission_history", []), *([task["submission"]] if not submission and task.get("submission") else [])]
             ],
             submission=(
                 {
                     "id": submission["id"],
                     "criteria": submission["criteria"],
+                    "hasViewSnapshot": "viewSnapshot" in submission,
                     **({"checkResults": submission["checkResults"]} if submission.get("checkResults") else {}),
                     "evidence": [
                         f["path"]

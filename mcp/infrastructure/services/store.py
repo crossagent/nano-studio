@@ -5,8 +5,10 @@ import re
 import sqlite3
 from urllib.parse import urlsplit
 
-from infrastructure.services.adapters import blender, manager
 from infrastructure.storage.config import config_file, config_path
+
+
+BLENDER_KEY = "blender-mcp"
 
 
 def initial():
@@ -16,13 +18,14 @@ def initial():
         if config.get("blenderMcp"):
             state["endpoints"]["blender"] = dict(name="Blender MCP", kind="mcp", adapter="blender",
                                                    address="", credential="")
-            state["services"][blender.BLENDER_KEY] = dict(
+            state["services"][BLENDER_KEY] = dict(
                 name="Blender MCP", endpoint="blender", capability="blender", operation="execute_blender_code",
                 credential="", model="", enabled=True, schema={"type": "object", "properties": {
                     "task_id": {"type": "string"}, "code": {"type": "string"}},
                     "required": ["task_id", "code"], "additionalProperties": False})
         return state
     try:
+        from infrastructure.services.adapters import manager
         raw = manager.call("studio_services", {"action": "list"}, timeout=6)
     except OSError:
         raise ValueError("首次导入需要连接原服务管理器，请检查 serviceManagerPort 后重试") from None
@@ -31,7 +34,7 @@ def initial():
     for key, old in raw["services"].items():
         unit = {k: old[k] for k in ("name", "capability", "operation", "schema", "enabled")}
         agent = old["protocol"] == "MCP" and old["operation"] == "agent.provide"
-        adapter = "blender" if key == blender.BLENDER_KEY else "manager" if old["bound"] else ""
+        adapter = "blender" if key == BLENDER_KEY else "manager" if old["bound"] else ""
         if agent:
             adapter = ""
         ep = "external-agents" if agent else "import-" + key

@@ -1,15 +1,15 @@
 {
-  "markdown_doc": {
+  "video/markdown_doc": {
     "artifactView": "markdown_preview",
     "viewProps": {
       "format": "markdown"
     }
   },
-  "image_single": {
+  "video/image_single": {
     "artifactView": "image_preview",
     "viewProps": {}
   },
-  "turnaround_pair": {
+  "metahuman/turnaround_pair": {
     "artifactView": "image_pair_compare",
     "viewProps": {
       "labels": [
@@ -22,7 +22,7 @@
       ]
     }
   },
-  "look_pair": {
+  "metahuman/look_pair": {
     "artifactView": "image_pair_compare",
     "viewProps": {
       "labels": [
@@ -35,45 +35,45 @@
       ]
     }
   },
-  "video_clip": {
+  "video/video_clip": {
     "artifactView": "video_preview",
     "viewProps": {}
   },
-  "audio_track": {
+  "video/audio_track": {
     "artifactView": "audio_preview",
     "viewProps": {}
   },
-  "mesh_bundle": {
+  "metahuman/mesh_bundle": {
     "artifactView": "static_glb",
     "viewProps": {
       "category": "3D Mesh & Textures"
     }
   },
-  "timeline_bundle": {
+  "video/timeline_bundle": {
     "artifactView": "file_bundle_preview",
     "viewProps": {
       "category": "Timeline & Preview"
     }
   },
-  "ue_asset_bundle": {
+  "metahuman/ue_asset_bundle": {
     "artifactView": "file_bundle_preview",
     "viewProps": {
       "category": "Unreal Engine Assets"
     }
   },
-  "groom_bundle": {
+  "metahuman/groom_bundle": {
     "artifactView": "file_bundle_preview",
     "viewProps": {
       "category": "Groom & Hair"
     }
   },
-  "sequence_bundle": {
+  "metahuman/sequence_bundle": {
     "artifactView": "file_bundle_preview",
     "viewProps": {
       "category": "Animation & Sequencer"
     }
   },
-  "packaged_build": {
+  "metahuman/packaged_build": {
     "artifactView": "file_bundle_preview",
     "viewProps": {
       "category": "Packaged Build"

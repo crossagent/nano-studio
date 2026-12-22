@@ -12,6 +12,10 @@
       "title": "引擎自动化操作"
     }
   ],
+  "candidateIndex": {
+    "path": "Work/editableCandidates.json",
+    "extensions": [".uasset"]
+  },
   "previewSlot": {
     "id": "preview_ue_project",
     "title": "Unreal Engine 工程预览",

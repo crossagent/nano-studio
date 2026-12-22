@@ -20,7 +20,7 @@ async function loadPreviewMedia(media) {
     );
     const bin = atob(res.dataBase64 || '');
     if (res.offset !== offset || bin.length !== res.length || !res.length)
-      throw Error('视频分块读取异常，请刷新预览');
+      throw Error('媒体分块读取异常，请刷新预览');
     const buf = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
     chunks.push(buf);
@@ -28,7 +28,7 @@ async function loadPreviewMedia(media) {
     offset += res.length || 0;
     if (res.eof) break;
   }
-  if (offset !== media.bytes) throw Error('视频不完整，请刷新预览');
+  if (offset !== media.bytes) throw Error('媒体不完整，请刷新预览');
   const url = URL.createObjectURL(new Blob(chunks, { type: mimeType }));
   previewMediaCache.set(media.token, url);
   if (previewMediaCache.size > 4) {
@@ -47,7 +47,7 @@ function renderPreviewParamControls(container, protocol, initialParams = {}) {
   let preset;
   let yaw;
   for (const [key, def] of Object.entries(properties)) {
-    if (['fitTarget','fitLayer','poseView','fitStyle','fitPoint'].includes(key)) continue;
+    if (protocol.qualifiedId === 'metahuman/ue_character_preview' && ['fitTarget','fitLayer','poseView','fitStyle','fitPoint'].includes(key)) continue;
     const value = Object.hasOwn(initialParams, key) ? initialParams[key] : def.default;
     if (key === 'yaw' && Array.isArray(props.presetAngles) && props.presetAngles.length) {
       const sel = add(container, 'select');
@@ -159,7 +159,7 @@ function renderInlinePreview(container, { task, source, native, adapterIds }) {
     const protocol = protocols[protocolId];
     const cacheKey = previewCacheKey(task.id, activeAdapter, source);
     const cached = previewCache.get(cacheKey) || null;
-    const alignment = activeAdapter === 'blender_scene' && task.assetTypeId === 'aligned_model'
+    const alignment = task.pipeline === 'metahuman' && activeAdapter === 'blender_scene' && task.assetTypeId === 'aligned_model'
       && task.targetGoalIds?.includes('alignment') && /\.blend$/i.test(source);
     const defaults = alignment ? { preset: 'head_alignment' } : {};
     const readParams = renderPreviewParamControls(paramHost, protocol, cached?.params || defaults);

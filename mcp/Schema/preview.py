@@ -70,6 +70,8 @@ def validate(tid: str, cfg: dict) -> None:
     schema = cfg.get("paramsSchema")
     if not isinstance(schema, dict) or schema.get("type") != "object":
         raise ValueError(f"{tid} 的 paramsSchema 须为 object JSON Schema")
+    if schema.get("additionalProperties") is not False or not isinstance(schema.get("properties"), dict):
+        raise ValueError(f"{tid} 必须声明预览参数字段并禁止额外字段")
     try:
         _check_schema(json.dumps(schema, ensure_ascii=False))
     except SchemaError as exc:

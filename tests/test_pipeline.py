@@ -263,7 +263,7 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(call["arguments"]["view_id"], "bake_review")
         with patch.object(checkpoint, "preview", return_value={}) as render:
             for angle in (None, -45, 45):
-                result = checkpoint.editable_view("甲", tid, angle=angle)
+                result = checkpoint.editable_view("甲", tid, params={} if angle is None else {"angle": angle})
                 self.assertEqual(result["protocol"], "ue_character_preview")
                 source_type, source, params = render.call_args.args[-3:]
                 self.assertEqual((source_type, source), ("ue_project", "native:" + path))
@@ -271,7 +271,7 @@ class PipelineTest(unittest.TestCase):
                                  ("face", "editable", angle or 0))
 
     def test_body_compare_capabilities_and_evidence(self):
-        from application.previews import views as checkpoint
+        from application.previews import ue, views as checkpoint
         raw = templates.template_source("metahuman")
         view = next(v for v in raw["views"] if v["viewId"] == "body_compare")
         binding = view["artifactPreview"]
@@ -279,7 +279,7 @@ class PipelineTest(unittest.TestCase):
         node = {"checkpoints": [{"checkpointId":"fit","views":[{"viewId":"manual"}]}]}
         with self.assertRaisesRegex(ValueError, "预览能力未提供"):
             checkpoint.select_view(node, "fit", "manual","editablePreview")
-        with tempfile.TemporaryDirectory() as td, patch.object(checkpoint, "editable", return_value=True):
+        with tempfile.TemporaryDirectory() as td, patch.object(ue, "editable", return_value=True):
             root = Path(td)
             task = {"id":"t1","state":"制作中"}
             folder = root/"Tasks"/"t1"/"Evidence"/binding["evidenceFolder"]
@@ -290,13 +290,13 @@ class PipelineTest(unittest.TestCase):
             params = dict(binding["params"],yaw=90,lightRotation=90)
             (case/"90.json").write_text(json.dumps(dict(params=params,telemetry={})))
             (case/"90.webp").write_bytes(b"RIFF0000WEBPdata")
-            result = checkpoint.body_frame(root,task,binding,90,None)
+            result = ue.body_frame(root,task,binding,90,None)
             self.assertEqual(result["candidate"],"Sample")
             self.assertEqual(result["measurements"]["Fat"]["actual"],-1)
             with self.assertRaisesRegex(ValueError,"留证缺失"):
-                checkpoint.body_frame(root,task,binding,90,"../Sample")
+                ue.body_frame(root,task,binding,90,"../Sample")
             with self.assertRaisesRegex(ValueError,"留证缺失"):
-                checkpoint.body_frame(root,task,binding,180,"Sample")
+                ue.body_frame(root,task,binding,180,"Sample")
 
     def test_review_views_read_task_evidence_and_registered_pair(self):
         from application.assets import register
@@ -327,7 +327,7 @@ class PipelineTest(unittest.TestCase):
                 patch.object(preview.providers, "providers", return_value={"test-ue": {"renderer": "unreal"}}), \
                 patch.object(preview, "render", return_value=dict(image="data:image/png;base64,AA==",
                                                                   telemetry=telemetry)) as render:
-            out = checkpoint.editable_view(**call["arguments"], angle=45)
+            out = checkpoint.editable_view(**call["arguments"], params={"angle": 45})
             self.assertEqual(out["origin"], "live")
             self.assertEqual(out["params"]["yaw"], 45)
             self.assertEqual(out["params"]["fitTarget"], target)
@@ -335,7 +335,7 @@ class PipelineTest(unittest.TestCase):
             self.assertEqual(render.call_args.kwargs["context"]["fit_target"], folder / target)
             self.assertEqual(query.get("甲", tid)["source_members"], [{"path": role}])
             for kwargs in [dict(view_id="lip_compare"), dict(checkpoint_id="dna_anchor"),
-                           dict(angle=60), dict(skin_mode="clay")]:
+                           dict(params={"angle": 60}), dict(params={"skinMode": "clay"})]:
                 with self.assertRaises(ValueError):
                     checkpoint.editable_view("甲", tid, **kwargs)
             with self.assertRaises(ValueError):
@@ -354,9 +354,13 @@ class PipelineTest(unittest.TestCase):
             result = checkpoint.artifact_view("甲", tid)
             self.assertEqual(result["origin"], "draft")
             with self.assertRaises(ValueError):
-                checkpoint.artifact_view("甲", tid, angle=45)
+                checkpoint.artifact_view("甲", tid, params={"angle": 45})
             stored = stored_task(base)
             stored.update(state="已完成", files=snapshot(folder,tid,[(dict(path=f.relative_to(base).as_posix(),kind="Evidence"),f) for f in (frame,ev/"result.json")],"test"))
+            from domain.acceptance.policy import new_submission
+            stored["submission"] = new_submission(stored, dict(
+                checks=[], finalReviewer=None, checkpoints=query.get("甲", tid)["checkpoints"]
+            ))
             replace_task(base, stored)
             frame.write_bytes(b"changed")
             frozen = checkpoint.artifact_view("甲", tid)
@@ -365,7 +369,7 @@ class PipelineTest(unittest.TestCase):
             live.assert_not_called()
 
     def test_cross_workspace_reference_is_not_an_editable_member(self):
-        from application.previews.editable import registered_pair
+        from application.previews.ue import registered_pair
         folder = p.root("甲")
         a, b = "Source/A/Content/M.uasset", "Source/B/Content/Head.uasset"
         (folder / b).parent.mkdir(parents=True)
@@ -1274,7 +1278,9 @@ class PipelineTest(unittest.TestCase):
         spec.update(pipelineId="third", assets=spec["assets"][:1],deliverables=spec["deliverables"][:1])
         directory = self.base / "specs"
         directory.mkdir()
-        with patch.object(contracts, "ROOT", directory):
+        schemas = self.base / "schemas"
+        shutil.copytree(contracts.PREVIEW_SCHEMAS / "video", schemas / "third")
+        with patch.object(contracts, "ROOT", directory), patch.object(contracts, "PREVIEW_SCHEMAS", schemas):
             p.jwrite(copy_business(directory, "third", "video"), spec)
             self.create_project("demo", "third")
             self.assertEqual(p.view("demo")["pipeline"], "third")
@@ -1347,7 +1353,7 @@ class PipelineTest(unittest.TestCase):
         for name in ("editors", "views"):
             (local / name).mkdir(parents=True)
             p.jwrite(local / name / "bindings.json", {})
-        p.jwrite(local / "views" / "bindings.json", {"turnaround_pair": {"artifactView": "brand_new_view"}})
+        p.jwrite(local / "views" / "bindings.json", {"metahuman/turnaround_pair": {"artifactView": "brand_new_view"}})
         with patch.object(bindings, "ROOT", local):
             original = p.view("甲")
             projected = present(original)

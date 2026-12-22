@@ -50,8 +50,16 @@ def validate_artifact(tid, cfg):
 
 def validate_editable(tid, cfg):
     validate_type(
-        tid, cfg, fields={"serviceSlots", "previewSlot"}, required_extensions=True
+        tid, cfg, fields={"serviceSlots", "previewSlot", "candidateIndex"}, required_extensions=True
     )
+    if "candidateIndex" in cfg:
+        index = cfg["candidateIndex"]
+        if (not isinstance(index, dict) or set(index) != {"path", "extensions"}
+                or not isinstance(index["path"], str)
+                or not re.fullmatch(r"Work/[A-Za-z0-9_-]{1,64}\.json", index["path"])
+                or not isinstance(index["extensions"], list) or not index["extensions"]
+                or not all(ext in cfg["extensions"] for ext in index["extensions"])):
+            raise ValueError(f"{tid} 候选索引需要 Work 下的 JSON 文件和允许的扩展名")
     slots = cfg.get("serviceSlots", [])
     if not isinstance(slots, list) or not slots:
         raise ValueError(f"可编辑类型 {tid} 的 serviceSlots 须为数组")

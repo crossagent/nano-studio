@@ -1,26 +1,26 @@
 {
-  "markdown_source": {
+  "video/markdown_source": {
     "editorView": "text_editor",
     "viewProps": {
       "language": "markdown",
       "emptyHint": "尚未放入文稿源，可调用生成服务产出初稿或导入 .md / .txt 文件到 Source/"
     }
   },
-  "image_source": {
+  "shared/image_source": {
     "editorView": "image_editor",
     "viewProps": {
       "supportsLayers": true,
       "emptyHint": "尚未放入图像源，可调用图像生成服务产出初稿或导入 PSD / PNG 源文件到 Source/"
     }
   },
-  "blender_scene": {
+  "shared/blender_scene": {
     "editorView": "scene_3d_editor",
     "viewProps": {
       "dcc": "Blender",
       "emptyHint": "尚未放入 3D 工程，可调用 3D 生成服务产出初稿或导入 .blend / .obj 文件到 Source/"
     }
   },
-  "texture_source": {
+  "metahuman/texture_source": {
     "editorView": "image_editor",
     "viewProps": {
       "supportsLayers": true,
@@ -28,34 +28,34 @@
       "emptyHint": "尚未放入贴图工程，可调用贴图服务或导入贴图源文件到 Source/"
     }
   },
-  "timeline_edit": {
+  "video/timeline_edit": {
     "editorView": "timeline_editor",
     "viewProps": {
       "media": "video",
       "emptyHint": "尚未放入剪辑工程，可调用视频生成服务或导入剪辑工程文件到 Source/"
     }
   },
-  "audio_project": {
+  "video/audio_project": {
     "editorView": "audio_editor",
     "viewProps": {
       "emptyHint": "尚未放入音频工程，可调用音频生成服务或导入音频源文件到 Source/"
     }
   },
-  "ue_project": {
+  "metahuman/ue_project": {
     "editorView": "engine_editor",
     "viewProps": {
       "engine": "Unreal Engine",
       "emptyHint": "尚未放入 UE 工程资产，可调用引擎服务或导入 .uasset / .dna 到 Source/"
     }
   },
-  "groom_source": {
+  "metahuman/groom_source": {
     "editorView": "scene_3d_editor",
     "viewProps": {
       "dcc": "Groom / Alembic",
       "emptyHint": "尚未放入毛发曲线源，可导入 .abc / .uasset 源文件到 Source/"
     }
   },
-  "level_sequence_source": {
+  "metahuman/level_sequence_source": {
     "editorView": "timeline_editor",
     "viewProps": {
       "media": "sequence",

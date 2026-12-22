@@ -1,11 +1,16 @@
 """Compile project instances and shared templates against the configured catalog."""
 
 from Schema.pipeline import Pipeline
+from Schema.preview_params import editable_params
 from domain import contracts
 from domain.pipelines.compiler import compile_pipeline
 from infrastructure.storage import catalog
 from infrastructure.storage.catalog import template_path, template_source
 from infrastructure.storage.files import jwrite
+
+
+def editable_params_schema():
+    return editable_params(catalog.preview_schemas())
 
 
 def type_registry(nodes):

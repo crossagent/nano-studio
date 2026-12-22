@@ -84,7 +84,7 @@ function renderEditorView({ id }) {
   add(p, 'p', t.id + ' · ' + t.state + (t.version ? ' · v' + t.version : ''), 'muted');
 
   add(p,'p','资产 ' + t.assetId + ' · ' + t.targetGoalIds.join('、'));
-  if (node.editable.includes('timeline_edit')) renderVideoCandidates(p, t);
+  if (db.pipeline === 'video' && node.editable.includes('timeline_edit')) renderVideoCandidates(p, t);
   for (const cp of t.checkpoints || []) renderCheckpointGuide(p, cp, [t]);
   add(p, 'h3', '可编辑的源文件与工具');
   renderEditableSection(p, node, [t]);

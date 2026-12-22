@@ -1,6 +1,7 @@
 """Evidence validation and audit; the task lifecycle owns all transitions."""
 
 import uuid
+from domain.previews.selection import freeze
 from datetime import datetime, timezone
 
 VALIDATE = frozenset({"validate_pass", "validate_fail"})
@@ -43,6 +44,7 @@ def recorded_checks(task, node):
 def new_submission(task, node, recorded=None, *, acceptance=None):
     snapshot = dict(
         capturedAt=datetime.now(timezone.utc).isoformat(),
+        viewSnapshot=freeze(node.get("checkpoints", [])),
         criteria=[dict(check) for check in node["checks"]],
         finalReviewer=node["finalReviewer"],
         files=[dict(item) for item in task["files"]],

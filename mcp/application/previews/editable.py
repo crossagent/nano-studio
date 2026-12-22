@@ -1,27 +1,22 @@
 """Preview a specific editable revision's working source, never an inferred export."""
 
 import hashlib
-import re
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
-from application import services
-from application.previews.candidates import body_candidates
-from application.pipelines import type_registry
-from Schema import preview as preview_contract
 from infrastructure.renderers import providers
-from infrastructure.storage.members import members
-from infrastructure.renderers.media import original_mp4
 from infrastructure.renderers.registry import renderer
 from infrastructure.renderers.render import render
-from infrastructure.storage import versions
-from domain.tasks.transitions import PUBLISHED
-from infrastructure.storage.files import safe
+from infrastructure.storage.files import contained_file, safe
+from infrastructure.storage.members import members
 from infrastructure.storage.roots import root
-from infrastructure.storage.files import contained_file
+from Schema import preview as preview_contract
+
+from application import services
+from application.pipelines import type_registry
+from application.previews.candidates import indexed
+from application.previews.registry import adapter, work_source
 from application.task_store import find_task
 from application.workspace import definition, manifest
-
-CANDIDATE = re.compile(r"Work/([a-f0-9]{32})/candidate\.mp4")
 
 
 def video_candidates(project: str, task_id: str) -> dict:
@@ -32,51 +27,9 @@ def video_candidates(project: str, task_id: str) -> dict:
     if not task:
         raise ValueError("找不到当前项目的任务")
     node = nodes[task["step"] - 1]
-    if node.get("assetTypeId") == "previs":
-        if task["state"] != PUBLISHED:
-            raise ValueError("白模任务尚未发布，无法读取已发布原片")
-        rows = []
-        for item in task["files"]:
-            source = item["path"]
-            if item["kind"] != "video_clip" or not re.fullmatch(r"Output/video_clip/[^/]+\.[mM][pP]4", source):
-                continue
-            with versions.materialize(p,task_id,item) as file:
-                video = original_mp4(file,Path(source).name)
-            rows.append(dict(source=source, gitCommit=item["gitCommit"], bytes=video["bytes"], video=video,
-                             preview={"tool": "studio_preview_media_read",
-                                      "arguments": {"token": video["token"], "offset": 0}}))
-        return dict(taskId=task_id, assetId=task["assetId"], candidates=rows,
-                    previewHelp="已发布白模原片。直接按 preview.tool 和 preview.arguments 分块读取至 eof=true。"
-                                if rows else "该任务没有已发布的 MP4 白模原片。")
-    if "timeline_edit" not in node["editable"]:
-        raise ValueError("需要视频剪辑或白模预演任务")
-    directory = p / "Tasks" / task_id
-    work = safe(directory / "Work")
-    rows = []
-    if work.is_dir():
-        for run in work.iterdir():
-            source = f"Work/{run.name}/candidate.mp4"
-            if not CANDIDATE.fullmatch(source):
-                continue
-            try:
-                path = contained_file(directory, source, "Work")
-                stat = path.stat()
-            except (OSError, ValueError):
-                continue
-            if stat.st_size:
-                rows.append(dict(
-                    runId=run.name, source=source, bytes=stat.st_size,
-                    modifiedMs=stat.st_mtime_ns // 1_000_000,
-                    preview={
-                        "tool": "studio_editable_preview",
-                        "arguments": dict(project=project, asset_id=task["assetId"], task_id=task_id,
-                                          source_type="timeline_edit", source=source),
-                    },
-                ))
-    rows.sort(key=lambda row: row["modifiedMs"], reverse=True)
-    return dict(taskId=task_id, assetId=task["assetId"], candidates=rows,
-                previewHelp="选中候选后用 preview.arguments 调用 preview.tool，再用返回的 video.token "
-                            "调用 studio_preview_media_read。runId 仅标识生成记录，候选视频不使用 studio_artifact_preview。")
+    from application.previews.video import candidates
+
+    return candidates(project, p, task_id, task, node)
 
 
 def source_stamp(path: Path):
@@ -87,23 +40,6 @@ def source_stamp(path: Path):
 def digest(path: Path) -> str:
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
-
-
-def registered_pair(p, files, task, source, target, workspace):
-    """Resolve a read-only companion without granting a second editable membership."""
-    paths = {r["path"] for r in files if r["assetTypeId"] == task["assetTypeId"]}
-    if target not in paths or source not in paths or target == source:
-        raise ValueError("请选择已登记且不同于主资产的外部头模")
-    companion = contained_file(p, target, "Source")
-    projects = [PurePosixPath(path) for path in paths if path.lower().endswith(".uproject")]
-    matches = [path for path in projects if all(
-        PurePosixPath(item).is_relative_to(path.parent / "Content") for item in (source, target)
-    )]
-    if workspace:
-        matches = [path for path in matches if p / path == workspace]
-    if len(matches) != 1:
-        raise ValueError("角色与外部头模需要同一已登记的 UE 工程，且工程必须唯一")
-    return contained_file(p, matches[0].as_posix(), "Source"), companion
 
 
 def preview(
@@ -139,24 +75,19 @@ def preview(
     engine = renderer(cfg["renderer"])
     workspace = None
     record = {}
-    if source_type == "timeline_edit" and CANDIDATE.fullmatch(source):
+    extension = adapter(protocol)
+    if source.startswith("Work/"):
+        work_source(contract, source)
         path = contained_file(p / "Tasks" / task_id, source, "Work")
-    elif source.startswith("candidate:") and protocol_id=="ue_character_preview":
-        rel=body_candidates(p,task).get(source.removeprefix("candidate:"))
+    elif source.startswith("candidate:"):
+        rel = indexed(p, task, contract).get(source.removeprefix("candidate:"))
         if not rel:
             raise ValueError("任务未提供这个可编辑候选")
-        path=contained_file(p/"Tasks"/task_id,rel,"Work")
-        # A candidate must belong to one isolated task project, never search upwards into the registered project.
-        content=next((x for x in path.parents if x.name=="Content" and
-                      x.is_relative_to(p/"Tasks"/task_id/"Work")),None)
-        choices=list(content.parent.glob("*.uproject")) if content else []
-        if len(choices)!=1 or not choices[0].is_file():
-            raise ValueError("候选必须在任务内唯一 UE 工程的 Content 目录中")
-        workspace=safe(choices[0])
+        path = contained_file(p / "Tasks" / task_id, rel, "Work")
+        if extension:
+            workspace = extension.candidate_workspace(p, task_id, path)
     elif source.startswith("native:"):
-        match = next(
-            ((r, f) for r, f in members(p, task) if r["path"] == source[7:]), None
-        )
+        match = next(((r, f) for r, f in members(p, task) if r["path"] == source[7:]), None)
         if not match:
             raise ValueError("原生源文件未登记在此任务")
         record, path = match
@@ -164,22 +95,12 @@ def preview(
             workspace = contained_file(p, record["workspace"], "Source")
     else:
         path = contained_file(p / "Tasks" / task_id, source, "Source")
-    target = normalized.get("fitTarget")
-    if any(normalized.get(k) for k in ("fitLayer","fitStyle","poseView")) and not target:
-        raise ValueError("拟合图层需要外部头模")
-    if target:
-        normalized.setdefault("poseView", "initial")
-        if not engine.fit_pair or not record or path.suffix.lower() != ".uasset" or normalized.get("mode") != "still":
-            raise ValueError("拟合对照需要已登记的 UE 工程和静帧模式")
-        if task.get("fileId"):
-            workspace, companion = registered_pair(
-                p, data["assetFiles"], task, record["path"], target, workspace
-            )
-        else:
-            companion = next((f for r,f in members(p, task) if r["path"] == target
-                              and r.get("workspace") == record.get("workspace")), None)
-        if not workspace or not companion or companion.suffix.lower() != ".uasset" or companion == path:
-            raise ValueError("请选择同一任务及工程登记的外部头模")
+    companion = None
+    if extension:
+        workspace, companion = extension.prepare(
+            p, data, task, path, record, workspace, normalized, engine
+        )
+    if companion:
         target_stamp = source_stamp(companion)
     ext = path.suffix.lower()
     if ext not in contract["extensions"] or ext not in engine.extensions:
@@ -187,31 +108,33 @@ def preview(
             f"{source_type}/{key}: 不支持直接预览 {ext}，支持 {sorted(set(contract['extensions']) & engine.extensions)}"
         )
     before = source_stamp(path)
-    media_digest = digest(path) if protocol_id == "video_preview" else None
+    media_digest = digest(path) if protocol["payloadKind"] in {"video", "audio"} else None
     context = {
         "project_root": p,
         "task_dir": p / "Tasks" / task_id,
         "workspace": workspace,
         "protocol": protocol_id,
+        "payloadKind": protocol["payloadKind"],
     }
-    if target:
+    if companion:
         context["fit_target"] = companion
     data = render(cfg, path, normalized, context=context)
-    if target and not data.get("telemetry", {}).get("fit"):
-        raise ValueError("Unreal 未返回双网格预览记录")
-    if target and source_stamp(companion) != target_stamp:
-        raise ValueError("外部头模已变化，请重新预览")
+    if extension:
+        extension.verify_source(data, companion)
+    if companion and source_stamp(companion) != target_stamp:
+        raise ValueError("参考文件已变化，请重新预览")
     preview_contract.validate_payload(protocol_id, protocol, data)
     if source_stamp(path) != before:
         raise ValueError(f"{source} 在预览期间发生变化，请重新预览")
     payload = dict(data)
-    if target:
-        payload["targetSource"] = target
+    if companion:
+        payload["targetSource"] = companion.relative_to(p).as_posix()
     if media_digest:
         payload["sha256"] = media_digest
     actual_kind = payload.pop("payloadKind", protocol["payloadKind"])
     return dict(
         protocol=protocol_id,
+        qualifiedProtocol=protocol["qualifiedId"],
         payloadKind=actual_kind,
         assetId=asset_id,
         taskId=task_id,

@@ -27,11 +27,34 @@
 
 Checkpoint 通过 `views[].viewId` 和 `checkIds` 指定验收视图。顶层 View 可以单独或同时声明 `editablePreview`、`artifactPreview`。任务查询返回可执行的 `previews` 列表。工作台和 Agent 使用相同的两种工具，服务端共用 View 解析。没有执行配置时返回 `previewDiagnostics`。两种入口不互相回退。
 
-- `studio_editable_preview` 根据 `project, task_id, checkpoint_id, view_id` 选择登记源、适配器和预览参数。支持协议声明的 `angle`。Auto Solve 用 `referenceFileId` 绑定同一 UE 工程中的已登记参考头模。直接自由预览使用 `asset_id, source_type, source, params`，不能混用两套参数。
-- Creator Body 的 `editablePreview.bodyReview` 限定 `camera_frame`、`skin_mode`。本机制作工具可在任务 `Work/editableCandidates.json` 登记候选名到任务相对路径的映射，例如 `{"A":"Work/Study/Content/A/MHC.uasset"}`。候选必须在独立 UE 工程的 Content 下。指定 `candidate` 实时渲染 `editableCandidates` 中的模型，省略时读取登记源。这不会改变注册归属。
-- `studio_artifact_preview` 接受 `project, task_id, path`。制作中按任务相对路径读取 `Evidence/`、`Output/`。提交后由服务端从任务清单解析 Git 提交和文件路径，从 `studio_task_get.submissionHistory` 选择提交的 `id` 作为 `submission_id`，可以回看同一任务早期提交。文件名在不同目录重复时使用完整相对路径。
-- 以 `checkpoint_id, view_id` 替代 `path` 可查看协议指定的留证。此时 `artifactPreview` 指定 `layout, evidenceFolder, angles, params`。双模型 `fit_pair` 从 `Evidence/<evidenceFolder>/result.json` 确认角度和姿态，读取对应 `frames/frame_NNNN.png`。身体对照使用 `body_compare`。
+若同一检查点有多个可执行视图，调用方必须指定 `view_id`。两个工具的预览选项只能放在 `params` 对象中。省略该对象表示使用声明的默认值。工具注册时从已安装的能力定义生成固定 JSON Schema，`tools/list` 声明字段、类型和取值范围，拒绝额外字段。每个检查点的 `studio_task_get.previews[].paramsSchema` 进一步限定可用选项。自由预览还须符合所选源的 `paramsSchema`。
+
+**旧调用方须升级**。将顶层 `angle` 和 `candidate` 移入 `params`，将 `camera_frame`、`skin_mode` 改为 `params.cameraFrame`、`params.skinMode`。旧字段、顶层选项、字符串化的 JSON 和未经声明的值都会报错。以下是一个已声明候选和显示模式的实时检查请求。
+
+```json
+{
+  "project": "demo",
+  "task_id": "T-0123456789abcdef",
+  "view_id": "body_compare",
+  "params": {"angle": 90, "candidate": "A", "cameraFrame": "body", "skinMode": "clay"}
+}
+```
+
+- **实时源**。`studio_editable_preview` 使用 `project, task_id, checkpoint_id, view_id`。View 的 `sourceType` 必须属于当前目标。通常读取任务唯一登记源，也可以为没有登记源的任务在 View 中固定 `source: "Source/story.md"`。业务可用 `options` 对协议参数逐项限定可选值，默认值须在列表内。自由预览使用 `asset_id, source_type, source, params`，不能与 View 选择混用。
+- **UE 专业检查**。Auto Solve 通过 `referenceFileId` 指定同一 UE 工程中的登记参考头模。Creator Body 的 `bodyReview` 限定 `params.cameraFrame` 和 `params.skinMode`。可从任务的 `candidatesByType.ue_project` 选择 `params.candidate`。索引 `Work/editableCandidates.json` 保存如 `{"A":"Work/Study/Content/A/MHC.uasset"}` 的映射。每个候选使用任务内独立 UE 工程的 Content 目录。
+- **文件与留证**。`studio_artifact_preview` 接受 `project, task_id, path`。制作中读取任务的 `Evidence/` 或 `Output/`。改用 `checkpoint_id, view_id` 时，`artifactPreview.layout` 选择证据读取方式。`file` 从 `Evidence/` 或其下指定的 `evidenceFolder` 读取固定文件名，支持 Markdown、TXT、PNG、JPEG、WebP、MP4、WAV 和 MP3。音视频用返回的 token 调用 `studio_preview_media_read` 分块读取。双图使用 `compareFilename` 指定第二张图。
+- **历史回看**。从 `studio_task_get.submissionHistory` 选择提交的 `id` 作为 `submission_id`。新提交按 `viewSnapshot` 定位留证，只读取同一提交的 Git 文件。旧提交没有快照时，使用该提交清单中的完整 `path`。证据缺失时不触发实时渲染。
+- **原生留证**。`fit_pair` 从 `Evidence/<evidenceFolder>/result.json` 确认角度和姿态，读取对应 `frames/frame_NNNN.png`。身体对照使用 `body_compare`。
 - 身体对照制作时在 `Evidence/<evidenceFolder>/index.json` 写入有序候选名数组，首项为默认展示项。候选名使用 1 至 64 位英文字母、数字、下划线或短横线。每个同名子目录保存 Creator 的 `measurements.json`（参数名映射到 actual、pinned、target）、原生服务返回的 `<角度>.webp` 和对应 `<角度>.json`（params、telemetry）。以 `candidate` 从返回的 `candidates` 选择留证。同机位对照分别读取两项，工作台可调叠图透明度。叠图仅比较画面轮廓，不代表世界坐标或绝对尺寸。
+
+[Video 模板](../pipelines/video/pipeline.json)的四个示例可直接用于新建工程。约定的留证文件可以用 `studio_task_attach_evidence` 写入，缺少文件时视图报告缺失。文件名供预览定位，提交条件仍按检查项和交付契约判断。
+
+| View | 实时预览的登记源 | 任务留证 |
+| --- | --- | --- |
+| `outline` | Markdown 文稿 | `Evidence/outline.md` |
+| `character` | 角色设定图 | `Evidence/character.png` 与 `Evidence/reference.png` |
+| `voice` | 仅留证 | `Evidence/voice.wav` |
+| `edit` | 剪辑源中的 MP4 原片 | `Evidence/edit.mp4` |
 
 ### 一实例一注册源文件
 
@@ -263,7 +286,7 @@ V5 的检查点关系表达质量依赖。任务创建时可另传有序的 `inp
 | --- | --- | --- |
 | [资产类型](../pipelines/metahuman/asset-types/character.json) | `assetTypeId` 定义可编辑资产。列出允许的原生资源适配器、物理组件和导出能力 | `character` 包含头部网格、身体网格、面部绑定、面部材质、毛发和服装 |
 | [资源适配器](../pipelines/metahuman/editable/ue_project.json) | `adapterId` 引用文件格式、操作槽、必填的预览槽（通过 `previewTypeId` 引用预览协议）。提供者在项目中绑定 | `ue_project` |
-| [预览协议](../mcp/Schema/previews/viewport_3d_preview.json) | `previewTypeId` 定义预览输入参数 Schema 与返回载荷类型，不含前端组件名；UI 在 `mcp/ui/previews/bindings.json` 单独映射 | `image_preview`、`viewport_3d_preview` |
+| [预览协议](../mcp/Schema/previews/shared/viewport_3d_preview.json) | `previewTypeId` 定义预览输入参数 Schema 与返回载荷类型，不含前端组件名；UI 在 `mcp/ui/previews/bindings.json` 单独映射 | `image_preview`、`viewport_3d_preview` |
 | [Pipeline](../pipelines/metahuman/pipeline.json) | `assets[]` 直接引用资产类型。在资产整体或组件中定义 checkpoints | 服装贴合属于服装组件，整体组装质量属于资产 |
 | 交付要求 | `deliverables[]` 选择必要目标、导出能力和终审人 | 同一数字人可交付角色包、表演序列及可选的独立程序 |
 | [产物契约](../pipelines/metahuman/artifacts/) | `artifactTypeId` 约束导出文件格式、数量、组合 | `ue_asset_bundle` |
@@ -364,7 +387,7 @@ v5 模板只维护一张检查点图。编译器检查全局 ID、缺失引用�
 }
 ```
 
-Agent 通过 `studio_service_bind` 分别绑定操作槽与预览槽。提供者 ID 可以相同。调用 `studio_editable_preview` 时指定项目、资产 ID、任务 ID、源类型、源文件路径和可选 `params` 对象（按 `mcp/Schema/previews/<previewTypeId>.json` 中的 `paramsSchema` 校验，例如三维视口支持 `{"yaw": 45}`）。工作副本用 `Source/文件`，登记的原生源用 `native:Source/文件`。只读预览返回协议标识、载荷类型、本次源摘要及画面或文本，不会自动进入 Evidence 或改变审核状态。工作台采用内嵌预览 + 独立 Preview View 双模式，当前先提供图片预览组件与通用壳子。UE 已声明预览槽与 `viewport_3d_preview` 协议，渲染器留待后续接入。
+Agent 通过 `studio_service_bind` 分别绑定操作槽与预览槽。提供者 ID 可以相同。调用 `studio_editable_preview` 时指定项目、资产 ID、任务 ID、源类型、源文件路径和可选 `params` 对象（按 `mcp/Schema/previews/<owner>/<previewTypeId>.json` 中的 `paramsSchema` 校验，例如三维视口支持 `{"yaw": 45}`）。工作副本用 `Source/文件`，登记的原生源用 `native:Source/文件`。只读预览返回协议标识、载荷类型、本次源摘要及画面或文本，不会自动进入 Evidence 或改变审核状态。工作台支持内嵌预览和独立 Preview View。UE 角色使用 `metahuman/ue_character_preview`，Blender 视口使用 `shared/viewport_3d_preview`。
 
 ### 头模对齐预览
 

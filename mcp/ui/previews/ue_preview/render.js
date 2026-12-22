@@ -3,8 +3,7 @@ function render(container, data, { add, click, loadMedia }) {
   const payload = data.payload || null;
   const wrap = add(container, 'div', undefined, 'ue-preview-wrap ue-mode-' + mode);
   if (!payload || (!payload.image && !payload.video)) {
-    add(wrap, 'p', data.protocolId === 'video_preview' ? '点击加载预览读取原视频。' :
-      '尚未加载 Unreal 预览画面，点击上方按钮读取当前源。', 'muted');
+    add(wrap, 'p', '尚未加载 Unreal 预览画面，点击上方按钮读取当前源。', 'muted');
     return;
   }
 

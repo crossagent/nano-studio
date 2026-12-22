@@ -321,9 +321,10 @@ try {
     await validateAndApprove("fail");
     await writeFile(join(folder,"Output","markdown_doc","outline.md"),"v2");
     await submit();
-    await app.locator("summary").getByText("Evidence/check.png", {exact: true}).click();
-    await click("查看图片");
-    await app.locator("img").evaluate(img=>img.decode());
+    const proof = app.locator("details").filter({has: app.locator("summary", {hasText: /^Evidence\/check\.png$/})});
+    await clickStable(proof.locator("summary"));
+    await clickStable(proof.getByRole("button", {name: "查看图片", exact: true}));
+    await proof.locator("img").evaluate(img=>img.decode());
     await validateAndApprove();
     await click("产物");
     await app.getByText(/暂无已发布版本/).waitFor();

@@ -67,3 +67,20 @@ def audit(project, task, rows, args):
         elif task.get("pipeline") == "video" and direct[name] != role:
             problems.append(f"{field} 需要 {role} 的发布产物，实际为 {direct[name]}")
     return dict(upstream=sorted(visited), problems=problems, warnings=warnings)
+
+
+def run(project, task, args, read_tasks, invoke):
+    """Audit new requests once. Recovery never rechecks the current production inputs."""
+    from infrastructure.services.adapters.h3 import validate_args
+
+    validate_args(args)
+    request = args.get("request_id")
+    existing = request and (project / "Tasks" / task["id"] / "Work" / request).exists()
+    if "video" not in args or (existing and not args.get("preflight")):
+        return invoke()
+    report = audit(project, task, read_tasks(), args)
+    if report["problems"]:
+        if args.get("preflight"):
+            return dict(status="blocked", dependencies=report)
+        raise ValueError("H3 素材检查失败 · " + "、".join(report["problems"]))
+    return dict(invoke(), dependencies=report)

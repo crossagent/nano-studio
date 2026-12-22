@@ -74,8 +74,8 @@ class VideoPreviewTest(unittest.TestCase):
         obj.write_bytes(self.data)
         files = snapshot(self.root,self.task,[(dict(kind="video_clip",path="Output/video_clip/clay.mp4"),obj),
               (dict(kind="Evidence",path="Evidence/test.mp4"),obj)],"previs")
-        task = dict(assetId="previs/demo",step=1,state=preview.PUBLISHED,files=files)
-        preview.definition.return_value = ({}, [{"assetTypeId": "previs", "editable": ["blender_scene"]}])
+        task = dict(assetId="previs/demo",step=1,state="已发布",files=files)
+        preview.definition.return_value = ({}, [{"pipelineId": "video", "assetTypeId": "previs", "editable": ["blender_scene"]}])
         preview.find_task.return_value = task
         row, = preview.video_candidates("demo", self.task)["candidates"]
         self.assertEqual(row["preview"]["tool"], "studio_preview_media_read")

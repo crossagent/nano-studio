@@ -17,6 +17,7 @@ from infrastructure.renderers import temp_media
 from mcp.server.fastmcp import FastMCP
 from starlette.requests import Request
 from starlette.responses import Response
+from Schema import preview_params
 from tools import register_all
 from tools.annotations import URI
 from ui.bindings import present
@@ -54,9 +55,14 @@ class StudioMCP(FastMCP):
     async def call_tool(self, name, arguments):
         tool = next((t for t in await self.list_tools() if t.name == name), None)
         if tool:
-            unknown = arguments.keys() - tool.inputSchema["properties"].keys()
+            properties = tool.inputSchema["properties"]
+            unknown = arguments.keys() - properties.keys()
             if unknown:
-                raise ValueError(f"{name} 不接受参数 {sorted(unknown)}，请按当前 MCP Schema 更新调用")
+                hint = "，预览选项只允许放在 params 对象中" if "params" in properties else ""
+                raise ValueError(f"{name} 不接受参数 {sorted(unknown)}，请按当前 MCP Schema 升级调用方{hint}")
+            # FastMCP can otherwise coerce a string containing JSON to an object.
+            if "params" in properties and "params" in arguments:
+                preview_params.validate(properties["params"], arguments["params"])
         return await super().call_tool(name, arguments)
 
 

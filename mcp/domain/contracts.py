@@ -1,6 +1,6 @@
 """Validate type references using a caller-supplied catalog of validated records."""
 
-from Schema import preview
+from Schema.views import validate_view
 from Schema.common import TYPE_ID_RE
 
 
@@ -33,7 +33,8 @@ def type_registry(nodes, load):
                 raise ValueError(
                     f"{name}/{folder}: 同一流程混用了 {tid} 和 shared/{tid}"
                 )
-            selected[tid] = load(name, folder, ref)
+            qualified = ref if ref.startswith("shared/") else f"{name}/{tid}"
+            selected[tid] = dict(load(name, folder, ref), qualifiedId=qualified)
         return selected
 
     def used(key):
@@ -62,49 +63,12 @@ def validate_references(nodes, assets, load):
     for node in nodes:
         for cp in node.get("checkpoints", []):
             for view in cp["views"]:
-                binding = view.get("editablePreview")
-                if not binding:
-                    continue
-                source = binding["sourceType"]
-                if source not in node["editable"]:
-                    raise ValueError(f"{view['viewId']} 未声明可编辑类型 {source}")
-                pid = registry["editableTypes"][source]["previewSlot"]["previewTypeId"]
-                protocol = registry["previewTypes"][pid]
-                params = binding["params"]
-                if (
-                    protocol["payloadKind"] != "image"
-                    or params.get("mode", "still") != "still"
-                ):
-                    raise ValueError("Checkpoint View 当前仅支持静帧")
-                if binding.get("referenceFileId") and pid != "ue_character_preview":
-                    raise ValueError("双模型参考需要 UE 角色预览协议")
-                if body := binding.get("bodyReview"):
-                    if (
-                        pid != "ue_character_preview"
-                        or binding.get("referenceFileId")
-                        or params.get("cameraFrame") != "body"
-                        or "body" not in body["frames"]
-                        or params.get("skinMode") not in body["skins"]
-                    ):
-                        raise ValueError(
-                            "身体检查需要 UE Creator Body 与有效的默认显示模式"
-                        )
-                    for frame in body["frames"]:
-                        preview.validate_params(
-                            pid, protocol, dict(params, cameraFrame=frame)
-                        )
-                    for skin in body["skins"]:
-                        preview.validate_params(
-                            pid, protocol, dict(params, skinMode=skin)
-                        )
-                if any(
-                    k in params for k in ("fitStyle", "fitLayer", "poseView")
-                ) and not binding.get("referenceFileId"):
-                    raise ValueError("拟合 View 缺少 referenceFileId")
-                has_yaw = "yaw" in protocol["paramsSchema"].get("properties", {})
-                if not has_yaw and binding["angles"] != [0]:
-                    raise ValueError(f"{pid} 不支持旋转机位")
-                preview.validate_params(pid, protocol, params)
+                validate_view(view, node, registry)
+        indexes = [
+            registry["editableTypes"][tid]["candidateIndex"]["path"]
+            for tid in node["editable"] if "candidateIndex" in registry["editableTypes"][tid]
+        ]
+        unique(indexes, f"节点 {node['id']} 候选索引")
         slots = [
             slot["id"]
             for tid in node["editable"]
