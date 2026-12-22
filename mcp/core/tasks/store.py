@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 from Schema.common import TASK_ID
 from core.editors.assets import asset_id
-from core.files import safe
+from core.storage.files import safe
 from core.workflow.definition import manifest, save_manifest, task_target
 
 LOCK = threading.RLock()

@@ -10,7 +10,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp"))
 
 from core import contracts
-from core.files import jread, jwrite
+from core.storage.files import jread, jwrite
 from core.workflow.definition import specification
 
 

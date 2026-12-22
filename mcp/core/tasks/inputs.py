@@ -2,8 +2,8 @@
 
 from pathlib import Path
 
-from core.files import safe
-from core import versions
+from core.storage.files import safe
+from core.storage import versions
 
 
 def input_files(p, taskdir, rows, refs, *, copy=False):
@@ -27,7 +27,7 @@ def input_files(p, taskdir, rows, refs, *, copy=False):
 
 
 def checked_inputs(p, taskdir, rows, refs, task):
-    from core.references import extract
+    from core.projects.references import extract
     extract(p,taskdir,task.get("reference_inputs", []))
     if not all(refs.values()) or task["inputs"] != refs:
         raise ValueError("上游未发布或版本已更新，请核对并提取对应范围的最新输入")

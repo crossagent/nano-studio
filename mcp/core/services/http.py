@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 
 from jsonschema import Draft202012Validator
 
-from core.service_vault import resolve
+from core.services.vault import resolve
 
 
 def execute(unit, endpoint, inputs, probe):

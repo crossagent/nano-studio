@@ -1,6 +1,6 @@
 """Small, read-only task projection for resuming an external producer."""
 
-from core.project import root
+from core.projects.roots import root
 from core.editors.preview import body_candidates
 from core.review import policy
 from core.tasks import transitions

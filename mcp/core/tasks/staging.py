@@ -4,11 +4,11 @@ from pathlib import Path
 
 from core.artifacts.ingress import validate_content, validate_name
 from core.artifacts.validation import validate_output
-from core.asset_files import require_registered
+from core.projects.asset_files import require_registered
 from core.contracts import type_registry
 from core.editors.sources import validate_source
-from core.project import root
-from core.resources import stage_file
+from core.projects.roots import root
+from core.storage.resources import stage_file
 from core.tasks.store import LOCK, locate_task, mutation_lock, save_task, utc_now
 from core.tasks.transfer import receive
 from core.tasks.transitions import editable

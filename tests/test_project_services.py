@@ -12,7 +12,8 @@ with tempfile.TemporaryDirectory() as td:
     config = Path(td) / "config.json"
     config.write_text(json.dumps({"roots": [{"path": td, "default": "video"}]}))
     with patch.dict(os.environ, STUDIO_CONFIG=str(config)):
-        from core import project, services, service_client
+        from core.projects import roots as project
+        from core.services import dispatch as services, client as service_client
         from core.tasks.lifecycle import change
 
 

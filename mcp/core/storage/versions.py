@@ -7,7 +7,7 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 
-from core.files import safe
+from core.storage.files import safe
 
 REF = "refs/heads/studio-versions"
 OID = re.compile(r"(?:[a-f0-9]{40}|[a-f0-9]{64})")

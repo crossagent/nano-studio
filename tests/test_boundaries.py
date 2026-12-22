@@ -37,6 +37,10 @@ class BoundaryTests(unittest.TestCase):
                     for dep in deps:
                         self.assertNotIn(dep.split(".")[0], {"tools", "ui", "mcp", "server"}, dep)
                         self.assertFalse(dep.startswith("core.pipeline"), dep)
+                        if name.startswith("storage/") and dep.startswith("core."):
+                            self.assertTrue(dep.startswith("core.storage."), dep)
+                        if name.startswith("services/") and name != "services/dispatch.py":
+                            self.assertFalse(dep.startswith(("core.projects.", "core.tasks.")), dep)
                         if name in pure and dep.startswith("core."):
                             self.fail(f"{name} depends on {dep}")
                         if name.startswith(("review/", "workflow/")):

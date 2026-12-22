@@ -17,7 +17,7 @@ def invalidations(p):
 
 
 def invalidate(project: str, asset: str, check_ids: list[str], reason: str) -> dict:
-    from core.project import root
+    from core.projects.roots import root
     from core.tasks.store import LOCK, mutation_lock, tasks
     from core.workflow.definition import definition
 

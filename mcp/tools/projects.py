@@ -3,9 +3,10 @@
 import asyncio
 from typing import Literal
 
-from core import asset_files, card_previews, projects, references
+from core.projects import asset_files, commands as projects, references
+from core.previews import cards as card_previews
 from core.contracts import type_registry
-from core.project import root
+from core.projects.roots import root
 from core.workflow.definition import specification, template_source, update_template
 from Schema.pipeline import Pipeline
 from ui.bindings import present

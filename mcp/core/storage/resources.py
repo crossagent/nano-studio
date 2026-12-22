@@ -5,7 +5,7 @@ import os
 import uuid
 from pathlib import Path
 
-from core.files import safe, safe_filename
+from core.storage.files import safe, safe_filename
 
 
 def copy_atomic(src_file, dest_file):

@@ -5,12 +5,13 @@ from datetime import datetime, timezone
 
 from legacy_assets import adopted
 
-from core import contracts, references
+from core import contracts
+from core.projects import references
 from core.contracts import type_registry
 from core.editors.assets import inventory, stale_checks
 from core.editors.members import members
-from core.files import safe
-from core.project import ROOTS, create_folder, projects, root
+from core.storage.files import safe
+from core.projects.roots import ROOTS, create_folder, projects, root
 from core.review import policy
 from core.tasks.store import LOCK, tasks
 from core.tasks.checks import current

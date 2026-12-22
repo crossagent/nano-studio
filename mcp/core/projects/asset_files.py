@@ -5,9 +5,9 @@ import subprocess
 from Schema.common import FILE_ID
 from core.contracts import type_registry
 from core.editors.sources import validate_source
-from core.files import safe
-from core.project import root
-from core.references import contained_file
+from core.storage.files import safe
+from core.projects.roots import root
+from core.projects.references import contained_file
 from core.tasks.store import LOCK, mutation_lock
 from core.workflow.definition import definition, manifest, save_manifest
 

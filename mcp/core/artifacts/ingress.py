@@ -5,7 +5,7 @@ from pathlib import Path
 
 from Schema.transfer import TEXT_BYTES
 from core.artifacts.audio import validate_audio
-from core.files import safe_filename
+from core.storage.files import safe_filename
 
 TEXT = {".md", ".txt", ".json", ".csv", ".srt", ".log", ".xml", ".fcpxml", ".edl"}
 IMAGES = {".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG", ".webp": "WEBP"}

@@ -1,11 +1,11 @@
 """Resolve a logical tool against exactly one project manifest and one registry."""
 import threading
 
-from core import service_client, service_http, service_h3
-from core.service_registry import snapshot as registry
+from core.services import client as service_client, http as service_http, h3 as service_h3
+from core.services.registry import snapshot as registry
 from core.editors import providers
 from core.contracts import type_registry
-from core.project import root, projects
+from core.projects.roots import root, projects
 from core.tasks.store import LOCK, mutation_lock, find_task
 from core.tasks.transitions import editable
 from core.workflow.definition import definition, manifest, save_manifest

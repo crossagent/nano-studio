@@ -9,15 +9,15 @@ import struct
 import subprocess
 from threading import BoundedSemaphore
 
-from core import references
-from core.files import BASE, jread, safe
-from core.project import root
-from core import versions
+from core.projects import references
+from core.storage.files import BASE, jread, safe
+from core.projects.roots import root
+from core.storage import versions
 from core.tasks.store import find_task
 from core.tasks.transitions import PUBLISHED
 from core.workflow.definition import definition, manifest
 from legacy_assets import adopted, adopted_bytes
-from core import model_card
+from core.previews import model_card
 
 IMAGE = {".png": "png_pipe", ".jpg": "jpeg_pipe", ".jpeg": "jpeg_pipe", ".webp": "webp_pipe"}
 VIDEO = {".mp4": "mov", ".mov": "mov", ".mkv": "matroska", ".webm": "matroska"}

@@ -6,9 +6,9 @@ from pathlib import Path
 
 from legacy_assets import preview_adopted
 
-from core import versions
-from core.project import root
-from core.references import contained_file
+from core.storage import versions
+from core.projects.roots import root
+from core.projects.references import contained_file
 from core.tasks.store import find_task
 from core.tasks.transitions import PUBLISHED, SUBMITTED, editable
 from core.workflow.definition import definition, manifest

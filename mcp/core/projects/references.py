@@ -3,9 +3,9 @@ import base64
 import re
 from pathlib import PurePosixPath
 
-from core.files import safe
+from core.storage.files import safe
 from core.workflow.definition import manifest
-from core import versions
+from core.storage import versions
 
 ID = re.compile(r"R-[a-zA-Z0-9_-]{1,64}\Z")
 

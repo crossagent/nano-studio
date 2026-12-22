@@ -116,7 +116,7 @@ def workbench() -> str:
 register_all(app)
 
 if __name__ == "__main__":
-    from core.projects import catalog
+    from core.projects.commands import catalog
     from network import serve
 
     # Report incompatible documents without disabling unrelated projects or repair tools.

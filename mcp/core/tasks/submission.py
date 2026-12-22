@@ -2,11 +2,11 @@
 
 from core.artifacts.validation import validate_outputs
 from core.artifacts.audio import validate_audio
-from core.asset_files import require_registered
+from core.projects.asset_files import require_registered
 from core.contracts import type_registry
 from core.editors.sources import validate_source
-from core.files import safe
-from core import versions
+from core.storage.files import safe
+from core.storage import versions
 from core.review import policy
 
 

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from core.files import BASE, jread, jwrite, safe
+from core.storage.files import BASE, jread, jwrite, safe
 
 METRICS = {
     "video_spec": {"width", "height", "frames", "fps", "duration", "flat_run", "audio_tracks"},
@@ -91,7 +91,7 @@ def measure(directory, key, inputs):
             return dict(width=im.width, height=im.height, channels=len(im.getbands()),
                         rgb=int(im.mode in ("RGB", "RGBA"))), []
 
-    from core.service_client import config_file
+    from core.services.client import config_file
 
     scene = task_file(directory, args["scene"], ("Work", "Source", "Evidence"))
     if scene.suffix.lower() != ".blend":

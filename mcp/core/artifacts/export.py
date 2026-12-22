@@ -2,10 +2,10 @@
 
 from pathlib import Path
 
-from core.files import BASE, TOOL_DIR_NAMES, jwrite, safe
-from core.project import root
-from core.resources import copy_atomic
-from core import versions
+from core.storage.files import BASE, TOOL_DIR_NAMES, jwrite, safe
+from core.projects.roots import root
+from core.storage.resources import copy_atomic
+from core.storage import versions
 from core.tasks.store import LOCK, mutation_lock, tasks, utc_now
 from core.workflow.definition import definition
 

@@ -4,8 +4,8 @@ import hashlib
 import json
 from pathlib import Path
 
-from core import versions
-from core.files import jread, jwrite, safe
+from core.storage import versions
+from core.storage.files import jread, jwrite, safe
 
 
 def digest(path):

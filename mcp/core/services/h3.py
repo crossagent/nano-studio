@@ -5,7 +5,7 @@ import uuid
 import httpx
 from jsonschema import Draft202012Validator
 
-from core.files import BASE, jread, jwrite, safe, safe_filename
+from core.storage.files import BASE, jread, jwrite, safe, safe_filename
 
 URL = "http://127.0.0.1:8188"
 GRAPH = BASE / "platform/comfyui/workflows/minimax-h3-previs-firstframe"

@@ -4,7 +4,7 @@ from Schema import preview
 from Schema.asset_type import AssetType
 from Schema.common import TYPE_ID_RE, TYPE_REF_RE
 from Schema.file_types import validate_artifact, validate_editable
-from core.files import BASE, jread
+from core.storage.files import BASE, jread
 
 ROOT = BASE / "pipelines"
 PREVIEW_SCHEMAS = BASE / "mcp" / "Schema" / "previews"

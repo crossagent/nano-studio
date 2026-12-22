@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from core import versions
+from core.storage import versions
 from core.artifacts.audio import validate_audio
 
 VALIDATE = frozenset({"validate_pass", "validate_fail"})

@@ -4,7 +4,7 @@ from ctypes import wintypes
 import os
 import re
 
-from core.service_registry import catalog, check_url
+from core.services.registry import catalog, check_url
 
 
 class Blob(ctypes.Structure):

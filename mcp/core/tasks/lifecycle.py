@@ -2,14 +2,14 @@
 
 import uuid
 
-from core import references, asset_files
+from core.projects import references, asset_files
 from core.editors.assets import (
     asset_id as resolve_asset_id,
     invalidations,
     stale_checks,
 )
-from core.files import safe
-from core.project import root
+from core.storage.files import safe
+from core.projects.roots import root
 from core.review import policy
 from core.tasks import transitions
 from core.tasks.inputs import checked_inputs, input_files

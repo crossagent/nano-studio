@@ -16,7 +16,8 @@ with tempfile.TemporaryDirectory() as td:
     cfg.write_text(json.dumps({"roots": [{"path": td, "default": "metahuman"}]}))
     with patch.dict(os.environ, STUDIO_CONFIG=str(cfg)):
         from core import pipeline as p
-        from core import contracts, project
+        from core import contracts
+        from core.projects import roots as project
         from core.review import policy
         from core.workflow import definition as workflow
         from ui.bindings import binding, present
@@ -118,7 +119,7 @@ class PipelineTest(unittest.TestCase):
         return task["id"], d
 
     def test_reference_failures_do_not_hide_task_history(self):
-        from core.references import selected
+        from core.projects.references import selected
         i,d=self.candidate()
         project=p.root("甲")
         refs=project/"References"; refs.mkdir()
@@ -134,7 +135,7 @@ class PipelineTest(unittest.TestCase):
             selected(project,["R-file"])
 
     def test_asset_registration_and_git(self):
-        from core.asset_files import _git, register, require_registered
+        from core.projects.asset_files import _git, register, require_registered
 
         folder = p.root("甲")
         self.assertEqual(p.view("甲")["assetFiles"], [])
@@ -173,7 +174,7 @@ class PipelineTest(unittest.TestCase):
         (ue/"Demo.uproject").write_text("{}")
         (ue/"Head.uasset").write_bytes(b"original binary fixture")
         member="Source/Unreal/Head.uasset"
-        from core.asset_files import register
+        from core.projects.asset_files import register
         with self.assertRaisesRegex(ValueError, "studio_asset_register"):
             link_native_source("甲",a,member)
         entry = register("甲", "character", "head", member)
@@ -197,8 +198,8 @@ class PipelineTest(unittest.TestCase):
                 workflow.compile_definition("metahuman", raw)
 
     def test_face_bake_uses_creator_skin_on_registered_character(self):
-        from core.asset_files import register
-        from core import views as checkpoint
+        from core.projects.asset_files import register
+        from core.previews import views as checkpoint
         from core.tasks import query
 
         path = "Source/UE/Content/MHC_One.uasset"
@@ -221,7 +222,7 @@ class PipelineTest(unittest.TestCase):
                                  ("face", "editable", angle or 0))
 
     def test_body_compare_capabilities_and_evidence(self):
-        from core import views as checkpoint
+        from core.previews import views as checkpoint
         raw = workflow.template_source("metahuman")
         view = next(v for v in raw["views"] if v["viewId"] == "body_compare")
         binding = view["artifactPreview"]
@@ -249,11 +250,11 @@ class PipelineTest(unittest.TestCase):
                 checkpoint.body_frame(root,task,binding,180,"Sample")
 
     def test_review_views_read_task_evidence_and_registered_pair(self):
-        from core.asset_files import register
+        from core.projects.asset_files import register
         from core.editors import preview
-        from core import views as checkpoint
+        from core.previews import views as checkpoint
         from core.tasks import query
-        from core.versions import snapshot
+        from core.storage.versions import snapshot
 
         folder = p.root("甲")
         role = "Source/UE/Content/MHC_One.uasset"
@@ -436,7 +437,7 @@ class PipelineTest(unittest.TestCase):
             preview("乙", task, key)
 
     def test_card_thumbnail_authorization_and_small_actual_geometry(self):
-        from core.card_previews import preview
+        from core.previews.cards import preview
         # Small real non-indexed triangle. No installed media tool is needed.
         mesh = struct.pack("<9f", -.7, -.6, 0, .8, -.6, 0, 0, .85, .2)
         scene = {
@@ -524,7 +525,7 @@ class PipelineTest(unittest.TestCase):
         t.update(state="已发布", inputs={}, version=1)
         replace_task(f.parent / "Tasks" / t["id"], t)
         before = f.read_bytes(), f.stat().st_mtime_ns
-        with patch("core.tasks.store.tasks", side_effect=AssertionError), patch("core.projects.view", side_effect=AssertionError):
+        with patch("core.tasks.store.tasks", side_effect=AssertionError), patch("core.projects.commands.view", side_effect=AssertionError):
             summary = query.get("audit", t["id"])
             self.assertIsNone(summary["submission"])
             self.assertEqual((summary["inputs"], summary["stateActions"]), ({}, []))
@@ -588,7 +589,7 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(p.change("甲", 2, "submit", task_id=child)["state"], "待验收")
 
     def test_v5_registered_instances_and_explicit_publications(self):
-        from core.asset_files import register
+        from core.projects.asset_files import register
         from core.artifacts.export import export_artifact
         from core.tasks.staging import link_native_source
         self.create_project("film", "video")
@@ -764,7 +765,7 @@ class PipelineTest(unittest.TestCase):
         self.assertFalse((directory.parent.parent / "Objects").exists())
 
     def test_git_migration_preserves_staging_and_unreferenced_bytes(self):
-        from core import versions
+        from core.storage import versions
         from core.tasks.store import mutation_lock
         from migrate_git_history import prepare, install
 

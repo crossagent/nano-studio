@@ -10,8 +10,8 @@ from urllib.parse import urlsplit
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
 
-from core import service_client, service_h3
-from core.files import BASE
+from core.services import client as service_client, h3 as service_h3
+from core.storage.files import BASE
 
 OWNER = {"id": "owner", "name": "管理员"}
 KINDS = {"api", "cli", "mcp_stdio", "mcp_http", "agent"}

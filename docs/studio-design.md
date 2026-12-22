@@ -65,8 +65,10 @@ graph TD
 | 为类型换展示组件或调整展示选项 | [Editor 绑定](../mcp/ui/editors/bindings.json)、[Preview 绑定](../mcp/ui/previews/bindings.json)、[View 绑定](../mcp/ui/views/bindings.json) | 一个类型只选一个默认组件，多个类型可以复用同一个组件 |
 | 修改审核证据、权限、意见要求 | [review/policy.py](../mcp/core/review/policy.py) | 审核授权、说明、证据与审计记录 |
 | 修改任务状态及允许的操作 | [tasks/transitions.py](../mcp/core/tasks/transitions.py) | 合法流转和可用操作。执行编排在 [lifecycle.py](../mcp/core/tasks/lifecycle.py) |
-| 修改存储实现 | [files.py](../mcp/core/files.py)、[resources.py](../mcp/core/resources.py) | 路径、原子写入、哈希、快照 |
-| 修改项目绑定、接入点、凭证或 MCP 参数 | [services.py](../mcp/core/services.py)、[service_registry.py](../mcp/core/service_registry.py)、[service_vault.py](../mcp/core/service_vault.py)、[tools/](../mcp/tools/) | 解析项目配置、传输、工具签名与参数适配 |
+| 修改工程管理 | [projects/roots.py](../mcp/core/projects/roots.py)、[projects/commands.py](../mcp/core/projects/commands.py)、[projects/asset_files.py](../mcp/core/projects/asset_files.py)、[projects/references.py](../mcp/core/projects/references.py) | 工程目录、创建与查询、源文件登记、参考资料 |
+| 修改检查点视图或卡片缩略图 | [previews/views.py](../mcp/core/previews/views.py)、[previews/cards.py](../mcp/core/previews/cards.py)、[previews/model_card.py](../mcp/core/previews/model_card.py) | 选择视图和卡片内容。可编辑源与产物的预览实现分别在 editors/ 和 artifacts/ |
+| 修改存储实现 | [storage/files.py](../mcp/core/storage/files.py)、[storage/resources.py](../mcp/core/storage/resources.py)、[storage/versions.py](../mcp/core/storage/versions.py) | 路径、原子写入、哈希、Git 快照 |
+| 修改项目绑定、接入点、凭证或 MCP 参数 | [services/dispatch.py](../mcp/core/services/dispatch.py)、[services/registry.py](../mcp/core/services/registry.py)、[services/vault.py](../mcp/core/services/vault.py)、[tools/](../mcp/tools/) | 解析项目配置、传输、工具签名与参数适配 |
 
 ### 模块间的约定
 

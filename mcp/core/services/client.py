@@ -7,7 +7,7 @@ from pathlib import Path
 from threading import Lock
 import uuid
 
-from core.files import BASE, jread, safe
+from core.storage.files import BASE, jread, safe
 
 
 def config_file():

@@ -7,7 +7,7 @@ import re
 from core.artifacts.preview import at_submission, evidence
 from core.contracts import type_registry
 from core.editors.preview import preview
-from core.project import root
+from core.projects.roots import root
 from core.tasks.store import find_task
 from core.tasks.transitions import editable
 from core.workflow.definition import definition, manifest, task_target

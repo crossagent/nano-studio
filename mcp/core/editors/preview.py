@@ -5,17 +5,17 @@ import re
 from pathlib import Path, PurePosixPath
 from threading import BoundedSemaphore
 
-from core import services
+from core.services import dispatch as services
 from core.contracts import type_registry
 from Schema import preview as preview_contract
 from core.editors import providers
 from core.editors.members import members
 from core.editors.render import original_mp4, render
-from core import versions
+from core.storage import versions
 from core.tasks.transitions import PUBLISHED, editable
-from core.files import safe, jread
-from core.project import root
-from core.references import contained_file
+from core.storage.files import safe, jread
+from core.projects.roots import root
+from core.projects.references import contained_file
 from core.tasks.store import find_task
 from core.workflow.definition import definition, manifest
 
