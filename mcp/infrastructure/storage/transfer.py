@@ -1,4 +1,4 @@
-"""Task-scoped upload spool. The caller owns the mutation lock and destination policy."""
+"""Resumable upload spool. The caller owns the mutation lock and destination policy."""
 
 import base64
 import binascii
@@ -58,13 +58,14 @@ def _append(part, start, data):
         return max(size, start + len(data))
 
 
-def receive(task, dest, *, content, content_base64, expected_sha256, upload_chunk, validate, commit=None):
+def receive(task, dest, *, content, content_base64, expected_sha256, upload_chunk, validate,
+            commit=None, spool=None, scope=None):
     """Keep partial bytes outside frozen directories. Only a verified file can replace a revision."""
     if expected_sha256 is not None:
         _digest.validate_python(expected_sha256, strict=True)
     dest = safe(dest)
     data = _decode(content, content_base64)
-    folder = safe(task / "Work" / ".uploads")
+    folder = safe(spool if spool is not None else task / "Work" / ".uploads")
     if upload_chunk is not None:
         if content_base64 is None:
             raise ValueError("upload_chunk 需要 content_base64")
@@ -72,7 +73,10 @@ def receive(task, dest, *, content, content_base64, expected_sha256, upload_chun
         start, total, digest = chunk.offset, chunk.total, chunk.sha256
         if start + len(data) > total:
             raise ValueError("分块超过声明的文件长度")
-        identity = json.dumps([dest.as_posix(), expected_sha256, total, digest]).encode()
+        fields = [dest.as_posix(), expected_sha256, total, digest]
+        if scope is not None:
+            fields.append(scope)
+        identity = json.dumps(fields).encode()
         key = hashlib.sha256(identity).hexdigest()
     else:
         start, total, digest = 0, len(data), hashlib.sha256(data).hexdigest()

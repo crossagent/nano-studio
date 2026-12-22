@@ -26,7 +26,7 @@ PNG_BYTES = b'\x89PNG\r\n\x1a\n'
 EXPECTED_TOOLS = {
     'studio_workbench_open',
     'studio_project_list',
-    'studio_reference_preview',
+    'studio_reference_preview', 'studio_reference_register',
     'studio_card_preview',
     'studio_task_link_native_source',
     'studio_project_get',
@@ -106,11 +106,14 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(manifest["references"], [])
         self.assertEqual(manifest['enabled'], enabled)
         refdir=folder/'References'
-        refdir.mkdir()
-        (refdir/'brief.txt').write_bytes(b'original')
-        manifest["references"] = [{"id":"R-brief","title":"Original brief","path":"References/brief.txt"}]
         manifest['sources']={'1':['Source/ghost.txt']}
         (folder/'project.json').write_text(json.dumps(manifest),encoding='utf8')
+        registered = await self.call('studio_reference_register', project=key, reference_id='R-brief',
+                                     title='Original brief', target_name='brief.txt', content='original')
+        self.assertEqual(registered['path'], 'References/brief.txt')
+        self.assertEqual(registered['sha256'], hashlib.sha256(b'original').hexdigest())
+        await self.refused('studio_reference_register', project=key, reference_id='R-brief',
+                           title='Original brief', target_name='brief.txt', content='changed')
         view = await self.call('studio_workbench_open', project=key)
         self.assertNotIn('sources',view)
         for field, value in (("scope", {}), ("shot_inputs", [])):

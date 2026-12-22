@@ -3,9 +3,10 @@
 import asyncio
 from typing import Literal
 
-from application import assets, pipelines, projects
+from application import assets, pipelines, projects, reference_registration
 from application.previews import cards as card_previews
 from Schema.pipeline import Pipeline
+from Schema.transfer import UploadChunk
 
 from tools.annotations import RO, RW, RW_DESTRUCTIVE, VISIBILITY_APP, VISIBILITY_BOTH, VISIBILITY_MODEL, VISIBILITY_OPEN
 
@@ -39,6 +40,26 @@ def register(app, *, present):
         if not project.strip():
             raise ValueError("请提供项目标识 project")
         return present(projects.view(project))
+
+    @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
+    def studio_reference_register(
+        project: str, reference_id: str, title: str, *,
+        path: str | None = None, source_path: str | None = None, target_name: str = "",
+        content: str | None = None, content_base64: str | None = None,
+        upload_chunk: UploadChunk | None = None,
+        origin: str = "", category: str = "", description: str = "",
+    ) -> dict:
+        """登记项目参考。reference_id 为 R- 加 1–64 个英文字母、数字、下划线或短横线。
+        四选一：path 指向已有 References/ 相对路径；source_path 从服务器本机绝对路径复制；
+        content 传 UTF-8 文本（≤256 KiB）；content_base64 传二进制（每块 ≤2.75 MiB）。
+        远程必填 target_name。大文件每块附 upload_chunk={offset,total,sha256}，按 next_offset 续传。
+        返回 path 才算登记成功，不覆盖既有资料。创建任务时用 reference_ids 选择。
+        """
+        return reference_registration.register(
+            project, reference_id, title, path=path, source_path=source_path, target_name=target_name,
+            content=content, content_base64=content_base64, upload_chunk=upload_chunk,
+            origin=origin, category=category, description=description,
+        )
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
     def studio_reference_preview(project: str, reference_id: str) -> dict:

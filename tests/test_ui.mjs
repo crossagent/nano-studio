@@ -2,7 +2,7 @@ import {createServer, request} from "node:http";
 import {createRequire} from "node:module";
 import {join} from "node:path";
 import {execFileSync} from "node:child_process";
-import {mkdir, readFile, readdir, writeFile} from "node:fs/promises";
+import {mkdir, readFile, readdir, rename, writeFile} from "node:fs/promises";
 import assert from "node:assert/strict";
 
 const {chromium} = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || "playwright");
@@ -208,7 +208,8 @@ try {
     const nano=join(root,"films","Film");
     const refFolder=join(nano,"References");
     await mkdir(refFolder);
-    await writeFile(join(refFolder,"brief.txt"),"Fixture brief for Nano Studio");
+    await produce("studio_reference_register", {project:"Film", reference_id:"R-brief",
+      title:"Fixture reference", target_name:"brief.txt", content:"Fixture brief for Nano Studio"});
     const thumbPng=await page.evaluate(()=>{
       const c=document.createElement("canvas");c.width=960;c.height=540;
       const ctx=c.getContext("2d");ctx.fillStyle="#3377bb";ctx.fillRect(20,10,910,520);
@@ -216,8 +217,8 @@ try {
     });
     await writeFile(join(refFolder,"large.png"),Buffer.from(thumbPng,"base64"));
     await writeFile(join(refFolder,"head.glb"),glbFixture());
-    const items=[{id:"R-brief",title:"Fixture reference",path:"References/brief.txt"},
-      {id:"R-photo", title:"Preview photograph",path:"References/large.png"},
+    await writeFile(join(refFolder,"missing.png"),Buffer.from(thumbPng,"base64"));
+    const items=[{id:"R-photo", title:"Preview photograph",path:"References/large.png"},
       {id:"R-model", title:"Preview model",path:"References/head.glb"},
       {id:"R-missing", title:"Unavailable source",path:"References/missing.png"}];
     if(process.env.STUDIO_PREVIEW_FFMPEG){
@@ -225,9 +226,9 @@ try {
         "color=c=green:s=320x180:d=0.300","-c:v","libx264","-pix_fmt","yuv420p",join(refFolder,"clip.mp4")]);
       items.push({id:"R-video",title:"Preview video",path:"References/clip.mp4"});
     }
-    const documentPath=join(nano,"project.json");
-    const documentData=JSON.parse(await readFile(documentPath,"utf8"));
-    await writeFile(documentPath,JSON.stringify({...documentData,references:items}));
+    for (const {id,title,path} of items)
+      await produce("studio_reference_register", {project:"Film",reference_id:id,title,path});
+    await rename(join(refFolder,"missing.png"),join(refFolder,"moved.png"));
     await open("Film");
     await initialMain();
     assert.equal(await app.getByLabel("任务目标",{exact:true}).locator("option").count(),30);

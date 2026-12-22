@@ -64,6 +64,34 @@ V5 的检查点关系表达质量依赖。任务创建时可另传有序的 `inp
 3. 以返回的任务 ID 调用 `studio_task_pull_inputs`。核对 `prepared_inputs`，在 `Inputs/<上游任务 ID>/` 读取冻结的交付文件。重复提取只恢复相同版本。需要换版时新建任务。检查点连线不会隐式选择最新版本。
 4. 交付任务选中对应交付的检查点。只核验某个状态时使用 `target_id="asset:shot"` 和 `target_goal_ids=["shot_motion_ready"]`。同一资产可分别做独立核验与正式交付。
 
+### 登记项目参考资料
+
+调用 `studio_reference_register` 将原著、设定或其他参考文件登记到工程。必填 `project`、`reference_id` 和非空 `title`。标识以 `R-` 开头，后接 1–64 个英文字母、数字、短横线或下划线。可选 `category`、`origin` 和 `description` 用于记录分类、来源和用途。
+
+| 文件所在位置 | 传入的参数 |
+|---|---|
+| 已在本工程 References 目录 | `path="References/novels/chapter-01.txt"`，按现有路径登记，不移动文件 |
+| MCP 服务器本机 | `source_path="D:/Books/chapter-01.txt"`，复制到 References，可用 `target_name` 指定文件名 |
+| 远程文本 | `target_name` 和 `content`，UTF-8 最多 256 KiB |
+| 远程二进制或长文本 | `target_name` 和 `content_base64`，每次最多 2.75 MiB 原始字节 |
+
+每次只选一种来源。`target_name` 只接受文件名。下面的示例从服务器本机导入一份原著。
+
+```json
+{
+  "project": "film",
+  "reference_id": "R-novel",
+  "title": "小说原文",
+  "category": "novel",
+  "source_path": "D:/Books/novel.txt",
+  "target_name": "novel.txt"
+}
+```
+
+远程大文件按原始字节分块，每块独立编码，并附上 `upload_chunk={offset,total,sha256}`。初始偏移为 0，总长不超过 2 GiB，摘要为完整文件的小写 SHA-256。各块使用相同的参考资料字段。返回 `uploading` 时从 `next_offset` 继续。收到 `registered=true`、`path`、`size` 和 `sha256` 后才算完成。丢失最后一块的回执时可以重发该块。
+
+重复登记同一资料不会新增记录。ID 和路径按不区分大小写查重，不能借登记改名、修改元数据或覆盖已有文件。用 `studio_project_get` 查看 `references`，用 `studio_reference_preview` 预览支持的内容。登记时不提交 Git。创建任务时传 `reference_ids=["R-novel"]` 才会为该任务锁定参考快照。
+
 ### 远程文件上传和修订
 
 先用 `studio_task_get` 确认任务处于制作中或已退回。按目标选择工具。表中各调用均需 `project` 和 `task_id`。
