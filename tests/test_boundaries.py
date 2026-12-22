@@ -36,15 +36,17 @@ class BoundaryTests(unittest.TestCase):
                         continue
                     for dep in deps:
                         self.assertNotIn(dep.split(".")[0], {"tools", "ui", "mcp", "server"}, dep)
-                        self.assertFalse(dep.startswith("core.pipeline"), dep)
+                        self.assertFalse(dep == "core.pipeline" or dep.startswith("core.pipeline."), dep)
                         if name.startswith("storage/") and dep.startswith("core."):
                             self.assertTrue(dep.startswith("core.storage."), dep)
                         if name.startswith("services/") and name != "services/dispatch.py":
                             self.assertFalse(dep.startswith(("core.projects.", "core.tasks.")), dep)
                         if name in pure and dep.startswith("core."):
                             self.fail(f"{name} depends on {dep}")
-                        if name.startswith(("review/", "workflow/")):
-                            self.assertFalse(dep.startswith("core.tasks."), dep)
+                        if name.startswith(("acceptance/", "pipelines/", "checkpoints/")):
+                            self.assertFalse(dep.startswith(("core.tasks.", "core.projects.")), dep)
+                        if name.startswith("checkpoints/") and dep.startswith("core."):
+                            self.assertTrue(dep.startswith(("core.checkpoints.", "core.contracts")), dep)
 
     def test_schema_has_no_runtime_dependencies(self):
         for file in (MCP / "Schema").glob("*.py"):
@@ -103,9 +105,9 @@ class BoundaryTests(unittest.TestCase):
             result.returncode, 0, (result.stdout + result.stderr).decode("utf8", errors="replace")
         )
 
-    def test_workflow_and_review_are_importable_without_machine_setup(self):
+    def test_pipelines_and_acceptance_are_importable_without_machine_setup(self):
         from core.tasks.transitions import SUBMITTED, available_actions
-        from core.workflow.definition import specification
+        from core.pipelines.definition import specification
 
         self.assertEqual(specification("video")["pipelineId"], "video")
         with self.assertRaises(ValueError):
@@ -115,7 +117,7 @@ class BoundaryTests(unittest.TestCase):
         self.assertEqual({a["id"]: a["localOnly"] for a in actions},
                          {"validate_pass": False, "validate_fail": False})
 
-    def test_set_bounds_need_no_workflow_or_ui(self):
+    def test_set_bounds_need_no_pipeline_or_ui(self):
         registry = {
             "artifactTypes": {
                 "bundle": {

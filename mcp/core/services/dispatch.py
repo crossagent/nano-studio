@@ -8,7 +8,7 @@ from core.contracts import type_registry
 from core.projects.roots import root, projects
 from core.tasks.store import LOCK, mutation_lock, find_task
 from core.tasks.transitions import editable
-from core.workflow.definition import definition, manifest, save_manifest
+from core.projects.manifest import definition, manifest, save_manifest
 
 REGISTRY_LOCK = threading.RLock()
 

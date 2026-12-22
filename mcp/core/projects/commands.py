@@ -8,23 +8,20 @@ from legacy_assets import adopted
 from core import contracts
 from core.projects import references
 from core.contracts import type_registry
-from core.editors.assets import inventory, stale_checks
+from core.assets.inventory import inventory
+from core.checkpoints.status import stale_checks
 from core.editors.members import members
 from core.storage.files import safe
 from core.projects.roots import ROOTS, create_folder, projects, root
-from core.review import policy
+from core.acceptance import policy
 from core.tasks.store import LOCK, tasks
 from core.tasks.checks import current
 from core.tasks.transitions import PUBLISHED, SUBMITTED, available_actions
 from core.editors.preview import body_candidates
-from core.workflow.definition import (
-    definition,
-    manifest,
-    options,
-    specification,
-    task_target,
-)
-from core.workflow.dependencies import resolve_inputs
+from core.projects.manifest import definition, manifest
+from core.pipelines.definition import options, specification
+from core.pipelines.targets import task_target
+from core.tasks.dependencies import resolve_inputs
 
 
 def catalog(project=""):

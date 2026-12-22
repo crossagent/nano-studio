@@ -4,7 +4,7 @@ import re
 from pathlib import PurePosixPath
 
 from core.storage.files import safe
-from core.workflow.definition import manifest
+from core.projects.manifest import manifest
 from core.storage import versions
 
 ID = re.compile(r"R-[a-zA-Z0-9_-]{1,64}\Z")

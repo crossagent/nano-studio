@@ -10,7 +10,8 @@ from core.editors.preview import preview
 from core.projects.roots import root
 from core.tasks.store import find_task
 from core.tasks.transitions import editable
-from core.workflow.definition import definition, manifest, task_target
+from core.projects.manifest import definition, manifest
+from core.pipelines.targets import task_target
 
 
 def select_view(node, checkpoint_id, view_id, field):

@@ -26,7 +26,7 @@
 
 ## 校验边界
 
-[Schema/execution.py](../mcp/Schema/execution.py) 定义记录并生成 [JSON Schema](../mcp/Schema/execution/v2.schema.json)。结构校验之后必须通过 [执行校验模块](../mcp/core/execution_contract.py) 调用 `validate_handoff` 或 `validate_receipt`，核对现行任务可编辑状态、冻结输入、输出契约和本次回传的作用域。发起和回传均不转移 Task 状态，也不调用工具、网络或文件系统。
+[Schema/execution.py](../mcp/Schema/execution.py) 定义记录并生成 [JSON Schema](../mcp/Schema/execution/v2.schema.json)。结构校验之后必须通过 [执行校验模块](../mcp/core/tasks/execution_contract.py) 调用 `validate_handoff` 或 `validate_receipt`，核对现行任务可编辑状态、冻结输入、输出契约和本次回传的作用域。发起和回传均不转移 Task 状态，也不调用工具、网络或文件系统。
 
 未来 Nano Studio 适配器必须从可信目录、当前 Task、真实服务绑定和产物类型注册表组装 `TaskExecutionContext`。其中 `frozen_inputs` 必须来自**该任务当前已授权且校验过的快照**；`staged_outputs` 则是**同一任务实际登记的输出路径**。这些集合不能从请求里的声明拷贝出来。回传校验还必须读取既有、持久保存的交接记录，不信任调用者临时传入的替代锚点。锁内重新核对、持久化、重试幂等、审计、数据传输和真实执行权限由未来运行时适配器负责，当前不做。
 

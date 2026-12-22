@@ -4,10 +4,11 @@ import uuid
 from core.storage import versions
 from core.storage.files import jwrite, safe
 from core.projects.roots import root
-from core.review.validators import inspect_check, task_file
+from core.acceptance.validators import inspect_check, task_file
 from core.tasks import transitions
 from core.tasks.store import LOCK, find_task, mutation_lock, save_task, utc_now
-from core.workflow.definition import definition, manifest, task_target
+from core.projects.manifest import definition, manifest
+from core.pipelines.targets import task_target
 
 
 def context(p, task_id):

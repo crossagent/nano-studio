@@ -18,10 +18,10 @@ with tempfile.TemporaryDirectory() as td:
         from core import pipeline
         from core.projects import roots as project
         from core.artifacts.ingress import validate_content
-        from core.projects.asset_files import _git, register
+        from core.assets.registry import _git, register
         from core.tasks import checks, registered_source as bound, transitions
         from core.tasks.transfer import receive
-        from core.workflow.definition import manifest, save_manifest
+        from core.projects.manifest import manifest, save_manifest
 
 
 def chunk(data, start, stop):

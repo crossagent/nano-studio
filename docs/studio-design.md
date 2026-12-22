@@ -37,7 +37,7 @@ graph TD
   R --> S[操作槽与预览槽]
   P[Pipeline] --> A[资产与组件要求]
   C --> A
-  A --> G[目标依赖和输入]
+  A --> G[Checkpoint 检查点与质量前置关系]
   G --> V[检查与证据要求]
   P --> D[交付要求]
   G --> D
@@ -45,8 +45,8 @@ graph TD
   D --> W[交付任务]
   W --> F[核验和终审]
   F --> O[已发布产物]
-  O --> I[下游锁定的输入]
-  Q --> X[资产目标状态]
+  O -->|下游任务显式选择| I[锁定的输入版本]
+  Q --> X[资产实例的检查点状态]
   W --> X
 ```
 
@@ -57,15 +57,16 @@ graph TD
 | 需求 | 修改入口 | 该模块拥有的决定 |
 |---|---|---|
 | 增加目标或交付或调整依赖 | [pipelines/](../pipelines/) | 资产引用的类型 ID、上游、验收说明、可选项 |
-| 改上游选择和剪辑顺序 | [workflow/dependencies.py](../mcp/core/workflow/dependencies.py) | 从已发布任务中解析输入版本 |
+| 改上游选择和剪辑顺序 | [tasks/dependencies.py](../mcp/core/tasks/dependencies.py) | 从已发布任务中解析输入版本，校验锁版记录 |
 | 修改单个源类型 | [业务目录下的 editable/](../pipelines/README.md) | 源文件扩展名和服务槽。字段规则见 [file_types.py](../mcp/Schema/file_types.py) |
 | 修改单个交付要求 | [业务目录下的 artifacts/](../pipelines/README.md) | 文件数量和扩展名。字段规则见 [file_types.py](../mcp/Schema/file_types.py)，文件验收见 [validation.py](../mcp/core/artifacts/validation.py) |
 | 修改现有 Editor、Preview 或 View | [editors/](../mcp/ui/editors/)、[previews/](../mcp/ui/previews/) 或 [views/](../mcp/ui/views/) 下对应目录 | 组件私有的 render.js 和可选 style.css |
 | 修改预览协议 | [预览能力](../mcp/Schema/previews/) | 预览参数 JSON Schema 与载荷类型。通用规则在 [preview.py](../mcp/Schema/preview.py) |
 | 为类型换展示组件或调整展示选项 | [Editor 绑定](../mcp/ui/editors/bindings.json)、[Preview 绑定](../mcp/ui/previews/bindings.json)、[View 绑定](../mcp/ui/views/bindings.json) | 一个类型只选一个默认组件，多个类型可以复用同一个组件 |
-| 修改审核证据、权限、意见要求 | [review/policy.py](../mcp/core/review/policy.py) | 审核授权、说明、证据与审计记录 |
+| 修改验收规则或测量方式 | [acceptance/policy.py](../mcp/core/acceptance/policy.py)、[acceptance/validators.py](../mcp/core/acceptance/validators.py) | 证据校验、审核授权、终审条件、审计记录和自动测量 |
 | 修改任务状态及允许的操作 | [tasks/transitions.py](../mcp/core/tasks/transitions.py) | 合法流转和可用操作。执行编排在 [lifecycle.py](../mcp/core/tasks/lifecycle.py) |
-| 修改工程管理 | [projects/roots.py](../mcp/core/projects/roots.py)、[projects/commands.py](../mcp/core/projects/commands.py)、[projects/asset_files.py](../mcp/core/projects/asset_files.py)、[projects/references.py](../mcp/core/projects/references.py) | 工程目录、创建与查询、源文件登记、参考资料 |
+| 修改工程管理 | [projects/roots.py](../mcp/core/projects/roots.py)、[projects/commands.py](../mcp/core/projects/commands.py)、[projects/manifest.py](../mcp/core/projects/manifest.py)、[projects/references.py](../mcp/core/projects/references.py) | 工程目录、创建与查询、工程清单、参考资料 |
+| 修改源登记或复核记录 | [assets/registry.py](../mcp/core/assets/registry.py)、[assets/invalidations.py](../mcp/core/assets/invalidations.py) | 维护资产实例与源文件的绑定，按实例记录需要复核的检查项 |
 | 修改检查点视图或卡片缩略图 | [previews/views.py](../mcp/core/previews/views.py)、[previews/cards.py](../mcp/core/previews/cards.py)、[previews/model_card.py](../mcp/core/previews/model_card.py) | 选择视图和卡片内容。可编辑源与产物的预览实现分别在 editors/ 和 artifacts/ |
 | 修改存储实现 | [storage/files.py](../mcp/core/storage/files.py)、[storage/resources.py](../mcp/core/storage/resources.py)、[storage/versions.py](../mcp/core/storage/versions.py) | 路径、原子写入、哈希、Git 快照 |
 | 修改项目绑定、接入点、凭证或 MCP 参数 | [services/dispatch.py](../mcp/core/services/dispatch.py)、[services/registry.py](../mcp/core/services/registry.py)、[services/vault.py](../mcp/core/services/vault.py)、[tools/](../mcp/tools/) | 解析项目配置、传输、工具签名与参数适配 |
@@ -86,9 +87,16 @@ graph TD
 |---|---|
 | [各业务的 asset-types](../pipelines/README.md) | 物理组件、原生资源适配器和导出能力 |
 | [Schema/](../mcp/Schema/) | 当前协议的字段、嵌套结构和校验约束 |
-| [model.py](../mcp/core/workflow/model.py) | 校验检查点图和交付引用，计算核验范围 |
-| [definition.py](../mcp/core/workflow/definition.py) | 选择启用的交付，解析指定任务目标 |
-| [assets.py](../mcp/core/editors/assets.py) | 汇总资产实例、目标状态及失效记录 |
+| [pipelines/definition.py](../mcp/core/pipelines/definition.py)、[compiler.py](../mcp/core/pipelines/compiler.py) | 读写共享模板，编译资产类型、组件和交付要求，选择启用的交付 |
+| [pipelines/targets.py](../mcp/core/pipelines/targets.py) | 将选中的检查点、可编辑源和交付要求组合为任务目标 |
+| [checkpoints/graph.py](../mcp/core/checkpoints/graph.py) | 校验全局检查点 ID、前置关系、测量指标和必检项，生成拓扑顺序 |
+| [checkpoints/projection.py](../mcp/core/checkpoints/projection.py) | 将 Skill 和 View 绑定到 Checklist，区分交付涉及的前置范围和本次实际核验范围 |
+| [checkpoints/status.py](../mcp/core/checkpoints/status.py) | 对照当前标准、提交时的证据要求、核验结果和失效记录，计算各检查点的当前结论 |
+| [assets/inventory.py](../mcp/core/assets/inventory.py) | 按实例汇集注册源、任务、检查点状态和已发布版本 |
+
+Checkpoint 在代码中单独成包，定义仍随 Pipeline 保存在资产或组件下。Task 保存实际核验记录，Asset 查询时按实例汇总。检查点模块不读写工程清单，也不维护独立状态表。一次任务可以覆盖多个检查点，同一检查点也可以跨任务复核。
+
+例如，交付要求核验运动，运动依赖机位。机位可出现在交付的前置范围中，只有明确选中才会进入本次核验清单。复核机位也不会自动抹去运动的已有结论。任务需要的上游文件另由任务输入指定。
 
 详见 [Pipeline 结构审核](pipeline.md)，包括 ID 范围、实例约束及建任务示例。
 

@@ -11,7 +11,7 @@ from core.projects.roots import root
 from core.projects.references import contained_file
 from core.tasks.store import find_task
 from core.tasks.transitions import PUBLISHED, SUBMITTED, editable
-from core.workflow.definition import definition, manifest
+from core.projects.manifest import definition, manifest
 
 
 def at_submission(task, submission_id):

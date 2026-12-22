@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp"))
-from core.review.validators import measure
+from core.acceptance.validators import measure
 
 
 @unittest.skipUnless(os.getenv("STUDIO_TEST_BLENDER"), "Set STUDIO_TEST_BLENDER to a Blender executable")

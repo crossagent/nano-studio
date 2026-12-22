@@ -2,21 +2,21 @@
 
 import uuid
 
-from core.projects import references, asset_files
-from core.editors.assets import (
-    asset_id as resolve_asset_id,
-    invalidations,
-    stale_checks,
-)
+from core.assets.invalidations import invalidations
+from core.assets.inventory import asset_id as resolve_asset_id
+from core.assets.registry import require_registered
+from core.checkpoints.status import stale_checks
+from core.projects import references
 from core.storage.files import safe
 from core.projects.roots import root
-from core.review import policy
+from core.acceptance import policy
 from core.tasks import transitions
 from core.tasks.inputs import checked_inputs, input_files
 from core.tasks.store import LOCK, mutation_lock, save_task, tasks
 from core.tasks.submission import submit
-from core.workflow.definition import definition, manifest, task_target
-from core.workflow.dependencies import resolve_inputs, selected_inputs
+from core.projects.manifest import definition, manifest
+from core.pipelines.targets import task_target
+from core.tasks.dependencies import resolve_inputs, selected_inputs
 
 
 def change(
@@ -96,7 +96,7 @@ def change(
                 if not entry:
                     raise ValueError("请用 asset_id 指定同类型的已登记 fileId，见 studio_project_get.assetFiles")
                 references.contained_file(p, entry["path"], "Source")
-                asset_files.require_registered(p, node, [entry["path"]])
+                require_registered(p, node, [entry["path"]])
                 t.update(fileId=asset_id, source_members=[{"path": entry["path"]}])
             if input_task_ids is not None:
                 t["input_task_ids"] = input_task_ids

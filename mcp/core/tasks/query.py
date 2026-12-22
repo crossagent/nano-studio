@@ -2,10 +2,11 @@
 
 from core.projects.roots import root
 from core.editors.preview import body_candidates
-from core.review import policy
+from core.acceptance import policy
 from core.tasks import transitions
 from core.tasks.store import LOCK, find_task
-from core.workflow.definition import definition, manifest, task_target
+from core.projects.manifest import definition, manifest
+from core.pipelines.targets import task_target
 
 
 def get(project, task_id):

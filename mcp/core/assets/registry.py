@@ -9,7 +9,7 @@ from core.storage.files import safe
 from core.projects.roots import root
 from core.projects.references import contained_file
 from core.tasks.store import LOCK, mutation_lock
-from core.workflow.definition import definition, manifest, save_manifest
+from core.projects.manifest import definition, manifest, save_manifest
 
 
 def _git(p, *args):

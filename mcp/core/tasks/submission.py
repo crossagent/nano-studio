@@ -2,12 +2,12 @@
 
 from core.artifacts.validation import validate_outputs
 from core.artifacts.audio import validate_audio
-from core.projects.asset_files import require_registered
+from core.assets.registry import require_registered
 from core.contracts import type_registry
 from core.editors.sources import validate_source
 from core.storage.files import safe
 from core.storage import versions
-from core.review import policy
+from core.acceptance import policy
 
 
 def submit(p, d, node, task=None, *, recorded=None):

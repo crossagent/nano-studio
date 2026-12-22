@@ -7,7 +7,8 @@ import tempfile
 from pathlib import Path
 
 from core.storage.files import BASE, TOOL_DIR_NAMES, jread, safe
-from core.workflow.definition import compile_definition, graph, save_manifest, template_path, template_source
+from core.pipelines.definition import compile_definition, graph, template_path, template_source
+from core.projects.manifest import save_manifest
 
 
 def configuration():

@@ -18,8 +18,9 @@ with tempfile.TemporaryDirectory() as td:
         from core import pipeline as p
         from core import contracts
         from core.projects import roots as project
-        from core.review import policy
-        from core.workflow import definition as workflow
+        from core.acceptance import policy
+        from core.pipelines import definition as templates
+        from core.projects.manifest import manifest, save_manifest
         from ui.bindings import binding, present
 
 PNG_BYTES = b"\x89PNG\r\n\x1a\n"
@@ -46,16 +47,16 @@ def _stage_valid_outputs(task_dir, node, registry, payload="artifact"):
 
 
 def update_project(folder, **fields):
-    p.jwrite(folder / "project.json", {**workflow.manifest(folder), **fields})
+    p.jwrite(folder / "project.json", {**manifest(folder), **fields})
 
 
 def stored_task(folder):
-    return next(t for t in workflow.manifest(folder.parent.parent)["tasks"] if t["id"] == folder.name)
+    return next(t for t in manifest(folder.parent.parent)["tasks"] if t["id"] == folder.name)
 
 
 def replace_task(folder, record):
     root = folder.parent.parent
-    rows = workflow.manifest(root)["tasks"]
+    rows = manifest(root)["tasks"]
     update_project(root, tasks=[record if t["id"] == folder.name else t for t in rows])
 
 
@@ -70,23 +71,23 @@ def copy_business(directory, name, source=None):
 
 class PipelineTest(unittest.TestCase):
     def test_update_shared_template_without_project_history(self):
-        raw = workflow.template_source("metahuman")
+        raw = templates.template_source("metahuman")
         with tempfile.TemporaryDirectory() as td, patch.object(contracts, "ROOT", Path(td)):
             path = copy_business(Path(td), "metahuman")
             path.write_text("{}", encoding="utf8")
             raw["assets"][0]["checkpoints"][0]["checklist"][0]["criteria"] = "新的交付检查条件"
-            workflow.update_template("metahuman", raw)
-            self.assertEqual(workflow.template_source("metahuman"), raw)
-            self.assertEqual(workflow.specification("metahuman")["assets"][0]["checks"][0]["criteria"],
+            templates.update_template("metahuman", raw)
+            self.assertEqual(templates.template_source("metahuman"), raw)
+            self.assertEqual(templates.specification("metahuman")["assets"][0]["checks"][0]["criteria"],
                              "新的交付检查条件")
             before = path.read_bytes()
             for name in ("../metahuman", "missing"):
                 with self.assertRaises(ValueError):
-                    workflow.update_template(name, raw)
+                    templates.update_template(name, raw)
             goal = raw["assets"][0]["checkpoints"][0]
             goal["prerequisiteCheckpointIds"] = [goal["checkpointId"]]
             with self.assertRaises(ValueError):
-                workflow.update_template("metahuman", raw)
+                templates.update_template("metahuman", raw)
             self.assertEqual(path.read_bytes(), before)
 
 
@@ -135,7 +136,7 @@ class PipelineTest(unittest.TestCase):
             selected(project,["R-file"])
 
     def test_asset_registration_and_git(self):
-        from core.projects.asset_files import _git, register, require_registered
+        from core.assets.registry import _git, register, require_registered
 
         folder = p.root("甲")
         self.assertEqual(p.view("甲")["assetFiles"], [])
@@ -174,7 +175,7 @@ class PipelineTest(unittest.TestCase):
         (ue/"Demo.uproject").write_text("{}")
         (ue/"Head.uasset").write_bytes(b"original binary fixture")
         member="Source/Unreal/Head.uasset"
-        from core.projects.asset_files import register
+        from core.assets.registry import register
         with self.assertRaisesRegex(ValueError, "studio_asset_register"):
             link_native_source("甲",a,member)
         entry = register("甲", "character", "head", member)
@@ -191,14 +192,14 @@ class PipelineTest(unittest.TestCase):
         for bad in (dict(sourceType="unknown"), dict(angles=[0, 0]),
                     dict(params={"fitLayer": "invalid"}), dict(params={"fitTarget": "path"}),
                     dict(evidenceFolder="../Other")):
-            raw = workflow.template_source("metahuman")
+            raw = templates.template_source("metahuman")
             view = next(v for v in raw["views"] if v["viewId"] == "neutral_compare")
             view["editablePreview"].update(bad)
             with self.subTest(bad=bad), self.assertRaises(ValueError):
-                workflow.compile_definition("metahuman", raw)
+                templates.compile_definition("metahuman", raw)
 
     def test_face_bake_uses_creator_skin_on_registered_character(self):
-        from core.projects.asset_files import register
+        from core.assets.registry import register
         from core.previews import views as checkpoint
         from core.tasks import query
 
@@ -223,7 +224,7 @@ class PipelineTest(unittest.TestCase):
 
     def test_body_compare_capabilities_and_evidence(self):
         from core.previews import views as checkpoint
-        raw = workflow.template_source("metahuman")
+        raw = templates.template_source("metahuman")
         view = next(v for v in raw["views"] if v["viewId"] == "body_compare")
         binding = view["artifactPreview"]
         self.assertTrue({0, 90, 180}.issubset(binding["angles"]))
@@ -250,7 +251,7 @@ class PipelineTest(unittest.TestCase):
                 checkpoint.body_frame(root,task,binding,180,"Sample")
 
     def test_review_views_read_task_evidence_and_registered_pair(self):
-        from core.projects.asset_files import register
+        from core.assets.registry import register
         from core.editors import preview
         from core.previews import views as checkpoint
         from core.tasks import query
@@ -336,7 +337,7 @@ class PipelineTest(unittest.TestCase):
         p.jwrite(folder / "project.json", dict(name="直接创建", pipeline="metahuman"))
         with self.assertRaisesRegex(ValueError, "pipeline"):
             p.view(folder.name)
-        p.jwrite(folder / "project.json", dict(name="直接创建", pipeline=workflow.template_source("metahuman"), tasks=[], references=[], invalidations=[]))
+        p.jwrite(folder / "project.json", dict(name="直接创建", pipeline=templates.template_source("metahuman"), tasks=[], references=[], invalidations=[]))
         self.assertEqual(len(p.view(folder.name)["deliverables"]), 4)
         folder.rename(self.base / "改名")
         self.assertIn("改名", p.catalog()["projects"])
@@ -363,7 +364,7 @@ class PipelineTest(unittest.TestCase):
         submitted = p.change("甲", 1, "submit", task_id=i)
         old_criteria = submitted["submission"]["criteria"]
         instance = self.base / "甲"
-        raw = workflow.manifest(instance)["pipeline"]
+        raw = manifest(instance)["pipeline"]
         raw["assets"][0]["checkpoints"][0]["checklist"][0]["criteria"] = "new criterion"
         update_project(instance, pipeline=raw)
         view = p.view("甲")
@@ -589,7 +590,7 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(p.change("甲", 2, "submit", task_id=child)["state"], "待验收")
 
     def test_v5_registered_instances_and_explicit_publications(self):
-        from core.projects.asset_files import register
+        from core.assets.registry import register
         from core.artifacts.export import export_artifact
         from core.tasks.staging import link_native_source
         self.create_project("film", "video")
@@ -827,7 +828,7 @@ class PipelineTest(unittest.TestCase):
         child, folder = self.candidate(2, inputs=[parent])
         p.change("甲", 2, "prepare", task_id=child)
         self.assertNotIn("step",stored_task(folder))
-        raw = workflow.manifest(self.base / "甲")["pipeline"]
+        raw = manifest(self.base / "甲")["pipeline"]
         raw["assets"].reverse()
         raw["deliverables"].reverse()
         update_project(self.base / "甲", pipeline=raw)
@@ -840,8 +841,8 @@ class PipelineTest(unittest.TestCase):
         p.change("甲",task["step"],"submit",task_id=child)
 
     def test_graph_rejects_cycle_unknown_component_and_duplicate_checks(self):
-        from core.workflow.model import compile_pipeline
-        raw = workflow.template_source("metahuman")
+        from core.pipelines.compiler import compile_pipeline
+        raw = templates.template_source("metahuman")
         flow = raw["assets"][0]
         for ref, message in [("likeness","成环"),("typo","未定义")]:
             flow["checkpoints"][0]["prerequisiteCheckpointIds"] = [ref]
@@ -858,10 +859,10 @@ class PipelineTest(unittest.TestCase):
             compile_pipeline(raw,"metahuman")
 
     def test_goal_and_delivery_namespaces(self):
-        from core.workflow.model import compile_pipeline
+        from core.pipelines.compiler import compile_pipeline
 
         def raw():
-            return workflow.template_source("metahuman")
+            return templates.template_source("metahuman")
         data=raw()
         character=data["assets"][2]
         character["components"][0]["checkpoints"][0]["checkpointId"]="appearance"
@@ -881,7 +882,7 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(task["checkpoints"][0]["checkpointId"], "skin")
 
     def test_bake_check_contract(self):
-        raw = workflow.template_source("metahuman")
+        raw = templates.template_source("metahuman")
         cp = next(cp for a in raw["assets"] for group in a["components"]
                   for cp in group["checkpoints"] if cp["checkpointId"] == "face_texture_bake")
         self.assertEqual(cp["prerequisiteCheckpointIds"], ["body_fit"])
@@ -890,15 +891,15 @@ class PipelineTest(unittest.TestCase):
         auto = next(c for c in checks if c["mode"] == "automatic")
         auto["validator"]["assertions"][0]["metric"] = "undefined_metric"
         with self.assertRaisesRegex(ValueError, "未定义"):
-            workflow.compile_definition("metahuman", raw)
+            templates.compile_definition("metahuman", raw)
         auto["mode"] = "subjective"
         with self.assertRaises(ValueError):
-            workflow.compile_definition("metahuman", raw)
+            templates.compile_definition("metahuman", raw)
 
     def test_bake_checks_no_reexecution_or_manual_override(self):
         from PIL import Image
         from core.tasks import checks
-        from core.review import validators
+        from core.acceptance import validators
         task = p.change("甲", "asset:character", "create", "烘焙测试", target_goal_ids=["face_texture_bake"])
         tid = task["id"]
         d = self.base / "甲" / "Tasks" / tid
@@ -947,7 +948,7 @@ class PipelineTest(unittest.TestCase):
     def test_human_decision_and_optional_diagnostic(self):
         from core.tasks import checks
         base = self.base / "甲"
-        raw = workflow.manifest(base)["pipeline"]
+        raw = manifest(base)["pipeline"]
         cp = raw["assets"][0]["checkpoints"][0]
         check, diagnostic = cp["checklist"]
         check.update(mode="subjective", reviewer="human")
@@ -969,7 +970,7 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(instance["goalStatuses"]["likeness"]["status"], "passed")
 
     def test_component_goals_and_evidence_only_task(self):
-        from core.editors.assets import invalidate
+        from core.assets.invalidations import invalidate
 
         def assess(goal_ids,outcome):
             task=p.change("甲","asset:character","create","核验组件",target_goal_ids=goal_ids)
@@ -1003,7 +1004,7 @@ class PipelineTest(unittest.TestCase):
             p.change("甲","character_bundle","create","subset",target_goal_ids=["appearance"])
 
     def test_delivery_closure_and_stale_approval(self):
-        from core.editors.assets import invalidate
+        from core.assets.invalidations import invalidate
         data=p.view("甲")
         bundle=data["targets"][2]
         self.assertEqual(bundle["id"],"character_bundle")
@@ -1024,7 +1025,7 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(states["hairless"]["status"],"passed")
 
     def test_native_body_after_dna(self):
-        character = workflow.specification("metahuman")["assets"][2]
+        character = templates.specification("metahuman")["assets"][2]
         goals = {g["goalId"]: g for c in character["components"] for g in c["goals"]}
         self.assertNotIn("inputIds", goals["body_fit"])
         self.assertEqual(goals["body_fit"]["prerequisiteCheckpointIds"], ["dna_anchor"])
@@ -1068,7 +1069,7 @@ class PipelineTest(unittest.TestCase):
             p.change("甲", "character_bundle", "create", "bad extra", extra_goal_ids=["appearance"])
 
     def test_checkpoint_dag_without_published_inputs(self):
-        from core.editors.assets import invalidate
+        from core.assets.invalidations import invalidate
         from core.tasks import query
 
         def draft(asset, *ids):
@@ -1080,7 +1081,7 @@ class PipelineTest(unittest.TestCase):
             task = p.change("甲", None, "submit", task_id=task_id)
             self._validation("甲", task["step"], task_id, outcome)
 
-        raw = workflow.template_source("metahuman")
+        raw = templates.template_source("metahuman")
         self.assertEqual(raw["version"], 5)
         for old in ("requiredCheckpointIds", "requiredGoalIds", "inputs", "outputs"):
             self.assertNotIn(f'"{old}"', json.dumps(raw))
@@ -1115,26 +1116,26 @@ class PipelineTest(unittest.TestCase):
         self.assertIn("identity_lips", skills["custom_keys"]["checkIds"])
         self.assertIn("嘴唇", skills["custom_keys"]["when"])
         self.assertEqual(query.get("甲", task["id"])["checkpoints"], [guide])
-        self.assertNotIn("checkpoints", workflow.manifest(self.base / "甲")["tasks"][0])
+        self.assertNotIn("checkpoints", manifest(self.base / "甲")["tasks"][0])
         for field, key in (("skills", "skillId"), ("views", "viewId"), ("views", "checkIds")):
-            raw = workflow.template_source("metahuman")
+            raw = templates.template_source("metahuman")
             use = raw["assets"][0]["checkpoints"][0][field][0]
             use[key] = ["identity_lips"] if key == "checkIds" else "unknown"
             with self.assertRaisesRegex(ValueError, "未定义"):
-                workflow.compile_definition("metahuman", raw)
+                templates.compile_definition("metahuman", raw)
 
     def test_old_templates_and_instances_must_migrate_before_production(self):
         for fixture in ("video-v3.json", "metahuman-v4.json"):
             old = json.loads((Path(__file__).parent / "fixtures" / fixture).read_text(encoding="utf8"))
             name = old["pipelineId"]
             with self.subTest(fixture=fixture), tempfile.TemporaryDirectory() as td:
-                raw = workflow.template_source(name)
+                raw = templates.template_source(name)
                 path = copy_business(Path(td), name)
                 p.jwrite(path, raw)
                 with patch.object(contracts, "ROOT", Path(td)):
                     with self.assertRaisesRegex(ValueError, "pipeline.version.*显式迁移"):
-                        workflow.update_template(name, old)
-                    self.assertEqual(workflow.template_source(name), raw)
+                        templates.update_template(name, old)
+                    self.assertEqual(templates.template_source(name), raw)
                     p.jwrite(path, old)
                     with self.assertRaisesRegex(ValueError, "显式迁移"):
                         self.create_project("过期", name)
@@ -1152,12 +1153,12 @@ class PipelineTest(unittest.TestCase):
 
     def test_current_version_still_requires_nested_schema_fields(self):
         folder = self.base / "甲"
-        data = workflow.manifest(folder)
+        data = manifest(folder)
         raw = data["pipeline"]
         del raw["assets"][0]["checkpoints"][0]["prerequisiteCheckpointIds"]
         before = (folder / "project.json").read_bytes()
         with self.assertRaisesRegex(ValueError, "协议不符 · 甲/project.json"):
-            workflow.save_manifest(folder, data)
+            save_manifest(folder, data)
         self.assertEqual((folder / "project.json").read_bytes(), before)
         p.jwrite(folder / "project.json", data)
         error = p.catalog()["errors"]["甲"]
@@ -1174,12 +1175,12 @@ class PipelineTest(unittest.TestCase):
             p.change("甲", None, "submit", task_id=tid)
 
     def test_instance_isolation(self):
-        raw = workflow.template_source("metahuman")
+        raw = templates.template_source("metahuman")
         old = raw["deliverables"][0]["title"]
         with tempfile.TemporaryDirectory() as td, patch.object(contracts, "ROOT", Path(td)):
             p.jwrite(copy_business(Path(td), "metahuman"), raw)
             raw["deliverables"][0]["title"] = "新标准"
-            workflow.update_template("metahuman", raw)
+            templates.update_template("metahuman", raw)
             self.create_project("丙", "metahuman")
             self.assertEqual(p.view("丙")["deliverables"][0]["title"], "新标准")
             self.assertEqual(p.view("甲")["deliverables"][0]["title"], old)
@@ -1187,10 +1188,10 @@ class PipelineTest(unittest.TestCase):
             update_project(self.base/"甲", pipeline=raw)
             self.assertEqual(p.view("甲")["deliverables"][0]["title"], "本工程标准")
             self.assertEqual(p.view("乙")["deliverables"][0]["title"], old)
-            self.assertEqual(workflow.template_source("metahuman")["deliverables"][0]["title"], "新标准")
+            self.assertEqual(templates.template_source("metahuman")["deliverables"][0]["title"], "新标准")
 
     def test_new_pipeline(self):
-        spec = workflow.template_source("video")
+        spec = templates.template_source("video")
         spec.update(pipelineId="third", assets=spec["assets"][:1],deliverables=spec["deliverables"][:1])
         directory = self.base / "specs"
         directory.mkdir()
@@ -1222,7 +1223,7 @@ class PipelineTest(unittest.TestCase):
         # Reject checkpoint viewOverrides / UI fields and unknown type references
         directory = self.base / "bad_specs"
         directory.mkdir()
-        base_spec = workflow.template_source("video")
+        base_spec = templates.template_source("video")
         with patch.object(contracts, "ROOT", directory):
             bad_ui = json.loads(json.dumps(base_spec))
             bad_ui["pipelineId"] = "bad_ui"

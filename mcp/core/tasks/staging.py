@@ -4,7 +4,7 @@ from pathlib import Path
 
 from core.artifacts.ingress import validate_content, validate_name
 from core.artifacts.validation import validate_output
-from core.projects.asset_files import require_registered
+from core.assets.registry import require_registered
 from core.contracts import type_registry
 from core.editors.sources import validate_source
 from core.projects.roots import root
@@ -12,7 +12,7 @@ from core.storage.resources import stage_file
 from core.tasks.store import LOCK, locate_task, mutation_lock, save_task, utc_now
 from core.tasks.transfer import receive
 from core.tasks.transitions import editable
-from core.workflow.definition import definition
+from core.projects.manifest import definition
 
 
 def _stage_into_task(
@@ -134,7 +134,7 @@ def link_native_source(project, task_id, member_path, workspace=""):
         members(p, candidate)
         require_registered(p, node, [member_path])
         if not task.get("fileId"):
-            from core.workflow.definition import manifest
+            from core.projects.manifest import manifest
             if len(entries) != 1 or task.get("submission") or any(f.is_file() for f in (d / "Source").rglob("*")):
                 raise ValueError("已有源文件或提交历史，请另建任务并指定 asset_id")
             entry = next(f for f in manifest(p)["assetFiles"] if f["path"] == member_path)

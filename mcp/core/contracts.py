@@ -166,3 +166,18 @@ def validate_references(nodes, assets):
         ]
         if len(slots) != len(set(slots)):
             raise ValueError(f"节点 {node['id']} 服务槽重复")
+
+
+def unique(keys, context):
+    seen = set()
+    for key in keys:
+        if key in seen:
+            raise ValueError(f"{context}: 重复 ID {key}")
+        seen.add(key)
+    return seen
+
+
+def references(keys, available, context):
+    missing = unique(keys, context) - set(available)
+    if missing:
+        raise ValueError(f"{context}: 未定义引用 {sorted(missing)}")

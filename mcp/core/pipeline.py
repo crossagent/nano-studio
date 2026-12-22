@@ -9,7 +9,8 @@ from core.projects.roots import root
 from core.projects.commands import catalog, create, view
 from core.tasks.lifecycle import change
 from core.tasks.staging import attach_evidence, register_source, stage_output
-from core.workflow.definition import definition, graph, specification
+from core.projects.manifest import definition
+from core.pipelines.definition import graph, specification
 
 __all__ = [
     "export_artifact",

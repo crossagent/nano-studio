@@ -5,9 +5,10 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 
 from Schema.common import TASK_ID
-from core.editors.assets import asset_id
+from core.assets.inventory import asset_id
 from core.storage.files import safe
-from core.workflow.definition import manifest, save_manifest, task_target
+from core.projects.manifest import manifest, save_manifest
+from core.pipelines.targets import task_target
 
 LOCK = threading.RLock()
 

@@ -13,7 +13,7 @@ from Schema.execution import (
     DirectExecution, ExternalExecution, FrozenReference, FrozenUpstreamArtifact, ServiceExecution,
     WIRE, wire_schema,
 )
-from core.execution_contract import TaskExecutionContext, validate_handoff, validate_receipt
+from core.tasks.execution_contract import TaskExecutionContext, validate_handoff, validate_receipt
 from core.tasks.transitions import APPROVED, DRAFT, PUBLISHED, RETURNED, SUBMITTED
 
 

@@ -15,7 +15,7 @@ from core.projects.roots import root
 from core.storage import versions
 from core.tasks.store import find_task
 from core.tasks.transitions import PUBLISHED
-from core.workflow.definition import definition, manifest
+from core.projects.manifest import definition, manifest
 from legacy_assets import adopted, adopted_bytes
 from core.previews import model_card
 

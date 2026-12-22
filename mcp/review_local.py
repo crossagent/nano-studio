@@ -5,7 +5,7 @@ import json
 import sys
 
 from core.projects import commands as projects
-from core.review.policy import ACTIONS
+from core.acceptance.policy import ACTIONS
 from core.tasks import checks, lifecycle
 
 

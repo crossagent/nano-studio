@@ -17,7 +17,7 @@ from core.storage.files import safe, jread
 from core.projects.roots import root
 from core.projects.references import contained_file
 from core.tasks.store import find_task
-from core.workflow.definition import definition, manifest
+from core.projects.manifest import definition, manifest
 
 NATIVE = BoundedSemaphore(1)
 CANDIDATE = re.compile(r"Work/([a-f0-9]{32})/candidate\.mp4")
