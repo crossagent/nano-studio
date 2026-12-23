@@ -1,6 +1,6 @@
 """Global registry and project-local bindings."""
 import asyncio
-from typing import Annotated
+from typing import Annotated, Literal
 
 from jsonschema import Draft202012Validator
 from pydantic import Field
@@ -46,6 +46,20 @@ def register(app):
     def studio_service_list(project: str = "") -> dict:
         """查询管理员、全局服务、接入点和凭证引用。execution 描述状态与异步能力，provisions 列出候选接入点。提供 project 时返回项目工具 slots、choices 和 bindings。"""
         return services.listing(project)
+
+    @app.tool(meta=VISIBILITY_MODEL, annotations=RO, structured_output=False)
+    def studio_service_worktrees(project: str, task_id: TaskId) -> dict:
+        """列出本机服务为指定任务创建的 Git 工作副本、可恢复提交、在盘及锁定状态。"""
+        return services.local_worktrees(project, task_id)
+
+    @app.tool(meta=VISIBILITY_MODEL, annotations=RW_DESTRUCTIVE, structured_output=False)
+    def studio_service_worktree(
+        project: str, task_id: TaskId, worktree_id: Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")],
+        action: Literal["remove", "restore"],
+    ) -> dict:
+        """通过 studio_service_worktrees 返回的 ID 管理本机副本。remove 回收已停用的副本，
+        丢弃未提交的中间文件。restore 只从保留的提交重建缺失副本。不能指定路径或操作远端服务。"""
+        return services.local_worktrees(project, task_id, action, worktree_id)
 
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW_DESTRUCTIVE, structured_output=False)
     def studio_service_manage(

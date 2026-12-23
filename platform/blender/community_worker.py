@@ -1,4 +1,5 @@
 """Run the community add-on's command queue on the background Blender main thread."""
+import filecmp
 import importlib.util
 from pathlib import Path
 import socket
@@ -17,8 +18,17 @@ def main():
         source, working = document
         if "FINISHED" not in bpy.ops.wm.open_mainfile(filepath=source, load_ui=False, use_scripts=False):
             raise RuntimeError("Blender could not open the selected file")
-        if "FINISHED" not in bpy.ops.wm.save_as_mainfile(filepath=working, relative_remap=True):
-            raise RuntimeError("Blender could not create a task copy")
+        if not filecmp.cmp(source, working, shallow=False):
+            raise RuntimeError("Blender source changed after checkout")
+        # The untouched file is already recoverable via Git.
+        prefs = bpy.context.preferences.filepaths
+        backups = prefs.save_version
+        try:
+            prefs.save_version = 0
+            if "FINISHED" not in bpy.ops.wm.save_as_mainfile(filepath=working, relative_remap=True):
+                raise RuntimeError("Blender could not create a task copy")
+        finally:
+            prefs.save_version = backups
     spec = importlib.util.spec_from_file_location("studio_blender_addon", addon_path)
     addon = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = addon

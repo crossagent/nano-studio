@@ -167,10 +167,10 @@ function renderTaskRecord(container,t) {
     add(card, 'h2', '任务记录');
     refs(card, t.inputs);
     for (const r of t.reference_inputs || []) add(card, "small", "参考输入："+r.title+" · "+r.input_path);
-    for (const w of t.taskWorkspace.workspaces) {
-      if (w.entry && w.targets.some(s => s.native && s.path !== w.entry)) add(card, 'small', '原生工程文件：' + w.entry);
-      if (!w.entry) add(card, 'small', '尚未确定唯一的原生工程入口');
-    }
+    const sources = t.taskWorkspace.sources;
+    const entries = sources.filter(s => s.native && s.entry && s.path !== s.entry).map(s => s.entry);
+    for (const entry of new Set(entries)) add(card, 'small', '原生工程文件：' + entry);
+    if (sources.some(s => !s.entry)) add(card, 'small', '尚未确定唯一的原生工程入口');
 
     if (t.input_blocker) add(card, 'p', t.input_blocker, 'muted');
     if (t.source_error) add(card, 'p', '原生可编辑源不可用：'+t.source_error, 'muted');

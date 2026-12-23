@@ -15,7 +15,7 @@ BLENDER_SCHEMA = {
         "task_id": {"type": "string", "pattern": "^T-[0-9a-f]{16}$"},
         "code": {"type": "string", "minLength": 1, "maxLength": 200000},
         "source": {"type": "string", "minLength": 1,
-                   "description": "选择 taskWorkspace.workspaces[].targets[] 的 .blend 源 ref 或 candidate:名称。省略时新建场景。"},
+                   "description": "选择 taskWorkspace.sources[] 的 .blend 源 ref 或 candidate:名称。省略时新建场景。"},
     },
 }
 

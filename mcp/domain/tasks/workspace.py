@@ -1,4 +1,4 @@
-"""Identify where to resume native work and which sources this task targets."""
+"""Describe the original documents from which a task can resume."""
 
 
 def matching_types(node, types, path, *, native):
@@ -19,15 +19,12 @@ def preview_types(node):
 
 
 def describe(node, types, files):
-    """Only authorized sources appear as targets, regardless of how the task describes them."""
-    grouped = {}
-    for entry, path, native in files:
+    """Return one reference per authorized file and its native workspace entry."""
+    sources = []
+    for entry, path, native, file_id in files:
         source_types = matching_types(node, types, path, native=native)
-        if not source_types:
-            continue
-        ref = ("native:" if native else "") + path
-        target = dict(ref=ref, path=path, native=native, sourceTypes=source_types)
-        # Keep unresolved members distinct, without inventing a shared workspace.
-        key = (entry, None if entry else ref)
-        grouped.setdefault(key, dict(entry=entry, targets=[]))["targets"].append(target)
-    return list(grouped.values())
+        if source_types:
+            ref = ("native:" if native else "") + path
+            sources.append(dict(entry=entry, ref=ref, path=path, native=native, sourceTypes=source_types,
+                                **({"fileId": file_id} if file_id else {})))
+    return sources

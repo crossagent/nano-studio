@@ -22,6 +22,9 @@ class Session:
     def owner(self):
         return self.project, self.context["task_id"]
 
+    def release(self):
+        """Release adapter resources after the native process stops."""
+
     def abort(self):
         if self.proc:
             if self.proc.poll() is None:
@@ -117,8 +120,12 @@ class Worker:
         session = self.active
         self.active = None
         try:
-            if session and session.channel:
-                session.channel.close()
+            if session:
+                try:
+                    if session.channel:
+                        session.channel.close()
+                finally:
+                    session.release()
         finally:
             unsaved = bool(session and session.dirty and reason not in ("save", "discard"))
             self.pool._release(self, reason, unsaved)

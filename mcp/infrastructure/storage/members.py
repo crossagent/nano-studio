@@ -19,6 +19,16 @@ def workspace_entry(path, paths):
     return projects[0] if len(projects) == 1 else None
 
 
+def candidate_file(p, task_id, reference):
+    """Resolve a file from the task's registered candidate index."""
+    task = p / "Tasks" / task_id
+    path = contained_file(task, reference, "Work", require=False)
+    if not path.is_file():
+        from infrastructure.storage.worktrees import restore_member
+        restore_member(p, task_id, path)
+    return contained_file(task, reference, "Work")
+
+
 def members(p, task):
     records = task.get("source_members", [])
     if not isinstance(records, list):

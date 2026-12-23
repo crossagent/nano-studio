@@ -1,9 +1,9 @@
 """Each synchronous call runs in a separate background process and task directory."""
 from importlib.util import module_from_spec, spec_from_file_location
-import uuid
 
 from jsonschema import Draft202012Validator
 
+from infrastructure.storage import worktrees
 from infrastructure.storage.config import config_file
 from infrastructure.storage.files import BASE, safe
 
@@ -13,7 +13,7 @@ from infrastructure.services.store import BLENDER_KEY, BLENDER_SCHEMA
 def attach(key, unit, ep, credentials):
     if (key == BLENDER_KEY and ep["adapter"] == "blender" and unit["operation"] == "execute_blender_code"
             and unit["capability"] == "blender" and config_file().get("blenderMcp")):
-        return dict(schema=BLENDER_SCHEMA, taskInput="editable", maxConcurrent=2)
+        return dict(schema=BLENDER_SCHEMA, taskInput="editable", requiresTaskWorkspace=True, maxConcurrent=2)
 
 
 def invoke(key, unit, ep, args, probe, project_path):
@@ -30,12 +30,16 @@ def invoke(key, unit, ep, args, probe, project_path):
         raise ValueError("需要 task_id、code 和可选的任务源引用 source")
     if source is not None and source.suffix.lower() != ".blend":
         raise ValueError("继续编辑需要当前任务的 .blend 原生工程文件")
-    work = safe(project_path / "Tasks" / args["task_id"] / "Work" / uuid.uuid4().hex)
-    work.mkdir(parents=True)
-    code = f"STUDIO_WORK = {work.as_posix()!r}\n" + args["code"]
-    (work / "script.py").write_text(code, encoding="utf8")
-    output = adapter.run(settings, code, work, source=source)
-    (work / "result.txt").write_text(output, encoding="utf8")
-    return {"work": work.as_posix(), "output": output[:16000],
+    files = {"working.blend": source} if source else {}
+    tree = worktrees.create(project_path, args["task_id"], "blender", files, locked=True)
+    work = tree.path
+    try:
+        code = f"STUDIO_WORK = {work.as_posix()!r}\n" + args["code"]
+        (work / "script.py").write_text(code, encoding="utf8")
+        output = adapter.run(settings, code, work, source=source)
+        (work / "result.txt").write_text(output, encoding="utf8")
+    finally:
+        tree.unlock()
+    return {"work": work.as_posix(), "worktree": tree.describe(), "output": output[:16000],
             "files": [safe(f).as_posix() for f in work.iterdir()
-                      if f.is_file() and f.name not in ("script.py", "result.txt")]}
+                      if f.is_file() and f.name not in (".git", "script.py", "result.txt")]}

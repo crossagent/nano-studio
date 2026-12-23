@@ -87,7 +87,7 @@ def attach_endpoints(key, unit, state):
         unit["execution"] = dict(
             stateful=unit.pop("stateful", False), asynchronous=unit.pop("asynchronous", False),
             interactive=unit.pop("interactive", False),
-            requiresTaskWorkspace=unit.pop("requiresTaskWorkspace", bool(unit.get("taskInput"))),
+            requiresTaskWorkspace=unit.pop("requiresTaskWorkspace", False),
         )
 
 

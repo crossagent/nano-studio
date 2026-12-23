@@ -57,6 +57,7 @@ EXPECTED_TOOLS = {
     'studio_credential_begin',
     'studio_credential_save',
     'studio_service_manage',
+    'studio_service_worktree', 'studio_service_worktrees',
     'studio_service_bind',
     'studio_service_dispatch',
 }
@@ -480,6 +481,11 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 tools = await session.list_tools()
                 self.assertEqual({t.name for t in tools.tools}, EXPECTED_TOOLS)
                 schemas = {t.name: t.inputSchema for t in tools.tools}
+                worktree = schemas["studio_service_worktree"]
+                self.assertEqual(set(worktree["required"]), {"project", "task_id", "worktree_id", "action"})
+                self.assertFalse(worktree["additionalProperties"])
+                self.assertEqual(worktree["properties"]["action"]["enum"], ["remove", "restore"])
+                self.assertNotIn("path", worktree["properties"])
                 update = schemas["studio_pipeline_update"]
                 self.assertEqual(update["$defs"]["Pipeline"]["properties"]["version"]["const"], 6)
                 create = schemas["studio_task_create"]["properties"]

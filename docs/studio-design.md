@@ -10,8 +10,7 @@ Nano Studio 把「要交付什么」和「由谁、在哪里执行」分开管�
 |---|---|
 | **Reference · 参考** | 项目中可独立查阅、可被任务引作输入的参考资料；存在不代表已用于某个任务，更不代表验收或发布。 |
 | **Project Manifest · 工程清单** | `project.json` 中的工程事实，包括流程实例、服务绑定、资产登记、任务记录和失效记录。由 [application.project_manifest](../mcp/application/project_manifest.py) 校验与读写。 |
-| **Task Workspace · 任务工作区** | 从哪里继续工作。Task 引用原生软件能重新打开的工程或文档。 |
-| **Target · 编辑对象** | 要改什么。可以是原生文件、对象名称或任务说明中描述的局部。 |
+| **Task Workspace · 任务工作区** | Task 通过可编辑源声明从哪里继续工作。Service 决定如何准备执行环境。 |
 | **Task · 任务** | 一次实际制作或修改活动，拥有输入、可编辑源、候选交付、验收证据和状态。 |
 | **Artifact · 产物** | 已正式发布的交付结果；读取已发布版本，不显示制作中的最新工作文件。 |
 | **Gallery / List · 画廊 / 列表** | 同一数据集合的两种呈现模式，不是两套数据，也不是详情页。默认 Reference、Artifact 使用 Gallery，Task 使用 List。三个集合可以独立切换，保持同一组条目、顺序、过滤条件及详情入口；宿主支持时记忆偏好。 |
@@ -102,54 +101,48 @@ graph TD
 
 ### Project Manifest 与 Task Workspace
 
-Project Manifest 保存项目事实。Task 引用原生工程或文档作为 Workspace，在其中指定 Target。UE 可以打开 `.uproject`，定位到一个角色的 `.uasset`。Blender 可以打开 `.blend`，由外部 Agent 根据任务说明和原生视图理解“画面左侧那一片远山”。无需给所有工具定义统一的对象 ID。
+**Task 声明可编辑源，Service 准备工作环境。** Project Manifest 保存资产登记、服务绑定和任务事实。继续制作时，任务必须能指明源。任务说明表达要做的修改，工具的操作权限来自[任务显式目标](../mcp/domain/tasks/operations.py)。新建场景可以尚无源文件。`target_id` 用于选择生产目标。
 
 ```mermaid
-flowchart LR
-  Manifest["Project Manifest · 工程清单"] --> Task["Task · 本次制作"]
-  Task -->|从哪里继续工作| W["Workspace · 原生工程或文档"]
-  W -->|要改什么| T["Target · 编辑对象"]
-  Task -->|按显式目标核对| Grants["操作授权"]
-  Task -->|单独记录| Versions["输入版本、候选与验收记录"]
-  Task --> Query["应用层 · 任务查询"]
-  Query --> UI["表现层 · Editor View"]
-  Query --> API["表现层 · MCP 工具"]
+flowchart TD
+  P["Project Manifest · 资产登记与任务事实"] --> T["Task · 目标、输入和可编辑源"]
+  T --> W["Task Workspace · 从哪里继续"]
+  W --> E["Editor View 或外部 Agent"]
+  E -->|选择服务和源| S["Service · 校验权限和容量，选择 Endpoint"]
+  S --> L["本机 Adapter"]
+  S --> R["远端 Adapter"]
+  L -->|UE Creator 或 Blender| G["Git · 独立的 detached Worktree"]
+  R --> D["服务自行准备目录、会话或直接接收输入"]
+  G --> C["任务结果或候选"]
+  D --> C
+  C -.->|人或外部调度者选定| V["按任务契约核验"]
+  V -->|交付任务通过终审并发布| A["Artifact"]
 ```
 
-工程详情和 `studio_task_get` 共用[任务查询](../mcp/application/task_store.py)。返回值 `taskWorkspace` 汇总继续制作所需的信息。其中 [Workspace](../mcp/domain/tasks/workspace.py) 只组织入口和对象。工具权限由[任务操作规则](../mcp/domain/tasks/operations.py)计算，调用时重新核对。查询结果不回写工程清单。
+同一份 `Game.uproject` 可以包含两个不同的角色包。两个任务各自绑定角色的 `fileId`，Adapter 找到所属工程。Blender 则可以直接打开绑定的 `.blend`。同一文件内要改的部位可写在任务说明里。Task 无需指定服务端的磁盘路径、进程或 Git Worktree。
 
-| 查询字段 | 用途 |
+工程详情和 `studio_task_get` 共用[任务查询](../mcp/application/task_store.py)。[任务工作区](../mcp/domain/tasks/workspace.py)按源返回以下信息，读取时不创建执行目录，也不回写清单。
+
+| `taskWorkspace` 字段 | 用途 |
 |---|---|
-| `workspaces[].entry` | 原生工程或文档相对于项目的路径。无法确定唯一 UE 入口时为 `null` |
-| `workspaces[].targets[]` | 当前任务的源引用 `ref`、路径 `path`、工程登记标记 `native` 和关联类型 `sourceTypes` |
+| `sources[].fileId` | 已登记可编辑源的稳定身份。任务内未登记的文件没有此字段 |
+| `sources[].ref` | 支持选源的服务或预览工具接收的引用。工程登记源带 `native:` 前缀 |
+| `sources[].entry` | 原生工程或文档相对于项目的路径。无法确定唯一 UE 工程入口时为 `null` |
+| `sources[].path`、`native`、`sourceTypes` | 源路径、是否为工程成员、匹配的源类型 |
 | `taskId`、`assetId`、`editable` | 任务身份、资产与可编辑状态 |
 | `inputs`、`preparedInputs`、`references` | 输入选择、已准备的输入与参考 ID |
-| `resources[]` | 每种源的类型、工具槽、允许的操作、可预览的候选与检查点预览标记 |
+| `resources[]` | 按源类型列出的工具槽、允许的操作、可用候选与检查点预览标记 |
 | `outputTypes` | 本任务的交付类型，独立核验可为空 |
 
-支持选源的服务或预览工具接收 `ref`。即使任务内源和工程登记源的相对路径相同，二者的引用也不同。创建任务时的 `target_id` 仍用于选择流程中的生产目标。
+#### 文件身份、版本与副本
 
-#### 并行编辑优先使用任务副本
+`fileId` 确定文件，Git 提交确定一棵目录树。源文件已暂存或进入过某次核验，均不能保证当前工作文件与该版本一致。只有文件身份已经确定、内容有可读取的快照时，选择历史内容才只需补充版本。核验与交付继续用 `studio-versions` 中的 `gitCommit` 和文件路径。Task 无需维护第二套版本目录。
 
-同一 UE 工程可以供两个任务分别调整两名角色。Creator 按任务打开独立工作副本，保存时只向本任务登记角色候选。原始角色包保持不变。
+本机 [Creator](../mcp/infrastructure/services/adapters/creator.py) 和 [Blender](../mcp/infrastructure/services/adapters/blender.py) 通过 [Git 存储](../mcp/infrastructure/storage/worktrees.py) 为每次新会话或执行检出独立副本。Adapter 先选定允许的文件，用当前字节生成基线，工程尚无首个提交也可执行。同一份输入树对应同一个基线提交。副本没有任务分支，不做 Git 合并。远端服务可自行创建目录、使用已有环境或直接处理输入。
 
-```mermaid
-flowchart LR
-  W["Workspace · Game.uproject"] -->|Target A| A["RoleA.uasset"]
-  W -->|Target B| B["RoleB.uasset"]
-  A --> WA["Task A · 工作副本"] --> CA["候选 A"]
-  B --> WB["Task B · 工作副本"] --> CB["候选 B"]
-  CA -.->|需要交付时由外部选用| DA["交付任务 A · Output"]
-  CB -.->|需要交付时由外部选用| DB["交付任务 B · Output"]
-  DA -->|核验、终审与发布| AA["Artifact A"]
-  DB -->|核验、终审与发布| AB["Artifact B"]
-```
+Creator 保存时记录所选角色包和附属文件的提交，候选索引保留在副本外。Blender 只固定初始场景文件，脚本产物须另行保存。回收只删除已停用的本机副本，保留 Git 引用，详见[操作与恢复范围](service-configuration.md#本机工作副本的回收与恢复)。
 
-两个任务也可以从同一个角色包开始尝试不同方案。图中的虚线表示外部决定。当前[角色精修](../pipelines/metahuman/asset-types/character.json)用于独立核验，通过即可结束。Creator 的 `save` 只登记本任务的工作候选。
-
-需要交付时，制作方将选定结果按交付要求导出到交付任务的 `Output/`。按[既有流程](#4-一次修改怎样成为交付)完成核验和终审，批准时登记交付文件版本，发布后下游可以引用正式 Artifact。MCP 不会把 `Work/` 中的候选自动合并、覆盖共享源或作为已发布产物。
-
-Adapter 负责按软件能力打开和保存副本。工具无法隔离写入时，Service 可以报告忙。Workspace 无需预测写入文件，也不负责加锁。直接修改共享源的边界见[架构决策 0003](../architecture/decisions/0003-task-workspace.md)。
+[角色精修](../pipelines/metahuman/asset-types/character.json)的独立核验通过即可结束。需要交付时，制作方将选定结果导出到交付任务的 `Output/`，再按[交付流程](#4-一次修改怎样成为交付)核验、终审和发布。保存副本不会覆盖共享源或触发交付。见[架构决策 0003](../architecture/decisions/0003-task-workspace.md)。
 
 ### Task、Service、Run 与 Session
 
@@ -181,7 +174,7 @@ flowchart TD
 
 Run 和 Session 是 Service 内部可独立使用的二级模块。一次同步调用可以两者都不用。Creator 的多次编辑共享一个会话，无需为每次读帧创建持久运行。任务不维护进程、端口、提供者请求编号或重连逻辑。生产服务的调用入口是 `dispatch`，配置和凭证分别经 `registry`、`credentials` 管理。`vault` 是包内模块，仅供凭证保存和服务执行使用。详见[架构决策 0002](../architecture/decisions/0002-service-runtime.md)。
 
-**执行位置和时间连续性分开表达。** Workspace 标识继续工作的原生入口，Endpoint 标识服务接入位置。同一接入点可承载多个运行实例。持续编辑靠 `session` 定位会话，修改和读帧用 `revision` 检查版本。异步任务靠 `run_id` 或 `request_id` 续查。一次同步调用可以依赖特定任务资源而无需保留会话。详见[架构决策 0003](../architecture/decisions/0003-task-workspace.md)。
+**执行位置和时间连续性分开表达。** Task Workspace 标识继续工作的可编辑源，Endpoint 标识服务接入位置。同一接入点可承载多个运行实例。持续编辑靠 `session` 定位会话，修改和读帧用 `revision` 检查版本。异步任务靠 `run_id` 或 `request_id` 续查。一次同步调用可以依赖特定任务资源而无需保留会话。详见[架构决策 0003](../architecture/decisions/0003-task-workspace.md)。
 
 ### 运行时依赖方向
 
@@ -369,7 +362,7 @@ Codex、Muse 等 Agent 可在全局设置中注册，能力可填工具 ID 列�
 
 适配器使用 [社区 MCP](https://github.com/ahujasid/mcp-for-blender/tree/4cae3ff6fd797c89a04a954a27f837d7dbcebc78) 2.6.7。将该版本检出到本机，`studio.local.json` 的 `blenderMcp.source` 指向检出目录，`blenderMcp.executable` 指向 Blender 可执行文件。全局注册 `blender-mcp`，使用内置 Blender MCP 接入点，能力 `blender`，操作 `execute_blender_code`，必填输入为 `task_id` 和 `code` 两个字符串，继续编辑时另传 `source`。探测会实际启动一个临时 Blender 进程检查版本。
 
-省略 `source` 时从初始场景开始。继续编辑时从 `taskWorkspace.workspaces[].targets[].ref` 选择 `.blend`，或使用该任务已登记的 `candidate:名称`。适配器关闭自动执行，在原路径打开文档，通过原生另存将普通保存目标切换到 `Work/<调用ID>/working.blend`，保留相对引用关系。修改后脚本须显式保存。工作副本不自动登记为候选，不复制外部资源，也不承诺其他机器已具备全部依赖。
+省略 `source` 时从初始场景开始。继续编辑时从 `taskWorkspace.sources[].ref` 选择 `.blend`，或使用该任务已登记的 `candidate:名称`。适配器关闭自动执行，在原路径打开文档，通过原生另存将普通保存目标切换到 `Work/<调用ID>/working.blend`，保留相对引用关系。修改后脚本须显式保存。工作副本不自动登记为候选，不复制外部资源，也不承诺其他机器已具备全部依赖。
 
 每次脚本在独立后台进程中运行，需自行 `import bpy`。将结果保存到注入的 `STUDIO_WORK` 目录，再通过返回的文件路径登记。脚本和结果保留在任务的 `Work/<调用ID>/` 中，不自动验收。后台模式由适配器轮询社区插件的主线程队列，插件端口只监听回环。社区安全模式已开启，仍应只向可信执行者授权。Blender 执行沿用 Nano Studio 的网络入口校验。允许本机回环和 studioListeners 中各监听地址对应的可信来源网段，包括物理局域网和 Tailscale。获准设备可在所有已绑定 Blender 的项目中执行脚本，无需额外令牌。请在网络层隔离访客设备。项目绑定、任务状态和工具能力检查仍然生效。
 
@@ -447,7 +440,7 @@ node --test tests/test_components.mjs
 
 Task 创建时可显式提供 reference_ids。每份选中的原件在当时提交到本项目 Git 并复制到本任务 Inputs/References/<id>/。project.json 中对应任务的 reference_inputs 记录来源、原路径、Git 提交、任务内输入路径。原件后续修改不会污染旧任务。参考输入不能替代目标要求的上游已发布 Artifact。大文件仍能选择和核验；内嵌预览仅限支持的类型与大小。
 
-对于不能搬散的 UE 包，可由迁移程序在具体 Task 显式登记 source_members，每项为 {path,workspace?}。path 是完整原生工程中、项目 Source/ 下的相对文件，清单中的 `source_members[].workspace` 存储可选的 .uproject 路径。查询任务工作区时该路径以 `workspaces[].entry` 表达。仍只有该 Task 的 Editor 展示这些成员，同一原生工程可被多个任务使用；发布只包括 Output 的冻结文件，不发布可编辑源。孤立原生包不是独立可运行的 UE 工程。没有可靠依赖或验收记录的任务保留待补齐状态。
+对于不能搬散的 UE 包，可由迁移程序在具体 Task 显式登记 source_members，每项为 {path,workspace?}。path 是完整原生工程中、项目 Source/ 下的相对文件，清单中的 `source_members[].workspace` 存储可选的 .uproject 路径。查询任务工作区时该路径以 `sources[].entry` 表达。仍只有该 Task 的 Editor 展示这些成员，同一原生工程可被多个任务使用；发布只包括 Output 的冻结文件，不发布可编辑源。孤立原生包不是独立可运行的 UE 工程。没有可靠依赖或验收记录的任务保留待补齐状态。
 
 任务工具 `studio_task_link_native_source` 用 `native_project` 指明可选的 UE 原生工程文件。关联原生工程成员时保留原路径；未登记的项目文件不会自动出现。项目参考失联时仅标为不可用，不影响历史任务浏览；资料已选入任务后，参考原文件删除或更名也不影响已冻结任务输入。
 

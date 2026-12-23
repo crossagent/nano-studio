@@ -135,7 +135,8 @@ class CreatorTests(unittest.TestCase):
                       target_goal_ids=[goal])["id"]
 
     def call(self, action, tid=None, **kwargs):
-        with patch.object(creator.subprocess, "Popen", side_effect=lambda *a, **kw: Process()):
+        with patch.object(creator, "subprocess", wraps=creator.subprocess) as process:
+            process.Popen.side_effect = lambda *a, **kw: Process()
             return services.dispatch("demo", "engine_action", dict(task_id=tid or self.tid, action=action, **kwargs))
 
     def test_task_workspace_matches_editor_and_is_not_manifest_state(self):
@@ -145,25 +146,25 @@ class CreatorTests(unittest.TestCase):
         self.assertEqual(detail, task["taskWorkspace"])
         self.assertEqual(detail["taskId"], self.tid)
         self.assertTrue(detail["editable"])
-        workspace, = detail["workspaces"]
+        workspace, = detail["sources"]
         self.assertEqual(workspace["entry"], "Source/UE/Game.uproject")
         path = self.asset.relative_to(self.p).as_posix()
-        self.assertEqual(workspace["targets"], [
-            dict(path=path, ref="native:" + path, native=True, sourceTypes=["ue_project"])])
+        self.assertEqual(workspace, dict(entry="Source/UE/Game.uproject", path=path, fileId="role",
+                                         ref="native:" + path, native=True, sourceTypes=["ue_project"]))
         resource, = [r for r in detail["resources"] if r["sourceType"] == "ue_project"]
         self.assertEqual(resource["qualifiedId"], "metahuman/ue_project")
         self.assertEqual(resource["operations"], {"engine_action": ["face"]})
         self.assertEqual(original, (self.p / "project.json").read_bytes())
         self.assertNotIn(b"taskWorkspace", original)
 
-    def test_same_workspace_and_target_do_not_share_grants_or_candidates(self):
+    def test_same_workspace_and_source_do_not_share_grants_or_candidates(self):
         body = self.task("body_fit")
         self.index.parent.mkdir(parents=True, exist_ok=True)
         jwrite(self.index, {"face_v1": "Work/face_v1.uasset"})
         face_task, body_task = [query.get("demo", tid)["taskWorkspace"] for tid in (self.tid, body)]
-        self.assertEqual(face_task["workspaces"], body_task["workspaces"])
-        entry, = face_task["workspaces"]
-        self.assertEqual(set(entry), {"entry", "targets"})
+        self.assertEqual(face_task["sources"], body_task["sources"])
+        entry, = face_task["sources"]
+        self.assertEqual(set(entry), {"entry", "ref", "path", "native", "sourceTypes", "fileId"})
         face, torso = [next(r for r in t["resources"] if r["sourceType"] == "ue_project")
                        for t in (face_task, body_task)]
         self.assertEqual(face["operations"], {"engine_action": ["face"]})
@@ -171,7 +172,7 @@ class CreatorTests(unittest.TestCase):
         self.assertEqual(face["candidates"], ["face_v1"])
         self.assertEqual(torso["candidates"], [])
 
-    def test_two_characters_share_workspace_without_sharing_targets_or_saves(self):
+    def test_two_characters_share_workspace_without_sharing_sources_or_saves(self):
         services.manage("endpoint", "editor", dict(name="UE", kind="cli",
                         address=str(self.p.parent / "UnrealEditor.exe"), maxSessions=2))
         other = self.asset.with_name("Other.uasset")
@@ -180,14 +181,20 @@ class CreatorTests(unittest.TestCase):
         second = change("demo", "asset:character", "create", "other", asset_id="other",
                         target_goal_ids=["identity"])["id"]
         sessions = {}
+        bases = set()
         for tid, source in [(self.tid, self.asset), (second, other)]:
-            workspace, = query.get("demo", tid)["taskWorkspace"]["workspaces"]
+            workspace, = query.get("demo", tid)["taskWorkspace"]["sources"]
             self.assertEqual(workspace["entry"], "Source/UE/Game.uproject")
-            target, = workspace["targets"]
-            self.assertEqual(target["ref"], "native:" + source.relative_to(self.p).as_posix())
-            sessions[tid] = self.call("begin", tid, visible=False)["session"]
+            self.assertEqual(workspace["fileId"], "role" if tid == self.tid else "other")
+            self.assertEqual(workspace["ref"], "native:" + source.relative_to(self.p).as_posix())
+            opened = self.call("begin", tid, visible=False)
+            sessions[tid] = opened["session"]
+            bases.add(opened["worktree"]["commit"])
             self.assertEqual(creator.sessions.workers[self.p, tid].active.context["source"], source)
+        self.assertEqual(len(bases), 1)
         self.assertNotEqual(sessions[self.tid], sessions[second])
+        with self.assertRaisesRegex(ValueError, "当前任务"):
+            services.local_worktrees("demo", second, "remove", sessions[self.tid])
         with self.assertRaisesRegex(ValueError, "切换"):
             self.call("inspect", second, session=sessions[self.tid])
         for tid, source in [(self.tid, self.asset), (second, other)]:
@@ -197,10 +204,53 @@ class CreatorTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), b"candidate")
         self.assertEqual((self.asset.read_bytes(), other.read_bytes()), (b"original", b"second"))
 
+    def test_service_owns_reclaim_and_restores_the_exact_candidate_after_gc(self):
+        from infrastructure.storage.versions import git
+        index = git(self.p, "ls-files", "--stage")
+        refs = git(self.p, "for-each-ref", "refs/heads/")
+        before = (self.p / "project.json").read_bytes()
+        self.assertEqual(services.local_worktrees("demo", self.tid), {"worktrees": []})
+        self.asset.with_suffix(".ubulk").write_bytes(b"obsolete")
+        session = self.call("begin")
+        sid = session["session"]
+        checkout = session["worktree"]
+        self.assertTrue(checkout["locked"])
+        self.assertEqual(checkout["worktree_id"], sid)
+        folder = self.worker.active.tree.path
+        self.assertEqual(git(self.p, "-C", str(folder), "branch", "--show-current"), b"")
+        with self.assertRaisesRegex(ValueError, "锁定"):
+            services.local_worktrees("demo", self.tid, "remove", sid)
+        self.worker.active.path.with_suffix(".ubulk").unlink()
+        self.worker.active.path.with_suffix(".uexp").write_bytes(b"sidecar")
+        result = self.call("save", session=sid, revision=0, candidate="saved")
+        self.assertNotEqual(result["gitCommit"], checkout["commit"])
+        path = self.index.parent.parent / result["path"]
+        (folder / "temp.log").write_text("scratch")
+        info = services.local_worktrees("demo", self.tid, "remove", sid)
+        self.assertFalse(info["present"])
+        self.assertEqual(info["commit"], result["gitCommit"])
+        self.assertFalse(folder.exists())
+        self.assertTrue(self.index.is_file())
+        git(self.p, "gc", "--prune=now")
+        self.assertFalse(folder.exists())
+        self.assertEqual(query.get("demo", self.tid)["candidatesByType"]["ue_project"], ["saved"])
+        self.assertFalse(folder.exists())
+        second = self.call("begin", from_candidate="saved")
+        self.assertEqual(path.read_bytes(), b"candidate")
+        self.assertEqual(self.worker.active.path.read_bytes(), b"candidate")
+        self.assertFalse((folder / "temp.log").exists())
+        self.assertFalse(path.with_suffix(".ubulk").exists())
+        self.assertEqual(path.with_suffix(".uexp").read_bytes(), b"sidecar")
+        self.call("discard", session=second["session"])
+        self.assertEqual(git(self.p, "ls-files", "--stage"), index)
+        self.assertEqual(git(self.p, "for-each-ref", "refs/heads/"), refs)
+        self.assertEqual((self.p / "project.json").read_bytes(), before)
+        self.assertEqual(self.asset.read_bytes(), b"original")
+
     def test_ambiguous_registered_workspace_does_not_pick_the_first_project(self):
         (self.p / "Source/UE/Second.uproject").write_text("{}")
         assets.register("demo", "character", "another", "Source/UE/Second.uproject")
-        workspace, = query.get("demo", self.tid)["taskWorkspace"]["workspaces"]
+        workspace, = query.get("demo", self.tid)["taskWorkspace"]["sources"]
         self.assertIsNone(workspace["entry"])
         with self.assertRaisesRegex(ValueError, "唯一"):
             self.call("begin")

@@ -4,7 +4,7 @@ workspace "Nano Studio" "生产工具、状态维护和外部决策的边界" {
         scheduler = softwareSystem "外部调度者与 Agent" "选择任务、输入版本与交付时机"
         native = softwareSystem "原生制作工具与外部服务"
         studio = softwareSystem "Nano Studio" {
-            client = container "工作台" "Editor View 展示 Task Workspace 中的 Target 与原生预览" "MCP App"
+            client = container "工作台" "Editor View 展示 Task 可编辑源、可用操作与原生预览" "MCP App"
             api = container "Studio MCP" "执行请求、校验规则和维护状态" "Python" {
                 !include generated/components.dsl
             }
@@ -13,9 +13,9 @@ workspace "Nano Studio" "生产工具、状态维护和外部决策的边界" {
         operator -> client "查看工程和验收依据"
         operator -> scheduler "安排生产与确认交付"
         scheduler -> api "选择 Task 和 Service" "MCP"
-        client -> api "读取任务工作区和编辑对象并请求预览" "MCP"
-        api -> storage "读写状态和版本"
-        api -> native "Service 选择接入点并通过 Adapter 调用原生工具"
+        client -> api "读取任务工作区并请求原生预览" "MCP"
+        api -> storage "读写工程状态与文件版本，本机 Adapter 按需检出 Git 工作副本"
+        api -> native "Service 选择接入点，Adapter 准备本机或远端环境并调用工具"
     }
     views {
         systemContext studio "Context" {

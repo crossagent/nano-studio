@@ -13,10 +13,13 @@ REF = "refs/heads/studio-versions"
 OID = re.compile(r"(?:[a-f0-9]{40}|[a-f0-9]{64})")
 
 
-def git(p, *args, data=None, index=None, output=None):
+def git(p, *args, data=None, index=None, output=None, reproducible=False):
     if not safe(p / ".git").is_dir():
         raise ValueError("工程缺少独立 Git 仓库")
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+    if reproducible:
+        # Identical input trees share one commit across tasks and machines.
+        env["GIT_AUTHOR_DATE"] = env["GIT_COMMITTER_DATE"] = "2000-01-01T00:00:00Z"
     if index:
         env["GIT_INDEX_FILE"] = str(index)
     result = subprocess.run(
@@ -63,13 +66,8 @@ def task_path(task_id, item):
     return relative(f"Tasks/{task_id}/{path}")
 
 
-def store(p, sources, message, *, expected=None):
-    """Commit exact bytes, ignoring worktree filters, even on an unborn main branch."""
-    if not sources:
-        raise ValueError("没有可提交文件")
-    if git(p, "branch", "--show-current").strip() == REF.split("/")[-1].encode():
-        raise ValueError("请先切回项目工作分支，studio-versions 由 Studio 维护")
-    parent = git(p, "for-each-ref", "--format=%(objectname)", REF).decode().strip()
+def write_tree(p, sources, *, parent=None, expected=None, removed=()):
+    """Write exact bytes to an isolated index. The project checkout stays untouched."""
     names = []
     for path, source in sources.items():
         relative(path)
@@ -82,7 +80,7 @@ def store(p, sources, message, *, expected=None):
             "-w",
             "--no-filters",
             "--stdin-paths",
-            data=("\n".join(names) + "\n").encode(),
+            data=b"".join((name + "\n").encode() for name in names),
         )
         .decode()
         .splitlines()
@@ -100,8 +98,21 @@ def store(p, sources, message, *, expected=None):
         index = Path(tmp) / "index"
         if parent:
             git(p, "read-tree", parent, index=index)
+        if removed:
+            git(p, "update-index", "--force-remove", "--", *map(relative, removed), index=index)
         git(p, "update-index", "-z", "--index-info", data=entries, index=index)
         tree = git(p, "write-tree", index=index).decode().strip()
+    return tree
+
+
+def store(p, sources, message, *, expected=None):
+    """Commit exact bytes, ignoring worktree filters, even on an unborn main branch."""
+    if not sources:
+        raise ValueError("没有可提交文件")
+    if git(p, "branch", "--show-current").strip() == REF.split("/")[-1].encode():
+        raise ValueError("请先切回项目工作分支，studio-versions 由 Studio 维护")
+    parent = git(p, "for-each-ref", "--format=%(objectname)", REF).decode().strip()
+    tree = write_tree(p, sources, parent=parent, expected=expected)
     args = ["-p", parent] if parent else []
     commit = git(p, "commit-tree", tree, *args, "-m", message).decode().strip()
     git(p, "update-ref", REF, commit, parent or "0" * len(commit))

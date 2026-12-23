@@ -6,7 +6,7 @@ import json
 import math
 import os
 from pathlib import Path
-import shutil
+import tempfile
 import subprocess
 import time
 
@@ -15,7 +15,8 @@ from PIL import Image
 
 from infrastructure.services.sessions import lifecycle
 from infrastructure.services.sessions.connection import Channel
-from infrastructure.storage.members import unreal_projects
+from infrastructure.storage import worktrees
+from infrastructure.storage.members import candidate_file, unreal_projects
 from infrastructure.storage.files import BASE, contained_file, jread, jwrite, safe
 
 WORKER = BASE / "platform/unreal/creator_session.py"
@@ -79,7 +80,7 @@ def attach(key, unit, ep, credentials):
     if (ep["kind"] == "cli" and unit["capability"].endswith("/engine_action")
             and unit["operation"] == "creator.refine" and not unit["effectiveCredential"]):
         return dict(schema=SCHEMA, taskOperations=["face", "body"], taskInput="native", renderer="unreal",
-                    stateful=True, interactive=True, supportsAlternates=True,
+                    stateful=True, interactive=True, requiresTaskWorkspace=True, supportsAlternates=True,
                     sessionBusy=sessions.busy(ep.get("maxSessions", 1)))
 
 
@@ -138,23 +139,25 @@ def register_candidate(project, context, name, result):
     result["candidate"] = name
 
 
-def _copy(content, source, target):
-    # Do not execute project plug-ins, startup scripts, maps or arbitrary .ini commands.
-    root = target / "Content"
+def _checkout(project, task_id, work, content):
+    # Include the actual native resources, even if uncommitted. Never run the source
+    # project's plug-ins, startup scripts, maps or arbitrary .ini commands.
+    files = {}
     for path in content.rglob("*"):
-        if path.suffix.lower() not in (".uasset", ".ubulk", ".uexp", ".uptnl") or not path.is_file():
-            continue
-        dest = root / path.relative_to(content)
-        dest.parent.mkdir(exist_ok=True, parents=True)
-        shutil.copyfile(safe(path), safe(dest))
-    (target / "Config").mkdir()
-    (target / "Config/DefaultEngine.ini").write_text(
-        "[/Script/Engine.RendererSettings]\nr.GPUSkin.Support16BitBoneIndex=True\n"
-        "r.GPUSkin.UnlimitedBoneInfluences=True\nr.SkinCache.CompileShaders=True\n", encoding="ascii")
-    jwrite(target / "Creator.uproject", {"FileVersion": 3, "Plugins": [
-        {"Name": "PythonScriptPlugin", "Enabled": True}, {"Name": "MetaHumanCharacter", "Enabled": True},
-        {"Name": "ModelContextProtocol", "Enabled": False}]})
-    return root / source.relative_to(content)
+        if path.suffix.lower() in (".uasset", ".ubulk", ".uexp", ".uptnl") and path.is_file():
+            files[path.relative_to(content.parent).as_posix()] = safe(path)
+    with tempfile.TemporaryDirectory(dir=work) as folder:
+        cfg = Path(folder) / "DefaultEngine.ini"
+        cfg.write_text(
+            "[/Script/Engine.RendererSettings]\nr.GPUSkin.Support16BitBoneIndex=True\n"
+            "r.GPUSkin.UnlimitedBoneInfluences=True\nr.SkinCache.CompileShaders=True\n", encoding="ascii")
+        entry = Path(folder) / "Creator.uproject"
+        jwrite(entry, {"FileVersion": 3, "Plugins": [
+            {"Name": "PythonScriptPlugin", "Enabled": True}, {"Name": "MetaHumanCharacter", "Enabled": True},
+            {"Name": "ModelContextProtocol", "Enabled": False}]})
+        files["Config/DefaultEngine.ini"] = cfg
+        files[entry.name] = entry
+        return worktrees.create(project, task_id, "creator", files, token=work.name, locked=True)
 
 
 def worker_channel():
@@ -166,6 +169,7 @@ class Session(lifecycle.Session):
         super().__init__(project, context, candidate)
         self.task = project / "Tasks" / context["task_id"]
         self.work = safe(self.task / "Work/Creator" / self.id)
+        self.tree = None
         self.base = context["source"]
         self.content = context["native_project"].parent / "Content"
         if candidate:
@@ -173,7 +177,7 @@ class Session(lifecycle.Session):
             if not relative:
                 raise ValueError("未知的工作候选")
             package = self.base.relative_to(self.content)
-            self.base = contained_file(self.task, relative, "Work")
+            self.base = candidate_file(project, context["task_id"], relative)
             self.content = self.base.parents[len(package.parts) - 1]
             if (self.content.name != "Content" or self.base != self.content / package
                     or not self.content.is_relative_to(self.task / "Work")
@@ -186,9 +190,10 @@ class Session(lifecycle.Session):
     def start(self, visible):
         self.visible = visible
         self.work.mkdir(parents=True)
-        self.path = _copy(self.content, self.base, self.work / "UE")
+        self.tree = _checkout(self.project, self.context["task_id"], self.work, self.content)
+        self.path = self.tree.path / self.base.relative_to(self.content.parent)
         if _digest(self.path) != self.baseline:
-            raise ValueError("角色复制期间发生变化")
+            raise ValueError("检出期间角色文件发生变化")
         rel = self.path.relative_to(self.work / "UE/Content").with_suffix("")
         job = dict(package="/Game/" + rel.as_posix(), operations=self.context["operations"], session=self.id,
                    original=self.original, baseline=self.baseline)
@@ -265,17 +270,32 @@ class Session(lifecycle.Session):
         if action in ("begin", "view", "reset"):
             self.view = {k: result[k] for k in ("frame", "yaw") if k in result}
         if action == "begin":
-            result.update(reused=False, state="ready")
+            result.update(reused=False, state="ready", worktree=self.tree.describe())
         for field in ("actor", "ticks", "applyMs"):
             result.pop(field, None)
 
     def recoverable(self, action, error):
         return isinstance(error, ValueError) or (action == "capture" and isinstance(error, TimeoutError))
 
+    def release(self):
+        if self.tree:
+            self.tree.unlock()
+
     def saved(self):
         if self.proc.returncode or _digest(self.context["source"]) != self.original:
             raise ValueError("UE 退出异常或源已变化，不登记候选")
-        return dict(saved=True, path=self.path.relative_to(self.task).as_posix(),
+        # Only the selected package and its native sidecars are task edits.
+        files = {self.path.relative_to(self.tree.path).as_posix(): self.path}
+        removed = []
+        for ext in (".ubulk", ".uexp", ".uptnl"):
+            path = self.path.with_suffix(ext)
+            name = path.relative_to(self.tree.path).as_posix()
+            if path.is_file():
+                files[name] = path
+            else:
+                removed.append(name)
+        commit = self.tree.save(files, removed=removed)
+        return dict(saved=True, path=self.path.relative_to(self.task).as_posix(), gitCommit=commit,
                     sha256=_digest(self.path), sourceSha256=self.original)
 
 

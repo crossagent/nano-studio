@@ -396,7 +396,7 @@ v6 模板只维护一张检查点图。编译器检查全局 ID、缺失引用�
 
 `studio_project_get` 的 `assets[].instances[assetId]` 提供以下投影。
 
-- `nativeResources[]` 保存任务 ID、实际文件引用，工程清单的原生工程成员可带 `workspace` 字段，值是 `.uproject` 路径。在任务工作区中对应 `workspaces[].entry`，本任务可用的文件引用列在该入口的 `targets[]` 下。工作源不会随查看操作自动复制或导出。
+- `nativeResources[]` 保存任务 ID、实际文件引用，工程清单的原生工程成员可带 `workspace` 字段，值是 `.uproject` 路径。任务查询的 `taskWorkspace.sources[]` 按可编辑源返回 `ref` 和原生入口 `entry`。登记源还提供稳定的 `fileId`，多个源可以共用一个原生入口。工作源不会随查看操作自动复制或导出。
 - `checkResults[checkId]` 关联各任务中最近核验的结论、证据与任务。通过 `studio_asset_invalidate(project, asset_id, check_ids, reason)` 显式标记需要复核的检查项。失效记录保存在项目中，阻止旧证据通过或发布，已发布版本保留。
 - `goalStatuses[goalId]` 返回 unknown、passed、failed 或 stale，并列出 `blockedByGoalIds`。模板标准变化或显式失效可使旧证据变为 stale。系统不会自动解析 Blender 或 UE 内部的组件差异，制作方需要说明受影响的检查项。
 - `published[deliverableId]` 记录该实例最近发布的任务、版本和锁定输入。采用其他输入版本要建立新任务。

@@ -75,6 +75,7 @@ class CloudVideo(unittest.TestCase):
         registry.snapshot("endpoint", "external", dict(name="Local", kind="agent"))
         registry.snapshot("service", "local", dict(name="Existing", endpoint="external", capability="generate_video"))
         listing = services.bind("film", "generate_video", "local")
+        self.assertFalse(listing["services"]["cloud"]["execution"]["requiresTaskWorkspace"])
         self.assertEqual(listing["slots"]["generate_video"]["runChoices"], ["cloud"])
         self.assertNotIn("cloud", listing["slots"]["generate_video"]["choices"])
         self.original = (self.p / "project.json").read_bytes()
@@ -149,7 +150,8 @@ class CloudVideo(unittest.TestCase):
         return services.bind("film", "generate_video", **self.core, plan_sha256=plan["plan_sha256"],
                              max_cost_cents=cents)
 
-    def test_scoped_dispatch_and_collection(self):
+    @patch("infrastructure.storage.worktrees.create", side_effect=AssertionError("remote checkout"))
+    def test_scoped_dispatch_and_collection(self, checkout):
         plan = self.call()
         self.assertFalse(plan["configured"])
         self.assertEqual(plan["plan"]["cost_cents"], 70)

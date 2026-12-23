@@ -47,11 +47,11 @@ class TaskWorkspaceTests(unittest.TestCase):
         resources = scope["resources"]
         resource, = [r for r in resources if r["sourceType"] == "blender_scene"]
         self.assertEqual(resource["candidates"], ["A"])
-        workspace, = scope["workspaces"]
+        workspace, = scope["sources"]
         self.assertEqual(workspace["entry"], f"Tasks/{self.a}/Source/model.blend")
-        target, = workspace["targets"]
-        self.assertIn(resource["sourceType"], target["sourceTypes"])
-        ref = target["ref"]
+        self.assertIn(resource["sourceType"], workspace["sourceTypes"])
+        self.assertNotIn("fileId", workspace)
+        ref = workspace["ref"]
         self.assertEqual(ref, "Source/model.blend")
         with patch.object(blender, "module_from_spec") as load, patch.object(blender, "spec_from_file_location"):
             load.return_value.run.return_value = "ok"
@@ -64,6 +64,58 @@ class TaskWorkspaceTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     services.dispatch("demo", "blender", dict(task_id=tid, source=source, code="print(1)"))
             self.assertEqual(load.call_count, 2)
+
+    def test_local_blender_removal_preserves_history_and_refuses_unpinned_candidates(self):
+        from infrastructure.storage.versions import git
+        before = (self.p / "project.json").read_bytes()
+        artifact = self.task / "Output/fixture"
+        artifact.write_bytes(b"approved")
+        with patch.object(blender, "module_from_spec") as load, patch.object(blender, "spec_from_file_location"):
+            load.return_value.run.return_value = "ok"
+            result = services.dispatch("demo", "blender", dict(task_id=self.a, source="Source/model.blend",
+                                                               code="print(1)"))
+        item = result["worktree"]
+        self.assertFalse(item["locked"])
+        work = Path(result["work"])
+        token = item["worktree_id"]
+        self.assertTrue((work / ".git").is_file())
+        self.assertFalse(any(p.endswith(".git") for p in result["files"]))
+        self.assertEqual(git(self.p, "-C", str(work), "rev-parse", "HEAD").decode().strip(), item["commit"])
+        new = work / "new.blend"
+        new.write_bytes(b"changed")
+        jwrite(self.task / "Work/blenderCandidates.json", {"B": new.relative_to(self.task).as_posix()})
+        with self.assertRaisesRegex(ValueError, "候选"):
+            services.local_worktrees("demo", self.a, "remove", token)
+        self.assertTrue(new.exists())
+        jwrite(self.task / "Work/blenderCandidates.json", {"A": "Work/alternate.blend"})
+        self.assertFalse(services.local_worktrees("demo", self.a, "remove", token)["present"])
+        self.assertFalse(work.exists())
+        self.doc.write_bytes(b"new source")
+        self.assertTrue(services.local_worktrees("demo", self.a, "restore", token)["present"])
+        self.assertEqual((work / "working.blend").read_bytes(), b"original")
+        self.assertEqual(self.doc.read_bytes(), b"new source")
+        self.assertFalse(new.exists())
+        self.assertEqual(artifact.read_bytes(), b"approved")
+        self.assertEqual(self.alt.read_bytes(), b"candidate")
+        self.assertEqual((self.p / "project.json").read_bytes(), before)
+
+    def test_failed_native_call_unlocks_only_its_own_checkout(self):
+        from infrastructure.storage.versions import git
+        with patch.object(blender, "module_from_spec") as load, patch.object(blender, "spec_from_file_location"):
+            load.return_value.run.side_effect = RuntimeError("native failure")
+            with self.assertRaisesRegex(RuntimeError, "native failure"):
+                services.dispatch("demo", "blender", dict(task_id=self.a, code="print(1)"))
+        item, = services.local_worktrees("demo", self.a)["worktrees"]
+        self.assertFalse(item["locked"])
+        path = self.task / item["path"]
+        self.assertFalse((path / "working.blend").exists())
+        self.assertEqual(services.local_worktrees("demo", self.b)["worktrees"], [])
+        with self.assertRaises(ValueError):
+            services.local_worktrees("demo", self.a, "remove", "../Source")
+        git(self.p, "-C", str(path), "switch", "-c", "manual")
+        with self.assertRaisesRegex(ValueError, "分支"):
+            services.local_worktrees("demo", self.a, "remove", item["worktree_id"])
+        self.assertTrue((path / "script.py").exists())
 
     def test_stateless_task_execution_owns_neither_session_nor_async_run(self):
         unit = services.listing("demo")["services"]["blender-mcp"]

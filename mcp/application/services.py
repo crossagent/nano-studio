@@ -6,8 +6,9 @@ from infrastructure.services.registry import snapshot as registry
 from infrastructure.renderers import providers
 from application.pipelines import type_registry
 from infrastructure.storage.roots import root, projects
+from infrastructure.storage import worktrees
 from infrastructure.storage.locks import project_lock, mutation_lock
-from application.task_store import find_task, resolve_source, tasks
+from application.task_store import candidate_index, find_task, resolve_source, tasks
 from domain.tasks.operations import access, slot_types
 from domain.tasks.workspace import matching_types
 from domain.pipelines.targets import task_target
@@ -85,6 +86,30 @@ def describe(result, project, p):
 def listing(project=""):
     result = registry()
     return describe(result, project, root(project)) if project else result
+
+
+def local_worktrees(project, task_id, action="list", worktree_id=None):
+    """Manage only Git checkouts created by local Studio service adapters."""
+    p = root(project)
+    data = manifest(p)
+    spec, nodes = definition(p, data)
+    task = find_task(p, spec, nodes, task_id, data)
+    if not task:
+        raise ValueError("找不到本项目的任务")
+    if action == "list":
+        return dict(worktrees=worktrees.listing(p, task_id))
+    tree = worktrees.find(p, task_id, worktree_id)
+    if action == "restore":
+        tree.restore()
+    elif action == "remove":
+        node = task_target(spec, nodes, task)
+        types = type_registry([node])["editableTypes"]
+        protected = [tree.task / ref for tid in node["editable"]
+                     for ref in candidate_index(p, task, types[tid]).values()]
+        tree.remove(protected)
+    else:
+        raise ValueError("需要明确的工作副本操作")
+    return tree.describe()
 
 
 def credential_form(credential, endpoint):
@@ -229,6 +254,8 @@ def dispatch(project, key, inputs, probe=False):
     task_id = args.get("task_id")
     if not probe and unit["execution"]["requiresTaskWorkspace"] and "task_id" not in args:
         raise ValueError("该服务需要当前任务工作区，请提供 task_id")
+    if not probe and unit.get("taskInput") and "task_id" not in args:
+        raise ValueError("该服务需要当前任务，请提供 task_id")
     if "task_id" in args:
         task = find_task(p, spec, nodes, task_id, data) if isinstance(task_id, str) else None
         if not task or not editable(task):

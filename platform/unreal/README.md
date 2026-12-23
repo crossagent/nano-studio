@@ -48,6 +48,8 @@ Studio 为工作副本临时监听 `127.0.0.1` 的系统分配端口。UE 工作
 
 ## 候选与复核
 
-每次启动在任务 `Work/Creator/<session>/` 创建独立的 UE 工程，复制 Content 下的资产包及其附属文件。目录中同时保留会话日志。应预留足够的本机空间。工程使用内置 MetaHuman 与 Python 模块，不加载源工程的自定义启动脚本、插件或关卡。需要这些内容的检查继续使用对应的原生工程流程。
+本机 Creator 每次新建会话，在任务 `Work/Creator/<session>/UE/` 检出独立的 Git Worktree。基线来自当前 Content 下的资产包及附属文件和受控的工程配置，两个任务可以共享同一个基线提交。源工程的自定义启动脚本、插件和关卡不会加载。需要这些内容的检查继续使用对应的原生工程流程。
+
+保存时只把选定角色包和相应的附属文件变更写入 Git。候选索引和会话日志在检出目录外。工作副本占用实际磁盘空间，首次准备大型工程还需写入 Git 对象。结束会话后可通过 [Service 管理接口](../../docs/service-configuration.md#本机工作副本的回收与恢复) 回收或恢复副本。
 
 会话读帧保存在 `Work/Creator/<session>/Frames/`，单帧 PNG 上限为 8 MiB。保存后重新读取 `studio_task_get.previews`，根据工作视图的参数声明将 candidate 传给 `studio_editable_preview`。工作帧不写入 Evidence。验收留证通过 `studio_artifact_preview` 单独读取。服务不替换登记源，不执行验收或发布。

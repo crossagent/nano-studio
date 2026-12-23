@@ -4,26 +4,23 @@
 
 ## 决策
 
-**Workspace 说明从哪里继续工作，Target 说明要改什么。** Task 引用原生工程或文档，记录本次要改的对象。同一工程可供多个 Task 使用。
+**Task 说明从哪里继续，Service 负责怎样执行。** 继续编辑已有内容时，入口是任务声明的 Editable Source。项目登记源沿用 `fileId`，任务内源使用本任务的相对引用。当输入已经冻结，文件身份与 Git 提交一起确定内容。一次提交可以含多个源，单凭提交号无法选择角色。
 
-| 原生软件 | Workspace | Target |
+| 场景 | Task 声明 | Adapter 准备 |
 |---|---|---|
-| UE | `Game.uproject` | `Content/Roles/A.uasset` 中的角色 |
-| Blender | `Valley.blend` | 画面左侧那一片远山 |
+| UE Creator | 登记角色包及其原生工程线索 | 校验所属工程，检出隔离的 UE 工程并打开角色 |
+| Blender | 本任务的场景源或候选，允许从空场景新建 | 按原生引用规则打开，普通保存重定向到副本 |
+| 远端服务 | 契约要求的输入和参数 | 按服务需要准备远端目录、上传或直接执行 |
 
-Target 可以是文件、原生对象名称或任务说明里的描述。外部 Agent 负责解释意图，Adapter 按软件能力定位。无法确定时报告歧义，由外部补充信息。对象描述不授予编辑权限。
+[工程清单](../../mcp/application/project_manifest.py)管理工程事实。[任务工作区](../../mcp/domain/tasks/workspace.py)列出授权范围内的源和原生入口。[任务查询](../../mcp/application/task_store.py)汇总输入、[操作权限](../../mcp/domain/tasks/operations.py)和候选。Editor View 负责展示。要改哪个局部写入任务说明或原生操作参数，流程生产目标仍由 `target_id` 选择。
 
-工程清单由 [application.project_manifest](../../mcp/application/project_manifest.py) 管理。[Workspace](../../mcp/domain/tasks/workspace.py) 组织原生入口和编辑对象。[Task](../../mcp/application/task_store.py) 汇总输入、授权和候选，[操作权限](../../mcp/domain/tasks/operations.py) 由任务的显式目标决定。Editor View 负责展示和交互。
+## 本机工作副本
 
-## 并行编辑优先使用任务副本
+1. 本机 Creator 和 Blender 按需调用 [Git 存储](../../mcp/infrastructure/storage/worktrees.py)。以 Adapter 选定的实际文件建立可复用的基线提交，避免遗漏尚未提交的依赖。相同输入允许多个独立的 detached Worktree。Task 与副本没有一一对应关系。
+2. Git 通过 `refs/studio/worktrees/` 保留可恢复的提交。工作副本和其绑定由 Service 管理，任务清单无需保存 Worktree ID 或分支。回收副本可丢弃未登记过程文件。服务拒绝清理正在使用的副本或尚未固定的登记候选。恢复边界见[操作说明](../../docs/service-configuration.md#本机工作副本的回收与恢复)。
+3. Creator 保存角色候选后由人或外部调度者决定是否采用。需要交付时，制作方把选定内容导出至交付任务的 `Output/` 并按原有流程核验、终审和发布。无需合并任务分支。
 
-1. Task 选定已有源或可继续编辑的候选。Service 检查能力和容量，Adapter 按工具需要为本任务打开工作副本。
-2. 保存结果留在本任务中。Creator 把候选登记在各自的 `Work/` 下。两个任务即使使用同一候选名，也不会覆盖彼此或原角色包。
-3. 外部调度者或人选择采用的结果。独立核验通过即可结束。需要交付时，制作方将选定结果导出到交付任务的 `Output/`，沿用现有的核验、终审和发布流程。下游通过正式 Artifact 引用已发布的版本。保存副本无需回写共享源，也不触发发布。
-
-副本解决各任务对同一源的编辑竞争。若工具无法隔离写入，可以拒绝并发。直接修改共享文件时，同一文件只允许一个写者。具体工具确有需要时再设计文件占用和冲突反馈。Workspace 无需预测写入文件，也不管理进程或锁。
-
-当前 Creator 使用独立 UE 进程和任务副本。Blender 将普通保存重定向到工作副本，任意脚本仍可能写入外部文件。显式更新已登记的共享源仍须核对原版本。
+工作副本只能隔离副本内的写入。外部依赖仍可能共享，Blender 脚本也可以访问其他文件。显式更新登记源须核对原版本。无法隔离的操作可以拒绝并行。
 
 ## 执行位置与连续性
 

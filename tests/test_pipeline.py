@@ -291,11 +291,10 @@ class PipelineTest(unittest.TestCase):
         link_native_source("甲",a,member,"Source/Unreal/Demo.uproject")
         tasks={t["id"]:t for t in p.view("甲")["tasks"]}
         self.assertEqual(tasks[a]["source"],[member])
-        workspace, = tasks[a]["taskWorkspace"]["workspaces"]
+        workspace, = tasks[a]["taskWorkspace"]["sources"]
         self.assertEqual(workspace["entry"], "Source/Unreal/Demo.uproject")
-        target, = workspace["targets"]
-        self.assertEqual(target["ref"], "native:" + member)
-        self.assertFalse(tasks[b]["taskWorkspace"]["workspaces"])
+        self.assertEqual(workspace["ref"], "native:" + member)
+        self.assertFalse(tasks[b]["taskWorkspace"]["sources"])
         self.assertFalse(tasks[b]["source"])
         self.assertFalse((project/"Tasks"/a/"Source"/"Head.uasset").exists())
         with self.assertRaises(ValueError):

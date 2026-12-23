@@ -9,7 +9,7 @@ from domain.tasks import operations, workspace
 from domain.tasks.records import read_task, records
 from domain.tasks.transitions import editable
 from infrastructure.storage.files import contained_file, jread, safe
-from infrastructure.storage.members import members, workspace_entry
+from infrastructure.storage.members import candidate_file, members, workspace_entry
 
 
 def save_task(directory, task):
@@ -87,17 +87,17 @@ def task_workspace(p, spec, task, node, types, candidates, asset_files):
     files = []
     for path in local:
         entry = workspace_entry(path, local)
-        files.append((f"Tasks/{task['id']}/{entry}" if entry else None, path, False))
+        files.append((f"Tasks/{task['id']}/{entry}" if entry else None, path, False, None))
     if native:
-        registered = [f["path"] for f in asset_files if f["assetTypeId"] == task["assetTypeId"]]
+        registered = {f["path"]: f["fileId"] for f in asset_files if f["assetTypeId"] == task["assetTypeId"]}
         for record in native:
             entry = record.get("workspace") or workspace_entry(record["path"], registered)
-            files.append((entry, record["path"], True))
+            files.append((entry, record["path"], True, registered.get(record["path"])))
     result["taskWorkspace"] = dict(
         taskId=task["id"], assetId=task["assetId"], editable=editable(task),
         inputs=task["inputs"], preparedInputs=task.get("prepared_inputs", {}),
         references=[r["id"] for r in task.get("reference_inputs", [])],
-        workspaces=workspace.describe(node, types, files),
+        sources=workspace.describe(node, types, files),
         resources=_editable_resources(spec, task, node, types, candidates),
         outputTypes=node["exports"],
     )
@@ -105,7 +105,11 @@ def task_workspace(p, spec, task, node, types, candidates, asset_files):
 
 
 def indexed(p, task, contract):
-    if not editable(task) or "candidateIndex" not in contract:
+    return candidate_index(p, task, contract) if editable(task) else {}
+
+
+def candidate_index(p, task, contract):
+    if "candidateIndex" not in contract:
         return {}
     directory = p / "Tasks" / task["id"]
     index = contained_file(directory, contract["candidateIndex"]["path"], "Work", require=False)
@@ -148,7 +152,7 @@ def resolve_source(project, task, node, types, source_type, source):
         ref = indexed(project, task, types[source_type]).get(source.removeprefix("candidate:"))
         if not ref:
             raise ValueError("任务未提供这个可编辑候选")
-        return {}, contained_file(directory, ref, "Work")
+        return {}, candidate_file(project, task["id"], ref)
     if source.startswith("native:"):
         match = next(((r, f) for r, f in members(project, task) if r["path"] == source[7:]), None)
         if not match:
