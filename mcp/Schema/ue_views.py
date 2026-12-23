@@ -40,6 +40,15 @@ def validate(binding, protocol, *, layout=None):
             validate_params("bodyReview", protocol, dict(params, cameraFrame=frame))
         for skin in config.skins:
             validate_params("bodyReview", protocol, dict(params, skinMode=skin))
+    if frames := binding.get("sessionFrames"):
+        default = "body" if body else "face"
+        supported = {"body", "neck"}.intersection(body["frames"]) if body else {"face"}
+        if (layout or reference or binding.get("source") or binding.get("reviewFile")
+                or params.get("mode") != "still" or not params.get("requireCreator")
+                or params.get("cameraFrame") != default or default not in frames
+                or len(set(frames)) != len(frames) or not set(frames) <= supported
+                or set(binding.get("options") or {}) - {"skinMode"}):
+            raise ValueError("常驻视口需要 Creator 角色工作视图，支持面部或全身与肩颈")
     if (
         not reference
         and layout != "fit_pair"

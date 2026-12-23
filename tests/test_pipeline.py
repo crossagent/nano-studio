@@ -389,9 +389,11 @@ class PipelineTest(unittest.TestCase):
         t = p.change("甲", "type:character", "create", "Auto Solve",
                      target_goal_ids=["identity"], file_id="role")
         tid = t["id"]
-        call = query.get("甲", tid)["previews"][0]
+        previews = query.get("甲", tid)["previews"]
+        self.assertEqual(previews[0]["arguments"]["view_id"], "creator_face_work")
+        call, work = [q for q in previews if q["arguments"]["view_id"] == "neutral_compare"]
         self.assertEqual(call["tool"], "studio_artifact_preview")
-        self.assertEqual(query.get("甲", tid)["previews"][1]["tool"],"studio_editable_preview")
+        self.assertEqual(work["tool"], "studio_editable_preview")
         self.assertEqual(call["arguments"]["view_id"], "neutral_compare")
         telemetry = dict(fit=dict(layer="both"), poseView="initial", projection="orthographic", orthoWidthCm=28)
         with patch.object(preview.services, "listing", return_value={}), \

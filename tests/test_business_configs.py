@@ -1,5 +1,6 @@
 """Business files are isolated, even if several flows use identical short IDs."""
 
+import copy
 import shutil
 import sys
 import tempfile
@@ -147,6 +148,19 @@ class BusinessConfigTest(unittest.TestCase):
         view["editablePreview"]["angles"] = [0, 30]
         jwrite(file, template)
         self.assertIn("ue_project", self.types("metahuman")["editableTypes"])
+
+    def test_session_frames_are_limited_to_native_creator_work_views(self):
+        file = self.root / "metahuman/pipeline.json"
+        original = jread(file)
+        for view_id, frames in [("creator_face_work", ["body"]), ("creator_face_work", ["face", "face"]),
+                                ("body_compare", ["body", "hands"]), ("neutral_compare", ["face"])]:
+            with self.subTest(view_id=view_id, frames=frames):
+                raw = copy.deepcopy(original)
+                view = next(v for v in raw["views"] if v["viewId"] == view_id)
+                view["editablePreview"]["sessionFrames"] = frames
+                jwrite(file, raw)
+                with self.assertRaisesRegex(ValueError, "常驻视口"):
+                    specification("metahuman")
 
     def test_unrelated_business_is_not_read(self):
         def checked(path):

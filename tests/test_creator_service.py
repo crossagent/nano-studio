@@ -402,6 +402,69 @@ class CreatorTests(unittest.TestCase):
         self.call("discard", session=sid)
         self.assertEqual(list(jread(self.index)), ["one"])
 
+    def test_checkpoint_frames_read_only_the_current_working_copy(self):
+        face = dict(project="demo", task_id=self.tid, checkpoint_id="identity", view_id="creator_face_work")
+        body = dict(project="demo", task_id=self.task("body_fit"), checkpoint_id="body_fit", view_id="body_compare")
+        for args in (face, body):
+            req = next(x for x in query.get("demo", args["task_id"])["previews"]
+                       if x["tool"] == "studio_editable_preview" and x["arguments"] == args)
+            self.assertIn("useSession", req["paramsSchema"]["properties"])
+        with patch("application.previews.editable.render") as render:
+            with self.assertRaisesRegex(ValueError, "begin"):
+                views.editable_view(**face)
+            self.assertFalse(creator.sessions.workers)
+            sid = self.call("begin")["session"]
+            self.call("face", session=sid, revision=0, moves=[dict(index=3, delta_mm=[0, .2, 0])])
+            with self.assertRaisesRegex(ValueError, "occupied"):
+                views.editable_view(**body)
+            for args, params in [(face, dict(useSession=True, candidate="other")),
+                                 (face, dict(useSession=True, skinMode="clay")),
+                                 (body, dict(cameraFrame="hands")), (face, dict(angle=180))]:
+                with self.assertRaises(ValueError):
+                    views.editable_view(**args, params=params)
+            with self.assertRaises(ValueError):
+                views.artifact_view(**body, params=dict(useSession=True))
+            render.assert_not_called()
+
+        def viewport(worker, args):
+            if args["action"] == "view":
+                return dict(frame=args["frame"], yaw=args["yaw"])
+            if args["action"] == "capture":
+                return dict(image="native", path="Work/frame.png", sha256="a"*64, viewport=[5,3],
+                            lastView=worker.view, dirty=worker.dirty, capturePath="creator_viewport")
+            return command(worker, args)
+
+        with patch.object(creator.Session, "request", viewport), patch("application.previews.editable.render") as render:
+            shot = views.editable_view(**face, params={"angle": -45})
+            self.assertEqual(shot["params"], dict(cameraFrame="face", yaw=-45))
+            self.assertEqual(shot["telemetry"]["session"], sid)
+            self.assertTrue(shot["telemetry"]["dirty"])
+            self.assertEqual(shot["telemetry"]["revision"], 1)
+            self.assertFalse(self.index.exists())
+            self.call("discard", session=sid)
+            bid = self.call("begin", tid=body["task_id"])["session"]
+            neck = views.editable_view(**body, params=dict(useSession=True, angle=45, cameraFrame="neck"))
+            self.assertEqual(neck["params"], dict(cameraFrame="neck", yaw=45))
+            self.assertEqual(neck["telemetry"]["session"], bid)
+            self.assertFalse(neck["telemetry"]["dirty"])
+            render.assert_not_called()
+            self.call("discard", tid=body["task_id"], session=bid)
+            render.return_value = dict(image="still")
+            source = views.editable_view(**body, params=dict(useSession=False, cameraFrame="feet", skinMode="clay"))
+            self.assertTrue(source["source"].startswith("native:"))
+            self.assertEqual(render.call_args.args[2]["cameraFrame"], "feet")
+            self.assertEqual(self.asset.read_bytes(), b"original")
+
+    def test_changed_viewport_is_never_shown_as_the_requested_frame(self):
+        args = dict(project="demo", task_id=self.tid, checkpoint_id="identity", view_id="creator_face_work")
+        state = dict(state="ready", session="a"*32, revision=4, fromCandidate="one")
+        shot = dict(state, capturePath="creator_viewport", lastView=dict(frame="face", yaw=0))
+        for last in [dict(shot, session="b"*32), dict(shot, revision=5), dict(shot, capturePath="other"),
+                     dict(shot, lastView=dict(frame="body", yaw=0))]:
+            with patch.object(services, "dispatch", side_effect=[state, state, last]), \
+                    self.assertRaisesRegex(ValueError, "不匹配"):
+                views.editable_view(**args)
+
     def test_only_current_task_and_revision(self):
         other = self.task("body_fit")
         with self.assertRaisesRegex(ValueError, "检查点"):

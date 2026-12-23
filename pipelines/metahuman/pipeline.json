@@ -291,10 +291,11 @@
     },
     {
       "viewId": "creator_face_work",
-      "title": "Creator 面部精修 · 工作候选",
-      "instructions": "在 Creator 常驻视口调整控制点。保存后同机位检查登记源和候选的嘴角、唇缘、鼻尖、脸颊及下颌。另附同尺度嘴部对照与截面测量记录，区分世界偏移及局部差异。",
+      "title": "Creator 面部精修",
+      "instructions": "在当前任务的 Creator 常驻视口检查中立脸、眼睑、嘴角、唇缘、鼻尖、脸颊及下颌。保存后可切换登记源和候选。复核时另附同尺度局部对照与截面测量记录。",
       "editablePreview": {
         "sourceType": "ue_project",
+        "sessionFrames": ["face"],
         "allowCandidates": true,
         "params": {
           "mode": "still",
@@ -337,9 +338,13 @@
       "instructions": "通过 Creator Body 正侧背全身图对照候选、参考及参数回读。检查登记源时切换几何、灰模和材质，补看正面与斜侧肩颈、双手和双脚。仅以对应版本的留证验收。",
       "editablePreview": {
         "sourceType": "ue_project",
+        "sessionFrames": ["body", "neck"],
+        "allowCandidates": true,
+        "caption": "在当前任务的 Creator 常驻视口检查全身和肩颈。查看手脚特写或切换材质时，选择登记源或已保存候选。",
         "params": {
           "mode": "still",
           "cameraFrame": "body",
+          "requireCreator": true,
           "skinMode": "clay",
           "lighting": "portrait",
           "quality": "epic",
@@ -1249,17 +1254,19 @@
               ],
               "views": [
                 {
+                  "viewId": "creator_face_work",
+                  "checkIds": [
+                    "identity_1",
+                    "identity_2",
+                    "identity_3",
+                    "identity_lips"
+                  ]
+                },
+                {
                   "viewId": "neutral_compare",
                   "checkIds": [
                     "identity_1",
                     "identity_2"
-                  ]
-                },
-                {
-                  "viewId": "creator_face_work",
-                  "checkIds": [
-                    "identity_3",
-                    "identity_lips"
                   ]
                 }
               ],

@@ -464,6 +464,49 @@ test('work and evidence get independent selectors without stale or duplicated pr
   assert.equal(calls.length,1);
 });
 
+test('Creator checkpoint selects the live copy first and isolates saved display settings', async () => {
+  const calls = [];
+  const render = vm.runInNewContext(readFileSync(new URL('pipeline.js',ui),'utf8')+'\nrenderCheckpointGuide',
+    {project:'demo',db:{},add,click,tool:async (name,args) => {
+      assert.equal(name,'studio_editable_preview');
+      calls.push(args);
+      return {origin:'live',source:'Work/frame.png',image:'native',
+        telemetry:{session:'current',revision:2,dirty:true,fromCandidate:'A'}};
+    }});
+  const view = {viewId:'body_compare',title:'身体',checkIds:['shape'],editablePreview:{
+    sourceType:'ue_project',params:{cameraFrame:'body',skinMode:'clay'},angles:[0,45],
+    sessionFrames:['body','neck'],bodyReview:{frames:['body','neck','hands','feet'],skins:['clay','editable']}}};
+  const task = {id:'T',editableResources:[{sourceType:'ue_project',operations:{engine_action:['body']}}],
+    candidatesByType:{ue_project:['A']}};
+  const cp = {checkpointId:'body_fit',goal:'比例',views:[view]};
+  const host = element('div');
+  render(host,cp,[task]);
+  const selects = () => all(host).filter(n=>n.tag==='select');
+  const [source,frame] = selects();
+  assert.equal(selects().length,2);
+  assert.equal(source.value,'@session');
+  assert.deepEqual(frame.children.map(n=>n.value),['body','neck']);
+  assert.equal(calls.length,0);
+  frame.value = 'neck';
+  await byLabel(host,'斜侧面').onclick();
+  assert.deepEqual({...calls[0].params},{useSession:true,cameraFrame:'neck',angle:45});
+  assert.ok(byLabel(host,'Creator · A · 版本 2 · 未保存 · 45°'));
+  source.value='A';
+  source.onchange();
+  assert.equal(all(host).some(n=>n.tag==='img'),false);
+  const [,still,skin] = selects();
+  still.value='feet'; skin.value='editable';
+  await byLabel(host,'实时渲染所选源').onclick();
+  assert.deepEqual({...calls[1].params},{useSession:false,candidate:'A',cameraFrame:'feet',skinMode:'editable',angle:45});
+  source.value='@session';
+  source.onchange();
+  await byLabel(host,'读取常驻视口').onclick();
+  assert.deepEqual({...calls[2].params},{useSession:true,cameraFrame:'body',angle:45});
+  const noAccess = element('div');
+  render(noAccess,cp,[{...task,editableResources:[]}]);
+  assert.equal(byLabel(noAccess,'读取常驻视口'),undefined);
+});
+
 test('body review compares evidence via MCP and keeps live controls separate', async () => {
   const calls = [];
   const tool = async (name, args) => {

@@ -87,6 +87,12 @@ def editable_view(project, task_id, checkpoint_id=None, view_id=None, *, params=
         inputs["yaw"] = result["angle"]
     paths = [m["path"] for m in source_records(task, data.get("sourceFiles", []))]
     extension = adapter(protocol)
+    if binding.get("sessionFrames") and options.pop("useSession", "candidate" not in options):
+        if not extension or not editable(task) or result["checkpointId"] not in task["targetGoalIds"]:
+            raise ValueError("当前任务未授权此检查点的常驻视口")
+        frame = options.pop("cameraFrame", inputs["cameraFrame"])
+        payload = extension.session_frame(project, task, binding, frame, result["angle"])
+        return {**result, **payload, "origin": "live"}
     if extension:
         paths = extension.live_inputs(data, task, binding, result, inputs, options, paths)
     allowed = binding.get("allowCandidates", bool(binding.get("bodyReview")))

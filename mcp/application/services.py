@@ -214,7 +214,7 @@ def _native_operation(project, tid, key, unit, args, invoke):
     return result
 
 
-def dispatch(project, key, inputs, probe=False):
+def dispatch(project, key, inputs, probe=False, *, native_operation=None):
     if not project:
         if not probe:
             raise ValueError("执行服务必须提供 project，key 使用项目工具 ID")
@@ -241,6 +241,8 @@ def dispatch(project, key, inputs, probe=False):
     result = registry()
     result["slots"] = tools
     unit = require_service(result, service, key, project)
+    if native_operation and (unit.get("taskInput") != "native" or unit["operation"] != native_operation):
+        raise ValueError(f"当前视口需要原生服务 {native_operation}")
     if scoped != bool(unit.get("runScoped")):
         raise ValueError("服务作用域不匹配，不能绕过项目绑定")
     if unit.get("provider") == "agent":

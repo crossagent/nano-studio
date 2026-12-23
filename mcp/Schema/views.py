@@ -55,6 +55,7 @@ class ViewPreview(Binding):
     # The selected professional capability validates these declarations.
     referenceFileId: FileId | None = None
     bodyReview: dict | None = None
+    sessionFrames: list[Id] | None = Field(default=None, min_length=1)
 
 
 class FileEvidence(Contract):
@@ -132,8 +133,8 @@ def validate_binding(binding, protocol, layout=None):
             validate_params(key, protocol, {**params, name: value})
     if key in PROTOCOL_RULES:
         PROTOCOL_RULES[key](binding, protocol, layout)
-    elif binding.get("referenceFileId") or binding.get("bodyReview") is not None:
-        raise ValueError(f"{key} 未提供参考或身体检查能力")
+    elif binding.get("referenceFileId") or binding.get("bodyReview") is not None or binding.get("sessionFrames"):
+        raise ValueError(f"{key} 未提供参考、身体检查或常驻视口能力")
 
 
 def validate_view(view, node, registry):

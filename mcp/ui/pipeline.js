@@ -82,28 +82,50 @@ function renderReviewViews(box, task, checkpointId, view, field = 'editablePrevi
   const row = add(box, 'div', undefined, 'row');
   const body = live?.bodyReview;
   const controls = add(box, 'div', undefined, 'row');
-  function choose(label, values) {
-    const select = add(add(controls, 'label', label+' '), 'select');
+  function choose(label, values, parent = controls) {
+    const select = add(add(parent, 'label', label+' '), 'select');
     for (const [value, title] of Object.entries(values)) add(select,'option',title).value = value;
     return select;
   }
   const labels = {body:'全身',neck:'肩颈',hands:'双手',feet:'双脚',clay:'灰模',topology:'几何',editable:'材质'};
   const options = keys => Object.fromEntries(keys.map(k => [k,labels[k]]));
-  const frame = body && choose('实时机位',options(body.frames));
-  const skin = body && body.skins.length > 1 && choose('实时显示',options(body.skins));
-  if (body) {
-    frame.value = view.editablePreview.params.cameraFrame;
-    if (skin) skin.value = live.params.skinMode;
-  }
-  const selectors = Object.entries(live?.options || {}).map(([key, values]) => {
-    const select = choose(key === 'skinMode' ? '显示' : key, Object.fromEntries(values.map((value, index) => [index, labels[value] || String(value)])));
-    const protocol = db.types?.editableTypes?.[live.sourceType]?.previewSlot?.previewTypeId;
-    const value = live.params[key] ?? db.types?.previewTypes?.[protocol]?.paramsSchema?.properties?.[key]?.default;
-    select.value = String(Math.max(0, values.indexOf(value)));
-    return () => [key, values[Number(select.value)]];
-  });
   const sources = task.candidatesByType ? (task.candidatesByType[live?.sourceType] || []) : (task.editableCandidates || []);
-  const model = (live?.allowCandidates ?? !!body) && sources.length && choose('实时源',{'':live.source?'任务源':'登记源',...Object.fromEntries(sources.map(n=>[n,n]))});
+  const sessionFrames = live?.sessionFrames;
+  const canRead = sessionFrames && task.editableResources?.some(resource =>
+    resource.sourceType === live.sourceType && resource.operations?.engine_action?.includes(live.params.cameraFrame));
+  const choices = live && (live.allowCandidates ?? !!body) ? sources : [];
+  const originalSettings = live && !sessionFrames && add(controls,'div',undefined,'row');
+  const model = (canRead || choices.length) && choose(sessionFrames ? '预览来源' : '实时源',{
+    ...(canRead ? {'@session':'Creator 常驻视口'} : {}),
+    '':live.source?'任务源':'登记源',...Object.fromEntries(choices.map(n=>[n,n]))
+  });
+  if (model) model.value = canRead ? '@session' : '';
+  const settings = originalSettings || (sessionFrames && add(controls,'div',undefined,'row'));
+  function configure() {
+    settings.replaceChildren();
+    const current = model?.value === '@session';
+    const frame = body && choose('机位',options(current ? sessionFrames : body.frames),settings);
+    if (frame) frame.value = live.params.cameraFrame;
+    if (current) {
+      return () => ({useSession:true,...(frame ? {cameraFrame:frame.value} : {})});
+    }
+    const skin = body && body.skins.length > 1 && choose('显示',options(body.skins),settings);
+    if (skin) skin.value = live.params.skinMode;
+    const selectors = Object.entries(live.options || {}).map(([key, values]) => {
+      const select = choose(key === 'skinMode' ? '显示' : key, Object.fromEntries(values.map((value, index) => [index, labels[value] || String(value)])),settings);
+      const protocol = db.types?.editableTypes?.[live.sourceType]?.previewSlot?.previewTypeId;
+      const value = live.params[key] ?? db.types?.previewTypes?.[protocol]?.paramsSchema?.properties?.[key]?.default;
+      select.value = String(Math.max(0, values.indexOf(value)));
+      return () => [key, values[Number(select.value)]];
+    });
+    return () => ({
+      ...(sessionFrames ? {useSession:false} : {}),
+      ...Object.fromEntries(selectors.map(read => read())),
+      ...(body ? {cameraFrame:frame.value,skinMode:skin ? skin.value : live.params.skinMode} : {}),
+      ...(model?.value ? {candidate:model.value} : {})
+    });
+  }
+  let workParams = live && configure();
   if (live && task.candidateError) add(box,'small',task.candidateError);
   let candidate, compare;
   const stage = add(box, 'div');
@@ -119,16 +141,15 @@ function renderReviewViews(box, task, checkpointId, view, field = 'editablePrevi
       const load = name => tool(live ? 'studio_editable_preview' : 'studio_artifact_preview', {
         project:bound, task_id:task.id, checkpoint_id:checkpointId, view_id:view.viewId,
         ...(saved && task.viewValidationId ? {validation_id:task.viewValidationId} : {}),
-        params:{angle,...(live ? {
-          ...Object.fromEntries(selectors.map(read => read())),
-          ...(body ? {cameraFrame:frame.value,skinMode:skin ? skin.value : live.params.skinMode} : {}),
-          ...(model?.value ? {candidate:model.value} : {})
-        } : name ? {candidate:name} : {})},
+        params:{angle,...(live ? workParams() : name ? {candidate:name} : {})},
       }, {timeoutMs:500000});
       const result = await load(candidate?.value);
       if (current !== request) return;
       const multi = binding.angles.length > 1;
-      status.textContent = [result.source?.startsWith('candidate:')?'可编辑候选 · 实时':origins[result.origin], multi ? angle+'°' : '', result.source].filter(Boolean).join(' · ');
+      const shot = live && result.telemetry?.session && result.telemetry;
+      status.textContent = shot
+        ? ['Creator', shot.fromCandidate || '登记源', '版本 '+shot.revision, shot.dirty && '未保存', angle+'°'].filter(Boolean).join(' · ')
+        : [result.source?.startsWith('candidate:')?'可编辑候选 · 实时':origins[result.origin], multi ? angle+'°' : '', result.source].filter(Boolean).join(' · ');
       if (result.text !== undefined) {
         renderDocument(stage, result.source || (live ? live.source : saved.params?.filename), result.text);
         return;
@@ -228,7 +249,13 @@ function renderReviewViews(box, task, checkpointId, view, field = 'editablePrevi
   if (live) {
     const title = model ? '实时渲染所选源' : live.params?.playOriginal ? '回放当前实录' :
       live.source || live.reviewFile ? '预览任务源' : '实时渲染登记源';
-    click(row, title, () => show(selected));
+    const refresh = click(row, canRead ? '读取常驻视口' : title, () => show(selected));
+    if (model && sessionFrames) model.onchange = () => {
+      ++request;
+      stage.replaceChildren();
+      workParams = configure();
+      refresh.textContent = model.value === '@session' ? '读取常驻视口' : title;
+    };
   } else if (!task.viewValidationId) {
     click(row, '刷新留证', () => show(selected));
   }

@@ -4,6 +4,7 @@ from jsonschema import Draft202012Validator
 
 ANGLE = {"type": "integer", "minimum": -180, "maximum": 180}
 CANDIDATE = {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"}
+USE_SESSION = {"type": "boolean", "description": "常驻视图默认读取当前任务的工作副本。指定 candidate 或 useSession=false 时独立渲染已保存版本。"}
 
 
 def closed(properties):
@@ -15,7 +16,7 @@ EVIDENCE_PARAMS = closed({"angle": ANGLE, "candidate": CANDIDATE})
 
 def editable_params(protocols):
     """Build once per tool registration from the installed capability schemas only."""
-    fields = {"angle": [ANGLE], "candidate": [CANDIDATE]}
+    fields = {"angle": [ANGLE], "candidate": [CANDIDATE], "useSession": [USE_SESSION]}
     for protocol in protocols:
         for key, spec in protocol.get("properties", {}).items():
             variants = fields.setdefault(key, [])
@@ -47,6 +48,18 @@ def view_params(binding, candidates=None):
                 fields["candidate"] = {**CANDIDATE, "enum": candidates}
         for key, values in (binding.get("options") or {}).items():
             fields[key] = {"enum": values}
+        if frames := binding.get("sessionFrames"):
+            fields["useSession"] = USE_SESSION
+            schema = closed(fields)
+            schema["if"] = {
+                "properties": {"useSession": {"const": True}},
+                "anyOf": [{"required": ["useSession"]}, {"not": {"required": ["candidate"]}}],
+            }
+            controls = {"angle": fields["angle"], "useSession": USE_SESSION}
+            if body:
+                controls["cameraFrame"] = {"enum": frames}
+            schema["then"] = closed(controls)
+            return schema
     return closed(fields)
 
 

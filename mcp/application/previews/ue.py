@@ -13,6 +13,36 @@ from Schema.ue_views import check_fit
 from application.previews.artifact import evidence
 
 
+def session_frame(project, task, binding, frame, angle):
+    """Frame and read the task's current copy. A preview never starts or closes an editor."""
+    from application import services
+
+    def call(action, **fields):
+        return services.dispatch(project, "engine_action", dict(task_id=task["id"], action=action, **fields),
+                                 native_operation="creator.refine")
+
+    if frame not in binding["sessionFrames"]:
+        raise ValueError("当前视口不支持该机位，请切换到登记源或已保存候选")
+    status = call("status")
+    if status["state"] != "ready":
+        if status["state"] in ("idle", "closed"):
+            raise ValueError("本任务未打开 Creator。请先通过 engine_action 的 begin 开始精修，或选择登记源或候选。")
+        raise ValueError(f"本任务的 Creator 视口未就绪 · {status['state']}，请稍后重试")
+    session, revision = status["session"], status["revision"]
+    # Reframe even at the same angle. The artist may have moved the camera by hand.
+    view = call("view", session=session, frame=frame, yaw=angle)
+    if view["revision"] != revision:
+        raise ValueError("取景期间精修版本已变化，请重新读取")
+    shot = call("capture", session=session, revision=revision)
+    if (shot.get("capturePath") != "creator_viewport" or shot.get("session") != session
+            or shot.get("revision") != revision or shot.get("lastView") != dict(frame=frame, yaw=angle)):
+        raise ValueError("Creator 返回的视口、机位或版本不匹配，请重新读取")
+    return dict(source=shot["path"], image=shot["image"], payloadKind="image", sha256=shot["sha256"],
+                params=dict(cameraFrame=frame, yaw=angle),
+                telemetry=dict(capturePath=shot["capturePath"], viewport=shot["viewport"], session=session,
+                               revision=revision, dirty=shot["dirty"], fromCandidate=status["fromCandidate"]))
+
+
 def require_live_source():
     # UE resolves package names inside its Content tree. A renamed sibling is a different package.
     raise ValueError("UE 工程的当前源与任务版本不同，请从该任务的 Creator 副本读取视口或预览候选")
