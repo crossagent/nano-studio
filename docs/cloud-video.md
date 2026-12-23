@@ -1,6 +1,6 @@
 # 单次授权的云视频生成
 
-项目工具仍为 `generate_video`。使用 `studio_service_list(project)` 查看 `slots.generate_video.runChoices`。未显式选择单次服务的请求继续走项目默认绑定。不要为了单个镜头切换项目服务。仅限 video 流程中处于可编辑状态、目标包括 `shot_ready` 或 `shot_motion_ready` 的 shot 任务。
+项目工具仍为 `generate_video`。使用 `studio_service_list(project)` 查看 `slots.generate_video.runChoices`。未显式选择单次服务的请求继续走项目默认绑定。不要为了单个镜头切换项目服务。按当前[镜头资产授权](../pipelines/video/asset-types/shot.json)，仅限 video 流程中处于可编辑状态、显式目标包括 `shot_ready` 或 `shot_motion_ready` 的 shot 任务。
 
 ## 管理员接入
 
@@ -54,6 +54,8 @@
 ## 提交、查询与取回
 
 **付费操作**只需把预检的 `action` 改为 `submit`，其余参数原样传入 `studio_service_dispatch`。服务对即将上传的同一份内存字节重新校验，预先记录请求状态，向队列发送一次 POST，并用 `X-Fal-No-Retry` 关闭供应商自动重试。
+
+预检返回的 `plan_sha256` 覆盖内部完整计划，包括凭证引用。公开的 `plan` 省略凭证引用，请直接使用服务返回的摘要。单次绑定、提交和查询返回 Studio 的 `request_id`、状态和适用的结果或错误。远程请求编号、完整计划及内部版本留在本机记录。
 
 提交后用相同工具分次查询。每次只查一次状态，完成时下载原片。不依赖长连接或后台轮询。
 

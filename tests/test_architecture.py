@@ -32,6 +32,27 @@ class ArchitectureTests(unittest.TestCase):
         self.assertIsNone(checks.violation("domain.pipelines.targets",
                                            "domain.acceptance.capabilities", self.rules))
 
+    def test_service_internals_are_private_and_independent(self):
+        group = "infrastructure.services"
+        for caller in ("application.services", "server", "infrastructure.renderers"):
+            for target in ("runs.ledger", "sessions.lifecycle", "adapters.creator", "store"):
+                self.assertTrue(checks.violation(caller, f"{group}.{target}", self.rules))
+        for entry in ("dispatch", "registry", "vault"):
+            self.assertIsNone(checks.violation("application.services", f"{group}.{entry}", self.rules))
+        for caller, target in (("runs", "sessions"), ("sessions", "runs"), ("runs", "adapters"),
+                               ("sessions", "adapters"), ("store", "adapters")):
+            self.assertTrue(checks.violation(f"{group}.{caller}.a", f"{group}.{target}.b", self.rules))
+        edges = [(f"{group}.runs.a", f"{group}.sessions.b", 1),
+                 (f"{group}.sessions.c", f"{group}.runs.d", 2)]
+        self.assertIn("二级模块", next(checks.cycles(edges, self.rules)))
+        modules, edges = checks.scan()
+        graphs = diagrams.render(modules, edges, self.rules)
+        self.assertIn("sessions.lifecycle", graphs["services.md"])
+        self.assertIn("runs.queued", graphs["services.md"])
+        self.assertNotIn("infrastructure.services.runs", graphs["modules.md"])
+        modules[group + ".unexpected"] = None
+        self.assertIn("services.unexpected", " ".join(checks.declarations(self.rules, modules)))
+
     def test_relative_and_local_imports_and_missing_modules(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

@@ -2,8 +2,7 @@
 
 from importlib import import_module
 
-ADAPTERS = {"blender": "blender", "comfy-h3": "h3", "http": "http", "manager": "manager",
-            "ue-creator": "creator", "cloud-video": "cloud_video"}
+from .adapters import ADAPTERS, eligible
 
 
 def _load(adapter):
@@ -15,29 +14,13 @@ def _load(adapter):
         raise ValueError(f"服务适配器 {adapter} 加载失败 · {exc}") from exc
 
 
-def _eligible(name, key, ep, unit):
-    if ep.get("adapter"):
-        return ep["adapter"] == name
-    if name in ("blender", "manager"):
-        return False
-    if name == "cloud-video" or "runtime" in unit:
-        return name == "cloud-video" and "runtime" in unit
-    if name == "ue-creator":
-        return ep.get("kind") == "cli" and unit.get("operation") == "creator.refine"
-    if name == "comfy-h3" and key != "minimax-h3":
-        return False
-    if name in ("http", "comfy-h3"):
-        return ep.get("kind") == "api" and bool(unit["effectiveCredential"]) == (name == "http")
-    return True
-
-
 def attach(key, unit, ep, credentials):
     unit.pop("adapter", None)
     unit.pop("adapterError", None)
     unit["bound"] = False
     matches = {}
     for name, adapter in ADAPTERS.items():
-        if not _eligible(name, key, ep, unit):
+        if not eligible(name, key, ep, unit):
             continue
         try:
             implementation = _load(adapter)
@@ -57,6 +40,26 @@ def attach(key, unit, ep, credentials):
     if matches:
         name, metadata = matches.popitem()
         unit.update(metadata, adapter=name)
+
+
+def authorize(project, unit, task_id, request_id, service, digest, cents):
+    from .runs.queued import authorize as grant
+
+    if not unit.get("runScoped"):
+        raise ValueError("服务不支持单次绑定")
+    return grant(project, unit, task_id, request_id, service, digest, cents)
+
+
+def prepare_resource(unit, project, context):
+    return _load(ADAPTERS[unit["adapter"]]).prepare(project, context)
+
+
+def input_inspector(unit, project, args, roles):
+    return _load(ADAPTERS[unit["adapter"]]).input_inspector(project, args, roles)
+
+
+def register_candidate(unit, project, context, name, result):
+    _load(ADAPTERS[unit["adapter"]]).register_candidate(project, context, name, result)
 
 
 def execute(result, key, args, probe, project_path=None):

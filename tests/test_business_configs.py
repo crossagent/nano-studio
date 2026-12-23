@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp"))
 from infrastructure.storage import catalog as contracts
 from infrastructure.storage.files import jread, jwrite
 from application.pipelines import specification, type_registry
+from domain.tasks.operations import access
 
 
 class BusinessConfigTest(unittest.TestCase):
@@ -102,6 +103,42 @@ class BusinessConfigTest(unittest.TestCase):
         jwrite(path, config)
         with self.assertRaisesRegex(ValueError, "共享源"):
             self.types("video")
+
+    def test_access_requires_explicit_target_and_follows_contract(self):
+        path = self.root / "metahuman/asset-types/character.json"
+        config = jread(path)
+        grants = config["nativeResources"][0]["serviceAccess"]
+        task = dict(pipeline="metahuman", assetTypeId="character", state="制作中", fileId="registered",
+                    targetGoalIds=["body_fit"], includedGoalIds=["body_fit", "identity"])
+
+        def resolve(row):
+            return access(specification("metahuman"), row, "engine_action", ["face", "body"])
+
+        self.assertEqual(resolve(task), ("ue_project", {"body": {}}))
+        for row in (dict(task, deliverableId="result"), dict(task, fileId=None), dict(task, state="已发布"),
+                    dict(task, targetGoalIds=[]), dict(task, pipeline="video")):
+            with self.assertRaises(ValueError):
+                resolve(row)
+        grants[0]["checkpointIds"], grants[1]["checkpointIds"] = ["body_fit"], ["identity"]
+        jwrite(path, config)
+        self.assertEqual(resolve(task), ("ue_project", {"face": {}}))
+        grants.clear()
+        jwrite(path, config)
+        with self.assertRaisesRegex(ValueError, "未授权"):
+            resolve(task)
+
+    def test_rejects_invalid_service_access_when_compiling_pipeline(self):
+        path = self.root / "video/asset-types/shot.json"
+        config = jread(path)
+        resource = config["nativeResources"][0]
+        rule, = resource["serviceAccess"]
+        for rules in ([dict(rule, inputRoles={"video": "missing"})], [dict(rule, slot="unknown")],
+                      [dict(rule, checkpointIds=["unknown"])],
+                      [dict(rule, checkpointIds=["shot_ready", "shot_ready"])], [rule, rule]):
+            resource["serviceAccess"] = rules
+            jwrite(path, config)
+            with self.assertRaisesRegex(ValueError, "serviceAccess"):
+                specification("video")
 
     def test_view_angles_are_selected_by_the_business(self):
         file = self.root / "metahuman/pipeline.json"

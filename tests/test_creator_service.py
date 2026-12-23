@@ -59,7 +59,7 @@ def command(session, args):
 
 class ChannelTests(unittest.TestCase):
     def test_handshake_rejects_wrong_worker_and_ignores_late_reply(self):
-        channel = creator.Channel()
+        channel = creator.worker_channel()
         self.addCleanup(channel.close)
         env = channel.environment()
         address = ("127.0.0.1", int(env["STUDIO_CREATOR_PORT"]))
@@ -117,14 +117,14 @@ class CreatorTests(unittest.TestCase):
         services.bind("demo", "engine_action", "creator")
         self.tid = self.task("identity")
         self.index = self.p / "Tasks" / self.tid / "Work/editableCandidates.json"
-        self.enterContext(patch.object(creator, "_monitor", lambda session: None))
+        self.enterContext(patch.object(creator.sessions, "monitor", lambda session: None))
         self.enterContext(patch.object(creator.Session, "request", command))
         self.addCleanup(self.cleanup_session)
 
     def cleanup_session(self):
-        with creator._LOCK:
-            if creator._active:
-                creator._release()
+        with creator.sessions.lock:
+            if creator.sessions.active:
+                creator.sessions.release()
 
     def task(self, goal):
         return change("demo", "asset:character", "create", "test", asset_id="role",
@@ -139,13 +139,15 @@ class CreatorTests(unittest.TestCase):
         first = self.call("begin", visible=False)
         sid = first["session"]
         self.assertFalse(first["reused"])
+        self.assertNotIn("pid", first)
+        self.assertEqual(jread(creator.sessions.active.work / "job.json")["operations"], ["face"])
         self.assertEqual(self.call("status", tid=other), {"active": False, "state": "occupied"})
         with self.assertRaisesRegex(ValueError, "运行"):
             self.call("begin", tid=other)
         with self.assertRaisesRegex(ValueError, "显示"):
             self.call("begin", visible=True)
         self.call("face", session=sid, revision=0, moves=[dict(index=3, delta_mm=[0, .2, 0])])
-        last_use = creator._active.last_use
+        last_use = creator.sessions.active.last_use
         same = self.call("begin", visible=False)
         self.assertTrue(same["reused"] and same["dirty"])
         self.assertEqual((same["session"], same["revision"]), (sid, 1))
@@ -156,10 +158,10 @@ class CreatorTests(unittest.TestCase):
         with patch.object(creator.Session, "request", return_value={"viewportReady": False}):
             self.assertEqual(self.call("status")["state"], "viewport_unavailable")
         self.assertEqual(self.call("status")["state"], "ready")
-        self.assertEqual(creator._active.last_use, last_use)
-        with creator._LOCK:
+        self.assertEqual(creator.sessions.active.last_use, last_use)
+        with creator.sessions.lock:
             self.assertEqual(self.call("status")["state"], "busy")
-        creator._active.proc.kill()
+        creator.sessions.active.proc.kill()
         self.assertEqual(self.call("status"), dict(active=False, state="closed", reason="exited", unsaved=True))
         new = self.call("begin")
         self.assertNotEqual(new["session"], sid)
@@ -173,8 +175,9 @@ class CreatorTests(unittest.TestCase):
             self.call("capture", session=sid)
         with self.assertRaisesRegex(ValueError, "版本"):
             self.call("capture", session=sid, revision=0)
-        session = creator._active
-        with patch.object(creator.Session, "request", side_effect=TimeoutError):
+        session = creator.sessions.active
+        with patch.object(creator.Session, "request", native_request), \
+                patch.object(session.channel, "request", side_effect=TimeoutError):
             with self.assertRaisesRegex(TimeoutError, "读帧超时"):
                 self.call("capture", session=sid, revision=1)
         self.assertTrue(self.call("status")["dirty"])
@@ -228,7 +231,7 @@ class CreatorTests(unittest.TestCase):
             self.assertEqual(render.call_args.args[1], path)
             self.assertTrue(render.call_args.args[2]["requireCreator"])
         sid = self.call("begin", from_candidate="one")["session"]
-        self.assertEqual(creator._active.path.read_bytes(), b"candidate")
+        self.assertEqual(creator.sessions.active.path.read_bytes(), b"candidate")
         with self.assertRaisesRegex(ValueError, "已存在"):
             self.call("save", session=sid, revision=0, candidate="ONE")
         self.call("discard", session=sid)
@@ -239,9 +242,9 @@ class CreatorTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "检查点"):
             self.call("begin", self.task("expression"))
         sid = self.call("begin")["session"]
-        with self.assertRaisesRegex(ValueError, "body_fit"):
+        with self.assertRaisesRegex(ValueError, "未授权 body"):
             self.call("body", session=sid, revision=0, constraint="Fat", value=0.)
-        with self.assertRaisesRegex(ValueError, "无 Creator"):
+        with self.assertRaisesRegex(ValueError, "无活动会话"):
             self.call("inspect", tid=other, session=sid)
         with self.assertRaisesRegex(ValueError, "切换"):
             self.call("inspect", session="f"*32)
@@ -261,7 +264,7 @@ class CreatorTests(unittest.TestCase):
         with patch.object(creator.Session, "request", side_effect=TimeoutError):
             with self.assertRaises(TimeoutError):
                 self.call("begin")
-        self.assertIsNone(creator._active)
+        self.assertIsNone(creator.sessions.active)
         self.assertTrue(renderer("unreal").capacity.acquire(blocking=False))
         renderer("unreal").capacity.release()
 

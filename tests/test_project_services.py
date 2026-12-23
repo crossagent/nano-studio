@@ -15,6 +15,7 @@ with tempfile.TemporaryDirectory() as td:
         from infrastructure.storage import roots as project
         from application import services, projects
         from infrastructure.services.adapters import manager as service_client
+        from infrastructure.services import manager_client
         from application.tasks.lifecycle import change
 
 
@@ -53,7 +54,7 @@ class ProjectServices(unittest.TestCase):
         def response(*args, **kwargs):
             return dict(services=copy.deepcopy(self.units), terminals={}, credentials={},
                         bindings={"nano/previs/blender": "two"}, slots={"stale": {}})
-        self.enterContext(patch.object(service_client, "call", side_effect=response))
+        self.enterContext(patch.object(manager_client, "call", side_effect=response))
 
     def test_isolation_compatibility_and_unbind(self):
         result = services.bind("alpha", "blender", "one")

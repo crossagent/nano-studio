@@ -1,4 +1,4 @@
-"""One private connection per Creator worker, independent of the public UE MCP port."""
+"""One authenticated loopback connection per Studio-owned session worker."""
 
 import json
 import secrets
@@ -8,7 +8,9 @@ import uuid
 
 
 class Channel:
-    def __init__(self):
+    def __init__(self, prefix, fields):
+        self.prefix = prefix
+        self.fields = frozenset(fields)
         self.listener = socket.socket()
         self.listener.bind(("127.0.0.1", 0))
         self.listener.listen(2)
@@ -17,8 +19,8 @@ class Channel:
         self.buffer = bytearray()
 
     def environment(self):
-        return {"STUDIO_CREATOR_PORT": str(self.listener.getsockname()[1]),
-                "STUDIO_CREATOR_KEY": self.secret}
+        return {self.prefix + "_PORT": str(self.listener.getsockname()[1]),
+                self.prefix + "_KEY": self.secret}
 
     def close(self):
         self.listener.close()
@@ -30,13 +32,13 @@ class Channel:
         end = time.monotonic() + timeout
         while (remaining := end - time.monotonic()) > 0:
             if process.poll() is not None:
-                raise RuntimeError("UE 在 Creator 握手前退出，请查看会话 editor.log")
+                raise RuntimeError("工作进程在会话握手前退出，请查看会话日志")
             self.listener.settimeout(min(remaining, 1))
             try:
                 conn, _ = self.listener.accept()
             except TimeoutError:
                 continue
-            # A listener, PID or unrelated UE editor is never proof of readiness.
+            # A listener, PID or unrelated process is never proof of readiness.
             try:
                 conn.settimeout(2)
                 with conn.makefile("rb") as reader:
@@ -48,12 +50,11 @@ class Channel:
             except (ValueError, OSError):
                 pass
             conn.close()
-        raise TimeoutError("等待 Creator 握手超时，请查看会话 editor.log")
+        raise TimeoutError("等待会话握手超时，请查看会话日志")
 
     def request(self, args, timeout):
         token = uuid.uuid4().hex
-        command = {k: v for k, v in args.items()
-                   if k in ("action", "moves", "frame", "yaw", "constraint", "value")}
+        command = {k: v for k, v in args.items() if k in self.fields}
         end = time.monotonic() + timeout
         self.connection.settimeout(timeout)
         self.connection.sendall(json.dumps(dict(command, token=token), allow_nan=False).encode() + b"\n")
@@ -67,8 +68,8 @@ class Channel:
             self.connection.settimeout(remaining)
             chunk = self.connection.recv(65536)
             if not chunk:
-                raise ConnectionError("Creator 服务已断开，未保存的修改不会成为候选")
+                raise ConnectionError("会话连接已断开")
             self.buffer.extend(chunk)
             if len(self.buffer) > 1024 * 1024:
-                raise RuntimeError("Creator 返回数据过大")
-        raise TimeoutError("Creator 响应超时")
+                raise RuntimeError("会话返回数据过大")
+        raise TimeoutError("会话响应超时")

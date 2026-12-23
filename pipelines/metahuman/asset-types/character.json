@@ -3,7 +3,21 @@
   "title": "UE 数字人",
   "nativeResources": [
     {
-      "adapterId": "ue_project"
+      "adapterId": "ue_project",
+      "serviceAccess": [
+        {
+          "slot": "engine_action",
+          "operation": "face",
+          "checkpointIds": ["identity"],
+          "assetOnly": true
+        },
+        {
+          "slot": "engine_action",
+          "operation": "body",
+          "checkpointIds": ["body_fit"],
+          "assetOnly": true
+        }
+      ]
     },
     {
       "adapterId": "texture_source"

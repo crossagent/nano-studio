@@ -8,6 +8,7 @@ from jsonschema import Draft202012Validator
 
 from infrastructure.storage.files import BASE, jread, jwrite, safe, safe_filename
 from infrastructure.services.adapters import h3_media, h3_progress
+from infrastructure.services.runs import local
 
 URL = "http://127.0.0.1:8188"
 GRAPH = BASE / "platform/comfyui/workflows/minimax-h3-previs-firstframe"
@@ -40,11 +41,26 @@ def attach(key, unit, ep, credentials):
             and unit["capability"] == "generate_video" and unit["operation"] == "POST /prompt"
             and ep["kind"] == "api" and not ep["adapter"] and not ep["address"]
             and not unit["effectiveCredential"]):
-        return {"schema": SCHEMA}
+        return dict(schema=SCHEMA, taskOperations=["generate"], taskInput="audited")
+
+
+def _receipt(result):
+    fields = ("status", "run_id", "files", "media", "retryable", "detail", "queuePosition",
+              "queueLength", "created", "candidate", "connected", "version")
+    public = {key: result[key] for key in fields if key in result}
+    if "runs" in result:
+        public["runs"] = [_receipt(row) for row in result["runs"]]
+    if "progress" in result:
+        raw = result["progress"]
+        progress = {key: raw[key] for key in ("lastEventUtc",) if key in raw}
+        if "step" in raw:
+            progress["step"] = {key: raw["step"][key] for key in ("value", "total")}
+        public["progress"] = progress
+    return public
 
 
 def invoke(key, unit, ep, args, probe, project_path):
-    return execute(project_path, args, probe)
+    return _receipt(execute(project_path, args, probe))
 
 
 def source(task, name, extensions):
@@ -82,13 +98,9 @@ def submit(client, task, args):
     media = h3_media.inspect(sources)
     if args.get("preflight"):
         return dict(status="ready", media=media)
-    work = safe(task / "Work" / run)
-    try:
-        work.mkdir(parents=True)
-    except FileExistsError:
-        return resume_request(client, work, args)
-    jwrite(work / "inputs.json", args)
-    jwrite(work / "media.json", media)
+    work = local.workspace(task, run)
+    if not local.claim(work, args, media):
+        return local.resume(work, args, lambda folder: collect(client, folder))
     for key, path in sources.items():
         name = run + path.suffix.lower()
         try:
@@ -129,34 +141,10 @@ def submit(client, task, args):
                 prompt_id=job["prompt_id"], files=[])
 
 
-def resume_request(client, work, args):
-    if not safe(work / "inputs.json").is_file():
-        return dict(status="initializing", run_id=work.name, files=[])
-    if jread(work / "inputs.json") != args:
-        raise ValueError("request_id 已用于不同参数，请用原 run_id 查询")
-    return collect(client, work)
-
-
 def disconnected(work, prompt):
     return dict(status="disconnected", run_id=work.name, prompt_id=prompt, files=[],
                 progress=h3_progress.snapshot(work), retryable=True,
                 detail="连接中断或响应不完整，请只传原 task_id 和 run_id 重试查询，不要重新提交。")
-
-
-def runs(task):
-    entries = []
-    for work in safe(task / "Work").glob("*"):
-        if not re.fullmatch("[a-f0-9]{32}", work.name) or not safe(work / "inputs.json").is_file():
-            continue
-        inputs = jread(work / "inputs.json")
-        if not isinstance(inputs, dict) or not {"first_frame", "video"} <= inputs.keys():
-            continue
-        job = jread(work / "job.json") if safe(work / "job.json").is_file() else {}
-        entries.append(dict(run_id=work.name, prompt_id=job.get("prompt_id"),
-                            created=work.joinpath("inputs.json").stat().st_mtime,
-                            candidate=safe(work / "candidate.mp4").is_file(),
-                            progress=h3_progress.snapshot(work)))
-    return dict(runs=sorted(entries, key=lambda r: r["created"], reverse=True))
 
 
 def collect(client, work):
@@ -243,6 +231,17 @@ def validate_args(args):
         raise ValueError(f"H3 参数错误 {error.message[:300]}")
 
 
+def input_inspector(project, args, roles):
+    validate_args(args)
+    rid = args.get("request_id")
+    if "video" not in args or (rid and not args.get("preflight")
+            and local.workspace(project / "Tasks" / args["task_id"], rid).exists()):
+        return None
+    if set(roles) != {"video", "first_frame"}:
+        raise ValueError("请为输入契约声明 video 与 first_frame 的来源角色")
+    return h3_media.image_info
+
+
 def execute(project, args, probe):
     with httpx.Client(base_url=URL, trust_env=False, timeout=httpx.Timeout(60, connect=5)) as client:
         if probe:
@@ -251,11 +250,11 @@ def execute(project, args, probe):
         validate_args(args)
         task = safe(project / "Tasks" / args["task_id"])
         if "run_id" in args:
-            return collect(client, safe(task / "Work" / args["run_id"]))
+            return collect(client, local.workspace(task, args["run_id"]))
         if len(args) == 1:
-            return runs(task)
+            return local.list_runs(task, {"first_frame", "video"}, h3_progress.snapshot, "candidate.mp4")
         if args.get("request_id") and not args.get("preflight"):
-            work = safe(task / "Work" / args["request_id"])
+            work = local.workspace(task, args["request_id"])
             if work.exists():
-                return resume_request(client, work, args)
+                return local.resume(work, args, lambda folder: collect(client, folder))
         return submit(client, task, args)

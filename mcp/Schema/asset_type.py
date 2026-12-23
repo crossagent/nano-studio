@@ -2,7 +2,7 @@
 
 from pydantic import Field
 
-from .common import Contract, Id, Text, TypeRef
+from .common import Contract, Id, Ids, Text, TypeRef
 
 
 class Component(Contract):
@@ -10,8 +10,17 @@ class Component(Contract):
     title: Text
 
 
+class ServiceAccess(Contract):
+    slot: Id
+    operation: Id
+    checkpointIds: Ids
+    assetOnly: bool = False
+    inputRoles: dict[Id, Id] = Field(default_factory=dict)
+
+
 class ResourceBinding(Contract):
     adapterId: TypeRef
+    serviceAccess: list[ServiceAccess] = Field(default_factory=list)
 
 
 class Export(Contract):

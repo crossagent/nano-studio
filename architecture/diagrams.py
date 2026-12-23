@@ -1,17 +1,19 @@
 """Render declared Structurizr views and observed Mermaid graphs separately."""
 
-from .checks import HERE, layer, package
+from .checks import HERE, child, layer, package
 
 
 def sections(rules):
     yield "layers", rules["layers"]
     yield from rules["siblings"].items()
+    yield from rules["internal"].items()
 
 
 def structurizr(rules):
     components, views = [], []
     for scope, table in sections(rules):
-        tag = f"scope_{scope}"
+        view = scope.replace(".", "_")
+        tag = f"scope_{view}"
         prefix = "" if scope == "layers" else scope + "."
         for name in sorted(table):
             components.append(f'{tag}_{name} = component "{prefix}{name}" "" "Python" "{tag}"')
@@ -19,7 +21,7 @@ def structurizr(rules):
             for dep in sorted(targets):
                 if dep in table:  # External libraries are not components of Studio.
                     components.append(f'{tag}_{name} -> {tag}_{dep} "允许直接导入"')
-        views.extend([f'component api "{scope}" {{', f'    include "element.tag=={tag}"',
+        views.extend([f'component api "{view}" {{', f'    include "element.tag=={tag}"',
                       '    autoLayout tb', '}'])
     return {"components.dsl": components, "views.dsl": views}
 
@@ -46,6 +48,20 @@ def render(modules, edges, rules):
     outputs["layers.md"] = ["# 顶层包与入口的实际依赖", "", *header,
                             *mermaid({layer(m) for m in modules}, layers)]
     lines = ["# 一级模块的实际依赖", "", *header]
+    for group, table in rules["internal"].items():
+        filename = group.split(".")[-1] + ".md"
+        lines.extend([f"[{group} 二级模块图]({filename})", ""])
+        local = {(a, b) for a, b in internal if child(a, group) and child(b, group)}
+        pairs = {(child(a, group), child(b, group)) for a, b in local}
+        entries = "、".join(f"`{name}`" for name in rules["public"][group])
+        outputs[filename] = [
+            f"# {group} 二级模块的实际依赖", "", *header,
+            f"公开入口为 {entries}。动态加载的适配器不产生静态导入边。", "",
+            *mermaid(table, {(a, b) for a, b in pairs if a != b}),
+            "## 跨二级模块的文件依赖", "", "| 导入方 | 直接依赖 |", "| --- | --- |",
+            *(f"| `{a[len(group)+1:]}` | `{b[len(group)+1:]}` |"
+              for a, b in sorted(local) if child(a, group) != child(b, group)),
+        ]
     for scope in rules["siblings"]:
         prefix = scope + "."
         nodes = {package(m, rules) for m in modules if m.startswith(prefix)}

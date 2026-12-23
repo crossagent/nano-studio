@@ -25,8 +25,8 @@ def initial():
                     "required": ["task_id", "code"], "additionalProperties": False})
         return state
     try:
-        from infrastructure.services.adapters import manager
-        raw = manager.call("studio_services", {"action": "list"}, timeout=6)
+        from infrastructure.services import manager_client
+        raw = manager_client.call("studio_services", {"action": "list"}, timeout=6)
     except OSError:
         raise ValueError("首次导入需要连接原服务管理器，请检查 serviceManagerPort 后重试") from None
     for key, c in raw["credentials"].items():

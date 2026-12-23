@@ -14,7 +14,8 @@ import httpx
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp"))
-from infrastructure.services import registry, vault, run_ledger
+from infrastructure.services import registry, vault
+from infrastructure.services.runs import ledger as run_ledger
 from infrastructure.services.adapters import fal_queue, cloud_media
 from infrastructure.storage.files import jwrite, jread
 
@@ -171,7 +172,11 @@ class CloudVideo(unittest.TestCase):
         self.assertEqual(done["output"]["sha256"], hashlib.sha256(self.generated).hexdigest())
         self.assertEqual((self.folder / "original.mp4").read_bytes(), self.generated)
         self.assertFalse((self.folder / "candidate.mp4").exists())
-        self.assertEqual(done, jread(self.folder / "cloud.json"))
+        record = jread(self.folder / "cloud.json")
+        self.assertEqual(done["output"], record["output"])
+        self.assertEqual(record["provider_request_id"], "job-1")
+        self.assertTrue({"provider_request_id", "plan", "version", "updated"}.isdisjoint(done))
+        self.assertNotIn("credentialRefs", plan["plan"])
         self.assertEqual(done, self.call("status"))
         with self.assertRaisesRegex(ValueError, "帧范围"):
             self.call("candidate", start_frame=8, frame_count=54)
@@ -209,7 +214,7 @@ class CloudVideo(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "绑定"):
             self.call("status", task_id="T-" + "c" * 16)
         self.task["assetTypeId"] = "timeline"
-        with self.assertRaisesRegex(ValueError, "镜头"):
+        with self.assertRaisesRegex(ValueError, "未授权"):
             self.call()
         self.assertFalse(self.calls)
 
@@ -267,11 +272,23 @@ class CloudVideo(unittest.TestCase):
         self.assertFalse((self.folder / "original.mp4").exists())
 
     def test_two_workers_cannot_claim_one_grant(self):
-        grant = self.grant()
+        receipt = self.grant()
+        self.assertNotIn("version", receipt)
+        grant = run_ledger.read(self.p, self.tid, self.rid, "cloud")
         run_ledger.advance(self.p, grant, "uploading")
         with self.assertRaisesRegex(ValueError, "已更新"):
             run_ledger.advance(self.p, grant, "uploading")
         self.assertEqual(self.call("status")["status"], "uploading")
+
+    def test_run_files_stay_private_to_the_current_directory(self):
+        self.grant()
+        grant = run_ledger.read(self.p, self.tid, self.rid, "cloud")
+        uploading = run_ledger.advance(self.p, grant, "uploading")
+        for filename in ("../other.mp4", "other\\output.mp4", "cloud.json", "C:/outside.mp4"):
+            with self.subTest(filename=filename), self.assertRaisesRegex(ValueError, "文件名"):
+                run_ledger.advance(self.p, uploading, "completed", artifact=(filename, b"test"))
+        self.assertEqual(self.call("status")["status"], "uploading")
+        self.assertFalse((self.folder.parent / "other.mp4").exists())
 
     def test_rejected_and_failed_jobs_are_terminal(self):
         self.provision()

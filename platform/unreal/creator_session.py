@@ -72,9 +72,9 @@ def constraints():
 
 def read_controls():
     result = {}
-    if "identity" in JOB["goals"]:
+    if "face" in JOB["operations"]:
         result["landmarksMm"] = points()
-    if "body_fit" in JOB["goals"]:
+    if "body" in JOB["operations"]:
         result["constraints"] = constraints()
     return result
 
@@ -139,7 +139,7 @@ def apply(command, actor):
     if action in ("begin", "reset"):
         if time.monotonic() - state["opened"] < 3:
             return
-        frame = "face" if "identity" in JOB["goals"] else "body"
+        frame = "face" if "face" in JOB["operations"] else "body"
         result = frame_view(actor, frame, 0)
         if not result:
             return
@@ -152,7 +152,7 @@ def apply(command, actor):
             state["modified"] = None
             state["revision"] += 1
         state["ready"] = True
-        return dict(**result, character=asset.get_path_name(), goals=JOB["goals"],
+        return dict(**result, character=asset.get_path_name(), operations=JOB["operations"],
                     landmarks=len(current.get("landmarksMm", [])), constraints=len(current.get("constraints", {})))
     if action == "inspect":
         return read_controls()
@@ -187,7 +187,7 @@ def apply(command, actor):
         return dict(saved=True, **read_controls())
     if state["modified"] and state["modified"] != action:
         raise ValueError("请先保存或复位当前修改，再切换头部或身体")
-    if action == "face" and "identity" in JOB["goals"]:
+    if action == "face" and "face" in JOB["operations"]:
         before = points()
         indices = [int(m["index"]) for m in command["moves"]]
         if any(i < 0 or i >= len(before) for i in indices):
@@ -196,7 +196,7 @@ def apply(command, actor):
         creator.translate_face_landmarks(asset, indices, deltas)
         after = points()
         result = dict(moved=[dict(index=i, beforeMm=before[i], afterMm=after[i]) for i in indices])
-    elif action == "body" and "body_fit" in JOB["goals"]:
+    elif action == "body" and "body" in JOB["operations"]:
         name = command["constraint"]
         options = creator.get_body_constraints(asset, False)
         for index, option in enumerate(options):

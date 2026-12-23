@@ -14,3 +14,7 @@ component api "infrastructure" {
     include "element.tag==scope_infrastructure"
     autoLayout tb
 }
+component api "infrastructure_services" {
+    include "element.tag==scope_infrastructure_services"
+    autoLayout tb
+}

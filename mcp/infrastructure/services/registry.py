@@ -69,11 +69,8 @@ def definition(kind, data, old, state):
     operation = "agent.provide" if agent else field(data, "operation")
     if "runtime" in data:
         cfg = data["runtime"]
-        if (ep["kind"] != "api" or "schema" in data or not isinstance(cfg, dict)
-                or set(cfg) != {"uploadEndpoint", "usdCentsPerSecond", "maxCostCents"}
-                or any(type(cfg[k]) is not int or not 1 <= cfg[k] <= 100000
-                       for k in ("usdCentsPerSecond", "maxCostCents"))):
-            raise ValueError("云视频服务需要上传接入点与整数美分单价及上限，Schema 由适配器声明")
+        if ep["kind"] != "api" or "schema" in data or not isinstance(cfg, dict):
+            raise ValueError("单次运行服务需要 API 接入点与运行配置，Schema 由适配器声明")
         reference(cfg, "uploadEndpoint", state["endpoints"], False)
         unit = dict(name=name, endpoint=endpoint, capability=field(data, "capability"),
                     credential=credential, operation=operation, runtime=cfg, schema={"type": "object"},

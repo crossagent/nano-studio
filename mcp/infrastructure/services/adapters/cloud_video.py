@@ -4,7 +4,7 @@ import json
 
 from jsonschema import Draft202012Validator
 
-from infrastructure.services import run_ledger as ledger
+from infrastructure.services.runs import ledger, queued
 from infrastructure.services.adapters import cloud_media, fal_queue
 from infrastructure.storage.files import safe
 
@@ -50,7 +50,11 @@ def attach(key, unit, ep, credentials):
     model = provider.MODELS.get(unit["model"])
     upload = unit.get("upload", {})
     cfg = unit.get("runtime", {})
-    if not (model and unit["capability"] == "video/generate_video"
+    if (set(cfg) != {"uploadEndpoint", "usdCentsPerSecond", "maxCostCents"}
+            or any(type(cfg[k]) is not int or not 1 <= cfg[k] <= 100000
+                   for k in ("usdCentsPerSecond", "maxCostCents"))):
+        raise ValueError("需要云视频单价和费用上限，单位为整数美分")
+    if not (model and unit["capability"].endswith("/generate_video")
             and ep["address"] == provider.QUEUE and ep["kind"] == "api"
             and upload.get("kind") == "api" and upload.get("address") == provider.REST
             and upload.get("credential") and unit["effectiveCredential"]
@@ -60,7 +64,8 @@ def attach(key, unit, ep, credentials):
     configured = all(credentials[c].get("configured") and credentials[c]["address"] == address
                      for c, address in [(upload["credential"], provider.REST),
                                         (unit["effectiveCredential"], provider.QUEUE)])
-    return dict(schema=schema(model), runScoped=True, configured=configured)
+    return dict(schema=schema(model), runScoped=True, configured=configured,
+                taskOperations=["generate"], taskInput="media")
 
 
 def _plan(key, unit, project, task, args, allowed, pins, provider):
@@ -80,38 +85,15 @@ def _plan(key, unit, project, task, args, allowed, pins, provider):
     return plan, digest, media
 
 
-def _collect(project, run, client, provider):
-    try:
-        state, raw, host = client.poll(run["provider_request_id"], cloud_media.MAX_OUTPUT)
-    except provider.RemoteError as err:
-        if err.stage == "result" and err.code in (400, 422):
-            return ledger.advance(project, run, "failed", error=err.stage, http=err.code)
-        return dict(run, check_error=err.stage, http=err.code, retry="status")
-    if raw is None:
-        return run if state == run["status"] else ledger.advance(project, run, state)
+def _collect(project, run, raw, host):
     try:
         info = cloud_media.output(raw, run["plan"]["params"])
     except ValueError as exc:
         return ledger.advance(project, run, "invalid_output", error=str(exc))
     path = "Work/" + run["request_id"] + "/original.mp4"
     status = "spec_mismatch" if info["mismatches"] else "completed"
-    return ledger.advance(project, run, status, raw=raw, output=dict(info, host=host, path=path))
-
-
-def _submit(project, run, client, provider, plan, media):
-    run = ledger.advance(project, run, "uploading", plan=plan)
-    try:
-        urls = client.upload(media)
-    except provider.RemoteError as err:
-        return ledger.advance(project, run, "upload_failed", error=err.stage, http=err.code)
-    # Commit the uncertainty boundary BEFORE the sole billable POST. Never replay it.
-    run = ledger.advance(project, run, "submission_unknown")
-    try:
-        rid = client.submit(plan["params"], urls)
-    except provider.RemoteError as err:
-        state = "rejected" if err.code in (400, 401, 403, 422) else "submission_unknown"
-        return ledger.advance(project, run, state, error=err.stage, http=err.code)
-    return ledger.advance(project, run, "queued", provider_request_id=rid)
+    return ledger.advance(project, run, status, artifact=("original.mp4", raw),
+                          output=dict(info, host=host, path=path))
 
 
 def _candidate(project, run, args):
@@ -133,7 +115,7 @@ def _candidate(project, run, args):
     data, info = cloud_media.candidate(raw, run["output"], start, count)
     info.update(path="Work/" + run["request_id"] + "/candidate.mp4", sourceSha256=run["output"]["sha256"],
                 startFrame=start)
-    return ledger.advance(project, run, "completed", raw=data, candidate=info)
+    return ledger.advance(project, run, "completed", artifact=("candidate.mp4", data), candidate=info)
 
 
 def invoke(key, unit, ep, args, probe, project_path):
@@ -148,33 +130,21 @@ def invoke(key, unit, ep, args, probe, project_path):
     provider = PROVIDERS[unit["operation"]]
     if action != "preflight":
         run = ledger.read(project_path, tid, rid, key)
+        expected = run.get("plan")
+        if expected and (expected["model"], expected["operation"]) != (unit["model"], unit["operation"]):
+            raise ValueError("服务模型已变更，请恢复原服务配置")
         if action == "candidate":
-            return _candidate(project_path, run, args)
-        if run["status"] != "authorized" or action == "status":
-            if "plan" in run and (run["plan"]["model"], run["plan"]["operation"]) != (unit["model"], unit["operation"]):
-                raise ValueError("服务模型已变更，请恢复原服务配置")
-            if action == "submit" and "plan" in run:
-                expected = run["plan"]
-                if (args["params"] != expected["params"] or args["videos"] + args["images"]
-                        != [item["path"] for item in expected["media"]]):
-                    raise ValueError("请求已使用，请用 status 查询原请求")
-            if action == "submit" or run["status"] not in ("queued", "in_queue", "in_progress"):
-                return run
-            client = provider.Queue(unit)
-            try:
-                return _collect(project_path, run, client, provider)
-            finally:
-                client.close()
+            return queued.result(_candidate(project_path, run, args))
+        if action == "status":
+            return queued.result(queued.poll(project_path, run, unit, provider, cloud_media.MAX_OUTPUT, _collect))
+        if run["status"] != "authorized":
+            if expected and (args["params"] != expected["params"] or args["videos"] + args["images"]
+                             != [item["path"] for item in expected["media"]]):
+                raise ValueError("请求已使用，请用 status 查询原请求")
+            return queued.result(run)
     plan, digest, media = _plan(key, unit, project_path, task, args, allowed, pins, provider)
     if action == "preflight":
-        return dict(status="preflight", plan=plan, plan_sha256=digest, configured=unit["configured"],
+        public_plan = {k: v for k, v in plan.items() if k != "credentialRefs"}
+        return dict(status="preflight", plan=public_plan, plan_sha256=digest, configured=unit["configured"],
                     uploaded=False, submitted=False)
-    if digest != run["plan_sha256"] or plan["cost_cents"] > run["max_cost_cents"]:
-        raise ValueError("输入、参数或预算与单次授权不符，请重新核对预检")
-    if not unit["configured"]:
-        raise ValueError("请先在本机为队列和上传接入点分别授权凭证")
-    client = provider.Queue(unit)
-    try:
-        return _submit(project_path, run, client, provider, plan, media)
-    finally:
-        client.close()
+    return queued.result(queued.submit(project_path, run, unit, provider, plan, digest, media))

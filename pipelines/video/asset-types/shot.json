@@ -3,7 +3,15 @@
   "title": "镜头视频",
   "nativeResources": [
     {
-      "adapterId": "timeline_edit"
+      "adapterId": "timeline_edit",
+      "serviceAccess": [
+        {
+          "slot": "generate_video",
+          "operation": "generate",
+          "checkpointIds": ["shot_ready", "shot_motion_ready"],
+          "inputRoles": {"video": "previs", "first_frame": "key"}
+        }
+      ]
     }
   ],
   "components": [],

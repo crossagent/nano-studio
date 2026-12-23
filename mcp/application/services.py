@@ -1,13 +1,14 @@
 """Resolve a logical tool against exactly one project manifest and one registry."""
 import threading
 
-from infrastructure.services.dispatch import execute
+from infrastructure.services import dispatch as execution
 from infrastructure.services.registry import snapshot as registry
 from infrastructure.renderers import providers
 from application.pipelines import type_registry
 from infrastructure.storage.roots import root, projects
 from infrastructure.storage.locks import project_lock, mutation_lock
 from application.task_store import find_task, tasks
+from domain.tasks.operations import access
 from domain.tasks.transitions import editable
 from application.workspace import definition, manifest, save_manifest
 
@@ -98,17 +99,17 @@ def bind(project, slot, service_key, *, task_id=None, request_id=None, plan_sha2
     with REGISTRY_LOCK:
         result = registry()
         if any(v is not None for v in (task_id, request_id, plan_sha256, max_cost_cents)):
-            from infrastructure.services import run_ledger
             data = manifest(p)
             spec, nodes = definition(p, data)
             task = find_task(p, spec, nodes, task_id, data) if isinstance(task_id, str) else None
-            _video_task(task)
+            if not task:
+                raise ValueError("单次绑定需要当前任务")
             result["slots"] = slots([nodes[task["step"] - 1]])
             unit = require_service(result, service_key, slot, project)
-            if (not unit.get("runScoped") or slot not in result["slots"] or not isinstance(request_id, str)
-                    or type(max_cost_cents) is not int or max_cost_cents > unit["runtime"]["maxCostCents"]):
-                raise ValueError("单次绑定需要当前任务支持的云服务、请求 ID 和有效预算")
-            return run_ledger.authorize(p, task_id, request_id, service_key, plan_sha256, max_cost_cents)
+            if not unit.get("runScoped") or slot not in result["slots"] or not isinstance(request_id, str):
+                raise ValueError("单次绑定需要当前任务支持的服务和请求 ID")
+            access(spec, task, slot, unit["taskOperations"])
+            return execution.authorize(p, unit, task_id, request_id, service_key, plan_sha256, max_cost_cents)
         with project_lock(p), mutation_lock(p):
             data = manifest(p)
             _, nodes = definition(p, data)
@@ -123,90 +124,47 @@ def bind(project, slot, service_key, *, task_id=None, request_id=None, plan_sha2
                     raise ValueError(f"项目未声明工具 {slot}，请使用 studio_service_list(project) 查看")
                 if service_key != "unbound":
                     if require_service(result, service_key, slot, project).get("runScoped"):
-                        raise ValueError("云端服务仅允许单次绑定，不能修改项目默认服务")
+                        raise ValueError("该服务仅允许单次绑定，不能修改项目默认服务")
                     bindings[slot] = service_key
             save_manifest(p, data)
             return describe(result, project, p)
 
 
-def _h3_operation(project, task, args, read_tasks, invoke):
-    from application.h3_inputs import run
-
-    return run(project, task, args, read_tasks, invoke)
-
-
-def _creator_target(project, tid):
+def _native_context(project, tid, key, unit):
     from infrastructure.renderers.registry import renderer
     from infrastructure.storage.files import contained_file
 
     data = manifest(project)
     spec, nodes = definition(project, data)
     task = find_task(project, spec, nodes, tid, data)
-    if (not task or not editable(task) or task["pipeline"] != "metahuman"
-            or task["assetTypeId"] != "character" or not task.get("fileId") or task.get("deliverableId")):
-        raise ValueError("Creator 只接受制作中的已登记 MetaHuman 角色资产任务")
-    goals = set(task["targetGoalIds"]) & {"identity", "body_fit"}
-    if not goals:
-        raise ValueError("Creator 精修需要 identity 或 body_fit 检查点")
+    resource, grants = access(spec, task, key, unit["taskOperations"])
     types = type_registry([nodes[task["step"] - 1]])["editableTypes"]
-    contract = types["ue_project"]
-    source = contained_file(project, task["source_members"][0]["path"], "Source")
-    projects = [contained_file(project, f["path"], "Source") for f in data["assetFiles"]
-                if f["assetTypeId"] == "character" and f["path"].lower().endswith(".uproject")
-                and source.is_relative_to((project / f["path"]).parent / "Content")]
-    if len(projects) != 1 or source.suffix.lower() != ".uasset":
-        raise ValueError("请登记唯一的角色 UE 工程和其中的 MetaHumanCharacter")
+    contract = types[resource]
     slot = contract["previewSlot"]["id"]
-    key = data["services"].get(slot)
-    if not key:
-        raise ValueError(f"尚未配置 {slot}")
-    cfg = providers.providers(types, required=key)[key]
-    if cfg["renderer"] != "unreal" or slot not in cfg["slots"]:
-        raise ValueError("Creator 需要绑定 UE 原生预览服务")
-    return dict(task_id=tid, goals=sorted(goals), source=source, workspace=projects[0],
-                editor=cfg["executable"], service=data["services"].get("engine_action"),
-                index=contract["candidateIndex"]["path"], capacity=renderer("unreal").capacity)
+    binding = data["services"].get(slot)
+    if not binding or not task.get("source_members") or "candidateIndex" not in contract:
+        raise ValueError("请检查登记源、候选索引和原生预览绑定")
+    cfg = providers.providers(types, required=binding)[binding]
+    if cfg["renderer"] != unit["renderer"] or slot not in cfg["slots"]:
+        raise ValueError("原生编辑服务与预览服务不匹配")
+    context = dict(task_id=tid, operations=sorted(grants), editor=cfg["executable"],
+                   service=data["services"].get(key), index=contract["candidateIndex"]["path"],
+                   source=contained_file(project, task["source_members"][0]["path"], "Source"),
+                   members=[f["path"] for f in data["assetFiles"] if f["assetTypeId"] == task["assetTypeId"]],
+                   capacity=renderer(cfg["renderer"]).capacity)
+    return execution.prepare_resource(unit, project, context)
 
 
-def _creator_operation(project, task, args, read_tasks, invoke):
-    from infrastructure.services.adapters import creator
-
-    creator.validate(args)
-    if not task or task["id"] != args["task_id"]:
-        raise ValueError("Creator 需要当前任务")
-    tid = task["id"]
-    context = _creator_target(project, tid)
-    action = args["action"]
-    goal = {"face": "identity", "body": "body_fit"}.get(action)
-    if goal and goal not in context["goals"]:
-        raise ValueError(f"任务缺少 {goal}，无法执行 {action}")
+def _native_operation(project, tid, key, unit, args, invoke):
+    context = _native_context(project, tid, key, unit)
     result = invoke((context, args))
-    if action == "save":
-        # Do not hold a project lock during a native editor call.
+    if result.get("saved"):
+        # Never hold a project lock across a native editor operation.
         with project_lock(project), mutation_lock(project):
-            if context != _creator_target(project, tid):
+            if context != _native_context(project, tid, key, unit):
                 raise ValueError("制作任务或服务已改变，未登记候选")
-            creator.register_candidate(project, context, args["candidate"], result)
+            execution.register_candidate(unit, project, context, args["candidate"], result)
     return result
-
-
-def _video_task(task):
-    if (not task or not editable(task) or task["pipeline"] != "video" or task["assetTypeId"] != "shot"
-            or not set(task["targetGoalIds"]).intersection({"shot_ready", "shot_motion_ready"})):
-        raise ValueError("仅允许制作中的镜头任务使用云视频生成")
-
-
-def _cloud_operation(project, task, args, read_tasks, invoke):
-    from application.task_inputs import media_inputs
-    _video_task(task)
-    allowed, pins = set(), {}
-    if args.get("action") in ("preflight", "submit"):
-        allowed, pins = media_inputs(project, task, read_tasks())
-    return invoke((args, allowed, pins))
-
-
-PROJECT_OPERATIONS = {"comfy-h3": _h3_operation, "ue-creator": _creator_operation,
-                      "cloud-video": _cloud_operation}
 
 
 def dispatch(project, key, inputs, probe=False):
@@ -217,7 +175,7 @@ def dispatch(project, key, inputs, probe=False):
         unit = result["services"].get(key)
         if not unit or not unit["enabled"] or not unit["bound"]:
             raise ValueError("服务不存在、未接入或已停用")
-        return execute(result, key, {}, True)
+        return execution.execute(result, key, {}, True)
 
     p = root(project)
     data = manifest(p)
@@ -253,9 +211,26 @@ def dispatch(project, key, inputs, probe=False):
             raise ValueError("任务不存在、不可编辑或未声明该工具")
 
     def invoke(payload=args):
-        return execute(result, service, payload, probe, project_path=p)
+        return execution.execute(result, service, payload, probe, project_path=p)
 
-    handler = PROJECT_OPERATIONS.get(unit.get("adapter"))
-    if probe or not handler:
+    if probe or not unit.get("taskInput"):
         return invoke()
-    return handler(p, task, args, lambda: tasks(p, spec, nodes, data), invoke)
+    if not task:
+        raise ValueError("该服务需要当前任务")
+    if unit["taskInput"] == "native":
+        return _native_operation(p, task_id, key, unit, args, invoke)
+    _, grants = access(spec, task, key, unit["taskOperations"])
+    if unit["taskInput"] == "media":
+        from application.task_inputs import media_inputs
+
+        allowed, pins = set(), {}
+        if args.get("action") in ("preflight", "submit"):
+            allowed, pins = media_inputs(p, task, tasks(p, spec, nodes, data))
+        return invoke((args, allowed, pins))
+    if unit["taskInput"] == "audited":
+        from application.task_inputs import audited_inputs
+
+        roles, = grants.values()
+        inspector = execution.input_inspector(unit, p, args, roles)
+        return audited_inputs(p, task, args, lambda: tasks(p, spec, nodes, data), invoke, roles, inspector)
+    raise ValueError("未知的服务输入契约")

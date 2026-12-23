@@ -7,11 +7,11 @@
 1. 按[原生预览约定](../../README.md)构建 StudioViewport，给工程的 `preview_ue_project` 绑定本机 Unreal 预览服务。
 2. 用 `studio_service_manage` 配置本机接入点。选择 `kind=cli`，`address` 使用上述服务的同一个 UnrealEditor.exe 绝对路径。配置服务时设置该 endpoint、`capability=metahuman/engine_action`、`operation=creator.refine`。输入契约见[适配器 SCHEMA](../../mcp/infrastructure/services/adapters/creator.py)。运行时固定使用适配器的参数校验。
 3. 用 `studio_service_bind` 将项目 `engine_action` 绑定到该服务。用 `studio_service_dispatch` 的 `probe=true` 检查本机程序和模块配置。探测不启动编辑器。
-4. 角色与其唯一 .uproject 均需在同一 character 资产类型登记。精修任务选择角色的 fileId 和相应检查点。面部使用 `identity`，身体使用 `body_fit`。新项目的面部工作视图为 `creator_face_work`，身体为 `body_compare`。已有项目需单独在流程实例中声明视图及其检查项引用。
+4. 角色与其唯一 .uproject 均需在同一 character 资产类型登记。精修任务选择角色的 fileId 和相应检查点。按[角色资产授权](../../pipelines/metahuman/asset-types/character.json)，面部使用 `identity`，身体使用 `body_fit`。仅显式选中的目标授予操作。UE 接收 `face` 或 `body` 操作列表。新项目的面部工作视图为 `creator_face_work`，身体为 `body_compare`。已有项目需单独在流程实例中声明视图及其检查项引用。
 
 ## 调用
 
-通过 `studio_service_dispatch(project=项目名, key="engine_action", inputs=参数对象)` 调用。每次都传 task_id 和 action。除 begin 和 status 外还需传当前 session。修改、读帧和保存还需传上次回读的 revision，过期请求会被拒绝。先 inspect 再根据本角色的数据选择控制点或参数。
+通过 `studio_service_dispatch(project=项目名, key="engine_action", inputs=参数对象)` 调用。每次都传 task_id 和 action。除 begin 和 status 外还需传当前 session。修改、读帧和保存还需传上次回读的 revision，过期请求会被拒绝。先 inspect 再根据本角色的数据选择控制点或参数。Service 内部管理进程、连接和独占名额，外部通过 status 判断能否继续。
 
 | action | 输入与结果 |
 |---|---|

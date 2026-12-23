@@ -16,18 +16,17 @@ migrate_git_history = ["application", "infrastructure"]
 migrate_validation = ["application", "domain", "infrastructure"]
 core = ["application", "domain", "infrastructure"]
 
-# 只列同层的其他一级模块。新增一级模块需要声明，内部文件自由组织。
+# 只列同层的其他一级模块。新增一级模块需要声明，需要限制的内部依赖见 internal。
 [siblings.application]
 assets = ["pipelines", "task_store", "workspace"]
 credential_entry = []
 export = ["task_store", "workspace"]
-h3_inputs = ["task_inputs"]
 pipelines = []
 previews = ["pipelines", "references", "services", "task_store", "workspace"]
 projects = ["pipelines", "previews", "references", "task_store", "workspace"]
 reference_registration = ["references", "workspace"]
 references = ["workspace"]
-services = ["h3_inputs", "pipelines", "task_inputs", "task_store", "workspace"]
+services = ["pipelines", "task_inputs", "task_store", "workspace"]
 task_inputs = ["references"]
 task_store = ["workspace"]
 tasks = ["assets", "pipelines", "previews", "references", "task_inputs", "task_store", "workspace"]
@@ -49,6 +48,20 @@ renderers = ["storage"]
 services = ["storage"]
 storage = []
 validators = ["storage"]
+
+# Service 对外开放的入口与包内二级模块依赖。适配器由 dispatch 动态加载。
+[public]
+"infrastructure.services" = ["dispatch", "registry", "vault"]
+
+[internal."infrastructure.services"]
+adapters = ["manager_client", "runs", "sessions", "store", "vault"]
+dispatch = ["adapters", "runs"]
+manager_client = []
+registry = ["dispatch", "store"]
+runs = ["store"]
+sessions = []
+store = ["manager_client"]
+vault = ["store"]
 
 # 进一步收窄特定边。按完整模块路径及其子模块匹配。
 [only."domain.pipelines"]

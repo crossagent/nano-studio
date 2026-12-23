@@ -111,7 +111,10 @@ class TestH3(unittest.TestCase):
                                            ("23", "length", 141)]:
                 self.assertEqual(graph[node]["inputs"][field], expected)
             poll = dict(task_id="T-test", run_id=result["run_id"])
-            self.assertEqual(h3.execute(project, poll, False)["status"], "queued")
+            receipt = h3.invoke("minimax-h3", {}, {}, poll, False, project)
+            self.assertEqual(receipt["status"], "queued")
+            self.assertNotIn("prompt_id", receipt)
+            self.assertNotIn("work", receipt)
             detail = dict(node_id="9", node_type="SamplerCustomAdvanced",
                           exception_type="RuntimeError", exception_message="shape invalid")
             history["abc"] = {"status": {"status_str": "error", "messages": [["execution_error", detail]]}}
@@ -190,7 +193,12 @@ class TestH3(unittest.TestCase):
         for pid in [prompt, "another"]:
             h3_progress.record(work, prompt, dict(type="progress", data=dict(
                 prompt_id=pid, node="10", value=2 if pid == prompt else 3, max=4)))
-        state = call(poll)
+        state = h3.invoke("minimax-h3", {}, {}, poll, False, project)
+        listed = h3.invoke("minimax-h3", {}, {}, dict(task_id="T-test"), False, project)["runs"][0]
+        for row in (state, listed):
+            self.assertEqual(row["progress"]["step"], {"value": 2, "total": 4})
+            self.assertNotIn("node", row["progress"])
+            self.assertNotIn("nodeType", row["progress"])
         self.assertEqual(state["status"], "running")
         self.assertEqual(state["progress"]["step"]["value"], 2)
         offline = True
@@ -222,7 +230,9 @@ class TestH3(unittest.TestCase):
         self.assertFalse((task / "Work").exists())
 
     def test_materials_follow_only_pinned_git_ancestry(self):
-        from application.h3_inputs import audit
+        from application.task_inputs import audit
+        from infrastructure.services.adapters.h3_media import image_info
+        roles = {"video": "previs", "first_frame": "key"}
         from application.task_inputs import input_files
         from infrastructure.storage.versions import snapshot
 
@@ -256,19 +266,19 @@ class TestH3(unittest.TestCase):
             input_files(project, directory, rows, refs, copy=True)
 
         prepare(previs, key)
-        self.assertFalse(audit(project, task, rows, args)["problems"])
+        self.assertFalse(audit(project, task, rows, args, roles, image_info)["problems"])
         foreign = args | dict(first_frame="Inputs/T-other/media/key.webp")
-        self.assertTrue(audit(project, task, rows, foreign)["problems"])
+        self.assertTrue(audit(project, task, rows, foreign, roles, image_info)["problems"])
         board = publish("board", "key.webp", [style, character])
         prepare(previs, key, board)
         # Changing the current working image must not hide its published placeholder.
         (project / "sources/filler.png").write_bytes((project / "sources/key.webp").read_bytes())
-        problems = " ".join(audit(project, task, rows, args)["problems"])
+        problems = " ".join(audit(project, task, rows, args, roles, image_info)["problems"])
         for token in ("纯色", "跨类型", style, character):
             self.assertIn(token, problems)
         (directory / args["video"]).write_bytes(b"tampered")
         with self.assertRaisesRegex(ValueError, "副本已修改"):
-            audit(project, task, rows, args)
+            audit(project, task, rows, args, roles, image_info)
         task["prepared_inputs"] = {}
         with self.assertRaisesRegex(ValueError, "提取"):
-            audit(project, task, rows, args)
+            audit(project, task, rows, args, roles, image_info)

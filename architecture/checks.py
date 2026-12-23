@@ -58,20 +58,30 @@ def within(name, prefix):
     return name == prefix or name.startswith(prefix + ".")
 
 
+def child(name, parent):
+    if name.startswith(parent + "."):
+        return name[len(parent) + 1:].split(".", 1)[0]
+
+
 def declarations(rules, modules):
     """Adding a new package must not silently opt it out of checks."""
     layers = rules["layers"]
-    if set(rules) != {"layers", "siblings", "only", "forbidden"}:
-        yield "dependencies.toml 需要 layers、siblings、only 和 forbidden 四个区段"
+    if set(rules) != {"layers", "siblings", "internal", "public", "only", "forbidden"}:
+        yield "dependencies.toml 需要 layers、siblings、internal、public、only 和 forbidden 区段"
+    if rules["internal"].keys() != rules["public"].keys() or "infrastructure.services" not in rules["internal"]:
+        yield "需要声明 Service 等受限包的内部依赖和公开入口"
+    for group, names in rules["public"].items():
+        if not names or not set(names) <= rules["internal"].get(group, {}).keys():
+            yield f"无效的公开入口：{group}"
     if set(rules["siblings"]) != {"application", "domain", "infrastructure"}:
         yield "必须声明应用层、生产领域层和基础设施层的一级模块"
     for name in sorted({layer(m) for m in modules} ^ layers.keys()):
         yield f"顶层模块声明与源码不一致：{name}"
-    for group, table in [("layers", layers), *rules["siblings"].items()]:
+    for group, table in [("layers", layers), *rules["siblings"].items(), *rules["internal"].items()]:
         if group != "layers":
-            actual = {n.split(".")[1] for n in modules if n.startswith(group + ".")}
+            actual = {part for n in modules if (part := child(n, group))}
             for name in sorted(actual ^ table.keys()):
-                yield f"一级模块声明与源码不一致：{group}.{name}"
+                yield f"模块声明与源码不一致：{group}.{name}"
         for name, targets in table.items():
             if not isinstance(targets, list) or not all(isinstance(t, str) for t in targets):
                 yield f"{group}.{name} 的依赖必须是字符串列表"
@@ -108,6 +118,15 @@ def violation(source, target, rules):
             allowed = rules["siblings"][a].get(left.partition(".")[2], [])
             if right.partition(".")[2] not in allowed:
                 return f"禁止同层依赖 {left} -> {right}"
+    for group, table in rules["internal"].items():
+        right = child(target, group)
+        if not right:
+            continue
+        if not within(source, group) and right not in rules["public"].get(group, []):
+            return f"{group}.{right} 是内部模块"
+        left = child(source, group)
+        if left and left != right and right not in table.get(left, []):
+            return f"禁止包内依赖 {group}.{left} -> {right}"
     for prefix, limits in rules["only"].items():
         if within(source, prefix):
             for group, allowed in limits.items():
@@ -116,11 +135,15 @@ def violation(source, target, rules):
 
 
 def cycles(edges, rules):
-    for level, key in (("文件", str), ("一级模块", lambda n: package(n, rules)), ("层", layer)):
+    scopes = [("文件", str), ("一级模块", lambda n: package(n, rules)), ("层", layer)]
+    for group in rules["internal"]:
+        scopes.append((f"{group} 二级模块", lambda n, group=group: child(n, group)))
+    for level, key in scopes:
         graph = TopologicalSorter()
         for source, target, _ in edges:
-            if key(source) != key(target):
-                graph.add(key(source), key(target))
+            left, right = key(source), key(target)
+            if left and right and left != right:
+                graph.add(left, right)
         try:
             graph.prepare()
         except CycleError as exc:

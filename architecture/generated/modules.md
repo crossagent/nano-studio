@@ -2,6 +2,8 @@
 
 由 `python -m architecture --write` 生成。箭头从导入方指向被导入方。仅统计仓库内显式 Python 导入，含函数内导入。
 
+[infrastructure.services 二级模块图](services.md)
+
 ## application 层内依赖
 
 ```mermaid
@@ -9,51 +11,48 @@ flowchart TD
   n0["application.assets"]
   n1["application.credential_entry"]
   n2["application.export"]
-  n3["application.h3_inputs"]
-  n4["application.pipelines"]
-  n5["application.previews"]
-  n6["application.projects"]
-  n7["application.reference_registration"]
-  n8["application.references"]
-  n9["application.services"]
-  n10["application.task_inputs"]
-  n11["application.task_store"]
-  n12["application.tasks"]
-  n13["application.workspace"]
-  n0 --> n4
-  n0 --> n11
-  n0 --> n13
-  n2 --> n11
-  n2 --> n13
-  n3 --> n10
+  n3["application.pipelines"]
+  n4["application.previews"]
+  n5["application.projects"]
+  n6["application.reference_registration"]
+  n7["application.references"]
+  n8["application.services"]
+  n9["application.task_inputs"]
+  n10["application.task_store"]
+  n11["application.tasks"]
+  n12["application.workspace"]
+  n0 --> n3
+  n0 --> n10
+  n0 --> n12
+  n2 --> n10
+  n2 --> n12
+  n4 --> n3
+  n4 --> n7
+  n4 --> n8
+  n4 --> n10
+  n4 --> n12
+  n5 --> n3
   n5 --> n4
-  n5 --> n8
-  n5 --> n9
-  n5 --> n11
-  n5 --> n13
-  n6 --> n4
-  n6 --> n5
-  n6 --> n8
-  n6 --> n11
-  n6 --> n13
-  n7 --> n8
-  n7 --> n13
-  n8 --> n13
-  n9 --> n3
-  n9 --> n4
-  n9 --> n10
-  n9 --> n11
-  n9 --> n13
-  n10 --> n8
-  n11 --> n13
-  n12 --> n0
-  n12 --> n4
-  n12 --> n5
-  n12 --> n8
-  n12 --> n10
-  n12 --> n11
-  n12 --> n13
-  n13 --> n4
+  n5 --> n7
+  n5 --> n10
+  n5 --> n12
+  n6 --> n7
+  n6 --> n12
+  n7 --> n12
+  n8 --> n3
+  n8 --> n9
+  n8 --> n10
+  n8 --> n12
+  n9 --> n7
+  n10 --> n12
+  n11 --> n0
+  n11 --> n3
+  n11 --> n4
+  n11 --> n7
+  n11 --> n9
+  n11 --> n10
+  n11 --> n12
+  n12 --> n3
 ```
 
 ## domain 层内依赖
@@ -102,7 +101,6 @@ flowchart TD
 | `application.assets` | `domain.assets`、`infrastructure.storage` |
 | `application.credential_entry` | `infrastructure.services` |
 | `application.export` | `infrastructure.storage` |
-| `application.h3_inputs` | `domain.tasks`、`infrastructure.services`、`infrastructure.storage` |
 | `application.pipelines` | `Schema`、`domain.contracts`、`domain.pipelines`、`infrastructure.storage` |
 | `application.previews` | `Schema`、`compat`、`domain.acceptance`、`domain.pipelines`、`domain.previews`、`domain.tasks`、`infrastructure.renderers`、`infrastructure.storage` |
 | `application.projects` | `compat`、`domain.assets`、`domain.checkpoints`、`domain.pipelines`、`domain.previews`、`domain.tasks`、`infrastructure.storage` |

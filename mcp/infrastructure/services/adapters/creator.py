@@ -8,14 +8,13 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-import threading
 import time
-import uuid
 
 from jsonschema import Draft202012Validator
 from PIL import Image
 
-from infrastructure.services.adapters.creator_link import Channel
+from infrastructure.services.sessions import lifecycle
+from infrastructure.services.sessions.connection import Channel
 from infrastructure.storage.files import BASE, contained_file, jread, jwrite, safe
 
 WORKER = BASE / "platform/unreal/creator_session.py"
@@ -61,9 +60,6 @@ SCHEMA = {
                "propertyNames": {"enum": ["action", "task_id", *req, *optional]}}
               for op, (req, optional) in ACTIONS.items()],
 }
-_LOCK = threading.Lock()
-_active = None
-_last_exit = None
 
 
 def validate(args):
@@ -79,9 +75,9 @@ def validate(args):
 
 
 def attach(key, unit, ep, credentials):
-    if (ep["kind"] == "cli" and unit["capability"] == "metahuman/engine_action"
+    if (ep["kind"] == "cli" and unit["capability"].endswith("/engine_action")
             and unit["operation"] == "creator.refine" and not unit["effectiveCredential"]):
-        return {"schema": SCHEMA}
+        return dict(schema=SCHEMA, taskOperations=["face", "body"], taskInput="native", renderer="unreal")
 
 
 def _digest(path):
@@ -158,11 +154,13 @@ def _copy(content, source, target):
     return root / source.relative_to(content)
 
 
-class Session:
+def worker_channel():
+    return Channel("STUDIO_CREATOR", {"action", "moves", "frame", "yaw", "constraint", "value"})
+
+
+class Session(lifecycle.Session):
     def __init__(self, project, context, candidate):
-        self.id = uuid.uuid4().hex
-        self.project = project
-        self.context = context
+        super().__init__(project, context, candidate)
         self.task = project / "Tasks" / context["task_id"]
         self.work = safe(self.task / "Work/Creator" / self.id)
         self.base = context["source"]
@@ -180,15 +178,7 @@ class Session:
                 raise ValueError("候选应与登记角色的 UE 包路径一致")
         self.original = _digest(context["source"])
         self.baseline = _digest(self.base)
-        self.revision = 0
-        self.proc = None
-        self.channel = None
-        self.candidate = candidate
-        self.dirty = False
-        self.action = "begin"
-        self.visible = None
         self.view = None
-        self.last_use = time.monotonic()
 
     def start(self, visible):
         self.visible = visible
@@ -197,7 +187,7 @@ class Session:
         if _digest(self.path) != self.baseline:
             raise ValueError("角色复制期间发生变化")
         rel = self.path.relative_to(self.work / "UE/Content").with_suffix("")
-        job = dict(package="/Game/" + rel.as_posix(), goals=self.context["goals"], session=self.id,
+        job = dict(package="/Game/" + rel.as_posix(), operations=self.context["operations"], session=self.id,
                    original=self.original, baseline=self.baseline)
         jwrite(self.work / "job.json", job)
         cmd = [str(self.context["editor"]), str(self.work / "UE/Creator.uproject"),
@@ -211,7 +201,7 @@ class Session:
             startup = subprocess.STARTUPINFO()
             startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
             startup.wShowWindow = subprocess.SW_HIDE
-        self.channel = Channel()
+        self.channel = worker_channel()
         env = {**os.environ, **self.channel.environment(),
                "STUDIO_CREATOR": str(self.work), "STUDIO_PREVIEW_DIR": str(self.work)}
         with (self.work / "stdout.log").open("wb") as log:
@@ -223,7 +213,12 @@ class Session:
         if action == "begin":
             self.channel.accept(self.id, self.proc)
         timeout = {"begin": 150, "status": 2}.get(action, 90)
-        data = self.channel.request(args, timeout)
+        try:
+            data = self.channel.request(args, timeout)
+        except TimeoutError:
+            if action == "capture":
+                raise TimeoutError("Creator 读帧超时，请先用 status 确认视口状态") from None
+            raise
         if data.get("fatal"):
             raise RuntimeError(data["error"])
         if data.get("error"):
@@ -244,134 +239,53 @@ class Session:
                 self.proc.kill()
                 self.proc.wait()
 
+    def health(self):
+        result = self.request({"action": "status"})
+        return "ready" if result.get("viewportReady") else "viewport_unavailable"
 
-def _release(reason="exited"):
-    global _active, _last_exit
-    _last_exit = (_active.project, _active.context["task_id"], reason,
-                  _active.dirty and reason not in ("save", "discard"))
-    if _active.channel:
-        _active.channel.close()
-    _active.context["capacity"].release()
-    _active = None
+    def details(self):
+        return dict(lastView=self.view, idleRemainingSec=max(0, 900 - int(time.monotonic() - self.last_use)))
 
-
-def _monitor(session):
-    # Reap only our own child. Readiness is reported by the Slate callback.
-    session.proc.wait()
-    with _LOCK:
-        if _active is session:
-            _release()
-
-
-def _status(project, context, *, probe):
-    session = _active
-    if not session:
-        if _last_exit and _last_exit[:2] == (project, context["task_id"]):
-            return dict(active=False, state="closed", reason=_last_exit[2], unsaved=_last_exit[3])
-        return dict(active=False, state="idle")
-    if session.project != project or session.context["task_id"] != context["task_id"]:
-        return dict(active=False, state="occupied")
-    action = session.action
-    state = "starting" if action == "begin" else "closing" if action in ("save", "discard") else "busy"
-    if probe:
-        try:
-            result = session.request({"action": "status"})
-            state = "ready" if result.get("viewportReady") else "viewport_unavailable"
-        except TimeoutError:
-            state = "unresponsive"
-        except (OSError, RuntimeError, ValueError):
-            state = "disconnected"
-    return dict(active=True, state=state, session=session.id, revision=session.revision,
-                operation=action, pid=session.proc.pid if session.proc else None,
-                fromCandidate=session.candidate, dirty=session.dirty, visible=session.visible,
-                lastView=session.view, idleRemainingSec=max(0, 900 - int(time.monotonic() - session.last_use)))
-
-
-def _invoke(project, context, args):
-    global _active
-    action = args["action"]
-    if _active and _active.proc.poll() is not None:
-        _release()
-    if action == "status":
-        return _status(project, context, probe=True)
-    if action == "begin":
-        if (_active and _active.project == project and _active.context == context
-                and _active.candidate == args.get("from_candidate")):
-            if "visible" in args and _active.visible != args["visible"]:
-                raise ValueError("当前会话窗口显示设置不同，请先保存或放弃当前会话")
-            status = _status(project, context, probe=True)
-            if status["state"] != "ready":
-                raise ValueError(f"当前 Creator 会话未就绪：{status['state']}")
-            return dict(status, reused=True)
-        if _active or not context["capacity"].acquire(blocking=False):
-            raise ValueError("UE 编辑器或预览正在运行，请先保存或放弃当前会话")
-        try:
-            _active = Session(project, context, args.get("from_candidate"))
-            _active.start(args.get("visible", True))
-            threading.Thread(target=_monitor, args=(_active,), daemon=True).start()
-        except Exception:
-            if _active and _active.proc and _active.proc.poll() is None:
-                _active.proc.kill()
-                _active.proc.wait()
-            if _active:
-                _release("startup_failed")
-            else:
-                context["capacity"].release()
-            raise
-    session = _active
-    if not session or session.project != project or session.context["task_id"] != context["task_id"]:
-        raise ValueError("当前任务无 Creator 会话")
-    if action != "begin" and args["session"] != session.id:
-        raise ValueError("会话已切换")
-    if args.get("revision", session.revision) != session.revision:
-        raise ValueError("版本已改变，请先 inspect")
-    try:
-        if action != "discard" and session.context != context:
-            raise ValueError("任务或编辑器绑定已改变")
+    def verify(self, args):
+        action = args["action"]
         if action in ("face", "body", "save", "begin") and (
-                _digest(context["source"]) != session.original
-                or session.base != context["source"] and _digest(session.base) != session.baseline
-                or _digest(session.path) != session.baseline):
+                _digest(self.context["source"]) != self.original
+                or self.base != self.context["source"] and _digest(self.base) != self.baseline
+                or _digest(self.path) != self.baseline):
             raise ValueError("源或候选已改变，请放弃本次会话")
         if action == "save":
-            _available(_index(project, context)[1], args["candidate"])
-        session.action = action
-        result = session.request(args)
-        session.last_use = time.monotonic()
+            _available(_index(self.project, self.context)[1], args["candidate"])
+
+    def record(self, action, result):
         if action in ("face", "body", "reset"):
-            session.dirty = action != "reset"
+            self.dirty = action != "reset"
         if action in ("begin", "view", "reset"):
-            session.view = {k: result[k] for k in ("frame", "yaw") if k in result}
+            self.view = {k: result[k] for k in ("frame", "yaw") if k in result}
         if action == "begin":
             result.update(reused=False, state="ready")
-    except Exception as exc:
-        session.action = None
-        if action == "begin" or not isinstance(exc, ValueError):
-            if action == "capture" and isinstance(exc, TimeoutError):
-                raise TimeoutError("Creator 读帧超时，请先用 status 确认视口状态") from exc
-            if session.proc.poll() is None:
-                session.proc.kill()
-            session.proc.wait()
-            _release("startup_failed" if action == "begin" else "connection_lost")
-        raise
-    finally:
-        if action not in ("save", "discard"):
-            session.action = None
-    payload = dict(session=session.id, revision=session.revision, pid=session.proc.pid,
-                   active=action not in ("save", "discard"), **result)
-    if not payload["active"]:
-        try:
-            session.close()
-            if action == "save":
-                if session.proc.returncode or _digest(context["source"]) != session.original:
-                    raise ValueError("UE 退出异常或源已变化，不登记候选")
-                payload.update(path=session.path.relative_to(session.task).as_posix(),
-                               sha256=_digest(session.path), sourceSha256=session.original)
-        except Exception:
-            _release(action + "_failed")
-            raise
-        _release(action)
-    return payload
+        for field in ("actor", "ticks", "applyMs"):
+            result.pop(field, None)
+
+    def recoverable(self, action, error):
+        return isinstance(error, ValueError) or (action == "capture" and isinstance(error, TimeoutError))
+
+    def saved(self):
+        if self.proc.returncode or _digest(self.context["source"]) != self.original:
+            raise ValueError("UE 退出异常或源已变化，不登记候选")
+        return dict(saved=True, path=self.path.relative_to(self.task).as_posix(),
+                    sha256=_digest(self.path), sourceSha256=self.original)
+
+
+sessions = lifecycle.Manager(Session)
+
+
+def prepare(project, context):
+    source = context["source"]
+    projects = [contained_file(project, path, "Source") for path in context.pop("members")
+                if path.lower().endswith(".uproject") and source.is_relative_to((project / path).parent / "Content")]
+    if len(projects) != 1 or source.suffix.lower() != ".uasset":
+        raise ValueError("请登记唯一的角色 UE 工程和其中的 MetaHumanCharacter")
+    return dict(context, workspace=projects[0])
 
 
 def invoke(key, unit, ep, args, probe, project_path):
@@ -385,11 +299,6 @@ def invoke(key, unit, ep, args, probe, project_path):
     validate(inputs)
     if context["service"] != key or Path(context["editor"]) != editor:
         raise ValueError("编辑器必须使用当前项目原生预览服务的同一 UE 版本")
-    if not _LOCK.acquire(blocking=False):
-        if inputs["action"] == "status":
-            return _status(project_path, context, probe=False)
-        raise ValueError("Creator 正在处理上一操作")
-    try:
-        return _invoke(project_path, context, inputs)
-    finally:
-        _LOCK.release()
+    if inputs["action"] in unit["taskOperations"] and inputs["action"] not in context["operations"]:
+        raise ValueError(f"目标检查点未授权 {inputs['action']} 操作")
+    return sessions.invoke(project_path, context, inputs)

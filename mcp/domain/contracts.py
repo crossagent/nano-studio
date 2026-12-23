@@ -60,6 +60,18 @@ def type_registry(nodes, load):
 
 def validate_references(nodes, assets, load):
     registry = type_registry([bindings(a["pipelineId"], a["contract"]) for a in assets], load)
+    asset_types = {a["assetTypeId"] for a in assets}
+    for asset in assets:
+        for resource in asset["contract"]["nativeResources"]:
+            cfg = registry["editableTypes"][local_id(resource["adapterId"])]
+            slots = {slot["id"] for slot in cfg["serviceSlots"]}
+            access = resource["serviceAccess"]
+            label = f"{asset['assetTypeId']}/{resource['adapterId']} serviceAccess"
+            unique([(rule["slot"], rule["operation"]) for rule in access], label)
+            for rule in access:
+                references([rule["slot"]], slots, label)
+                references(rule["checkpointIds"], asset["goalOrder"], label)
+                references(set(rule["inputRoles"].values()), asset_types, label)
     for node in nodes:
         for cp in node.get("checkpoints", []):
             for view in cp["views"]:

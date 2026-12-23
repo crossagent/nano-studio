@@ -1,4 +1,4 @@
-"""One local authorization per project/task/request. Work folders are not authority to spend."""
+"""Durable one-shot authorization and state changes. Work folders are not authority to spend."""
 import json
 import os
 import re
@@ -63,7 +63,7 @@ def directory(project, run):
     return safe(project / "Tasks" / run["task_id"] / "Work" / run["request_id"])
 
 
-def advance(project, current, status, *, raw=None, **details):
+def advance(project, current, status, *, artifact=None, **details):
     """Short compare-and-set transaction. Never hold a DB lock during network I/O."""
     key = _key(project, current["task_id"], current["request_id"])
     folder = directory(project, current)
@@ -73,10 +73,13 @@ def advance(project, current, status, *, raw=None, **details):
             raise ValueError("运行状态已更新，请仅查询原请求")
         if current["status"] == "authorized":
             folder.mkdir(parents=True, exist_ok=False)
-        if raw is not None:
-            path = safe(folder / ("candidate.mp4" if "candidate" in details else "original.mp4"))
+        if artifact is not None:
+            filename, raw = artifact
+            if not re.fullmatch(r"[a-z0-9_-]+\.[a-z0-9]+", filename) or filename == "cloud.json":
+                raise ValueError("运行结果文件名无效")
+            path = safe(folder / filename)
             if path.exists():
-                raise ValueError("原片或候选已存在，请核对文件")
+                raise ValueError("运行结果已存在，请核对文件")
             with tempfile.NamedTemporaryFile(dir=folder, delete=False) as stream:
                 tmp = safe(folder / stream.name)
             try:

@@ -104,6 +104,11 @@ class PipelineTest(unittest.TestCase):
             self.base.as_posix(): (self.base, "metahuman"),
             self.other.as_posix(): (self.other, "video"),
         }
+        # Service discovery must use this fixture's catalog, even without studio.local.json.
+        config = self.base / "studio.json"
+        config.write_text(json.dumps({"roots": [{"path": path, "default": template}
+                                                for path, (_, template) in roots.items()]}), encoding="utf8")
+        self.enterContext(patch.dict(os.environ, STUDIO_CONFIG=str(config)))
         patcher = patch.dict(project.ROOTS, roots, clear=True)
         patcher.start()
         self.addCleanup(patcher.stop)

@@ -12,6 +12,8 @@ Nano Studio 采用[四层架构](docs/studio-design.md#四层架构设计原则)
 
 开发前可查阅[一级模块的划分标准](docs/studio-design.md#一级模块的划分标准)、[依赖方向](docs/studio-design.md#运行时依赖方向)、[扩展生产能力](docs/studio-design.md#扩展生产能力)、[并发边界](docs/studio-design.md#耗时操作与并发边界)和[模块索引](docs/studio-design.md#模块索引)。
 
+Task 持有生产目标。Service 返回结果、状态和继续操作所需的标识。Run 管理单次执行，Session 管理持续编辑，两者均属于 Service 内部。见[调用关系](docs/studio-design.md#taskservicerun-与-session)和[Service 二级模块图](architecture/generated/services.md)。
+
 ## 制作流程和服务
 
 设计资产类型、划分检查点或调整工具权限前，先读[协议设计总纲](docs/protocol-design.md)。总纲说明 Pipeline、Asset、Task 的职责，以及文件依赖和成品注册的归属。
@@ -71,6 +73,8 @@ codex mcp add studio --url http://127.0.0.1:14659/mcp
 ```
 
 Nano Studio 通过 Streamable HTTP 独立运行。Codex 只需注册一次 URL。更新代码后执行 `./Studio.ps1 restart`，用 `./Studio.ps1 status` 查看监听，`./Studio.ps1 stop` 停止。电脑重启后需要再次 start。已有安装通过 `serviceManagerPort` 连接旧管理器（通常为 14658），用于首次导入及原有执行适配器。新安装可省略。
+
+**同时变更 Schema 和业务配置时，应一起切换版本。** 运行中的 MCP 会重新读取资产类型文件，旧进程可能拒绝新增字段。开发和测试使用独立工作树。部署前保存或放弃活动的编辑会话，停止 Studio MCP，切换整套代码与配置后再启动，用 `studio_project_list` 核对 `errors` 和工程清单。
 
 ### 管理接入点和 API Key
 

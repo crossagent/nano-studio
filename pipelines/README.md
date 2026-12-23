@@ -21,6 +21,19 @@
 - 本机 `previewProviders.*.slots` 可限定为 `video/preview_markdown_source`。制作服务的 capability 也可以写作 `video/generate_text`。旧式短槽名继续对声明该槽的业务开放，服务仍需在各工程单独绑定。服务列表会返回槽的 `qualifiedId`。
 - 可编辑源可声明 `"candidateIndex":{"path":"Work/editableCandidates.json","extensions":[".md"]}`。扩展名须属于该源类型。同一节点不同源使用不同索引，内容如 `{"A":"Work/alternate.md"}`。需要开放切换的实时 View 声明 `allowCandidates: true`。任务查询按 `candidatesByType[源类型]` 返回候选名。UE 的既有 Body View 保留候选切换。
 
+## 任务操作权限
+
+`editable/*.json` 声明服务槽。资产类型的 `nativeResources[].serviceAccess` 在该资源已有的槽内，声明哪些显式目标允许哪些操作。以[数字人](metahuman/asset-types/character.json)的面部编辑为例。
+
+```json
+{"slot":"engine_action","operation":"face","checkpointIds":["identity"],"assetOnly":true}
+```
+
+- `slot` 必须属于该资源的 `serviceSlots`。同一资源的 `slot` 与 `operation` 组合唯一。`checkpointIds` 至少包含一个本资产的检查点，不能重复。编译时检查引用。
+- 需要任务授权的适配器声明支持的操作。只有可编辑任务的 `targetGoalIds` 命中任一授权目标才可执行，前置目标不会自动获得权限。`assetOnly` 为真时还必须有已登记的 `fileId`，并且不能是交付任务。缺少匹配规则时拒绝。
+- 可选的 `inputRoles` 将输入字段映射到本流程中的上游资产类型。[镜头](video/asset-types/shot.json)的 H3 核验用它区分已发布的白模和首帧。工作文件与固定参考按各自来源核对。
+- 工程实例引用仓库中的资产类型。修改授权会影响引用该资产类型的已有工程。变更检查点 ID 时同步核对这些工程。新增服务绑定、修改权限、选择交付产物是独立操作。
+
 ## 检查与验收配置
 
 产物类型可选用两种相互独立的检查。配置引用[已有能力](../mcp/Schema/validators.py)，新增实现见[扩展生产能力](../docs/studio-design.md#扩展生产能力)。

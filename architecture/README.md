@@ -1,6 +1,6 @@
 # Nano Studio 架构检查
 
-[架构设计](../docs/studio-design.md#运行时依赖方向)解释模块职责。[依赖规则](dependencies.toml)声明允许的直接导入。[顶层依赖图](generated/layers.md)和[一级模块图](generated/modules.md)展示代码实际使用的依赖。规则变更需要评审，生成器不会根据已有导入自动放宽规则。
+[架构设计](../docs/studio-design.md#运行时依赖方向)解释模块职责。[依赖规则](dependencies.toml)声明允许的直接导入。[顶层依赖图](generated/layers.md)、[一级模块图](generated/modules.md)和[Service 二级模块图](generated/services.md)展示代码实际使用的依赖。规则变更需要评审，生成器不会根据已有导入自动放宽规则。
 
 ## 在仓库根目录运行
 
@@ -20,15 +20,15 @@ python -B -m unittest discover -s tests -p 'test_business*.py' -v
 
 ## 如何修改依赖
 
-1. 先确定模块职责。新增顶层包或脚本时登记到 `layers`。在 `application`、`domain` 或 `infrastructure` 下新增一级模块时，在对应的 `siblings` 表中声明允许直接导入的同层模块。包内文件拆分通常无需改声明。
+1. 先确定模块职责。新增顶层包或脚本时登记到 `layers`。在 `application`、`domain` 或 `infrastructure` 下新增一级模块时，在对应的 `siblings` 表中声明允许直接导入的同层模块。在受约束的包内增加二级模块时，更新 `internal` 表。`public` 列出外部可直接导入的入口。
 2. 检查权限范围。例如 `domain.pipelines` 可以依赖 `domain.acceptance`，但 `only` 限定它只能使用 `capabilities`。如果入口只需要读取历史证据，应复用 `application.previews.evidence`，避免加载实时渲染和服务。需要完全禁止的依赖在 `forbidden` 中声明。
 3. 检查输出中的文件、行号和导入路径。先解决越界或循环依赖，再用 `--write` 刷新图表。提交前查看 `git diff -- architecture`。若职责边界有变化，同步更新架构设计并记录[架构决策](decisions/0001-dependency-checks.md)。
 
-静态分析覆盖显式导入、相对导入、别名与函数内导入。按文件、一级模块和层分别检测循环。动态注册、运行时插件和浏览器通信由隔离测试及集成测试覆盖。图中的 `mcp/` 是 Python 导入根目录，代码中导入的 `mcp` SDK 属于外部依赖。
+静态分析覆盖显式导入、相对导入、别名与函数内导入。按文件、受约束的二级模块、一级模块和层分别检测循环。Service 的 Run 和 Session 仅供包内使用，不能相互导入或反向依赖适配器。详见[决策 0002](decisions/0002-service-runtime.md)。动态注册、运行时插件和浏览器通信由隔离测试及集成测试覆盖。图中的 `mcp/` 是 Python 导入根目录，代码中导入的 `mcp` SDK 属于外部依赖。
 
 ## Structurizr 与持续集成
 
-[workspace.dsl](workspace.dsl) 维护人员、调度者、工作台、MCP 和外部系统的关系。组件视图引用由规则生成的 `generated/components.dsl` 和 `generated/views.dsl`，分别展示顶层和三个分层内部允许的导入。每条边还受接口范围和禁止规则约束。
+[workspace.dsl](workspace.dsl) 维护人员、调度者、工作台、MCP 和外部系统的关系。组件视图引用由规则生成的 `generated/components.dsl` 和 `generated/views.dsl`，展示顶层、三个分层内部以及 `infrastructure_services` 视图中允许的导入。每条边还受接口范围和禁止规则约束。
 
 可用 [Structurizr](https://docs.structurizr.com/) 加载整个目录。以下命令只进行校验，无需启动服务。
 

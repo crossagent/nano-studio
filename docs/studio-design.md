@@ -37,9 +37,12 @@ graph TD
   E --> K[ArtifactType 文件契约]
   T --> R[原生资源适配器]
   R --> S[操作槽与预览槽]
+  R --> B[serviceAccess 操作授权]
+  S -->|限定可用槽位| B
   P[Pipeline] --> A[资产与组件要求]
   C --> A
   A --> G[Checkpoint 检查点与质量前置关系]
+  G -->|限定操作的目标范围| B
   G --> V[检查与待核验事实]
   P --> D[交付要求]
   E -->|选择导出项| D
@@ -92,7 +95,36 @@ graph TD
 
 - 一组规则有独立的变化原因和明确的输入输出时，**在所属层独立成模块**。例如 [checkpoints](../mcp/domain/checkpoints/) 负责前置关系、核验范围和状态计算。即使定义保存在 Pipeline、核验记录保存在 Task，检查点规则仍能独立演进。
 - 只服务于某个用例、随该用例一起变化的步骤，**保留在所属模块内**。例如[收集候选文件](../mcp/application/tasks/validation.py)属于任务验收过程，拆成独立文件即可。
-- 同一概念跨层时，**按职责拆分**。例如[工程服务绑定](../mcp/application/services.py)决定本项目使用哪个提供者，[服务接入](../mcp/infrastructure/services/)负责注册、凭证和调用。新增提供者时，沿用已有槽位和调用契约就可以保留原有任务规则。
+- 同一概念跨层时，**按职责拆分**。例如[工程服务绑定](../mcp/application/services.py)读取外部为本项目选定的提供者，[服务接入](../mcp/infrastructure/services/)负责注册、凭证和调用。新增提供者时，沿用已有槽位和调用契约就可以保留原有任务规则。
+
+### Task、Service、Run 与 Session
+
+**Task 描述生产目标，Service 提供执行能力。** 一个任务可以多次调用同一服务，也可以使用多种服务。是否采用结果、送验或交付由外部决定。一次调用成功、一次编辑保存、一次检查点通过是三个分别记录的事实。
+
+下图展示运行时调用。实线表示请求或内部调用，虚线表示返回。对照[一级模块图](../architecture/generated/modules.md)和[Service 二级模块图](../architecture/generated/services.md)可以查看实际导入。
+
+```mermaid
+flowchart TD
+  Caller["外部调度者或人"] -->|"指定任务、工具和输入"| App["应用层 · services"]
+  App -->|"任务与资产契约"| Task["生产领域 · tasks.operations"]
+  Task -.->|"获准操作和输入角色"| App
+  subgraph Service["基础设施 · services"]
+    Dispatch["dispatch"] -->|"按绑定调用"| Adapter["adapters"]
+    Dispatch -->|"单次授权"| Runs["Run · runs"]
+    Adapter -->|"H3、云视频"| Runs
+    Adapter -->|"Creator"| Sessions["Session · sessions"]
+  end
+  App -->|"已校验的请求"| Dispatch
+  Dispatch -.->|"结果、状态、必要标识"| App
+  App -.->|"候选、错误或进度"| Caller
+```
+
+| Service 内部模块 | 管理的事实 | 调用方需要知道的内容 |
+|---|---|---|
+| [Run](../mcp/infrastructure/services/runs/) | 一次执行的参数、单次授权、去重、提交状态与结果回收。H3 使用任务工作目录，云队列用本机账本记录授权及远端编号 | 以 `request_id` 或 `run_id` 续查，读取进度、错误、文件及规格 |
+| [Session](../mcp/infrastructure/services/sessions/) | 有状态工具的独占、连接、健康探测、复用与释放。Creator 由适配器负责 UE 操作与候选校验 | 携带 `session` 与 `revision` 继续编辑，读取当前帧、修改结果和保存的候选 |
+
+Run 和 Session 是 Service 内部可独立使用的二级模块。一次同步调用可以两者都不用。Creator 的多次编辑共享一个会话，无需为每次读帧创建持久运行。任务不维护进程、端口、提供者请求编号或重连逻辑。生产服务的调用入口是 `dispatch`，配置和凭证分别经 `registry`、`vault` 管理。详见[架构决策 0002](../architecture/decisions/0002-service-runtime.md)。
 
 ### 运行时依赖方向
 
@@ -128,7 +160,7 @@ graph TD
 |---|---|---|
 | 自动测量 | 在 [Schema/validators.py](../mcp/Schema/validators.py) 声明输入、文件参数、可读目录和完整指标，在[测量注册表](../mcp/infrastructure/validators/measurements.py)登记实现 | 流程编译仅加载声明。指标、运算符和阈值仍由领域规则核对 |
 | 交付文件内容检查 | 在 [Schema/validators.py](../mcp/Schema/validators.py) 注册内容校验 ID，在[内容检查表](../mcp/infrastructure/validators/content.py)绑定函数，由[产物契约](../pipelines/README.md#检查与验收配置)选用 | 验收和发布校验冻结文件。远程上传的格式检查仍单独执行 |
-| 服务适配器 | 在 [services/adapters/](../mcp/infrastructure/services/adapters/) 实现 `attach` 和 `invoke`，加入[派发注册表](../mcp/infrastructure/services/dispatch.py) | `attach` 返回匹配的服务元数据，未匹配返回 `None`。多重匹配报错。探测和执行使用同一适配器。应用层继续校验工程绑定与任务权限 |
+| 服务适配器 | 在 [services/adapters/](../mcp/infrastructure/services/adapters/) 实现 `attach` 和 `invoke`，加入[适配器注册表](../mcp/infrastructure/services/adapters/__init__.py) | `attach` 返回匹配的服务元数据，未匹配返回 `None`。多重匹配报错。探测和执行使用同一适配器。应用层继续校验工程绑定与任务权限 |
 | 预览引擎 | 在 [renderers/](../mcp/infrastructure/renderers/) 实现渲染函数，在[注册表](../mcp/infrastructure/renderers/registry.py)声明扩展名、可执行程序要求和并发限制 | 一个提供者配置异常时，工程服务列表在 `previewErrors` 报告原因，其他有效提供者仍可用。指定的原生预览失败时直接报告错误 |
 
 ### 耗时操作与并发边界
@@ -152,7 +184,7 @@ graph TD
 | 变更验收视图 | [验收策略](../mcp/domain/acceptance/policy.py)为本次选中的检查点冻结 `viewSnapshot`，包括标题、说明、检查项 ID 和执行配置。[选择逻辑](../mcp/domain/previews/selection.py)使用快照解析验收时的绑定，文件来自同一次验收的 Git 清单。 |
 | 可选模块不可用 | 原生渲染、专业视图、服务适配器和测量实现按注册项加载。导入失败时报告对应能力，其他能力仍可用。原生预览不切换引擎，不从其他模型补图。 |
 
-[应用服务](../mcp/application/services.py)只在执行对应的项目操作时加载专业处理函数。例如 [H3 输入核验](../mcp/application/h3_inputs.py)负责首次生成前检查素材。查询进度和恢复已有运行直接使用原记录，其他服务不加载 H3 的依赖。
+[任务操作权限](../mcp/domain/tasks/operations.py)根据目标检查点和[资产契约](../pipelines/README.md#任务操作权限)解析操作。[应用服务](../mcp/application/services.py)核对任务、绑定和[输入版本](../mcp/application/task_inputs.py)，根据服务声明准备原生资源、媒体或需要逐项核验的输入。H3 适配器提供图像检查函数，已有运行的进度查询和恢复沿用原记录。
 
 [业务隔离集成测试](../tests/test_business_isolation.py)只在临时目录创建 `sample`。它复用两条真实业务的短 ID，验证候选、服务槽、组件、协议和 Git 历史互不影响，并在独立进程中模拟适配器导入失败。
 
@@ -184,6 +216,8 @@ graph TD
 | 修改源登记或复核记录 | [assets/registration.py](../mcp/domain/assets/registration.py)、[application/assets.py](../mcp/application/assets.py) | 维护资产实例与源文件的绑定，按实例记录需要复核的检查项 |
 | 修改检查点视图或卡片缩略图 | [previews/selection.py](../mcp/domain/previews/selection.py)、[application/previews/](../mcp/application/previews/)、[renderers/model_card.py](../mcp/infrastructure/renderers/model_card.py) | 选择视图和卡片内容。可编辑源与产物的预览用例分别在 editable.py 和 artifact.py |
 | 修改存储实现 | [storage/files.py](../mcp/infrastructure/storage/files.py)、[storage/resources.py](../mcp/infrastructure/storage/resources.py)、[storage/versions.py](../mcp/infrastructure/storage/versions.py) | 路径、原子写入、哈希、Git 快照 |
+| 修改任务可用的工具操作 | [资产类型授权](../pipelines/README.md#任务操作权限)、[tasks/operations.py](../mcp/domain/tasks/operations.py) | 显式目标、已登记资产和操作范围 |
+| 修改服务运行或持续编辑 | [runs](../mcp/infrastructure/services/runs/)、[sessions](../mcp/infrastructure/services/sessions/)、[adapters](../mcp/infrastructure/services/adapters/) | 执行恢复、会话生命周期和提供者协议 |
 | 修改项目绑定、接入点、凭证或 MCP 参数 | [application/services.py](../mcp/application/services.py)、[services/registry.py](../mcp/infrastructure/services/registry.py)、[services/vault.py](../mcp/infrastructure/services/vault.py)、[tools/](../mcp/tools/) | 解析项目配置、传输、工具签名与参数适配 |
 
 ### 模块间的约定
@@ -241,6 +275,7 @@ Agent 使用 studio_service_manage 管理全局注册表，使用 studio_service
 | 层级 | 负责的内容 |
 |---|---|
 | Pipeline | 资产通过 `assetTypeId` 引用可编辑资产类型，交付通过 `exportIds` 选择导出能力。模板不指定服务 ID 或接入点。 |
+| Asset Type | 在原生资源上用 `serviceAccess` 将槽位、操作、显式目标检查点和输入角色关联。服务适配器无需识别业务检查点 ID。 |
 | Editable Source | 在 `pipelines/<业务>/editable/` 声明源文件格式和所需工具能力。特殊制作需求通过新增或细分可编辑源类型表达。 |
 | Project | 在 `project.json` 中将工具能力 ID 静态绑定到服务 ID。同一能力在本项目各资产复用。 |
 | Artifact | 在 `pipelines/<业务>/artifacts/` 声明导出文件的格式、数量和组合规则。禁止声明服务槽或绑定服务。 |
@@ -263,7 +298,7 @@ Agent 使用 studio_service_manage 管理全局注册表，使用 studio_service
 
 `choices` 表示可写入项目的默认绑定。`runChoices` 表示只能逐次授权的服务。后者须显式指定任务、服务和请求 ID，由本机注册表记录预检计划摘要和预算上限。两种作用域不可互换。任务授权不改项目清单，与同一项目的另一幕或另一条运行独立。系统不会在本机生成失败后自动切换到收费服务。
 
-应用层验证任务状态、目标、工具槽、上游版本及可用输入。基础设施层的[运行记录](../mcp/infrastructure/services/run_ledger.py)负责单次授权和状态变更，[云视频执行器](../mcp/infrastructure/services/adapters/cloud_video.py)负责核价、锁定实际字节和回收原片，[提供者适配器](../mcp/infrastructure/services/adapters/fal_queue.py)封装模型能力、凭证用途和远程协议。增加提供者应在执行器内登记模型和传输实现，保持应用层与 H3 不依赖特定云模型。
+领域层判断目标授权，应用层验证工具绑定、上游版本及可用输入。Service 内部的[队列运行](../mcp/infrastructure/services/runs/queued.py)和[账本](../mcp/infrastructure/services/runs/ledger.py)负责单次授权和状态变更，[云视频执行器](../mcp/infrastructure/services/adapters/cloud_video.py)负责核价、锁定实际字节和回收原片，[提供者适配器](../mcp/infrastructure/services/adapters/fal_queue.py)封装模型能力、凭证用途和远程协议。增加提供者应在执行器内登记模型和传输实现，保持应用层与 H3 不依赖特定云模型。
 
 外部调度者决定是否提交、授权金额、裁切范围和最终采用。服务在提交前持久化状态，连接中断时宁可保留待核对记录也不重发。运行输出只进入任务 Work。详见[云视频执行协议](cloud-video.md)。
 

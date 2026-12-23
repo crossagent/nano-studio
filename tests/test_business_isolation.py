@@ -398,11 +398,15 @@ class BusinessIsolation(unittest.TestCase):
     def test_service_extension_preserves_preflight_and_does_not_reaudit_recovery(self):
         from unittest.mock import Mock
 
-        from application import h3_inputs
+        from application import task_inputs
+        from infrastructure.services import dispatch
 
         invoke = Mock(return_value={"status": "ok"})
         rows = Mock(return_value=[])
-        handler = services.PROJECT_OPERATIONS["comfy-h3"]
+        def handler(project, task, inputs, read_tasks, invoke):
+            roles = {"video": "previs", "first_frame": "key"}
+            inspector = dispatch.input_inspector({"adapter": "comfy-h3"}, project, inputs, roles)
+            return task_inputs.audited_inputs(project, task, inputs, read_tasks, invoke, roles, inspector)
         args = dict(
             task_id=self.tid,
             first_frame="Inputs/start.png",
@@ -411,7 +415,7 @@ class BusinessIsolation(unittest.TestCase):
             prompt="test",
         )
         task = dict(id=self.tid)
-        with patch.object(h3_inputs, "audit", return_value=dict(problems=["missing"])) as audit:
+        with patch.object(task_inputs, "audit", return_value=dict(problems=["missing"])) as audit:
             result = handler(self.project, task, dict(args, preflight=True), rows, invoke)
             self.assertEqual(result["status"], "blocked")
             with self.assertRaisesRegex(ValueError, "missing"):
