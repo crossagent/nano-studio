@@ -24,7 +24,7 @@ python -B -m unittest discover -s tests -p 'test_business*.py' -v
 2. 检查权限范围。例如 `domain.pipelines` 可以依赖 `domain.acceptance`，但 `only` 限定它只能使用 `capabilities`。如果入口只需要读取历史证据，应复用 `application.previews.evidence`，避免加载实时渲染和服务。需要完全禁止的依赖在 `forbidden` 中声明。
 3. 检查输出中的文件、行号和导入路径。先解决越界或循环依赖，再用 `--write` 刷新图表。提交前查看 `git diff -- architecture`。若职责边界有变化，同步更新架构设计并记录[架构决策](decisions/0001-dependency-checks.md)。
 
-静态分析覆盖显式导入、相对导入、别名与函数内导入。按文件、受约束的二级模块、一级模块和层分别检测循环。Service 的 Run 和 Session 仅供包内使用，不能相互导入或反向依赖适配器。详见[决策 0002](decisions/0002-service-runtime.md)。动态注册、运行时插件和浏览器通信由隔离测试及集成测试覆盖。图中的 `mcp/` 是 Python 导入根目录，代码中导入的 `mcp` SDK 属于外部依赖。
+静态分析覆盖显式导入、相对导入、别名与函数内导入。按文件、受约束的二级模块、一级模块和层分别检测循环。Service 的 Run 和 Session 仅供包内使用，不能相互导入或反向依赖适配器。公开入口仅限注册表、服务派发和加密凭证操作。应用层不能导入 `vault`、`store` 或适配器。详见[决策 0002](decisions/0002-service-runtime.md)与[凭证边界](decisions/0003-service-configuration.md)。动态注册、运行时插件和浏览器通信由隔离测试及集成测试覆盖。图中的 `mcp/` 是 Python 导入根目录，代码中导入的 `mcp` SDK 属于外部依赖。
 
 ## Structurizr 与持续集成
 

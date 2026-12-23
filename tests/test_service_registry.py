@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp"))
-from application import credential_entry
+from infrastructure.services import credentials as credential_entry
 from infrastructure.services.adapters import http as service_http
 from infrastructure.services import registry, vault as service_vault
 
@@ -32,10 +32,14 @@ class CatalogTests(unittest.TestCase):
         registry.snapshot("endpoint", "cloud", self.endpoint)
         registry.snapshot("service", "draw", self.unit)
 
-    def provision(self, cid="primary", value=""):
-        with registry.catalog() as (state, _):
-            credential = state["credentials"][cid]
-        service_vault.provision(cid, self.url, value, credential)
+    def form(self, cid="primary", value="dummy-token"):
+        challenge = credential_entry.begin(cid, "cloud")
+        return json.loads(subprocess.check_output(
+            ["node", str(Path(__file__).with_name("credential_form.mjs"))],
+            input=json.dumps(dict(challenge, testValue=value)).encode()))
+
+    def provision(self, **kwargs):
+        credential_entry.save(**self.form(**kwargs))
 
     def test_cloud(self):
         self.setup_cloud()
@@ -90,13 +94,44 @@ class CatalogTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             service_vault.resolve("primary", self.url)
 
+    def test_environment_authorization_requires_value_and_current_association(self):
+        self.setup_cloud()
+        with self.assertRaisesRegex(ValueError, "不匹配"):
+            self.provision(value="wrong")
+        self.assertFalse(registry.snapshot()["credentials"]["primary"]["configured"])
+        form = self.form()
+        registry.snapshot("endpoint", "cloud", dict(name="Cloud", kind="api", address=self.url))
+        with self.assertRaisesRegex(ValueError, "变更"):
+            credential_entry.save(**form)
+        registry.snapshot("service", "draw", dict(self.unit, credential="primary"))
+        self.provision()
+        self.assertTrue(registry.snapshot()["services"]["draw"]["bound"])
+        self.assertNotIn(b"dummy-token", self.config.with_suffix(".db").read_bytes())
+
+    def test_new_catalog_never_imports_another_managers_configuration(self):
+        self.config.write_text('{"serviceManagerPort":14658}')
+        with patch("http.client.HTTPConnection.request", side_effect=AssertionError("unexpected request")):
+            self.assertFalse(registry.snapshot()["services"])
+        self.assertFalse(hasattr(service_vault, "provision"))
+
+    def test_h3_can_be_registered_without_an_external_manager(self):
+        registry.snapshot("endpoint", "comfy", dict(name="Local", kind="api", address="http://127.0.0.1:8188"))
+        service = dict(name="H3", operation="POST /prompt", capability="generate_video",
+                       endpoint="comfy", schema={"type": "object"})
+        state = registry.snapshot("service", "minimax-h3", service)
+        self.assertEqual(state["services"]["minimax-h3"]["adapter"], "comfy-h3")
+        self.assertIn("task_id", state["services"]["minimax-h3"]["schema"]["properties"])
+        state = registry.snapshot("endpoint", "comfy", dict(name="Remote", kind="api", address=self.url))
+        self.assertFalse(state["services"]["minimax-h3"]["bound"])
+
     def test_invalid_data(self):
         self.setup_cloud()
         for data in (dict(self.endpoint, apiKey="no"), dict(self.endpoint, address="https://u:p@host"),
                      dict(self.endpoint, address="https://example.org/?token=no"), dict(self.endpoint, credential="missing")):
             with self.assertRaises(ValueError):
                 registry.snapshot("endpoint", "bad", data)
-        for schema in ({"type": "object", "$ref": "https://example.org"}, {"type": "number"}):
+        for schema in ({"type": "object", "$ref": "https://example.org"}, {"type": "number"},
+                       {"type": "object", "properties": {"api_key": {"default": "not-a-real-key"}}}):
             with self.assertRaises(ValueError):
                 registry.snapshot("service", "bad", dict(self.unit, schema=schema))
         with self.assertRaises(ValueError):
@@ -105,9 +140,13 @@ class CatalogTests(unittest.TestCase):
 
     def test_local_and_agent(self):
         for kind in ("cli", "mcp_http", "mcp_stdio", "agent"):
-            addr = {"agent": "", "mcp_http": self.url}.get(kind, "program.exe")
-            registry.snapshot("endpoint", kind, dict(name=kind, kind=kind, address=addr))
-            state = registry.snapshot("service", kind, dict(self.unit, endpoint=kind))
+            ep = dict(name=kind, kind=kind)
+            unit = dict(name="Agent", capability="generate_image", endpoint=kind)
+            if kind != "agent":
+                ep["address"] = self.url if kind == "mcp_http" else "program.exe"
+                unit = dict(self.unit, endpoint=kind)
+            registry.snapshot("endpoint", kind, ep)
+            state = registry.snapshot("service", kind, unit)
             self.assertFalse(state["services"][kind]["bound"])
         self.assertEqual(state["services"]["agent"]["provider"], "agent")
         with self.assertRaises(ValueError):
@@ -116,11 +155,13 @@ class CatalogTests(unittest.TestCase):
     @unittest.skipUnless(os.name == "nt", "Windows DPAPI")
     def test_dpapi_and_rotation(self):
         registry.snapshot("credential", "primary", dict(name="Primary", kind="dpapi"))
+        registry.snapshot("endpoint", "cloud", self.endpoint)
         for value in ("test-key-do-not-use-1", "test-key-do-not-use-2"):
             self.provision(value=value)
             self.assertNotIn(value.encode(), self.config.with_suffix(".db").read_bytes())
             self.assertNotIn(value, json.dumps(registry.snapshot()))
             self.assertEqual(service_vault.resolve("primary", self.url), value)
+        registry.snapshot("remove_endpoint", "cloud")
         registry.snapshot("remove_credential", "primary")
         with self.assertRaises(ValueError):
             service_vault.resolve("primary", self.url)
@@ -129,11 +170,12 @@ class CatalogTests(unittest.TestCase):
         self.setup_cloud()
         registry.snapshot("credential", "main", dict(name="Primary", kind="dpapi"))
 
+        with self.assertRaisesRegex(ValueError, "未关联"):
+            credential_entry.begin("main", "cloud")
+        registry.snapshot("endpoint", "cloud", dict(self.endpoint, credential="main"))
+
         def submit_data():
-            challenge = credential_entry.begin("main", "cloud")
-            return json.loads(subprocess.check_output(
-                ["node", str(Path(__file__).with_name("credential_form.mjs"))],
-                input=json.dumps(challenge).encode()))
+            return self.form("main")
 
         encrypted = submit_data()
         encrypted["ciphertext"] = base64.b64encode(b"changed").decode()
@@ -146,7 +188,7 @@ class CatalogTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "过期"):
                 credential_entry.save(**encrypted)
         encrypted = submit_data()
-        registry.snapshot("endpoint", "cloud", dict(self.endpoint, address="https://elsewhere.example.org"))
+        registry.snapshot("endpoint", "cloud", dict(self.endpoint, address="https://elsewhere.example.org", credential="main"))
         with self.assertRaisesRegex(ValueError, "变更"):
             credential_entry.save(**encrypted)
         self.assertFalse(registry.snapshot()["credentials"]["main"]["configured"])

@@ -15,6 +15,7 @@ import base64
 import hashlib
 import av
 from PIL import Image
+from jsonschema import Draft202012Validator
 
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
@@ -370,6 +371,59 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({t['id'] for t in final['tasks']}, set(published.values()))
         return final['tasks']
 
+    async def check_service_api(self, schemas):
+        name = "studio_service_manage"
+        schema = schemas[name]
+        Draft202012Validator.check_schema(schema)
+        validator = Draft202012Validator(schema)
+        for definition in ("AgentService", "OperationService", "QueuedService", "VideoRuntime",
+                           "NetworkEndpoint", "ProgramEndpoint", "AgentEndpoint",
+                           "LocalCredential", "EnvironmentCredential"):
+            self.assertFalse(schema["$defs"][definition]["additionalProperties"])
+        marker = "dummy-plaintext-never-echo"
+        api = dict(name="Sample", kind="api", address="https://example.org")
+        key = "temporary"
+        runtime = dict(uploadEndpoint="upload", usdCentsPerSecond=10, maxCostCents=70)
+        queued = dict(name="Test", operation="fal.queue.video", model="model", capability="video/generate_video",
+                      endpoint=key, runtime=runtime)
+        self.assertTrue(validator.is_valid(dict(action="service", key=key, data=queued)))
+        for action, data in [
+            ("endpoint", None), ("endpoint", json.dumps(api)), ("credential", api),
+            ("endpoint", dict(api, apiKey=marker)), ("credential", dict(kind="env", name="Wrong")),
+            ("credential", dict(kind="dpapi", name="Test", ref=marker)),
+            ("service", dict(queued, runtime=dict(runtime, maxCostCents=True))),
+            ("service", dict(queued, runtime=dict(runtime, apiKey=marker))),
+            ("service", dict(queued, schema={"type": "object"})),
+            ("remove_service", {}), ("disable", dict(apiKey=marker)),
+        ]:
+            args = dict(action=action, key=key, data=data)
+            self.assertFalse(validator.is_valid(args), action)
+            result = await self.session.call_tool(name, args)
+            self.assertTrue(result.isError)
+            self.assertNotIn(marker, str(result.content))
+        result = await self.session.call_tool("studio_credential_save", {"ticket": marker, "value": marker})
+        self.assertTrue(result.isError)
+        self.assertNotIn(marker, str(result.content))
+        await self.refused(name, action="endpoint", key=key)
+        self.assertNotIn(key, (await self.call("studio_service_list"))["endpoints"])
+        await self.call(name, action="endpoint", key=key, data=api)
+        unit = dict(name="Sample", endpoint=key, capability="generate_image",
+                    operation="POST /image", schema={"type": "object", "additionalProperties": False})
+        result = await self.call(name, action="service", key=key, data=unit)
+        self.assertEqual(result["services"][key]["schema"], unit["schema"])
+        for action in ("disable", "enable"):
+            result = await self.call(name, action=action, key=key)
+            self.assertEqual(result["services"][key]["enabled"], action == "enable")
+        await self.refused(name, action="remove_endpoint", key=key)
+        await self.call(name, action="remove_service", key=key)
+        await self.call(name, action="remove_endpoint", key=key)
+        binding = dict(project="demo", slot="generate_video", service_key="cloud")
+        validator = Draft202012Validator(schemas["studio_service_bind"])
+        self.assertTrue(validator.is_valid(binding))
+        self.assertFalse(validator.is_valid(dict(binding, request_id="a" * 32)))
+        self.assertTrue(validator.is_valid(dict(binding, task_id="T-" + "a"*16, request_id="a"*32,
+                                                plan_sha256="b"*64, max_cost_cents=70)))
+
     async def test_all_deliverables(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp).resolve()
@@ -436,8 +490,11 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(tool.meta["ui"]["visibility"], ["app"])
                     elif not tool.annotations.readOnlyHint:
                         self.assertEqual(tool.meta["ui"]["visibility"], ["model"])
+                await self.check_service_api(schemas)
+
                 async def endpoint(action, **data):
-                    return await self.call("studio_service_manage", action=action, key="test-api", data=data)
+                    return await self.call("studio_service_manage", action=action, key="test-api",
+                                           **({"data": data} if data else {}))
                 added = await endpoint("endpoint", name="Cloud", kind="api", address="https://example.org")
                 self.assertEqual(added["endpoints"]["test-api"]["name"], "Cloud")
                 await endpoint("endpoint", name="Edited", kind="api", address="https://example.org/v1")
@@ -446,7 +503,15 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 if os.name == "nt":
                     await self.call("studio_service_manage", action="credential", key="main",
                                     data=dict(name="Primary", kind="dpapi"))
-                    challenge = await self.call("studio_credential_begin", credential="main", endpoint="test-api")
+                    await endpoint("endpoint", name="Edited", kind="api", address="https://example.org/v1",
+                                   credential="main")
+                    target = dict(credential="main", endpoint="test-api")
+                    self.assertEqual(await self.call("studio_workbench_open", credential_form=target),
+                                     {"credential_form": target})
+                    await self.refused("studio_workbench_open", project="demo", credential_form=target)
+                    await self.refused("studio_workbench_open", credential_form=dict(target, endpoint="unrelated"))
+                    await self.refused("studio_workbench_open", credential_form=dict(target, apiKey="dummy"))
+                    challenge = await self.call("studio_credential_begin", **target)
                     encrypted = json.loads(subprocess.check_output(
                         ["node", str(BASE / "tests/credential_form.mjs")], input=json.dumps(challenge).encode()))
                     self.assertEqual(await self.call("studio_credential_save", **encrypted), {"saved": True})
@@ -454,6 +519,7 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                     updated = await self.call("studio_service_list")
                     self.assertTrue(updated["credentials"]["main"]["configured"])
                     self.assertNotIn("dummy-credential-for-interop", json.dumps(updated))
+                    await endpoint("endpoint", name="Edited", kind="api", address="https://example.org/v1")
                     await self.call("studio_service_manage", action="remove_credential", key="main")
                 self.assertNotIn("test-api", (await endpoint("remove_endpoint"))["endpoints"])
                 resources = await session.list_resources()

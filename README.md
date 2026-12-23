@@ -72,15 +72,17 @@ Copy-Item studio.example.json studio.local.json
 codex mcp add studio --url http://127.0.0.1:14659/mcp
 ```
 
-Nano Studio 通过 Streamable HTTP 独立运行。Codex 只需注册一次 URL。更新代码后执行 `./Studio.ps1 restart`，用 `./Studio.ps1 status` 查看监听，`./Studio.ps1 stop` 停止。电脑重启后需要再次 start。已有安装通过 `serviceManagerPort` 连接旧管理器（通常为 14658），用于首次导入及原有执行适配器。新安装可省略。
+Nano Studio 通过 Streamable HTTP 独立运行。Codex 只需注册一次 URL。更新代码后执行 `./Studio.ps1 restart`，用 `./Studio.ps1 status` 查看监听，`./Studio.ps1 stop` 停止。电脑重启后需要再次 start。已有安装的 `serviceManagerPort` 仅用于执行已登记的旧管理器服务。新的服务目录不从其他管理器导入配置。
 
 **同时变更 Schema 和业务配置时，应一起切换版本。** 运行中的 MCP 会重新读取资产类型文件，旧进程可能拒绝新增字段。开发和测试使用独立工作树。部署前保存或放弃活动的编辑会话，停止 Studio MCP，切换整套代码与配置后再启动，用 `studio_project_list` 核对 `errors` 和工程清单。
 
 ### 管理接入点和 API Key
 
-Agent 通过 `studio_service_manage` 管理接入点、服务和凭证引用，通过 `studio_service_bind` 绑定工程服务。所有客户端共用管理员 `owner`，只允许可信管理员访问。工具可见性不能替代鉴权。
+**Endpoint、Service、Credential 和工程绑定统一通过 Studio 自己的 MCP API 管理。** Agent 用 `studio_service_list` 查询，用 `studio_service_manage` 登记配置及凭证引用，用 `studio_service_bind` 绑定工程。字段见 [MCP 服务配置协议](docs/service-configuration.md)。所有获准客户端共用管理员 `owner`，仅向可信管理员开放。
 
-在可信宿主中用 `studio_workbench_open` 打开项目列表，点「凭证管理」，核对每个接入点的 HTTPS 地址后在加密表单录入密钥。表单只显示已关联接入点的 DPAPI 凭证。也可在本机运行 `.venv/Scripts/python.exe mcp/credential.py <凭证ID> <HTTPS地址>` 后通过不回显提示录入。环境变量型凭证也需本机授权。不要把密钥发到聊天、普通 MCP 工具、URL、命令参数或项目文件。
+录入或更换 API Key 时，Agent 调用 `studio_workbench_open`，参数只含凭证和接入点 ID。例如已配置 fal 队列的工程可以传 `{"credential_form":{"credential":"fal-queue","endpoint":"fal-queue"}}`。用户核对 HTTPS 地址后直接在 Studio MCP App 表单输入。也可以从工作台首页进入「凭证管理」。
+
+密钥明文不进入聊天或模型参数。工作台在客户端加密后通过 MCP 提交，Studio 在运行 MCP 的机器上用 Windows DPAPI 加密保存。环境变量型凭证也在该表单核对当前值，只保存引用和地址授权。宿主必须支持安全的 Web Crypto 环境。不要把密钥写入命令、普通配置、项目文件或 URL。
 
 云端镜头生成使用[单次运行绑定](docs/cloud-video.md)。预检、授权、上传排队与下载分开执行。每个请求独立核对输入、预算与服务，项目已有 H3 绑定保持不变。
 

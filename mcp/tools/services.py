@@ -1,9 +1,44 @@
 """Global registry and project-local bindings."""
 import asyncio
-from typing import Literal
+from typing import Annotated
 
-from application import credential_entry, services
+from jsonschema import Draft202012Validator
+from pydantic import Field
+
+from application import services
+from Schema import services as config
+from Schema.common import TaskId
 from tools.annotations import RO, RW, RW_DESTRUCTIVE, VISIBILITY_APP, VISIBILITY_BOTH, VISIBILITY_MODEL
+
+
+_RUN_FIELDS = ("task_id", "request_id", "plan_sha256", "max_cost_cents")
+_BIND_REQUIREMENTS = {key: [other for other in _RUN_FIELDS if other != key] for key in _RUN_FIELDS}
+
+
+def configuration_schema(name, schema):
+    if name == "studio_workbench_open":
+        return dict(schema, allOf=[{"if": {"properties": {"credential_form": {"type": "object"}},
+                                           "required": ["credential_form"]},
+                                    "then": {"properties": {"project": {"const": ""}}}}])
+    if name == "studio_service_manage":
+        return dict(schema, allOf=config.management_rules())
+    if name == "studio_service_bind":
+        return dict(schema, dependentRequired=_BIND_REQUIREMENTS,
+                    allOf=[{"properties": {key: {"not": {"type": "null"}} for key in _RUN_FIELDS}}])
+    return schema
+
+
+def validate_configuration(name, arguments, schema):
+    # FastMCP otherwise parses JSON strings and may include the entire payload in an error.
+    if name in {"studio_service_manage", "studio_service_bind", "studio_workbench_open",
+                "studio_credential_begin", "studio_credential_save"}:
+        if not Draft202012Validator(schema).is_valid(arguments):
+            raise ValueError(f"{name} 参数不符合 Schema，请检查操作、字段及类型。禁止提交明文密钥。")
+        if name == "studio_service_manage" and "data" in arguments:
+            config.parse(arguments["action"], arguments["data"])
+        if name == "studio_service_bind" and "max_cost_cents" in arguments:
+            if type(arguments["max_cost_cents"]) is not int:
+                raise ValueError("单次授权需要完整的任务、请求、计划摘要和整数美分上限")
 
 
 def register(app):
@@ -14,32 +49,23 @@ def register(app):
 
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW_DESTRUCTIVE, structured_output=False)
     def studio_service_manage(
-        action: Literal[
-            'service',
-            'endpoint',
-            'credential',
-            'enable',
-            'disable',
-            'remove_service',
-            'remove_endpoint',
-            'remove_credential',
-        ],
-        key: str,
-        data: dict | None = None,
+        action: config.Action,
+        key: config.Key,
+        data: config.Definition | None = None,
     ) -> dict:
         """新增、更新、启停或移除服务、接入点与凭证引用。禁止传密钥。
-        data 总是含 name。credential 另含 kind(dpapi/env)、ref(环境变量名)。
-        endpoint 另含 kind(api/cli/mcp_stdio/mcp_http/agent)、address、可选 credential。
-        service 另含 endpoint、capability、operation、schema、可选 model 和 credential（默认继承）。
-        云视频用 operation=fal.queue.video，runtime 含 uploadEndpoint、usdCentsPerSecond 和 maxCostCents，
-        其 schema 由模型适配器提供，无需传入。
-        启停使用服务 ID。请在工作台凭证页录入密钥。"""
-        return services.manage(action, key, data)
+        credential、endpoint、service 按对应 Schema 传 data，按 ID 完整替换。
+        其他操作只传 action、key。Agent 服务仅声明 name、endpoint、capability。
+        云视频传 runtime，由执行器提供 schema。要录入密钥，用 studio_workbench_open
+        的 credential_form 指定 credential、endpoint 两个 ID，用户在工作台直接填写。"""
+        return services.manage(action, key, data.model_dump(by_alias=True, exclude_unset=True) if data else None)
 
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
-    def studio_service_bind(project: str, slot: str, service_key: str, task_id: str | None = None,
-                            request_id: str | None = None, plan_sha256: str | None = None,
-                            max_cost_cents: int | None = None) -> dict:
+    def studio_service_bind(
+        project: config.Label, slot: config.Key, service_key: config.Key,
+        task_id: TaskId | None = None, request_id: config.RequestId | None = None,
+        plan_sha256: config.PlanDigest | None = None, max_cost_cents: config.Cents | None = None,
+    ) -> dict:
         """choices 绑定到项目，unbound 解除项目绑定。runChoices 仅授权一次运行，
         必须附 task_id、request_id、预检 plan_sha256 和已获批准的美元美分上限 max_cost_cents。
         单次绑定不改项目默认服务，不上传或生成。"""
@@ -63,11 +89,16 @@ def register(app):
         return await asyncio.to_thread(services.dispatch, project, key, inputs, probe)
 
     @app.tool(meta=VISIBILITY_APP, annotations=RW, structured_output=False)
-    def studio_credential_begin(credential: str, endpoint: str) -> dict:
+    def studio_credential_begin(credential: config.Key, endpoint: config.Key) -> dict:
         """工作台申请一次性公钥，用于向选定的 HTTPS 接入点授权。"""
-        return credential_entry.begin(credential, endpoint)
+        return services.begin_credential(credential, endpoint)
 
     @app.tool(meta=VISIBILITY_APP, annotations=RW_DESTRUCTIVE, structured_output=False)
-    def studio_credential_save(ticket: str, wrapped: str, iv: str, ciphertext: str) -> dict:
+    def studio_credential_save(
+        ticket: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{43}$")],
+        wrapped: Annotated[str, Field(pattern=r"^[A-Za-z0-9+/]{342}==$")],
+        iv: Annotated[str, Field(pattern=r"^[A-Za-z0-9+/]{16}$")],
+        ciphertext: Annotated[str, Field(min_length=24, max_length=5484, pattern=r"^[A-Za-z0-9+/]+=*$")],
+    ) -> dict:
         """仅接受工作台一次性加密表单，不接收明文密钥。"""
-        return credential_entry.save(ticket, wrapped, iv, ciphertext)
+        return services.save_credential(ticket, wrapped, iv, ciphertext)

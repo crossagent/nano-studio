@@ -8,6 +8,10 @@
 
 **独立演进的边界**。同一短 ID 可以在多条业务线表达不同含义。跨业务注册、组件绑定和专业能力分派使用带归属的 `qualifiedId`。通用 Checkpoint 声明检查目标和 View 的关联，专业模块解释机位、候选和证据。验收时记录当次 View 与检查项的对应关系，回看按验收 ID 读取证据。后续调整视图不会改变既往记录。具体分工见[业务模块隔离](studio-design.md#业务模块隔离)。
 
+### 服务配置和密钥录入
+
+Endpoint、Service、Credential 和工程服务绑定统一通过 [Studio MCP API](service-configuration.md) 管理。配置操作和字段受[强类型契约](../mcp/Schema/services.py)限定。Agent 只配置凭证引用，通过 `studio_workbench_open` 指定凭证和接入点 ID。用户直接在工作台填写密钥，App 加密提交给 MCP。服务器复核关联后保存，只返回状态。工程、任务和运行记录均不保存 API Key。服务适配器在执行时按授权地址解析凭证。
+
 ## 协议演进的首要原则
 
 **Studio MCP 定义项目规范。生产始终执行最新协议，存量数据必须适配当前 MCP，MCP 不为旧协议保留生产执行分支。**

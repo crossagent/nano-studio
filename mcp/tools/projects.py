@@ -3,10 +3,11 @@
 import asyncio
 from typing import Literal
 
-from application import assets, pipelines, projects, reference_registration
+from application import assets, pipelines, projects, reference_registration, services
 from application.previews import cards as card_previews
 from Schema.pipeline import Pipeline
 from Schema.transfer import UploadChunk
+from Schema.services import CredentialForm
 
 from tools.annotations import RO, RW, RW_DESTRUCTIVE, VISIBILITY_APP, VISIBILITY_BOTH, VISIBILITY_MODEL, VISIBILITY_OPEN
 
@@ -25,8 +26,14 @@ def register(app, *, present):
         return pipelines.update(pipeline, template)
 
     @app.tool(meta=VISIBILITY_OPEN, annotations=RO, structured_output=False)
-    def studio_workbench_open(project: str = "") -> dict:
-        """打开 Nano Studio 工作台界面。传入项目标识可直达该项目，留空显示项目列表。"""
+    def studio_workbench_open(project: str = "", credential_form: CredentialForm | None = None) -> dict:
+        """打开 Studio MCP App。留空显示项目列表，project 直达工程。
+        录入 API Key 时只传 credential_form={credential: 凭证 ID, endpoint: HTTPS 接入点 ID}，
+        用户在工作台直接填写。禁止询问、传入或回显密钥。"""
+        if credential_form:
+            if project:
+                raise ValueError("不能同时打开工程和凭证表单")
+            return services.credential_form(credential_form.credential, credential_form.endpoint)
         return present(projects.catalog(project))
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)

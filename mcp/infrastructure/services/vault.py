@@ -1,10 +1,10 @@
-"""Local provisioning only. The MCP surface never accepts or returns secrets."""
+"""Private DPAPI operations and address-bound credential resolution for adapters."""
 import ctypes
 from ctypes import wintypes
 import os
 import re
 
-from infrastructure.services.store import catalog, check_url
+from infrastructure.services.store import catalog
 
 
 class Blob(ctypes.Structure):
@@ -32,27 +32,6 @@ def protect(content, *, decrypt=False):
     finally:
         ctypes.memset(output.data, 0, output.size)
         kernel.LocalFree(output.data)
-
-
-def provision(cid, address, value, expected, *, endpoint=None):
-    check_url(address)
-    if not address.startswith("https://"):
-        raise ValueError("密钥只允许发送至 HTTPS 地址")
-    with catalog() as (state, db):
-        c = state["credentials"].get(cid)
-        if endpoint is not None:
-            ep = state["endpoints"].get(endpoint)
-            if not ep or ep["kind"] != "api" or ep["address"] != address:
-                raise ValueError("接入点已变更，请刷新后重试")
-        if not c or c != expected:
-            raise ValueError("凭证已变更，请重新录入")
-        if c["kind"] == "dpapi":
-            if not re.fullmatch(r"[!-~]{1,4096}", value):
-                raise ValueError("请输入有效的 API Key")
-            secret = protect(value.encode())
-        else:
-            secret = None
-        db.execute("INSERT OR REPLACE INTO vault VALUES (?,?,?)", (cid, address.rstrip("/"), secret))
 
 
 def resolve(cid, address):

@@ -1,4 +1,3 @@
-import copy
 import json
 import os
 from pathlib import Path
@@ -15,7 +14,7 @@ with tempfile.TemporaryDirectory() as td:
         from infrastructure.storage import roots as project
         from application import services, projects
         from infrastructure.services.adapters import manager as service_client
-        from infrastructure.services import manager_client
+        from infrastructure.services import store
         from application.tasks.lifecycle import change
 
 
@@ -43,18 +42,18 @@ class ProjectServices(unittest.TestCase):
         config = p / "studio.json"
         config.write_text('{"serviceManagerPort":14658}')
         self.enterContext(patch.dict(os.environ, STUDIO_CONFIG=str(config)))
-        def unit(capability, operation="render", **kw):
-            return dict(name=capability, enabled=True, bound=True, protocol="MCP", operation=operation,
-                        capability=capability, schema=dict(type="object", **kw))
-        self.units = {
-            "one": unit("blender"), "two": unit("blender"), "text": unit("generate_text"),
-            "limited": unit("blender", properties={"project": {"const": "beta"}}),
-            "agent": unit("generate_text, revise", "agent.provide"),
-        }
-        def response(*args, **kwargs):
-            return dict(services=copy.deepcopy(self.units), terminals={}, credentials={},
-                        bindings={"nano/previs/blender": "two"}, slots={"stale": {}})
-        self.enterContext(patch.object(manager_client, "call", side_effect=response))
+        # Exercise a previously saved manager binding, with no external configuration reader.
+        def preset(capability, **schema):
+            return dict(name=capability, endpoint="worker", enabled=True, operation="render",
+                        credential="", model="", capability=capability, schema=dict(type="object", **schema))
+        with store.catalog() as (state, _):
+            state["endpoints"]["worker"] = dict(name="Worker", kind="mcp", adapter="manager",
+                                                  credential="", address="")
+            state["services"].update(one=preset("blender"), two=preset("blender"),
+                                     text=preset("generate_text"),
+                                     limited=preset("blender", properties={"project": {"const": "beta"}}))
+        services.manage("endpoint", "external", dict(name="Agent", kind="agent"))
+        services.manage("service", "agent", dict(name="Agent", endpoint="external", capability="generate_text, revise"))
 
     def test_isolation_compatibility_and_unbind(self):
         result = services.bind("alpha", "blender", "one")
@@ -120,7 +119,6 @@ class ProjectServices(unittest.TestCase):
             execute.assert_called_once()
 
     def test_agent_is_selectable_without_an_execution_adapter(self):
-        self.units["agent"]["bound"] = False
         result = services.bind("alpha", "generate_text", "agent")
         self.assertEqual(result["bindings"], {"generate_text": "agent"})
         self.assertNotIn("agent", result["slots"]["generate_image"]["choices"])

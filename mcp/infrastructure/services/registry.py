@@ -5,11 +5,11 @@ import re
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
 
+from Schema.services import parse
 from infrastructure.services.dispatch import attach
-from infrastructure.services.store import catalog, check_url
+from infrastructure.services.store import catalog as _catalog, check_url
 
 OWNER = {"id": "owner", "name": "管理员"}
-KINDS = {"api", "cli", "mcp_stdio", "mcp_http", "agent"}
 TABLES = {"endpoint": "endpoints", "service": "services", "credential": "credentials"}
 
 
@@ -27,45 +27,38 @@ def reference(data, name, items, optional=True):
     return key
 
 
-def has_reference(node):
+def forbidden_schema_fields(node):
     if isinstance(node, dict):
-        return "$ref" in node or "$dynamicRef" in node or any(map(has_reference, node.values()))
-    return isinstance(node, list) and any(map(has_reference, node))
+        for key, value in node.items():
+            compact = key.lower().replace("-", "").replace("_", "")
+            if compact in {"$ref", "$dynamicref", "apikey", "authorization", "password", "secret",
+                           "accesstoken", "bearertoken", "clientsecret"} or forbidden_schema_fields(value):
+                return True
+    return isinstance(node, list) and any(map(forbidden_schema_fields, node))
 
 
 def definition(kind, data, old, state):
-    allowed = {
-        "endpoint": {"name", "kind", "address", "credential"},
-        "service": {"name", "endpoint", "capability", "operation", "schema", "credential", "model", "runtime"},
-        "credential": {"name", "kind", "ref"},
-    }
-    if data.keys() - allowed[kind]:
-        raise ValueError("存在未知字段，请勿提交密钥值")
+    data = parse(kind, data)
     name = field(data, "name")
     if kind == "credential":
         source = field(data, "kind")
         ref = field(data, "ref", True)
-        if source not in ("env", "dpapi") or (source == "dpapi" and ref) or (
-                source == "env" and not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", ref)):
-            raise ValueError("请选择本机加密或填写有效的环境变量名")
         return dict(name=name, kind=source, ref=ref, owner=OWNER["id"])
     credential = reference(data, "credential", state["credentials"])
     if kind == "endpoint":
         transport = field(data, "kind")
-        if transport not in KINDS:
-            raise ValueError("未知接入方式")
         address = field(data, "address", transport == "agent")
         if transport in ("api", "mcp_http"):
             check_url(address)
             address = address.rstrip("/")
-        if transport == "agent" and (address or credential):
-            raise ValueError("外部 Agent 无需地址或凭证")
         return dict(name=name, kind=transport, address=address, credential=credential, adapter="")
     endpoint = reference(data, "endpoint", state["endpoints"], False)
     ep = state["endpoints"][endpoint]
     if ep["adapter"]:
         raise ValueError("内置适配器只支持原有操作")
     agent = ep["kind"] == "agent"
+    if agent == ("operation" in data):
+        raise ValueError("服务定义与接入点类型不符，请核对执行参数")
     operation = "agent.provide" if agent else field(data, "operation")
     if "runtime" in data:
         cfg = data["runtime"]
@@ -83,8 +76,8 @@ def definition(kind, data, old, state):
         unit["schema"] = preview["schema"]
         return unit
     schema = {"type": "object", "additionalProperties": False} if agent else data.get("schema")
-    if not isinstance(schema, dict) or schema.get("type") != "object" or has_reference(schema):
-        raise ValueError("输入 Schema 必须是 object，不能使用引用")
+    if not isinstance(schema, dict) or schema.get("type") != "object" or forbidden_schema_fields(schema):
+        raise ValueError("输入 Schema 必须是 object，不能使用引用或密钥字段")
     try:
         Draft202012Validator.check_schema(schema)
     except SchemaError:
@@ -127,7 +120,7 @@ def change(state, db, action, key, data):
 
 
 def snapshot(action="list", key="", data=None):
-    with catalog() as (state, db):
+    with _catalog() as (state, db):
         if action != "list":
             change(state, db, action, key, data or {})
         targets = dict(db.execute("SELECT id,address FROM vault"))

@@ -121,7 +121,14 @@ node --test platform/comfyui/tests/*.test.mjs
 
 ### Nano Studio MCP 调用本机 H3
 
-旧管理器导入的 `minimax-h3`（空地址、无凭证、`POST /prompt`）由 Nano Studio 服务级适配器 `comfy-h3` 直连 `127.0.0.1:8188`。在项目中将 `generate_video` 绑定到该服务。调用 `studio_service_dispatch`，传入以下参数，文件路径从当前可编辑任务目录起算，仅接受 Inputs 或 Work 文件。
+先用 `studio_service_list` 核对现有 `minimax-h3`，已登记的服务无需重建。新安装按[服务配置协议](../../docs/service-configuration.md)依次调用 `studio_service_manage`。
+
+```jsonl
+{"action":"endpoint","key":"local-comfy","data":{"name":"本机 ComfyUI","kind":"api","address":"http://127.0.0.1:8188"}}
+{"action":"service","key":"minimax-h3","data":{"name":"本机 H3","endpoint":"local-comfy","capability":"generate_video","operation":"POST /prompt","schema":{"type":"object"}}}
+```
+
+Nano Studio 的 `comfy-h3` 适配器提供实际输入 Schema，直连固定本机地址 `127.0.0.1:8188`，不使用 API Key。在项目中将 `generate_video` 绑定到该服务。调用 `studio_service_dispatch`，传入以下参数，文件路径从当前可编辑任务目录起算，仅接受 Inputs 或 Work 文件。
 
 ```json
 {

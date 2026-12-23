@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 import os
+import subprocess
 from pathlib import Path
 import sys
 import tempfile
@@ -14,7 +15,7 @@ import httpx
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp"))
-from infrastructure.services import registry, vault
+from infrastructure.services import registry, credentials
 from infrastructure.services.runs import ledger as run_ledger
 from infrastructure.services.adapters import fal_queue, cloud_media
 from infrastructure.storage.files import jwrite, jread
@@ -132,10 +133,12 @@ class CloudVideo(unittest.TestCase):
         return httpx.Response(200, json={"video": {"url": self.result_url}})
 
     def provision(self):
-        for key, host in [("queue", fal_queue.QUEUE), ("rest", fal_queue.REST)]:
-            with registry.catalog() as (state, _):
-                cred = state["credentials"][key]
-            vault.provision(key, host, "", cred)
+        for key in ("queue", "rest"):
+            form = dict(credentials.begin(key, key), testValue=os.environ[key.upper() + "_KEY"])
+            encrypted = json.loads(subprocess.check_output(
+                ["node", str(Path(__file__).with_name("credential_form.mjs"))],
+                input=json.dumps(form).encode()))
+            credentials.save(**encrypted)
 
     def call(self, action="preflight", **kwargs):
         args = {} if action in ("status", "candidate") else self.args

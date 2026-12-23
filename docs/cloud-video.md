@@ -16,7 +16,14 @@
 {"action":"service","key":"fal-magi2","data":{"name":"MAGI-2","endpoint":"fal-queue","capability":"video/generate_video","operation":"fal.queue.video","model":"sand-ai/magi-2/reference-to-video","runtime":{"uploadEndpoint":"fal-rest","usdCentsPerSecond":10,"maxCostCents":70}}}
 ```
 
-在 Studio MCP App 项目列表选择「凭证管理」。分别为 `fal-rest` 和 `fal-queue` 录入有相应权限的 fal API Key。可以用同一把 Key，两个主机分别授权。上传端向 REST 申请短时令牌，令牌仅用于发往 `v3.fal.media` 的文件上传。生成和查询使用队列凭证，下载不带凭证。服务不跟随重定向。若宿主不支持安全表单，使用 [本机录入命令](../README.md#管理接入点和-api-key)。
+通过 [Studio MCP 凭证表单](service-configuration.md#用户直接填写-api-key)录入密钥。Agent 分别调用 `studio_workbench_open` 打开以下两个表单。
+
+```jsonl
+{"credential_form":{"credential":"fal-rest","endpoint":"fal-rest"}}
+{"credential_form":{"credential":"fal-queue","endpoint":"fal-queue"}}
+```
+
+用户核对地址后在各自表单中分别为 `fal-rest` 和 `fal-queue` 录入有相应权限的 fal API Key。可以用同一把 Key，两个主机分别授权。上传端向 REST 申请短时令牌，令牌仅用于发往 `v3.fal.media` 的文件上传。生成和查询使用队列凭证，下载不带凭证。服务不跟随重定向。宿主不支持加密表单时停止，改用支持安全表单的可信 MCP 宿主。
 
 `configured` 仅表示存在对应的本机授权。模型输入将离开本机，[fal CDN](https://fal.ai/docs/documentation/model-apis/fal-cdn) 的媒体链接可能允许持链接者访问。确认素材可以上传并核实账户保留设置。不要把私密链接、密钥或客户敏感资料放进提示词。
 

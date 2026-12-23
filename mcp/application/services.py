@@ -1,7 +1,7 @@
 """Resolve a logical tool against exactly one project manifest and one registry."""
 import threading
 
-from infrastructure.services import dispatch as execution
+from infrastructure.services import credentials, dispatch as execution
 from infrastructure.services.registry import snapshot as registry
 from infrastructure.renderers import providers
 from application.pipelines import type_registry
@@ -83,6 +83,19 @@ def describe(result, project, p):
 def listing(project=""):
     result = registry()
     return describe(result, project, root(project)) if project else result
+
+
+def credential_form(credential, endpoint):
+    credentials.check_target(credential, endpoint)
+    return {"credential_form": {"credential": credential, "endpoint": endpoint}}
+
+
+def begin_credential(credential, endpoint):
+    return credentials.begin(credential, endpoint)
+
+
+def save_credential(ticket, wrapped, iv, ciphertext):
+    return credentials.save(ticket, wrapped, iv, ciphertext)
 
 
 def manage(action, key, data):

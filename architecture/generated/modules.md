@@ -9,50 +9,49 @@
 ```mermaid
 flowchart TD
   n0["application.assets"]
-  n1["application.credential_entry"]
-  n2["application.export"]
-  n3["application.pipelines"]
-  n4["application.previews"]
-  n5["application.projects"]
-  n6["application.reference_registration"]
-  n7["application.references"]
-  n8["application.services"]
-  n9["application.task_inputs"]
-  n10["application.task_store"]
-  n11["application.tasks"]
-  n12["application.workspace"]
-  n0 --> n3
-  n0 --> n10
-  n0 --> n12
-  n2 --> n10
-  n2 --> n12
+  n1["application.export"]
+  n2["application.pipelines"]
+  n3["application.previews"]
+  n4["application.projects"]
+  n5["application.reference_registration"]
+  n6["application.references"]
+  n7["application.services"]
+  n8["application.task_inputs"]
+  n9["application.task_store"]
+  n10["application.tasks"]
+  n11["application.workspace"]
+  n0 --> n2
+  n0 --> n9
+  n0 --> n11
+  n1 --> n9
+  n1 --> n11
+  n3 --> n2
+  n3 --> n6
+  n3 --> n7
+  n3 --> n9
+  n3 --> n11
+  n4 --> n2
   n4 --> n3
-  n4 --> n7
-  n4 --> n8
-  n4 --> n10
-  n4 --> n12
-  n5 --> n3
-  n5 --> n4
-  n5 --> n7
-  n5 --> n10
-  n5 --> n12
-  n6 --> n7
-  n6 --> n12
-  n7 --> n12
-  n8 --> n3
-  n8 --> n9
-  n8 --> n10
-  n8 --> n12
-  n9 --> n7
-  n10 --> n12
-  n11 --> n0
-  n11 --> n3
-  n11 --> n4
-  n11 --> n7
-  n11 --> n9
-  n11 --> n10
-  n11 --> n12
-  n12 --> n3
+  n4 --> n6
+  n4 --> n9
+  n4 --> n11
+  n5 --> n6
+  n5 --> n11
+  n6 --> n11
+  n7 --> n2
+  n7 --> n8
+  n7 --> n9
+  n7 --> n11
+  n8 --> n6
+  n9 --> n11
+  n10 --> n0
+  n10 --> n2
+  n10 --> n3
+  n10 --> n6
+  n10 --> n8
+  n10 --> n9
+  n10 --> n11
+  n11 --> n2
 ```
 
 ## domain 层内依赖
@@ -99,7 +98,6 @@ flowchart TD
 | 导入方 | 直接依赖 |
 | --- | --- |
 | `application.assets` | `domain.assets`、`infrastructure.storage` |
-| `application.credential_entry` | `infrastructure.services` |
 | `application.export` | `infrastructure.storage` |
 | `application.pipelines` | `Schema`、`domain.contracts`、`domain.pipelines`、`infrastructure.storage` |
 | `application.previews` | `Schema`、`compat`、`domain.acceptance`、`domain.pipelines`、`domain.previews`、`domain.tasks`、`infrastructure.renderers`、`infrastructure.storage` |
@@ -113,7 +111,6 @@ flowchart TD
 | `application.workspace` | `domain.pipelines`、`domain.projects`、`infrastructure.storage` |
 | `compat` | `infrastructure.storage` |
 | `core` | `application.export`、`application.pipelines`、`application.previews`、`application.projects`、`application.tasks`、`application.workspace`、`domain.artifacts`、`domain.pipelines`、`infrastructure.storage` |
-| `credential` | `infrastructure.services` |
 | `domain.acceptance` | `Schema` |
 | `domain.assets` | `Schema` |
 | `domain.checkpoints` | `Schema` |
@@ -122,6 +119,7 @@ flowchart TD
 | `domain.previews` | `Schema` |
 | `domain.projects` | `Schema` |
 | `domain.tasks` | `Schema` |
+| `infrastructure.services` | `Schema` |
 | `infrastructure.storage` | `Schema` |
 | `infrastructure.validators` | `Schema` |
 | `migrate_git_history` | `application.task_store`、`application.workspace`、`infrastructure.storage` |
@@ -129,4 +127,4 @@ flowchart TD
 | `network` | `infrastructure.storage` |
 | `review_local` | `application.projects`、`application.tasks`、`domain.acceptance` |
 | `server` | `Schema`、`application.projects`、`infrastructure.renderers`、`network`、`tools`、`ui` |
-| `tools` | `Schema`、`application.assets`、`application.credential_entry`、`application.export`、`application.pipelines`、`application.previews`、`application.projects`、`application.reference_registration`、`application.services`、`application.tasks` |
+| `tools` | `Schema`、`application.assets`、`application.export`、`application.pipelines`、`application.previews`、`application.projects`、`application.reference_registration`、`application.services`、`application.tasks` |

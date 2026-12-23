@@ -34,10 +34,14 @@ hostServer.unref();
 const browser = await chromium.launch({executablePath: process.env.CHROME_PATH});
 const page = await browser.newPage({viewport: {width: 1390, height: 940}});
 const errors = [];
+const testValue = 'dummy-value-for-browser-form';
+const savedForms = [];
 page.on("request", req => {
     if(req.url()!==mcp || req.method()!=="POST") return;
+    if (req.postData()?.includes(testValue)) errors.push("plain value in MCP traffic");
     const msg=req.postDataJSON();
-    if(msg.method==="tools/call" && !/^studio_(workbench_open|project_get|project_list|reference_preview|artifact_preview|card_preview|editable_preview)$/.test(msg.params.name))
+    if (msg.params?.name === "studio_credential_save") savedForms.push(Object.keys(msg.params.arguments).sort());
+    if(msg.method==="tools/call" && !/^studio_(workbench_open|service_list|credential_begin|credential_save|project_get|project_list|reference_preview|artifact_preview|card_preview|editable_preview)$/.test(msg.params.name))
       errors.push("unexpected UI tool: "+msg.params.name);
 });
 const thumbnailRequests = [];
@@ -96,7 +100,7 @@ const open = async name => {
     await project(name).getByRole("button", {name: /打开工作台/}).press("Enter");
     await app.getByRole("navigation",{name:"项目导航"}).waitFor();
 };
-// Test producer uses the isolated MCP server directly. Browser traffic is read-only.
+// Test producer uses the isolated MCP server directly. The only browser write permitted is the encrypted test form.
 let sequence=0, currentProject, currentTask, validationId;
 async function produce(name,args) {
   const response=await fetch(mcp,{method:"POST",
@@ -172,7 +176,29 @@ const headings=(kind)=>table(kind).getByRole("columnheader").allTextContents();
 try {
     await page.goto(hostUrl+"/index.html");
     await page.locator("select").nth(1).selectOption("studio_workbench_open");
-    await page.getByRole("button", {name: "Call Tool"}).click();
+    if (process.platform === "win32") {
+        await produce("studio_service_manage", {action:"credential", key:"form-key", data:{name:"Test key",kind:"dpapi"}});
+        await produce("studio_service_manage", {action:"endpoint", key:"form-api",
+          data:{name:"Test API",kind:"api",address:"https://example.org",credential:"form-key"}});
+        const input = page.getByRole("textbox", {name:"Input"});
+        await input.fill(JSON.stringify({credential_form:{credential:"form-key", endpoint:"form-api"}}));
+        await page.getByRole("button", {name: "Call Tool"}).click();
+        await see("授权 API Key");
+        await see("https://example.org");
+        const password = app.getByLabel("API Key", {exact:true});
+        await password.fill(testValue);
+        await click("加密保存并授权");
+        await see("已加密保存，尚未向服务商验证密钥。");
+        assert.deepEqual(savedForms, [["ciphertext","iv","ticket","wrapped"]]);
+        const catalog = await produce("studio_service_list",{});
+        assert.equal(catalog.credentials["form-key"].configured,true);
+        assert.ok(!JSON.stringify(catalog).includes(testValue));
+        assert.ok(!errors.length,errors.join(", "));
+        await click("← 返回项目列表");
+        console.log("PASS targeted credential form, encrypted MCP traffic and saved status");
+    } else {
+        await page.getByRole("button", {name: "Call Tool"}).click();
+    }
     await see("ui-fixture");
     assert.equal(await button("打开工作台 →").count(), 1, "Fixture must be isolated");
     assert.equal(await button("设置").count(),0);

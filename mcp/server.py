@@ -19,6 +19,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 from Schema import preview_params
 from tools import register_all
+from tools.services import configuration_schema, validate_configuration
 from tools.annotations import URI
 from ui.bindings import present
 from ui.bundle import workbench_html
@@ -49,12 +50,14 @@ class StudioMCP(FastMCP):
     async def list_tools(self):
         tools = await super().list_tools()
         for tool in tools:
-            tool.inputSchema = {**tool.inputSchema, "additionalProperties": False}
+            schema = {**tool.inputSchema, "additionalProperties": False}
+            tool.inputSchema = configuration_schema(tool.name, schema)
         return tools
 
     async def call_tool(self, name, arguments):
         tool = next((t for t in await self.list_tools() if t.name == name), None)
         if tool:
+            validate_configuration(name, arguments, tool.inputSchema)
             properties = tool.inputSchema["properties"]
             unknown = arguments.keys() - properties.keys()
             if unknown:

@@ -124,7 +124,7 @@ flowchart TD
 | [Run](../mcp/infrastructure/services/runs/) | 一次执行的参数、单次授权、去重、提交状态与结果回收。H3 使用任务工作目录，云队列用本机账本记录授权及远端编号 | 以 `request_id` 或 `run_id` 续查，读取进度、错误、文件及规格 |
 | [Session](../mcp/infrastructure/services/sessions/) | 有状态工具的独占、连接、健康探测、复用与释放。Creator 由适配器负责 UE 操作与候选校验 | 携带 `session` 与 `revision` 继续编辑，读取当前帧、修改结果和保存的候选 |
 
-Run 和 Session 是 Service 内部可独立使用的二级模块。一次同步调用可以两者都不用。Creator 的多次编辑共享一个会话，无需为每次读帧创建持久运行。任务不维护进程、端口、提供者请求编号或重连逻辑。生产服务的调用入口是 `dispatch`，配置和凭证分别经 `registry`、`vault` 管理。详见[架构决策 0002](../architecture/decisions/0002-service-runtime.md)。
+Run 和 Session 是 Service 内部可独立使用的二级模块。一次同步调用可以两者都不用。Creator 的多次编辑共享一个会话，无需为每次读帧创建持久运行。任务不维护进程、端口、提供者请求编号或重连逻辑。生产服务的调用入口是 `dispatch`，配置和凭证分别经 `registry`、`credentials` 管理。`vault` 是包内模块，仅供凭证保存和服务执行使用。详见[架构决策 0002](../architecture/decisions/0002-service-runtime.md)。
 
 ### 运行时依赖方向
 
@@ -218,7 +218,7 @@ graph TD
 | 修改存储实现 | [storage/files.py](../mcp/infrastructure/storage/files.py)、[storage/resources.py](../mcp/infrastructure/storage/resources.py)、[storage/versions.py](../mcp/infrastructure/storage/versions.py) | 路径、原子写入、哈希、Git 快照 |
 | 修改任务可用的工具操作 | [资产类型授权](../pipelines/README.md#任务操作权限)、[tasks/operations.py](../mcp/domain/tasks/operations.py) | 显式目标、已登记资产和操作范围 |
 | 修改服务运行或持续编辑 | [runs](../mcp/infrastructure/services/runs/)、[sessions](../mcp/infrastructure/services/sessions/)、[adapters](../mcp/infrastructure/services/adapters/) | 执行恢复、会话生命周期和提供者协议 |
-| 修改项目绑定、接入点、凭证或 MCP 参数 | [application/services.py](../mcp/application/services.py)、[services/registry.py](../mcp/infrastructure/services/registry.py)、[services/vault.py](../mcp/infrastructure/services/vault.py)、[tools/](../mcp/tools/) | 解析项目配置、传输、工具签名与参数适配 |
+| 修改项目绑定、接入点、凭证或 MCP 参数 | [application/services.py](../mcp/application/services.py)、[services/registry.py](../mcp/infrastructure/services/registry.py)、[services/credentials.py](../mcp/infrastructure/services/credentials.py)、[配置 Schema](../mcp/Schema/services.py)、[tools/](../mcp/tools/) | 解析项目配置、传输、工具签名与参数适配 |
 
 ### 模块间的约定
 
@@ -251,7 +251,7 @@ Checkpoint 在代码中单独成包，定义仍随 Pipeline 保存在资产或�
 
 ## 3. 账户、凭证、接入点与服务
 
-Agent 使用 studio_service_manage 管理全局注册表，使用 studio_service_bind 修改当前项目绑定。
+外部 Agent 和工作台统一通过 [Studio MCP 服务配置 API](service-configuration.md) 管理配置。Agent 使用 `studio_service_manage` 登记全局定义，使用 `studio_service_bind` 修改当前工程绑定。用户直接在工作台加密表单填写凭证。密钥明文不经过 Agent。
 
 | 概念 | 保存内容 |
 |---|---|
@@ -262,11 +262,11 @@ Agent 使用 studio_service_manage 管理全局注册表，使用 studio_service
 
 `studio_service_list` 返回 account、credentials、endpoints、services。统一管理入口 `studio_service_manage` 的 endpoint、credential、service 操作按 ID 新建或完整更新，remove_endpoint、remove_credential、remove_service 删除定义。启停作用于服务。存在引用时禁止删除。执行位置不参与项目绑定。
 
-注册表保存在配置文件同目录的同名 SQLite 文件（默认 `studio.local.db`），不入库。首次读取时按 `serviceManagerPort` 一次性导入原服务 ID 和凭证引用。原管理器离线时导入失败可重试。内置适配器保留原执行通道，旧管理器后续配置不再自动同步。新建 CLI、MCP 定义不自动执行任意命令。外部 Agent 仍只参与绑定。
+注册表保存在配置文件同目录的同名 SQLite 文件（默认 `studio.local.db`），不入库。新目录不从旧管理器导入定义或凭证。已配置的本机 Blender 可以提供内置能力。现有数据库保留已登记的服务。旧管理器的适配器只转发执行请求。新建 CLI、MCP 定义不自动执行任意命令。外部 Agent 仍只参与绑定。
 
 通用 HTTPS 适配器支持 Bearer 认证、JSON POST、可选固定 model 和 JSON 响应（最多 8 MiB），不跟随重定向。探测只连接 TLS，不校验密钥。流式、轮询、签名鉴权和媒体下载需专用适配器。
 
-凭证在本机按 HTTPS 地址授权。工作台的凭证管理页只能读取服务目录、申请一次性加密表单并提交密文。项目视图不提供服务管理、派发或生产写入。工具可见性不提供访问鉴权。可信宿主和加密传输是前提，白名单客户端均有管理员权限。同一 Windows 用户下的任意代码（包括 Blender 脚本）不在密钥隔离范围内。操作步骤见 [README](../README.md#管理接入点和-api-key)。
+凭证按 HTTPS 地址授权。调用 `studio_workbench_open` 并指定 `credential_form` 可直达表单。工作台读取服务目录、申请一次性票据并提交密文。[credentials](../mcp/infrastructure/services/credentials.py) 在同一事务中复核接入点与凭证关联并保存授权。环境变量凭证也通过加密表单核对。项目视图不提供服务管理、派发或生产写入。工具可见性不提供访问鉴权。可信宿主和加密传输是前提，白名单客户端均有管理员权限。同一 Windows 用户下的任意代码（包括 Blender 脚本）不在密钥隔离范围内。操作步骤见 [README](../README.md#管理接入点和-api-key)。
 
 ### Service 只服务于 Editable Source
 
@@ -290,7 +290,7 @@ Agent 使用 studio_service_manage 管理全局注册表，使用 studio_service
 {"services": {"blender": "blender-mcp", "generate_text": "muse", "generate_image": "codex"}}
 ```
 
-1. 调用 `studio_service_list(project)` 查询项目的 `slots`、各工具可选的 `choices` 和当前 `bindings`。不传项目时只查询全局注册表。旧管理器返回的流程级槽位不参与 Nano Studio 解析。
+1. 调用 `studio_service_list(project)` 查询项目的 `slots`、各工具可选的 `choices` 和当前 `bindings`。不传项目时只查询全局注册表。工具槽由当前工程的可编辑源契约提供。
 2. 调用 `studio_service_bind(project, slot, service_key)` 写入单个工具绑定。传 `unbound` 解绑。修改或移除服务定义前，先在引用它的项目中解绑。
 3. 调用 `studio_service_dispatch(project=..., key="blender", inputs=...)`。只有全局探测允许省略项目并指定服务 ID。每次只读取一个静态目标，不自动选机或回退。
 

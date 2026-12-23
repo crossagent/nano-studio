@@ -37,9 +37,10 @@ SCHEMA = {
 
 
 def attach(key, unit, ep, credentials):
-    if (key == "minimax-h3" and unit["endpoint"] == "import-minimax-h3"
+    local = ep.get("address") == URL or (not ep.get("address") and unit.get("endpoint") == "import-minimax-h3")
+    if (key == "minimax-h3" and local
             and unit["capability"] == "generate_video" and unit["operation"] == "POST /prompt"
-            and ep["kind"] == "api" and not ep["adapter"] and not ep["address"]
+            and ep["kind"] == "api" and not ep["adapter"]
             and not unit["effectiveCredential"]):
         return dict(schema=SCHEMA, taskOperations=["generate"], taskInput="audited")
 

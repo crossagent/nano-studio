@@ -2,29 +2,29 @@
 
 由 `python -m architecture --write` 生成。箭头从导入方指向被导入方。仅统计仓库内显式 Python 导入，含函数内导入。
 
-公开入口为 `dispatch`、`registry`、`vault`。动态加载的适配器不产生静态导入边。
+公开入口为 `credentials`、`dispatch`、`registry`。动态加载的适配器不产生静态导入边。
 
 ```mermaid
 flowchart TD
   n0["adapters"]
-  n1["dispatch"]
-  n2["manager_client"]
+  n1["credentials"]
+  n2["dispatch"]
   n3["registry"]
   n4["runs"]
   n5["sessions"]
   n6["store"]
   n7["vault"]
-  n0 --> n2
   n0 --> n4
   n0 --> n5
   n0 --> n6
   n0 --> n7
-  n1 --> n0
-  n1 --> n4
-  n3 --> n1
+  n1 --> n6
+  n1 --> n7
+  n2 --> n0
+  n2 --> n4
+  n3 --> n2
   n3 --> n6
   n4 --> n6
-  n6 --> n2
   n7 --> n6
 ```
 
@@ -40,11 +40,11 @@ flowchart TD
 | `adapters.fal_queue` | `vault` |
 | `adapters.h3` | `runs.local` |
 | `adapters.http` | `vault` |
-| `adapters.manager` | `manager_client` |
+| `credentials` | `store` |
+| `credentials` | `vault` |
 | `dispatch` | `adapters` |
 | `dispatch` | `runs.queued` |
 | `registry` | `dispatch` |
 | `registry` | `store` |
 | `runs.ledger` | `store` |
-| `store` | `manager_client` |
 | `vault` | `store` |

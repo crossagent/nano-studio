@@ -1,6 +1,6 @@
 const B = document.getElementById('body'),
   S = document.getElementById('status');
-let db = null, busy = false;
+let db = null, busy = false, navigation = 0;
 let project = '', page = 'tasks', detail = null;
 let progressKey = '';
 const editableTypes = () => db?.types?.editableTypes || {};
@@ -15,11 +15,12 @@ function selectProject(name) {
   return load();
 }
 async function load() {
+  const request = ++navigation;
   const selected = project;
   const next = selected
     ? await tool('studio_project_get', { project: selected })
     : await tool('studio_project_list');
-  if (selected === project) {
+  if (request === navigation) {
     db = next;
     draw();
   }
@@ -60,7 +61,13 @@ function draw() {
 }
 window.addEventListener('message', (e) => {
   if (e.source !== parent || e.data?.method !== 'ui/notifications/tool-input') return;
-  const target = e.data.params?.arguments?.project;
+  const args = e.data.params?.arguments;
+  if (args?.credential_form) {
+    if (args.project) return;
+    showCredentials(args.credential_form).catch((err) => { S.textContent = err.message; });
+    return;
+  }
+  const target = args?.project;
   if (typeof target === 'string' && target && target !== project)
     selectProject(target).catch((e) => { S.textContent = e.message; });
 });
@@ -72,7 +79,7 @@ rpc('ui/initialize', {
   .then(async (result) => {
     hostCapabilities = result?.hostCapabilities || {};
     send({ method: 'ui/notifications/initialized', params: {} });
-    await load();
+    if (!navigation) await load();
     new ResizeObserver(() => {
       const height = Math.ceil(B.getBoundingClientRect().height + S.offsetHeight);
       send({ method: 'ui/notifications/size-changed', params: { height } });

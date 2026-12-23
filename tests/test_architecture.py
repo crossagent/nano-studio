@@ -35,9 +35,9 @@ class ArchitectureTests(unittest.TestCase):
     def test_service_internals_are_private_and_independent(self):
         group = "infrastructure.services"
         for caller in ("application.services", "server", "infrastructure.renderers"):
-            for target in ("runs.ledger", "sessions.lifecycle", "adapters.creator", "store"):
+            for target in ("runs.ledger", "sessions.lifecycle", "adapters.creator", "store", "vault"):
                 self.assertTrue(checks.violation(caller, f"{group}.{target}", self.rules))
-        for entry in ("dispatch", "registry", "vault"):
+        for entry in ("dispatch", "registry", "credentials"):
             self.assertIsNone(checks.violation("application.services", f"{group}.{entry}", self.rules))
         for caller, target in (("runs", "sessions"), ("sessions", "runs"), ("runs", "adapters"),
                                ("sessions", "adapters"), ("store", "adapters")):
