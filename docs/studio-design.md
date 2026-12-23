@@ -10,13 +10,13 @@ Nano Studio 把「要交付什么」和「由谁、在哪里执行」分开管�
 |---|---|
 | **Reference · 参考** | 项目中可独立查阅、可被任务引作输入的参考资料；存在不代表已用于某个任务，更不代表验收或发布。 |
 | **Project Manifest · 工程清单** | `project.json` 中的工程事实，包括流程实例、服务绑定、资产登记、任务记录和失效记录。由 [application.project_manifest](../mcp/application/project_manifest.py) 校验与读写。 |
-| **Task Workspace · 任务工作区** | Task 对可重新打开的原生工程或文档的引用，以及当前允许操作的源、输入、候选与工具范围。可同时包含多个源类型。 |
+| **Task Workspace · 任务工作区** | 从哪里继续工作。Task 引用原生软件能重新打开的工程或文档。 |
+| **Target · 编辑对象** | 要改什么。可以是原生文件、对象名称或任务说明中描述的局部。 |
 | **Task · 任务** | 一次实际制作或修改活动，拥有输入、可编辑源、候选交付、验收证据和状态。 |
 | **Artifact · 产物** | 已正式发布的交付结果；读取已发布版本，不显示制作中的最新工作文件。 |
 | **Gallery / List · 画廊 / 列表** | 同一数据集合的两种呈现模式，不是两套数据，也不是详情页。默认 Reference、Artifact 使用 Gallery，Task 使用 List。三个集合可以独立切换，保持同一组条目、顺序、过滤条件及详情入口；宿主支持时记忆偏好。 |
 | **Card Preview · 卡片预览** | 进入详情前直接显示在卡片上、源自该实体的实际内容（如缩略图、短文摘录、受支持预览帧）。原则适用于三种实体；没有实际可读内容就不显示预览。标题、文件数、状态和格式图标是元信息，不算预览，更不叫 View。画廊只对视口内需要预览的卡片懒加载；列表不请求预览。 |
 | **Reference View · 参考查看** | 从参考条目打开的独立只读详情，读取 Reference 自身内容与元信息；不读取任务源，不提供任务编辑、验收或产物发布。 |
-| **Target · 编辑对象** | 在原生工作空间中要修改的对象。当前通过登记源或任务内源定位到文件，文件内部的具体对象可在任务说明中描述。 |
 | **Editor View · 任务编辑** | 表现层中展示 Task Workspace 和核验信息的界面。Agent 可以直接通过 MCP 访问同一份任务工作区。 |
 | **Artifact View · 产物查看** | 打开已发布产物后的独立只读详情，读取发布时冻结的数据。可以查看或下载支持的文件，不跳到 Editor View，也不开放修改和审核操作。 |
 
@@ -102,55 +102,54 @@ graph TD
 
 ### Project Manifest 与 Task Workspace
 
-制作软件负责保存和重新打开原生工作空间。以 Blender 为例，`.blend` 就可以作为继续制作的入口，外部贴图或链接库仍由 Blender 解析。UE 使用 `.uproject` 打开工程，再定位任务登记的角色 `.uasset`。同一个原生工程可以服务于多个任务，各任务的授权和候选分别管理。关闭编辑界面或释放会话之后，已保存的文档仍能继续使用。未保存的状态只存在于原生会话中。
-
-工程清单记录项目事实。任务工作区的身份由 `project + task_id` 确定，随任务创建、变更和结束。工程详情中的 `tasks[].taskWorkspace` 与 `studio_task_get.taskWorkspace` 由[同一个查询](../mcp/application/task_store.py)生成，不回写工程清单。工作区可以引用工程的共享源，文件归属由任务明确登记。服务不能因为能访问工程目录就把其他任务的文件当成本任务的可编辑源。
+Project Manifest 保存项目事实。Task 引用原生工程或文档作为 Workspace，在其中指定 Target。UE 可以打开 `.uproject`，定位到一个角色的 `.uasset`。Blender 可以打开 `.blend`，由外部 Agent 根据任务说明和原生视图理解“画面左侧那一片远山”。无需给所有工具定义统一的对象 ID。
 
 ```mermaid
 flowchart LR
-  Manifest["Project Manifest · 工程清单"] --> Task["Task · 目标与输入版本"]
-  Task --> TW["Task Workspace · 任务工作区"]
-  TW -->|引用| W["原生 Workspace · 工程或文档"]
-  W --> T["Target · 任务授权的源与编辑对象"]
-  Contract["资产契约与显式目标"] --> TW
-  Members["任务源与登记成员"] --> TW
-  Candidates["任务候选索引"] --> TW
-  TW -->|查询| Query["应用层 · 任务查询"]
+  Manifest["Project Manifest · 工程清单"] --> Task["Task · 本次制作"]
+  Task -->|从哪里继续工作| W["Workspace · 原生工程或文档"]
+  W -->|要改什么| T["Target · 编辑对象"]
+  Task -->|按显式目标核对| Grants["操作授权"]
+  Task -->|单独记录| Versions["输入版本、候选与验收记录"]
+  Task --> Query["应用层 · 任务查询"]
   Query --> UI["表现层 · Editor View"]
   Query --> API["表现层 · MCP 工具"]
-  TW -->|资源与操作边界| Call["应用层 · 服务调用"]
 ```
 
-[任务领域规则](../mcp/domain/tasks/workspace.py)按可编辑源类型组织资源。[操作授权](../mcp/domain/tasks/operations.py)只使用显式目标。编辑界面不再按扩展名猜测登记源的工具类型。工作区提供的是查询时的事实，执行时服务重新读取任务与授权，保存候选前再次核对。
+工程详情和 `studio_task_get` 共用[任务查询](../mcp/application/task_store.py)。返回值 `taskWorkspace` 汇总继续制作所需的信息。其中 [Workspace](../mcp/domain/tasks/workspace.py) 只组织入口和对象。工具权限由[任务操作规则](../mcp/domain/tasks/operations.py)计算，调用时重新核对。查询结果不回写工程清单。
 
-| 任务工作区中的信息 | 用途 |
+| 查询字段 | 用途 |
 |---|---|
-| `taskId`、`assetId`、`editable` | 当前任务、资产与可编辑状态 |
+| `workspaces[].entry` | 原生工程或文档相对于项目的路径。无法确定唯一 UE 入口时为 `null` |
+| `workspaces[].targets[]` | 当前任务的源引用 `ref`、路径 `path`、工程登记标记 `native` 和关联类型 `sourceTypes` |
+| `taskId`、`assetId`、`editable` | 任务身份、资产与可编辑状态 |
 | `inputs`、`preparedInputs`、`references` | 输入选择、已准备的输入与参考 ID |
-| `workspaces[].entry` | 工程内相对的原生打开入口。多个任务可引用同一工程。未能确定 UE 入口时为 `null` |
-| `workspaces[].targets[]` | 本任务的源引用 `ref`、相对路径 `path`、工程登记标记 `native` 和可用类型 `sourceTypes` |
-| `resources[]` | 每种源的 `sourceType`、`qualifiedId`、`candidates`、`serviceSlots`、`previewSlot`、`operations` 和检查点预览标记 |
-| `outputTypes` | 本任务的候选交付类型，独立核验可为空 |
+| `resources[]` | 每种源的类型、工具槽、允许的操作、可预览的候选与检查点预览标记 |
+| `outputTypes` | 本任务的交付类型，独立核验可为空 |
 
-源条目的 `ref` 是可直接传给支持该源的服务或预览工具的引用。`native` 区分工程登记源和任务内源。两者可以有相同的相对路径。UE 原生工程文件可由登记成员指定，也可通过同类型登记文件中唯一匹配的工程确定。工作区没有独立的注册、删除、迁移或传入任意磁盘路径的接口。
+支持选源的服务或预览工具接收 `ref`。即使任务内源和工程登记源的相对路径相同，二者的引用也不同。创建任务时的 `target_id` 仍用于选择流程中的生产目标。
 
-例如两个任务在同一原生工程调整两名角色。查询各自的工作区会得到相同的工程入口，每个任务只列出自己登记的角色。Creator 分别启动原生编辑器，候选写入各自的任务目录。
+#### 并行编辑优先使用任务副本
+
+同一 UE 工程可以供两个任务分别调整两名角色。Creator 按任务打开独立工作副本，保存时只向本任务登记角色候选。原始角色包保持不变。
 
 ```mermaid
 flowchart LR
-  A["Task A"] -->|引用| U["Workspace · Game.uproject"]
-  B["Task B"] -->|引用| U
-  U -->|A 的 Target| X["RoleA.uasset"]
-  U -->|B 的 Target| Y["RoleB.uasset"]
-  X --> S1["Creator 会话 A · 私有副本"] --> C1["任务 A 的候选"]
-  Y --> S2["Creator 会话 B · 私有副本"] --> C2["任务 B 的候选"]
+  W["Workspace · Game.uproject"] -->|Target A| A["RoleA.uasset"]
+  W -->|Target B| B["RoleB.uasset"]
+  A --> WA["Task A · 工作副本"] --> CA["候选 A"]
+  B --> WB["Task B · 工作副本"] --> CB["候选 B"]
+  CA -.->|需要交付时由外部选用| DA["交付任务 A · Output"]
+  CB -.->|需要交付时由外部选用| DB["交付任务 B · Output"]
+  DA -->|核验、终审与发布| AA["Artifact A"]
+  DB -->|核验、终审与发布| AB["Artifact B"]
 ```
 
-**定位与写入分开判断。** 创建任务时的 `target_id` 选择生产目标。在工作空间内，Target 可以细到 Blender 中“画面左侧那一片远山”。外部 Agent 负责理解意图，Adapter 负责原生定位和说明歧义。当前文件以内的线索可写在 `issue`，不定义通用原生对象 ID。
+两个任务也可以从同一个角色包开始尝试不同方案。图中的虚线表示外部决定。当前[角色精修](../pipelines/metahuman/asset-types/character.json)用于独立核验，通过即可结束。Creator 的 `save` 只登记本任务的工作候选。
 
-**并发由具体服务承诺。** 任务共享原生工程并不要求软件具备并发编辑能力。支持隔离副本的服务可以各自保存候选。只支持独占的服务可以在占用期间报告忙。Workspace 无需预测写入。
+需要交付时，制作方将选定结果按交付要求导出到交付任务的 `Output/`。按[既有流程](#4-一次修改怎样成为交付)完成核验和终审，批准时登记交付文件版本，发布后下游可以引用正式 Artifact。MCP 不会把 `Work/` 中的候选自动合并、覆盖共享源或作为已发布产物。
 
-**未来直接修改共享源时的原则。** Adapter 根据这次操作及保存方式确定可约束的写入范围，应用层核对任务权限，Service 在不同工具之间协调文件占用。只读共享不冲突，写入集合有交集就拒绝后来的请求。两个角色若要改同一材质包也会冲突。无法预先限定范围时，应先隔离编辑，写回时再检查冲突和源版本。当前实现用工作副本隔离 Creator 编辑。通用文件占用和对象消歧只记录设计，详见[职责与示例](../architecture/decisions/0003-task-workspace.md)。
+Adapter 负责按软件能力打开和保存副本。工具无法隔离写入时，Service 可以报告忙。Workspace 无需预测写入文件，也不负责加锁。直接修改共享源的边界见[架构决策 0003](../architecture/decisions/0003-task-workspace.md)。
 
 ### Task、Service、Run 与 Session
 
@@ -161,7 +160,7 @@ flowchart LR
 ```mermaid
 flowchart TD
   Caller["Agent 或人"] -->|"指定任务、工具和输入"| App["应用层 · services"]
-  App -->|"核对目标、登记源与授权"| Task["Task Workspace"]
+  App -->|"核对目标、登记源与授权"| Task["Task · 任务与操作权限"]
   Task -.->|"允许的资源和操作"| App
   subgraph Service["基础设施 · services"]
     Registry["registry · 能力契约与接入点"] --> Dispatch["dispatch · 选择与占用"]
@@ -182,7 +181,7 @@ flowchart TD
 
 Run 和 Session 是 Service 内部可独立使用的二级模块。一次同步调用可以两者都不用。Creator 的多次编辑共享一个会话，无需为每次读帧创建持久运行。任务不维护进程、端口、提供者请求编号或重连逻辑。生产服务的调用入口是 `dispatch`，配置和凭证分别经 `registry`、`credentials` 管理。`vault` 是包内模块，仅供凭证保存和服务执行使用。详见[架构决策 0002](../architecture/decisions/0002-service-runtime.md)。
 
-**执行位置和时间连续性分开表达。** Task Workspace 说明允许使用哪些资源，Endpoint 标识服务接入位置。同一接入点可承载多个运行实例。持续编辑靠 `session` 定位会话，修改和读帧用 `revision` 检查版本。异步任务靠 `run_id` 或 `request_id` 续查。一次同步调用可以依赖特定任务资源而无需保留会话。详见[架构决策 0003](../architecture/decisions/0003-task-workspace.md)。
+**执行位置和时间连续性分开表达。** Workspace 标识继续工作的原生入口，Endpoint 标识服务接入位置。同一接入点可承载多个运行实例。持续编辑靠 `session` 定位会话，修改和读帧用 `revision` 检查版本。异步任务靠 `run_id` 或 `request_id` 续查。一次同步调用可以依赖特定任务资源而无需保留会话。详见[架构决策 0003](../architecture/decisions/0003-task-workspace.md)。
 
 ### 运行时依赖方向
 
@@ -389,6 +388,7 @@ Codex、Muse 等 Agent 可在全局设置中注册，能力可填工具 ID 列�
 | `Source/` | 共享原生工程文件；只有任务明确登记的成员才属于该任务的可编辑源 |
 | `Tasks/<任务ID>/Inputs/` | 从上游已发布版本取回的工作副本 |
 | `Tasks/<任务ID>/Source/` | 当前任务可编辑文件 |
+| `Tasks/<任务ID>/Work/` | 服务创建的任务副本和工作候选，保存时不会自动进入交付目录 |
 | `Tasks/<任务ID>/Output/<artifact_type_id>/` | 按强类型 ID 分目录存放的候选交付文件 |
 | `Tasks/<任务ID>/Evidence/` | 验收材料 |
 | Git 分支 `studio-versions` | 通过提交和原路径追溯各版文件 |

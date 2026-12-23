@@ -8,8 +8,8 @@ from application.pipelines import type_registry
 from infrastructure.storage.roots import root, projects
 from infrastructure.storage.locks import project_lock, mutation_lock
 from application.task_store import find_task, resolve_source, tasks
-from domain.tasks.operations import access
-from domain.tasks.workspace import matching_types, slot_types
+from domain.tasks.operations import access, slot_types
+from domain.tasks.workspace import matching_types
 from domain.pipelines.targets import task_target
 from domain.tasks.transitions import editable
 from application.project_manifest import definition, manifest, save_manifest

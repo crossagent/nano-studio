@@ -5,11 +5,11 @@ from datetime import datetime, timezone
 
 from Schema.common import TASK_ID
 from application.project_manifest import manifest, save_manifest
-from domain.tasks import workspace
-from infrastructure.storage.members import members, workspace_entry
+from domain.tasks import operations, workspace
 from domain.tasks.records import read_task, records
-from infrastructure.storage.files import contained_file, jread, safe
 from domain.tasks.transitions import editable
+from infrastructure.storage.files import contained_file, jread, safe
+from infrastructure.storage.members import members, workspace_entry
 
 
 def save_task(directory, task):
@@ -55,6 +55,23 @@ def locate_task(p, spec, nodes, task_id, step=None):
     return rows, t, safe(p / "Tasks" / task_id)
 
 
+def _editable_resources(spec, task, node, types, candidates):
+    """Join the task's operations and candidate names by editable type, even before a source exists."""
+    grants = operations.permissions(spec, task)
+    covered = workspace.preview_types(node)
+    resources = []
+    for tid in node["editable"]:
+        contract = types[tid]
+        slots = [s["id"] for s in contract["serviceSlots"]]
+        resources.append(dict(
+            sourceType=tid, qualifiedId=contract["qualifiedId"],
+            serviceSlots=slots, previewSlot=contract["previewSlot"]["id"],
+            operations={slot: sorted(grants[tid, slot]) for slot in slots if (tid, slot) in grants},
+            checkpointPreview=tid in covered, candidates=candidates.get(tid, []),
+        ))
+    return resources
+
+
 def task_workspace(p, spec, task, node, types, candidates, asset_files):
     """Read only this task's Source and explicit project members. Never enumerate project Source."""
     directory = p / "Tasks" / task["id"]
@@ -76,7 +93,14 @@ def task_workspace(p, spec, task, node, types, candidates, asset_files):
         for record in native:
             entry = record.get("workspace") or workspace_entry(record["path"], registered)
             files.append((entry, record["path"], True))
-    result["taskWorkspace"] = workspace.describe(spec, task, node, types, files, candidates)
+    result["taskWorkspace"] = dict(
+        taskId=task["id"], assetId=task["assetId"], editable=editable(task),
+        inputs=task["inputs"], preparedInputs=task.get("prepared_inputs", {}),
+        references=[r["id"] for r in task.get("reference_inputs", [])],
+        workspaces=workspace.describe(node, types, files),
+        resources=_editable_resources(spec, task, node, types, candidates),
+        outputTypes=node["exports"],
+    )
     return result
 
 

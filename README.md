@@ -12,7 +12,7 @@ Nano Studio 采用[四层架构](docs/studio-design.md#四层架构设计原则)
 
 开发前可查阅[一级模块的划分标准](docs/studio-design.md#一级模块的划分标准)、[依赖方向](docs/studio-design.md#运行时依赖方向)、[扩展生产能力](docs/studio-design.md#扩展生产能力)、[并发边界](docs/studio-design.md#耗时操作与并发边界)和[模块索引](docs/studio-design.md#模块索引)。
 
-[Project Manifest 与 Task Workspace](docs/studio-design.md#project-manifest-与-task-workspace) 分别表示工程清单和任务工作区。Task 引用原生工程或文档，在其中指定 Target。多个任务可以共享同一个原生工程。Editor View 仅负责展示和交互。调用 `studio_task_get` 查看 `taskWorkspace`。Service 按契约选用 Endpoint，通过 Adapter 执行。同步调用可直接返回，Run 和 Session 是 Service 按需使用的内部机制。见[调用关系](docs/studio-design.md#taskservicerun-与-session)和[Service 二级模块图](architecture/generated/services.md)。
+[Project Manifest 与 Task Workspace](docs/studio-design.md#project-manifest-与-task-workspace) 分别表示工程清单和任务工作区。Workspace 说明从哪里继续工作，Target 说明要改什么。并行制作优先让各 Task 从同一源打开独立副本。候选保留在任务中，选定的交付版本按现有流程核验和发布。Editor View 仅负责展示和交互。调用 `studio_task_get` 查看 `taskWorkspace`。Service 按契约选用 Endpoint，通过 Adapter 执行。同步调用可直接返回，Run 和 Session 是 Service 按需使用的内部机制。见[调用关系](docs/studio-design.md#taskservicerun-与-session)和[Service 二级模块图](architecture/generated/services.md)。
 
 ## 制作流程和服务
 

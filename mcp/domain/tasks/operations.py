@@ -3,6 +3,11 @@
 from domain.tasks.transitions import editable
 
 
+def slot_types(node, types, slot):
+    return [tid for tid in node["editable"]
+            if any(item["id"] == slot for item in types[tid]["serviceSlots"])]
+
+
 def permissions(spec, task):
     """Only explicit goals grant rights. A declared tool slot alone does not grant an operation."""
     if not task or task["pipeline"] != spec["pipelineId"]:

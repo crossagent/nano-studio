@@ -156,6 +156,21 @@ class CreatorTests(unittest.TestCase):
         self.assertEqual(original, (self.p / "project.json").read_bytes())
         self.assertNotIn(b"taskWorkspace", original)
 
+    def test_same_workspace_and_target_do_not_share_grants_or_candidates(self):
+        body = self.task("body_fit")
+        self.index.parent.mkdir(parents=True, exist_ok=True)
+        jwrite(self.index, {"face_v1": "Work/face_v1.uasset"})
+        face_task, body_task = [query.get("demo", tid)["taskWorkspace"] for tid in (self.tid, body)]
+        self.assertEqual(face_task["workspaces"], body_task["workspaces"])
+        entry, = face_task["workspaces"]
+        self.assertEqual(set(entry), {"entry", "targets"})
+        face, torso = [next(r for r in t["resources"] if r["sourceType"] == "ue_project")
+                       for t in (face_task, body_task)]
+        self.assertEqual(face["operations"], {"engine_action": ["face"]})
+        self.assertEqual(torso["operations"], {"engine_action": ["body"]})
+        self.assertEqual(face["candidates"], ["face_v1"])
+        self.assertEqual(torso["candidates"], [])
+
     def test_two_characters_share_workspace_without_sharing_targets_or_saves(self):
         services.manage("endpoint", "editor", dict(name="UE", kind="cli",
                         address=str(self.p.parent / "UnrealEditor.exe"), maxSessions=2))
