@@ -15,6 +15,7 @@ from PIL import Image
 
 from infrastructure.services.sessions import lifecycle
 from infrastructure.services.sessions.connection import Channel
+from infrastructure.storage.members import unreal_projects
 from infrastructure.storage.files import BASE, contained_file, jread, jwrite, safe
 
 WORKER = BASE / "platform/unreal/creator_session.py"
@@ -77,7 +78,9 @@ def validate(args):
 def attach(key, unit, ep, credentials):
     if (ep["kind"] == "cli" and unit["capability"].endswith("/engine_action")
             and unit["operation"] == "creator.refine" and not unit["effectiveCredential"]):
-        return dict(schema=SCHEMA, taskOperations=["face", "body"], taskInput="native", renderer="unreal")
+        return dict(schema=SCHEMA, taskOperations=["face", "body"], taskInput="native", renderer="unreal",
+                    stateful=True, interactive=True, supportsAlternates=True,
+                    sessionBusy=sessions.busy(ep.get("maxSessions", 1)))
 
 
 def _digest(path):
@@ -124,7 +127,7 @@ def register_candidate(project, context, name, result):
     _available(records, name)
     folder = project / "Tasks" / context["task_id"]
     path = contained_file(folder, result["path"], "Work")
-    package = context["source"].relative_to(context["workspace"].parent)
+    package = context["source"].relative_to(context["native_project"].parent)
     if (path != folder / "Work/Creator" / result["session"] / "UE" / package
             or _digest(path) != result["sha256"] or _digest(context["source"]) != result["sourceSha256"]):
         raise ValueError("候选或登记源已改变，未登记候选")
@@ -164,7 +167,7 @@ class Session(lifecycle.Session):
         self.task = project / "Tasks" / context["task_id"]
         self.work = safe(self.task / "Work/Creator" / self.id)
         self.base = context["source"]
-        self.content = context["workspace"].parent / "Content"
+        self.content = context["native_project"].parent / "Content"
         if candidate:
             relative = _index(project, context)[1].get(candidate)
             if not relative:
@@ -281,11 +284,18 @@ sessions = lifecycle.Manager(Session)
 
 def prepare(project, context):
     source = context["source"]
-    projects = [contained_file(project, path, "Source") for path in context.pop("members")
-                if path.lower().endswith(".uproject") and source.is_relative_to((project / path).parent / "Content")]
-    if len(projects) != 1 or source.suffix.lower() != ".uasset":
+    package = source.relative_to(project).as_posix()
+    matches = unreal_projects(context.pop("members"), package)
+    selected = context.pop("native_project", None)
+    choices = [path for path in matches if selected is None or project / path == selected]
+    if len(choices) != 1 or source.suffix.lower() != ".uasset":
         raise ValueError("请登记唯一的角色 UE 工程和其中的 MetaHumanCharacter")
-    return dict(context, workspace=projects[0])
+    return dict(context, native_project=contained_file(project, choices[0], "Source"))
+
+
+def accepts(ep, args):
+    context, _ = args
+    return Path(context["editor"]) == Path(ep["address"])
 
 
 def invoke(key, unit, ep, args, probe, project_path):
@@ -301,4 +311,5 @@ def invoke(key, unit, ep, args, probe, project_path):
         raise ValueError("编辑器必须使用当前项目原生预览服务的同一 UE 版本")
     if inputs["action"] in unit["taskOperations"] and inputs["action"] not in context["operations"]:
         raise ValueError(f"目标检查点未授权 {inputs['action']} 操作")
-    return sessions.invoke(project_path, context, inputs)
+    lease = dict(context, endpoint=unit["endpoint"], max_sessions=ep.get("maxSessions", 1))
+    return sessions.invoke(project_path, lease, inputs)

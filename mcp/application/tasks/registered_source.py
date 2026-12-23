@@ -18,7 +18,7 @@ from infrastructure.storage.locks import project_lock, mutation_lock
 from application.task_store import find_task, utc_now
 from infrastructure.storage.transfer import receive, sha256
 from domain.tasks.transitions import editable
-from application.workspace import definition, manifest, save_manifest
+from application.project_manifest import definition, manifest, save_manifest
 
 
 def _version(stat):

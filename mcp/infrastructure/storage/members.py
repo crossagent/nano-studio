@@ -1,5 +1,22 @@
 """Task-owned edit membership in a shared native project; never move UE packages."""
+from pathlib import PurePosixPath
+
 from infrastructure.storage.files import contained_file
+
+
+def unreal_projects(paths, *packages):
+    """Find declared UE roots containing all packages without scanning neighbouring folders."""
+    return [path for path in paths if path.lower().endswith(".uproject")
+            and all(PurePosixPath(package).is_relative_to(PurePosixPath(path).parent / "Content")
+                    for package in packages)]
+
+
+def workspace_entry(path, paths):
+    """A document is its own entry. An isolated UE package has no unambiguous entry."""
+    if not path.lower().endswith((".uasset", ".umap")):
+        return path
+    projects = unreal_projects(paths, path)
+    return projects[0] if len(projects) == 1 else None
 
 
 def members(p, task):
@@ -15,8 +32,8 @@ def members(p, task):
             raise ValueError("任务源文件成员重复")
         seen.add(src)
         if "workspace" in r:
-            workspace = contained_file(p, r["workspace"], "Source")
-            if workspace.suffix.lower() != ".uproject" or not src.is_relative_to(workspace.parent):
+            native_project = contained_file(p, r["workspace"], "Source")
+            if native_project.suffix.lower() != ".uproject" or not src.is_relative_to(native_project.parent):
                 raise ValueError("UE 成员必须归属同一工程")
         result.append((r,src))
     return result

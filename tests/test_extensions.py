@@ -168,13 +168,14 @@ class ExtensionTests(unittest.TestCase):
     def test_adapter_probe_and_execute_resolve_once(self):
         adapter = Mock()
         adapter.attach.return_value = dict(schema={"type": "object"})
-        unit = dict(endpoint="ep", enabled=True)
-        result = dict(services={"new": unit}, endpoints={"ep": {}})
+        unit = dict(endpoint="ep", enabled=True, credential="", effectiveCredential="")
+        ep = dict(kind="cli", credential="")
+        result = dict(services={"new": unit}, endpoints={"ep": ep}, credentials={})
         with patch.dict(dispatch.ADAPTERS, {"custom": adapter}, clear=True):
-            dispatch.attach("new", unit, {}, {})
+            dispatch.attach_endpoints("new", unit, result)
             for probe in (True, False):
                 dispatch.execute(result, "new", {}, probe, self.root)
-                adapter.invoke.assert_called_with("new", unit, {}, {}, probe, self.root)
+                adapter.invoke.assert_called_with("new", unit, ep, {}, probe, self.root)
             adapter.attach.assert_called_once()
             with patch.dict(dispatch.ADAPTERS, {"ambiguous": adapter}):
                 with self.assertRaisesRegex(ValueError, "多个执行器"):

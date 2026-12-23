@@ -34,7 +34,7 @@ class VideoPreviewTest(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, STUDIO_PREVIEW_CACHE_DIR=str(self.root / "cache")))
         self.enterContext(patch.object(preview, "root", return_value=self.root))
         self.enterContext(patch.object(preview, "definition", return_value=({}, [node])))
-        self.enterContext(patch.object(preview, "find_task", return_value={"assetId": "shot", "step": 1}))
+        self.enterContext(patch.object(preview, "find_task", return_value={"id": self.task, "assetId": "shot", "step": 1}))
         self.enterContext(patch.object(preview, "manifest", return_value={
             "services": {"preview_timeline_edit": "local-media"}}))
         self.enterContext(patch.object(preview.services, "listing", return_value={}))

@@ -193,7 +193,7 @@ def install(p, directory):
 
     from infrastructure.storage.locks import mutation_lock
     from application.task_store import tasks
-    from application.workspace import definition, save_manifest
+    from application.project_manifest import definition, save_manifest
 
     git = versions.git
     with mutation_lock(p, migrating=True):

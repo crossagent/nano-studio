@@ -15,7 +15,7 @@ def attach(key, unit, ep, credentials):
         cred = credentials[cid]
         if (cred["configured"] and cred["address"] == ep["address"]
                 and re.fullmatch(r"POST /[a-zA-Z0-9_/-]+", unit["operation"])):
-            return {}
+            return {"supportsAlternates": True}
 
 
 def invoke(key, unit, ep, args, probe, project_path):

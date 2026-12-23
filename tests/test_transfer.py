@@ -25,7 +25,7 @@ with tempfile.TemporaryDirectory() as td:
         from application.tasks import registered_source as bound
         from domain.tasks import check_results
         from infrastructure.storage.transfer import receive
-        from application.workspace import manifest, save_manifest
+        from application.project_manifest import manifest, save_manifest
 
 
 def chunk(data, start, stop):

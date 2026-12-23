@@ -113,10 +113,10 @@ def register(app, *, read_chunk):
 
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
     def studio_task_link_native_source(
-        project: str, task_id: str, member_path: str, workspace: str = ""
+        project: str, task_id: str, member_path: str, native_project: str = ""
     ) -> dict:
-        """关联已由 studio_asset_register 登记的同类型工程源文件，不移动 UE 包。"""
-        return staging.link_native_source(project, task_id, member_path, workspace)
+        """关联已登记的同类型源文件。native_project 可指定 Source 下的 .uproject 原生工程文件，不移动 UE 包。"""
+        return staging.link_native_source(project, task_id, member_path, native_project)
 
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
     def studio_task_stage_output(

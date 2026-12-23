@@ -7,7 +7,7 @@ from copy import deepcopy
 from pathlib import Path
 
 from application.task_store import tasks
-from application.workspace import definition, save_manifest
+from application.project_manifest import definition, save_manifest
 from domain.projects.manifest import validate_manifest
 from infrastructure.storage.locks import mutation_lock
 

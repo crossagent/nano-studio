@@ -6,7 +6,7 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
 
 from Schema.services import parse
-from infrastructure.services.dispatch import attach
+from infrastructure.services.dispatch import attach, attach_endpoints
 from infrastructure.services.store import catalog as _catalog, check_url
 
 OWNER = {"id": "owner", "name": "管理员"}
@@ -51,7 +51,10 @@ def definition(kind, data, old, state):
         if transport in ("api", "mcp_http"):
             check_url(address)
             address = address.rstrip("/")
-        return dict(name=name, kind=transport, address=address, credential=credential, adapter="")
+        capacity = {k: data[k] for k in ("maxSessions", "maxConcurrent") if k in data}
+        if ("maxSessions" in capacity and transport != "cli") or ("maxConcurrent" in capacity and transport != "api"):
+            raise ValueError("并发上限需要匹配接入点类型")
+        return dict(name=name, kind=transport, address=address, credential=credential, adapter="", **capacity)
     endpoint = reference(data, "endpoint", state["endpoints"], False)
     ep = state["endpoints"][endpoint]
     if ep["adapter"]:
@@ -82,7 +85,19 @@ def definition(kind, data, old, state):
         Draft202012Validator.check_schema(schema)
     except SchemaError:
         raise ValueError("无效的输入 Schema") from None
+    alternatives = data.get("alternateEndpoints", [])
+    if alternatives:
+        ids = [endpoint, *alternatives]
+        if len(ids) != len(set(ids)) or any(e not in state["endpoints"] for e in ids):
+            raise ValueError("接入点必须已登记且不能重复")
+        group = [state["endpoints"][e] for e in ids]
+        if any(e["kind"] != ep["kind"] or e["adapter"] for e in group):
+            raise ValueError("接入点须使用同种传输协议和执行器")
+        if not ((ep["kind"] == "api" and not credential and all(e["credential"] for e in group))
+                or (ep["kind"] == "cli" and not credential)):
+            raise ValueError("仅独立授权的同步 API 或本机编辑服务可配置多个接入点")
     return dict(name=name, endpoint=endpoint, capability=field(data, "capability"),
+                **({"alternateEndpoints": alternatives} if alternatives else {}),
                 credential="" if agent else credential, operation=operation, schema=schema,
                 model="" if agent else field(data, "model", True), enabled=old.get("enabled", True))
 
@@ -104,10 +119,16 @@ def change(state, db, action, key, data):
     if removing and not old:
         raise ValueError("定义不存在")
     new = {} if removing else definition(kind, data, old, state)
-    if kind == "endpoint" and any(key in (s["endpoint"], s.get("runtime", {}).get("uploadEndpoint"))
+    if kind == "endpoint" and any(key in (s["endpoint"], *s.get("alternateEndpoints", []),
+                                          s.get("runtime", {}).get("uploadEndpoint"))
                                   for s in state["services"].values()):
         if removing or old["kind"] != new["kind"]:
             raise ValueError("请先移除或迁移该接入点下的服务")
+    if kind == "endpoint" and not removing and any(
+            s.get("alternateEndpoints") and key in (s["endpoint"], *s["alternateEndpoints"])
+            for s in state["services"].values()):
+        if new["kind"] == "api" and not new["credential"]:
+            raise ValueError("多个 API 接入点须各自引用已登记凭证")
     if kind == "credential":
         if removing and any(v["credential"] == key for t in ("endpoints", "services") for v in state[t].values()):
             raise ValueError("凭证仍被接入点或服务引用")
@@ -135,5 +156,5 @@ def snapshot(action="list", key="", data=None):
         if ep["kind"] == "agent":
             unit.update(provider="agent", bound=False)
         else:
-            attach(service_id, unit, ep, state["credentials"])
+            attach_endpoints(service_id, unit, state)
     return dict(state, account=OWNER)

@@ -8,7 +8,7 @@ from infrastructure.storage.resources import copy_atomic
 from infrastructure.storage import versions
 from infrastructure.storage.locks import project_lock, mutation_lock
 from application.task_store import tasks, utc_now
-from application.workspace import definition
+from application.project_manifest import definition
 
 
 def export_artifact(project, target_dir, deliverable_id="", task_id="", asset_kind=""):

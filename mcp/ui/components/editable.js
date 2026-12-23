@@ -30,41 +30,31 @@ function renderEditableSection(container, target, rows) {
   }
   function show(task) {
     body.replaceChildren();
-    const paths = task?.source || [];
-    if (task) add(body, 'small', '任务 ' + task.id);
-    const covered = new Set((task?.checkpoints || []).flatMap(cp =>
-      cp.views.map(view => view.editablePreview?.sourceType).filter(Boolean)));
-    const registered = new Set((task?.source_members || []).map(item => item.path));
-    const matchingAdapters = path => {
-      const matching = target.editable.filter(tid => {
-        const def = types[tid];
-        return def && def.extensions.some((ext) => path.toLowerCase().endsWith(ext));
-      });
-      // A registered .uasset may match character, groom and sequence extensions.
-      // Prefer the task's declared source over unrelated extension matches.
-      const selected = matching.filter(tid => covered.has(tid));
-      return registered.has(path) && selected.length ? selected : matching;
-    };
-    if (task && !task.viewValidationId && paths.length) {
-      const seen = new Set();
-      for (const path of paths) {
-        if (seen.has(path)) continue;
-        seen.add(path);
-        const native = registered.has(path);
-        const adapterIds = matchingAdapters(path).filter(tid =>
-          !(native && covered.has(tid) && types[tid].qualifiedId === 'metahuman/ue_project'));
-        if (!adapterIds.length) continue;
-        renderInlinePreview(body, { task, source: path, native, adapterIds });
+    const { resources, workspaces } = task.taskWorkspace;
+    const targets = workspaces.flatMap(w => w.targets);
+    const members = resource => targets.filter(t => t.sourceTypes.includes(resource.sourceType));
+    add(body, 'small', '任务 ' + task.id);
+    const inline = new Map();
+    for (const resource of resources) {
+      for (const { path, native } of members(resource)) {
+        if (native && resource.checkpointPreview && resource.qualifiedId === 'metahuman/ue_project') continue;
+        const key = JSON.stringify([path, native]);
+        if (!inline.has(key)) inline.set(key, { task, source: path, native, adapterIds: [] });
+        inline.get(key).adapterIds.push(resource.sourceType);
       }
     }
-    for (const typeId of target.editable) {
+    if (!task.viewValidationId) {
+      for (const preview of inline.values()) renderInlinePreview(body, preview);
+    }
+    for (const resource of resources) {
+      const typeId = resource.sourceType;
       const typeDef = types[typeId];
       if (!typeDef) {
         add(body, 'p', '未注册的可编辑类型：' + typeId, 'muted');
         continue;
       }
-      const sources = paths.filter(path => matchingAdapters(path).includes(typeId));
-      if (covered.size && !covered.has(typeId) && !sources.length) continue;
+      const sources = members(resource).map(item => item.path);
+      if (resources.some(r => r.checkpointPreview) && !resource.checkpointPreview && !sources.length) continue;
       const renderer = EDITOR_VIEWS[typeDef.editorView];
       const mount = add(body, 'div');
       const shell = (tags) => renderEditorShell(mount, { typeId, typeDef, target, sources }, tags);

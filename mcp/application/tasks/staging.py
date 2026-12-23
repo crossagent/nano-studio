@@ -13,7 +13,7 @@ from infrastructure.storage.locks import project_lock, mutation_lock
 from application.task_store import locate_task, save_task, utc_now
 from infrastructure.storage.transfer import receive
 from domain.tasks.transitions import REVIEW, editable
-from application.workspace import definition
+from application.project_manifest import definition
 
 
 def _stage_into_task(
@@ -115,7 +115,7 @@ def register_source(
     )
 
 
-def link_native_source(project, task_id, member_path, workspace=""):
+def link_native_source(project, task_id, member_path, native_project=""):
     """Explicit task-owned membership; no copies of native UE packages."""
     from infrastructure.storage.members import members
 
@@ -127,7 +127,7 @@ def link_native_source(project, task_id, member_path, workspace=""):
             raise ValueError("仅制作中或已退回的任务可以登记源文件")
         node = nodes[task["step"] - 1]
         validate_source(node, type_registry([node]), member_path)
-        item = {"path": member_path, **({"workspace": workspace} if workspace else {})}
+        item = {"path": member_path, **({"workspace": native_project} if native_project else {})}
         entries = task.get("source_members", [])
         if task.get("fileId"):
             if entries[0]["path"] != member_path:
@@ -139,7 +139,7 @@ def link_native_source(project, task_id, member_path, workspace=""):
         members(p, candidate)
         require_registered(p, node, [member_path])
         if not task.get("fileId"):
-            from application.workspace import manifest
+            from application.project_manifest import manifest
             if len(entries) != 1 or task.get("validation") or any(f.is_file() for f in (d / "Source").rglob("*")):
                 raise ValueError("已有源文件或验收历史，请另建任务并指定 asset_id")
             entry = next(f for f in manifest(p)["assetFiles"] if f["path"] == member_path)

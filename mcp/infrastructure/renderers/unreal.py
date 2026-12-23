@@ -49,10 +49,10 @@ def _check_review(job, telemetry=None):
 
 
 def _find_uproject(
-    src: Path, workspace: Path | None = None, project_root: Path | None = None
+    src: Path, native_project: Path | None = None, project_root: Path | None = None
 ) -> Path:
-    if workspace and workspace.is_file() and workspace.suffix.lower() == ".uproject":
-        return workspace.resolve()
+    if native_project and native_project.is_file() and native_project.suffix.lower() == ".uproject":
+        return native_project.resolve()
     if src.suffix.lower() == ".uproject":
         return src.resolve()
     stop = project_root.resolve() if project_root else None
@@ -62,7 +62,7 @@ def _find_uproject(
         if len(matches) == 1:
             return matches[0]
         if len(matches) > 1:
-            raise ValueError(f"目录 {cur} 下存在多个 .uproject，请显式指定 workspace")
+            raise ValueError(f"目录 {cur} 下存在多个 .uproject，请显式指定 native_project")
         if stop is not None and cur == stop:
             break
         if cur.parent == cur:
@@ -119,9 +119,9 @@ def render(
     *,
     editor_timeout: int = 480,
 ) -> dict:
-    workspace = context.get("workspace") if context else None
+    native_project = context.get("native_project") if context else None
     proj_root = context.get("project_root") if context else None
-    uproject = _find_uproject(src, workspace=workspace, project_root=proj_root)
+    uproject = _find_uproject(src, native_project=native_project, project_root=proj_root)
     package_path = _package_path(uproject, src)
     audio_path = _resolve_audio(params.get("audio", ""), context)
     mode = params.get("mode", "still")

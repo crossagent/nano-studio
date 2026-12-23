@@ -4,7 +4,7 @@ import re
 from infrastructure.storage.files import jread, jwrite, safe
 
 
-def workspace(task, rid):
+def run_directory(task, rid):
     if not isinstance(rid, str) or not re.fullmatch("[a-f0-9]{32}", rid):
         raise ValueError("运行 ID 格式无效")
     return safe(task / "Work" / rid)

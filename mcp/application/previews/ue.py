@@ -3,37 +3,31 @@
 import base64
 import json
 import re
-from pathlib import PurePosixPath
 
 from domain.previews.selection import apply_options
 from domain.tasks.transitions import editable
 from infrastructure.storage.files import contained_file, safe
-from infrastructure.storage.members import members
+from infrastructure.storage.members import members, unreal_projects
 from Schema.ue_views import check_fit
 
 from application.previews.artifact import evidence
 
 
-def registered_pair(p, files, task, source, target, workspace):
+def registered_pair(p, files, task, source, target, native_project):
     """Resolve a read-only companion without granting a second editable membership."""
     paths = {r["path"] for r in files if r["assetTypeId"] == task["assetTypeId"]}
     if target not in paths or source not in paths or target == source:
         raise ValueError("请选择已登记且不同于主资产的外部头模")
     companion = contained_file(p, target, "Source")
-    projects = [PurePosixPath(path) for path in paths if path.lower().endswith(".uproject")]
-    matches = [
-        path
-        for path in projects
-        if all(PurePosixPath(item).is_relative_to(path.parent / "Content") for item in (source, target))
-    ]
-    if workspace:
-        matches = [path for path in matches if p / path == workspace]
+    matches = unreal_projects(paths, source, target)
+    if native_project:
+        matches = [path for path in matches if p / path == native_project]
     if len(matches) != 1:
         raise ValueError("角色与外部头模需要同一已登记的 UE 工程，且工程必须唯一")
-    return contained_file(p, matches[0].as_posix(), "Source"), companion
+    return contained_file(p, matches[0], "Source"), companion
 
 
-def candidate_workspace(p, task_id, path):
+def candidate_native_project(p, task_id, path):
     # A candidate must belong to one isolated task project, never search upwards into the registered project.
     content = next(
         (
@@ -49,7 +43,7 @@ def candidate_workspace(p, task_id, path):
     return safe(choices[0])
 
 
-def prepare(p, data, task, path, record, workspace, normalized, engine):
+def prepare(p, data, task, path, record, native_project, normalized, engine):
     target = normalized.get("fitTarget")
     if any(normalized.get(k) for k in ("fitLayer", "fitStyle", "poseView", "fitPoint")) and not target:
         raise ValueError("拟合图层需要外部头模")
@@ -63,8 +57,8 @@ def prepare(p, data, task, path, record, workspace, normalized, engine):
         ):
             raise ValueError("拟合对照需要已登记的 UE 工程和静帧模式")
         if task.get("fileId"):
-            workspace, companion = registered_pair(
-                p, data["assetFiles"], task, record["path"], target, workspace
+            native_project, companion = registered_pair(
+                p, data["assetFiles"], task, record["path"], target, native_project
             )
         else:
             companion = next(
@@ -75,10 +69,10 @@ def prepare(p, data, task, path, record, workspace, normalized, engine):
                 ),
                 None,
             )
-        if not workspace or not companion or companion.suffix.lower() != ".uasset" or companion == path:
+        if not native_project or not companion or companion.suffix.lower() != ".uasset" or companion == path:
             raise ValueError("请选择同一任务及工程登记的外部头模")
-        return workspace, companion
-    return workspace, None
+        return native_project, companion
+    return native_project, None
 
 
 def live_inputs(data, task, binding, result, params, options, paths):

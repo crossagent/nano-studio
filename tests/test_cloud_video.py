@@ -197,6 +197,20 @@ class CloudVideo(unittest.TestCase):
         self.assertEqual(self.original, (self.p / "project.json").read_bytes())
         self.assertEqual(services.listing("film")["bindings"]["generate_video"], "local")
 
+    def test_run_pins_endpoint_and_credentials_after_submission(self):
+        self.provision()
+        self.grant()
+        self.assertEqual(self.call("submit")["status"], "queued")
+        calls = list(self.calls)
+        registry.snapshot("endpoint", "other", dict(name="Other", kind="api", address=fal_queue.QUEUE,
+                                                     credential="queue"))
+        registry.snapshot("service", "cloud", dict(name="Cloud", endpoint="other", capability="video/generate_video",
+                          operation="fal.queue.video", model=self.model,
+                          runtime=dict(uploadEndpoint="rest", usdCentsPerSecond=10, maxCostCents=70)))
+        with self.assertRaisesRegex(ValueError, "接入点"):
+            self.call("status")
+        self.assertEqual(self.calls, calls)
+
     def test_budget_policy_and_scope(self):
         self.provision()
         with self.assertRaisesRegex(ValueError, "单次"):

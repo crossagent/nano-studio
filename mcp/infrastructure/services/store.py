@@ -9,6 +9,15 @@ from infrastructure.storage.config import config_file, config_path
 
 
 BLENDER_KEY = "blender-mcp"
+BLENDER_SCHEMA = {
+    "type": "object", "additionalProperties": False, "required": ["task_id", "code"],
+    "properties": {
+        "task_id": {"type": "string", "pattern": "^T-[0-9a-f]{16}$"},
+        "code": {"type": "string", "minLength": 1, "maxLength": 200000},
+        "source": {"type": "string", "minLength": 1,
+                   "description": "选择 taskWorkspace.workspaces[].targets[] 的 .blend 源 ref 或 candidate:名称。省略时新建场景。"},
+    },
+}
 
 
 def initial():
@@ -19,9 +28,7 @@ def initial():
                                                address="", credential="")
         state["services"][BLENDER_KEY] = dict(
             name="Blender MCP", endpoint="blender", capability="blender", operation="execute_blender_code",
-            credential="", model="", enabled=True, schema={"type": "object", "properties": {
-                "task_id": {"type": "string"}, "code": {"type": "string"}},
-                "required": ["task_id", "code"], "additionalProperties": False})
+            credential="", model="", enabled=True, schema=BLENDER_SCHEMA)
     return state
 
 

@@ -14,7 +14,7 @@ from domain.tasks import transitions
 from domain.tasks.check_results import current
 from infrastructure.storage.locks import project_lock, mutation_lock
 from application.task_store import find_task, save_task, utc_now
-from application.workspace import definition, manifest
+from application.project_manifest import definition, manifest
 from domain.pipelines.targets import task_target
 
 

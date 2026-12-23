@@ -1,11 +1,15 @@
-"""Read and write task records in a project manifest."""
+"""Access task records and resolve their editable sources and candidates."""
 
+import re
 from datetime import datetime, timezone
 
 from Schema.common import TASK_ID
-from application.workspace import manifest, save_manifest
+from application.project_manifest import manifest, save_manifest
+from domain.tasks import workspace
+from infrastructure.storage.members import members, workspace_entry
 from domain.tasks.records import read_task, records
-from infrastructure.storage.files import safe
+from infrastructure.storage.files import contained_file, jread, safe
+from domain.tasks.transitions import editable
 
 
 def save_task(directory, task):
@@ -49,3 +53,86 @@ def locate_task(p, spec, nodes, task_id, step=None):
     if not t:
         raise ValueError("未找到本节点任务")
     return rows, t, safe(p / "Tasks" / task_id)
+
+
+def task_workspace(p, spec, task, node, types, candidates, asset_files):
+    """Read only this task's Source and explicit project members. Never enumerate project Source."""
+    directory = p / "Tasks" / task["id"]
+    local = sorted(safe(f).relative_to(directory).as_posix()
+                   for f in safe(directory / "Source").rglob("*") if f.is_file())
+    native = []
+    result = {}
+    try:
+        native = [record for record, _ in members(p, task)]
+    except (ValueError, OSError) as exc:
+        result["source_error"] = str(exc)
+    result["source"] = local + [record["path"] for record in native]
+    files = []
+    for path in local:
+        entry = workspace_entry(path, local)
+        files.append((f"Tasks/{task['id']}/{entry}" if entry else None, path, False))
+    if native:
+        registered = [f["path"] for f in asset_files if f["assetTypeId"] == task["assetTypeId"]]
+        for record in native:
+            entry = record.get("workspace") or workspace_entry(record["path"], registered)
+            files.append((entry, record["path"], True))
+    result["taskWorkspace"] = workspace.describe(spec, task, node, types, files, candidates)
+    return result
+
+
+def indexed(p, task, contract):
+    if not editable(task) or "candidateIndex" not in contract:
+        return {}
+    directory = p / "Tasks" / task["id"]
+    index = contained_file(directory, contract["candidateIndex"]["path"], "Work", require=False)
+    if not index.is_file():
+        return {}
+    if index.stat().st_size > 65536:
+        raise ValueError("候选索引过大")
+    records = jread(index)
+    if not isinstance(records, dict):
+        raise ValueError("任务可编辑候选索引格式不正确")
+    for name, path in records.items():
+        if (
+            not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name)
+            or not isinstance(path, str)
+            or not path.lower().endswith(tuple(contract["candidateIndex"]["extensions"]))
+        ):
+            raise ValueError("任务可编辑候选索引格式不正确")
+        contained_file(directory, path, "Work", require=False)
+    return records
+
+
+def candidates(p, task, node, types):
+    by_type = {
+        tid: list(indexed(p, task, types[tid]))
+        for tid in node["editable"]
+        if "candidateIndex" in types[tid]
+    }
+    return dict(
+        candidatesByType=by_type,
+        editableCandidates=next(iter(by_type.values())) if len(by_type) == 1 else [],
+    )
+
+
+def resolve_source(project, task, node, types, source_type, source):
+    """Resolve exactly the task-owned reference used by both editing and preview."""
+    directory = project / "Tasks" / task["id"]
+    if not isinstance(source, str) or source_type not in node["editable"]:
+        raise ValueError("请指定本任务的可编辑源")
+    if source.startswith("candidate:"):
+        ref = indexed(project, task, types[source_type]).get(source.removeprefix("candidate:"))
+        if not ref:
+            raise ValueError("任务未提供这个可编辑候选")
+        return {}, contained_file(directory, ref, "Work")
+    if source.startswith("native:"):
+        match = next(((r, f) for r, f in members(project, task) if r["path"] == source[7:]), None)
+        if not match:
+            raise ValueError("原生源文件未登记在此任务")
+        if source_type not in workspace.matching_types(node, types, match[0]["path"], native=True):
+            raise ValueError("原生源文件不属于当前任务的可编辑源类型")
+        return match
+    path = contained_file(directory, source, "Source")
+    if source_type not in workspace.matching_types(node, types, source, native=False):
+        raise ValueError("源文件不属于当前任务的可编辑源类型")
+    return {}, path

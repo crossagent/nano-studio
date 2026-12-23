@@ -8,7 +8,17 @@ import time
 
 
 def main():
-    addon_path, ready = sys.argv[sys.argv.index("--") + 1:]
+    addon_path, ready, *document = sys.argv[sys.argv.index("--") + 1:]
+    if document:
+        import bpy
+
+        # Open from the original location so Blender can resolve relative links. Redirect
+        # ordinary saves to a private file before exposing the worker to any commands.
+        source, working = document
+        if "FINISHED" not in bpy.ops.wm.open_mainfile(filepath=source, load_ui=False, use_scripts=False):
+            raise RuntimeError("Blender could not open the selected file")
+        if "FINISHED" not in bpy.ops.wm.save_as_mainfile(filepath=working, relative_remap=True):
+            raise RuntimeError("Blender could not create a task copy")
     spec = importlib.util.spec_from_file_location("studio_blender_addon", addon_path)
     addon = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = addon

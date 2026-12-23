@@ -7,10 +7,12 @@ from infrastructure.renderers import providers
 from application.pipelines import type_registry
 from infrastructure.storage.roots import root, projects
 from infrastructure.storage.locks import project_lock, mutation_lock
-from application.task_store import find_task, tasks
+from application.task_store import find_task, resolve_source, tasks
 from domain.tasks.operations import access
+from domain.tasks.workspace import matching_types, slot_types
+from domain.pipelines.targets import task_target
 from domain.tasks.transitions import editable
-from application.workspace import definition, manifest, save_manifest
+from application.project_manifest import definition, manifest, save_manifest
 
 REGISTRY_LOCK = threading.RLock()
 
@@ -146,12 +148,14 @@ def bind(project, slot, service_key, *, task_id=None, request_id=None, plan_sha2
 def _native_context(project, tid, key, unit):
     from infrastructure.renderers.registry import renderer
     from infrastructure.storage.files import contained_file
+    from infrastructure.storage.members import members
 
     data = manifest(project)
     spec, nodes = definition(project, data)
     task = find_task(project, spec, nodes, tid, data)
     resource, grants = access(spec, task, key, unit["taskOperations"])
-    types = type_registry([nodes[task["step"] - 1]])["editableTypes"]
+    node = task_target(spec, nodes, task)
+    types = type_registry([node])["editableTypes"]
     contract = types[resource]
     slot = contract["previewSlot"]["id"]
     binding = data["services"].get(slot)
@@ -160,9 +164,14 @@ def _native_context(project, tid, key, unit):
     cfg = providers.providers(types, required=binding)[binding]
     if cfg["renderer"] != unit["renderer"] or slot not in cfg["slots"]:
         raise ValueError("原生编辑服务与预览服务不匹配")
+    entries = members(project, task)
+    if len(entries) != 1 or resource not in matching_types(node, types, entries[0][0]["path"], native=True):
+        raise ValueError("当前任务工作区需要唯一的已登记可编辑源")
+    member, source = entries[0]
+    native_project = contained_file(project, member["workspace"], "Source") if "workspace" in member else None
     context = dict(task_id=tid, operations=sorted(grants), editor=cfg["executable"],
                    service=data["services"].get(key), index=contract["candidateIndex"]["path"],
-                   source=contained_file(project, task["source_members"][0]["path"], "Source"),
+                   source=source, native_project=native_project,
                    members=[f["path"] for f in data["assetFiles"] if f["assetTypeId"] == task["assetTypeId"]],
                    capacity=renderer(cfg["renderer"]).capacity)
     return execution.prepare_resource(unit, project, context)
@@ -218,9 +227,16 @@ def dispatch(project, key, inputs, probe=False):
         args["project"] = project
     task = None
     task_id = args.get("task_id")
+    if not probe and unit["execution"]["requiresTaskWorkspace"] and "task_id" not in args:
+        raise ValueError("该服务需要当前任务工作区，请提供 task_id")
     if "task_id" in args:
         task = find_task(p, spec, nodes, task_id, data) if isinstance(task_id, str) else None
-        if not task or not editable(task) or key not in slots([nodes[task["step"] - 1]]):
+        if not task or not editable(task):
+            raise ValueError("任务不存在、不可编辑或未声明该工具")
+        node = task_target(spec, nodes, task)
+        types = type_registry([node])["editableTypes"]
+        resources = slot_types(node, types, key)
+        if not resources:
             raise ValueError("任务不存在、不可编辑或未声明该工具")
 
     def invoke(payload=args):
@@ -230,6 +246,13 @@ def dispatch(project, key, inputs, probe=False):
         return invoke()
     if not task:
         raise ValueError("该服务需要当前任务")
+    if unit["taskInput"] == "editable":
+        source = None
+        if "source" in args:
+            if len(resources) != 1:
+                raise ValueError("无法唯一确定当前工具的可编辑源类型")
+            _, source = resolve_source(p, task, node, types, resources[0], args["source"])
+        return invoke((args, source))
     if unit["taskInput"] == "native":
         return _native_operation(p, task_id, key, unit, args, invoke)
     _, grants = access(spec, task, key, unit["taskOperations"])

@@ -13,7 +13,7 @@ from infrastructure.storage.roots import root
 from infrastructure.storage import versions
 from application.task_store import find_task
 from domain.tasks.transitions import PUBLISHED
-from application.workspace import definition, manifest
+from application.project_manifest import definition, manifest
 from compat.legacy_assets import adopted, adopted_bytes
 
 _slots = BoundedSemaphore(2)

@@ -9,7 +9,7 @@ from infrastructure.storage.roots import root
 from application.projects import catalog, create, view
 from application.tasks.lifecycle import change
 from application.tasks.staging import attach_evidence, register_source, stage_output
-from application.workspace import definition
+from application.project_manifest import definition
 from domain.pipelines.definition import graph
 from application.pipelines import specification
 

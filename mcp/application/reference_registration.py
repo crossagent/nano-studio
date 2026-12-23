@@ -5,7 +5,7 @@ import tempfile
 from pathlib import Path, PurePosixPath
 
 from application import references
-from application.workspace import manifest, save_manifest
+from application.project_manifest import manifest, save_manifest
 from infrastructure.storage.files import contained_file, safe
 from infrastructure.storage.locks import mutation_lock, project_lock
 from infrastructure.storage.resources import copy_atomic

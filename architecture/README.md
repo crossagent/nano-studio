@@ -2,6 +2,8 @@
 
 [架构设计](../docs/studio-design.md#运行时依赖方向)解释模块职责。[依赖规则](dependencies.toml)声明允许的直接导入。[顶层依赖图](generated/layers.md)、[一级模块图](generated/modules.md)和[Service 二级模块图](generated/services.md)展示代码实际使用的依赖。规则变更需要评审，生成器不会根据已有导入自动放宽规则。
 
+[任务工作区与原生文档](../docs/studio-design.md#project-manifest-与-task-workspace)和[服务执行图](../docs/studio-design.md#taskservicerun-与-session)展示运行时关系。这里的 Structurizr `workspace.dsl` 是架构建模文件。工程清单由 `application.project_manifest` 管理，任务工作区的领域规则位于 `domain.tasks.workspace`。参见[决策 0003](decisions/0003-task-workspace.md)。
+
 ## 在仓库根目录运行
 
 Python 3.11 及以上版本可直接执行静态检查，无需启动 MCP 或读取工程。运行测试还需要安装仓库依赖。安装 Node.js 可执行工作台组装检查。

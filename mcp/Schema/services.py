@@ -40,6 +40,7 @@ class AgentEndpoint(Contract):
 class NetworkEndpoint(Contract):
     name: Label
     kind: Literal["api", "mcp_http"]
+    maxConcurrent: Annotated[int, Field(strict=True, ge=1, le=64)] = 1
     address: Annotated[str, StringConstraints(pattern=r"^https?://[^\s\\?#@]+$", max_length=512)]
     credential: Key = Field(default_factory=str, description="凭证 ID，省略时不指定。严禁填写密钥。")
 
@@ -48,6 +49,7 @@ class ProgramEndpoint(Contract):
     name: Label
     kind: Literal["cli", "mcp_stdio"]
     address: Label
+    maxSessions: Annotated[int, Field(strict=True, ge=1, le=2)] = 1
 
 
 class ServiceDefinition(Contract):
@@ -62,6 +64,8 @@ class AgentService(ServiceDefinition):
 
 class OperationService(ServiceDefinition):
     """通用服务声明操作及其对象型 JSON Schema。"""
+    alternateEndpoints: list[Key] = Field(default_factory=list, min_length=1, max_length=8,
+                                          json_schema_extra={"uniqueItems": True})
     operation: Label
     input_schema: dict[str, JsonValue] = Field(
         alias="schema", description="无外部引用的对象型 JSON Schema，不能包含密钥。",

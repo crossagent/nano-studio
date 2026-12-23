@@ -1,4 +1,5 @@
-"""Exclusive leases for a service worker. Health is probed by the worker, never inferred from PID."""
+"""One exclusive worker per task. Never hold the pool lock across a native operation."""
+from collections import OrderedDict
 import threading
 import time
 import uuid
@@ -31,19 +32,96 @@ class Session:
 class Manager:
     def __init__(self, factory):
         self.factory = factory
+        self.guard = threading.Lock()
+        self.workers = {}
+        self.closed = OrderedDict()
+
+    def busy(self, limit):
+        with self.guard:
+            return self._full(limit)
+
+    def _full(self, limit):
+        # Aliases of a local editor must not multiply the machine's capacity.
+        limit = min([limit] + [w.limit for w in self.workers.values()])
+        return len(self.workers) >= limit
+
+    def _release(self, worker, reason, unsaved):
+        with self.guard:
+            del self.workers[worker.owner]
+            self.closed[worker.owner] = dict(active=False, state="closed", reason=reason, unsaved=unsaved)
+            if len(self.closed) > 128:
+                self.closed.popitem(last=False)
+            if not self.workers:
+                worker.capacity.release()
+
+    def invoke(self, project, context, args):
+        owner = project, context["task_id"]
+        action = args["action"]
+        with self.guard:
+            worker = self.workers.get(owner)
+            if not worker:
+                if action == "status":
+                    state = "occupied" if self._full(context["max_sessions"]) else "idle"
+                    return self.closed.get(owner, dict(active=False, state=state))
+                if action != "begin":
+                    raise ValueError("当前任务无活动会话")
+                capacity = context["capacity"]
+                # The first worker excludes native preview until the last worker exits.
+                if (self._full(context["max_sessions"]) or any(w.capacity is not capacity for w in self.workers.values())
+                        or (not self.workers and not capacity.acquire(blocking=False))):
+                    raise ValueError("编辑器或预览正在运行，请先保存或放弃当前会话")
+                worker = Worker(self, owner, context)
+                self.closed.pop(owner, None)
+                self.workers[owner] = worker
+            elif worker.binding != binding(context) and action != "discard":
+                raise ValueError("任务或服务接入点已改变，不能迁移活动会话")
+            if not worker.lock.acquire(blocking=False):
+                if action == "status":
+                    return worker.status(probe=False)
+                raise ValueError("服务正在处理上一操作")
+        try:
+            if worker.active and worker.active.proc.poll() is not None:
+                worker.release()
+                if action == "begin":
+                    return self.invoke(project, context, args)
+                if action == "status":
+                    with self.guard:
+                        return self.closed.get(owner, dict(active=False, state="closed"))
+                raise ValueError("当前任务无活动会话")
+            if action == "status":
+                return worker.status(probe=True)
+            if action == "begin":
+                existing = worker.begin(project, context, args)
+                if existing:
+                    return existing
+            return worker.apply(context, args)
+        finally:
+            worker.lock.release()
+
+
+def binding(context):
+    return context["service"], context["endpoint"], context["editor"], context["source"]
+
+
+class Worker:
+    def __init__(self, pool, owner, context):
+        self.pool = pool
+        self.owner = owner
+        self.binding = binding(context)
+        self.capacity = context["capacity"]
+        self.limit = context["max_sessions"]
         self.lock = threading.Lock()
         self.active = None
-        self.last_exit = None
 
     def release(self, reason="exited"):
         session = self.active
-        self.last_exit = (session.owner, reason, session.dirty and reason not in ("save", "discard"))
         self.active = None
         try:
-            if session.channel:
+            if session and session.channel:
                 session.channel.close()
         finally:
-            session.context["capacity"].release()
+            unsaved = bool(session and session.dirty and reason not in ("save", "discard"))
+            self.pool._release(self, reason, unsaved)
 
     def monitor(self, session):
         session.proc.wait()
@@ -51,15 +129,10 @@ class Manager:
             if self.active is session:
                 self.release()
 
-    def status(self, owner, *, probe):
+    def status(self, *, probe):
         session = self.active
         if not session:
-            last = self.last_exit
-            if last and last[0] == owner:
-                return dict(active=False, state="closed", reason=last[1], unsaved=last[2])
-            return dict(active=False, state="idle")
-        if session.owner != owner:
-            return dict(active=False, state="occupied")
+            return dict(active=False, state="starting")
         action = session.action
         state = "starting" if action == "begin" else "closing" if action in ("save", "discard") else "busy"
         if probe:
@@ -79,44 +152,23 @@ class Manager:
                 and session.candidate == args.get("from_candidate")):
             if "visible" in args and session.visible != args["visible"]:
                 raise ValueError("当前会话窗口显示设置不同，请先保存或放弃当前会话")
-            status = self.status(session.owner, probe=True)
+            status = self.status(probe=True)
             if status["state"] != "ready":
                 raise ValueError(f"当前会话未就绪：{status['state']}")
             return dict(status, reused=True)
-        if session or not context["capacity"].acquire(blocking=False):
+        if session:
             raise ValueError("编辑器或预览正在运行，请先保存或放弃当前会话")
         try:
-            self.active = self.factory(project, context, args.get("from_candidate"))
+            self.active = self.pool.factory(project, context, args.get("from_candidate"))
             self.active.start(args.get("visible", True))
             threading.Thread(target=self.monitor, args=(self.active,), daemon=True).start()
         except Exception:
-            if self.active:
-                self.active.abort()
+            try:
+                if self.active:
+                    self.active.abort()
+            finally:
                 self.release("startup_failed")
-            else:
-                context["capacity"].release()
             raise
-
-    def invoke(self, project, context, args):
-        owner = project, context["task_id"]
-        if not self.lock.acquire(blocking=False):
-            if args["action"] == "status":
-                return self.status(owner, probe=False)
-            raise ValueError("服务正在处理上一操作")
-        try:
-            if self.active and self.active.proc.poll() is not None:
-                self.release()
-            if args["action"] == "status":
-                return self.status(owner, probe=True)
-            if args["action"] == "begin":
-                existing = self.begin(project, context, args)
-                if existing:
-                    return existing
-            if not self.active or self.active.owner != owner:
-                raise ValueError("当前任务无活动会话")
-            return self.apply(context, args)
-        finally:
-            self.lock.release()
 
     def apply(self, context, args):
         session = self.active

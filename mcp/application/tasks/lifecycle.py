@@ -18,7 +18,7 @@ from application.previews.receipts import require_previews
 from application.previews.evidence import require_artifacts
 from application.pipelines import type_registry
 from infrastructure.storage import versions
-from application.workspace import definition, manifest
+from application.project_manifest import definition, manifest
 from domain.pipelines.targets import task_target
 from domain.tasks.dependencies import resolve_inputs
 

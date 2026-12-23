@@ -8,16 +8,15 @@ from infrastructure.renderers.registry import renderer
 from infrastructure.renderers.render import render
 from infrastructure.storage.files import contained_file, safe
 from application.previews.receipts import inputs_for, fingerprints
-from infrastructure.storage.members import members
 from infrastructure.storage.roots import root
 from Schema import preview as preview_contract
 
+from domain.pipelines.targets import task_target
 from application import services
 from application.pipelines import type_registry
-from application.previews.candidates import indexed
 from application.previews.registry import adapter, work_source
-from application.task_store import find_task
-from application.workspace import definition, manifest
+from application.task_store import find_task, resolve_source
+from application.project_manifest import definition, manifest
 
 
 def video_candidates(project: str, task_id: str) -> dict:
@@ -61,11 +60,12 @@ def preview(
     if not task or task["assetId"] != asset_id:
         raise ValueError(f"任务 {task_id} 不属于资产 {asset_id}")
     node = nodes[task["step"] - 1]
+    if task_view or source.startswith("native:"):
+        node = task_target(spec, nodes, task)
     if task_view:
-        from domain.pipelines.targets import task_target
         from domain.previews.selection import select_view
 
-        _, view = select_view(task_target(spec, nodes, task), *task_view, "editablePreview")
+        _, view = select_view(node, *task_view, "editablePreview")
         binding = view["editablePreview"]
         if (not binding.get("reviewFile") or binding["sourceType"] != source_type
                 or binding["reviewFile"] != source):
@@ -86,33 +86,23 @@ def preview(
     services.require_service(registry, key, slot, project)
     cfg = providers.providers(types["editableTypes"], required=key)[key]
     engine = renderer(cfg["renderer"])
-    workspace = None
+    native_project = None
     record = {}
     extension = adapter(protocol)
     if source.startswith("Work/"):
         if not task_view:
             work_source(contract, source)
         path = contained_file(p / "Tasks" / task_id, source, "Work")
-    elif source.startswith("candidate:"):
-        rel = indexed(p, task, contract).get(source.removeprefix("candidate:"))
-        if not rel:
-            raise ValueError("任务未提供这个可编辑候选")
-        path = contained_file(p / "Tasks" / task_id, rel, "Work")
-        if extension:
-            workspace = extension.candidate_workspace(p, task_id, path)
-    elif source.startswith("native:"):
-        match = next(((r, f) for r, f in members(p, task) if r["path"] == source[7:]), None)
-        if not match:
-            raise ValueError("原生源文件未登记在此任务")
-        record, path = match
-        if "workspace" in record:
-            workspace = contained_file(p, record["workspace"], "Source")
     else:
-        path = contained_file(p / "Tasks" / task_id, source, "Source")
+        record, path = resolve_source(p, task, node, types["editableTypes"], source_type, source)
+        if extension and source.startswith("candidate:"):
+            native_project = extension.candidate_native_project(p, task_id, path)
+        elif "workspace" in record:
+            native_project = contained_file(p, record["workspace"], "Source")
     companion = None
     if extension:
-        workspace, companion = extension.prepare(
-            p, data, task, path, record, workspace, normalized, engine
+        native_project, companion = extension.prepare(
+            p, data, task, path, record, native_project, normalized, engine
         )
     if companion:
         target_stamp = source_stamp(companion)
@@ -126,7 +116,7 @@ def preview(
     context = {
         "project_root": p,
         "task_dir": p / "Tasks" / task_id,
-        "workspace": workspace,
+        "native_project": native_project,
         "protocol": protocol_id,
         "payloadKind": protocol["payloadKind"],
     }

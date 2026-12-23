@@ -4,6 +4,8 @@
 
 维护现有组件时，在 `editors/<组件 ID>/` 或 `views/<组件 ID>/` 中修改 `render.js`。样式可放在同目录的 `style.css`，用组件自己的类名限制作用范围。双图示例见 [render.js](views/image_pair_compare/render.js) 和 [style.css](views/image_pair_compare/style.css)。
 
+Editor View 使用工程详情中当前任务的 `taskWorkspace.workspaces[]` 展示原生入口及各自的 `targets[]`，按 `sourceTypes` 关联 `resources[]` 的工具槽和预览入口。类型归属、操作许可及候选由服务端解析，组件只决定显示方式。Agent 通过 `studio_task_get` 获取相同的任务工作区。
+
 ## 输入与输出
 
 每个组件定义同步函数 `render(container, data, helpers)`。在 container 下创建 DOM，对预览等异步操作使用 click 回调。组件在独立函数作用域内运行。不要读取项目全局变量、调用 MCP 或根据审核状态推断权限。

@@ -28,14 +28,16 @@ async def invoke(source, port, code, log):
     return text[len(prefix):].strip()
 
 
-def run(settings, code, work=None):
-    source = Path(settings["source"])
+def run(settings, code, work=None, *, source=None):
+    community = Path(settings["source"])
     worker = Path(__file__).with_name("community_worker.py")
     with tempfile.TemporaryDirectory(prefix="studio-blender-") as tmp:
         ready = Path(tmp) / "port"
         with (Path(tmp) / "worker.log").open("wb") as log:
             cmd = [settings["executable"], "--background", "--factory-startup", "--disable-autoexec",
-                   "--python-exit-code", "1", "--python", str(worker), "--", str(source / "addon.py"), str(ready)]
+                   "--python-exit-code", "1", "--python", str(worker), "--", str(community / "addon.py"), str(ready)]
+            if source is not None:
+                cmd.extend([str(source), str(work / "working.blend")])
             child = subprocess.Popen(cmd, cwd=work or tmp, stdout=log, stderr=log,
                                      creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             try:
@@ -45,7 +47,7 @@ def run(settings, code, work=None):
                         raise ValueError("Blender 后台启动失败，请检查版本和社区插件路径")
                     time.sleep(0.05)
                 port = ready.read_text(encoding="ascii")
-                return asyncio.run(asyncio.wait_for(invoke(source, port, code, log), 190))
+                return asyncio.run(asyncio.wait_for(invoke(community, port, code, log), 190))
             finally:
                 ready.unlink(missing_ok=True)
                 try:

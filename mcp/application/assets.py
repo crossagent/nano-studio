@@ -7,7 +7,7 @@ from domain.assets.registration import registration, registration_target, valida
 from infrastructure.storage.tracking import track, tracked
 from application.pipelines import type_registry
 from domain.assets.sources import validate_source
-from application.workspace import definition, manifest, save_manifest
+from application.project_manifest import definition, manifest, save_manifest
 from infrastructure.storage.files import contained_file
 from infrastructure.storage.roots import root
 from infrastructure.storage.locks import project_lock, mutation_lock

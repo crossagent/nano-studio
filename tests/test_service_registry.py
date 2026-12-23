@@ -11,7 +11,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp"))
 from infrastructure.services import credentials as credential_entry
 from infrastructure.services.adapters import http as service_http
-from infrastructure.services import registry, vault as service_vault
+from infrastructure.services import dispatch, registry, vault as service_vault
 
 
 class CatalogTests(unittest.TestCase):
@@ -40,6 +40,47 @@ class CatalogTests(unittest.TestCase):
 
     def provision(self, **kwargs):
         credential_entry.save(**self.form(**kwargs))
+
+    def test_endpoint_capacity_selection_stops_at_invoke(self):
+        self.setup_cloud()
+        self.provision()
+        registry.snapshot("endpoint", "backup", dict(self.endpoint, maxConcurrent=1))
+        state = registry.snapshot("service", "draw", dict(self.unit, alternateEndpoints=["backup"]))
+        self.assertEqual(state["services"]["draw"]["execution"], dict(
+            stateful=False, asynchronous=False, requiresTaskWorkspace=False, interactive=False))
+        calls = []
+
+        def nested(key, unit, ep, args, probe, project_path):
+            calls.append(unit["endpoint"])
+            if unit["endpoint"] == "cloud":
+                self.assertTrue(registry.snapshot()["services"]["draw"]["provisions"][0]["busy"])
+                return dispatch.execute(state, key, args, False)
+            with self.assertRaisesRegex(ValueError, "繁忙"):
+                dispatch.execute(state, key, args, False)
+            return "done"
+
+        with patch.object(service_http, "invoke", side_effect=nested):
+            self.assertEqual(dispatch.execute(state, "draw", {"prompt": "x"}, False), "done")
+        self.assertEqual(calls, ["cloud", "backup"])
+        with patch.object(service_http, "invoke", side_effect=TimeoutError) as execute:
+            with self.assertRaises(TimeoutError):
+                dispatch.execute(state, "draw", {}, False)
+            execute.assert_called_once()
+        self.assertFalse(any(r["busy"] for r in registry.snapshot()["services"]["draw"]["provisions"]))
+        with self.assertRaises(ValueError):
+            registry.snapshot("remove_endpoint", "backup")
+
+    def test_multi_endpoint_configuration_is_strict(self):
+        self.setup_cloud()
+        registry.snapshot("endpoint", "other", dict(name="Other", kind="cli", address="x"))
+        for alternates in ([], ["cloud"], ["other"], ["missing"], "other"):
+            with self.assertRaises(ValueError):
+                registry.snapshot("service", "draw", dict(self.unit, alternateEndpoints=alternates))
+        for capacity in (True, 0, 65, "2"):
+            with self.assertRaises(ValueError):
+                registry.snapshot("endpoint", "cloud", dict(self.endpoint, maxConcurrent=capacity))
+        with self.assertRaises(ValueError):
+            registry.snapshot("endpoint", "other", dict(name="Other", kind="cli", address="x", maxSessions=3))
 
     def test_cloud(self):
         self.setup_cloud()

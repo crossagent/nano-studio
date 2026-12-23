@@ -13,7 +13,7 @@ from infrastructure.storage.files import contained_file
 from infrastructure.storage.roots import root
 
 from application.task_store import find_task
-from application.workspace import definition, manifest
+from application.project_manifest import definition, manifest
 
 
 def at_validation(task, validation_id):

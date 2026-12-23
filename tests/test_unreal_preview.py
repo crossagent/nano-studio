@@ -279,7 +279,7 @@ class UnrealContractAndRenderTests(unittest.TestCase):
         with patch.object(unreal.subprocess, "run") as run:
             for extra in ({}, {"fit_target": self.root / "Outside.uasset"}):
                 with self.assertRaises(ValueError):
-                    render.render(cfg, role, params, context={"workspace": project, **extra})
+                    render.render(cfg, role, params, context={"native_project": project, **extra})
             run.assert_not_called()
 
     def test_offline_editor_timeout_does_not_change_default(self):
@@ -294,7 +294,7 @@ class UnrealContractAndRenderTests(unittest.TestCase):
                 run.side_effect = unreal.subprocess.TimeoutExpired([], expected)
                 with self.assertRaisesRegex(ValueError, f"超过 {expected} 秒"):
                     unreal.render(
-                        cfg, source, {"mode": "video"}, {"workspace": project},
+                        cfg, source, {"mode": "video"}, {"native_project": project},
                         self.root, **options,
                     )
                 self.assertEqual(run.call_args.kwargs["timeout"], expected)
@@ -320,7 +320,7 @@ class UnrealContractAndRenderTests(unittest.TestCase):
             )
 
         cfg = {"renderer": "unreal", "executable": str(fake_ue), "ffmpeg": ffmpeg}
-        ctx = {"project_root": proj_dir, "task_dir": proj_dir / "Tasks" / "T-1", "workspace": uproject}
+        ctx = {"project_root": proj_dir, "task_dir": proj_dir / "Tasks" / "T-1", "native_project": uproject}
 
         real_run = unreal.subprocess.run
 

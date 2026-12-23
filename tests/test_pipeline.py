@@ -20,7 +20,7 @@ with tempfile.TemporaryDirectory() as td:
         from infrastructure.storage import roots as project
         from domain.acceptance import policy
         from application import pipelines as templates
-        from application.workspace import manifest, save_manifest
+        from application.project_manifest import manifest, save_manifest
         from ui.bindings import binding, present
 
 PNG_BYTES = base64.b64decode(
@@ -291,6 +291,11 @@ class PipelineTest(unittest.TestCase):
         link_native_source("甲",a,member,"Source/Unreal/Demo.uproject")
         tasks={t["id"]:t for t in p.view("甲")["tasks"]}
         self.assertEqual(tasks[a]["source"],[member])
+        workspace, = tasks[a]["taskWorkspace"]["workspaces"]
+        self.assertEqual(workspace["entry"], "Source/Unreal/Demo.uproject")
+        target, = workspace["targets"]
+        self.assertEqual(target["ref"], "native:" + member)
+        self.assertFalse(tasks[b]["taskWorkspace"]["workspaces"])
         self.assertFalse(tasks[b]["source"])
         self.assertFalse((project/"Tasks"/a/"Source"/"Head.uasset").exists())
         with self.assertRaises(ValueError):
@@ -374,8 +379,8 @@ class PipelineTest(unittest.TestCase):
         folder = p.root("甲")
         role = "Source/UE/Content/MHC_One.uasset"
         target = "Source/UE/Content/Head.uasset"
-        workspace = "Source/UE/Game.uproject"
-        for key, path in (("role", role), ("head_target", target), ("ue", workspace)):
+        native_project = "Source/UE/Game.uproject"
+        for key, path in (("role", role), ("head_target", target), ("ue", native_project)):
             (folder / path).parent.mkdir(parents=True, exist_ok=True)
             (folder / path).write_bytes(key.encode())
             register("甲", "character", key, path)
@@ -397,7 +402,7 @@ class PipelineTest(unittest.TestCase):
             self.assertEqual(out["origin"], "live")
             self.assertEqual(out["params"]["yaw"], 45)
             self.assertEqual(out["params"]["fitTarget"], target)
-            self.assertEqual(render.call_args.kwargs["context"]["workspace"], folder / workspace)
+            self.assertEqual(render.call_args.kwargs["context"]["native_project"], folder / native_project)
             self.assertEqual(render.call_args.kwargs["context"]["fit_target"], folder / target)
             self.assertEqual(query.get("甲", tid)["source_members"], [{"path": role}])
             for kwargs in [dict(view_id="lip_compare"), dict(checkpoint_id="dna_anchor"),
@@ -428,7 +433,7 @@ class PipelineTest(unittest.TestCase):
             self.assertEqual(frozen["image"], result["image"])
             live.assert_not_called()
 
-    def test_cross_workspace_reference_is_not_an_editable_member(self):
+    def test_cross_native_project_reference_is_not_an_editable_member(self):
         from application.previews.ue import registered_pair
         folder = p.root("甲")
         a, b = "Source/A/Content/M.uasset", "Source/B/Content/Head.uasset"

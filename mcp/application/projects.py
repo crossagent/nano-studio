@@ -10,16 +10,14 @@ from application import references
 from application.pipelines import type_registry
 from domain.assets.inventory import inventory
 from domain.checkpoints.status import stale_checks
-from infrastructure.storage.members import members
 from infrastructure.storage.files import contained_file, safe
 from infrastructure.storage.roots import ROOTS, new_folder, projects, root
 from domain.previews.selection import projected
 from infrastructure.storage.locks import CREATE_LOCK, project_lock
-from application.task_store import tasks
+from application.task_store import candidates, tasks, task_workspace
 from domain.tasks.check_results import current
 from domain.tasks.transitions import PUBLISHED, available_actions, editable
-from application.previews.candidates import candidates
-from application.workspace import definition, manifest, save_manifest
+from application.project_manifest import definition, manifest, save_manifest
 from application.pipelines import compile_definition, specification, template_source
 from domain.pipelines.definition import graph, options
 from domain.pipelines.targets import task_target
@@ -123,9 +121,7 @@ def _existing_assets(p, files):
 
 
 def _task_files(directory, folder):
-    paths = safe(directory / folder).rglob("*")
-    if folder != "Source":
-        paths = sorted(paths)
+    paths = sorted(safe(directory / folder).rglob("*"))
     return [
         safe(f).relative_to(directory).as_posix()
         for f in paths
@@ -133,17 +129,13 @@ def _task_files(directory, folder):
     ]
 
 
-def _add_task_files(p, task, node, types):
+def _add_task_files(p, spec, task, node, types, asset_files):
     directory = p / "Tasks" / task["id"]
     try:
         task.update(candidates(p, task, node, types))
     except (ValueError, OSError) as exc:
         task["candidateError"] = str(exc)
-    task["source"] = _task_files(directory, "Source")
-    try:
-        task["source"].extend(r["path"] for r, _ in members(p, task))
-    except (ValueError, OSError) as exc:
-        task["source_error"] = str(exc)
+    task.update(task_workspace(p, spec, task, node, types, task.get("candidatesByType", {}), asset_files))
     if task["state"] != PUBLISHED:
         task["working_files"] = {
             folder: _task_files(directory, folder)
@@ -219,7 +211,7 @@ def view(project):
         result["invalidations"] = info["invalidations"]
         for t in rows:
             node = task_target(spec, nodes, t)
-            _add_task_files(p, t, node, registry["editableTypes"])
+            _add_task_files(p, spec, t, node, registry["editableTypes"], info.get("assetFiles", []))
             _add_task_status(t, node, rows, info["invalidations"])
         result["assets"] = inventory(spec, rows, result["invalidations"], result["assetFiles"])
         return result

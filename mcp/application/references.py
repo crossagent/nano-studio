@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from pathlib import PurePosixPath
 
 from infrastructure.storage.files import contained_file, safe
-from application.workspace import manifest
+from application.project_manifest import manifest
 from infrastructure.storage import versions
 
 ID = re.compile(r"R-[a-zA-Z0-9_-]{1,64}\Z")

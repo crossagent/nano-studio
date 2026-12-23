@@ -18,7 +18,7 @@ from application.previews.evidence import artifact_frame
 from application.previews.receipts import remember
 from application.previews.registry import adapter
 from application.task_store import find_task
-from application.workspace import definition, manifest
+from application.project_manifest import definition, manifest
 
 
 def resolve(project, task_id, checkpoint_id, view_id, params, field, validation_id=None):

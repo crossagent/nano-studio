@@ -3,21 +3,38 @@
 from domain.tasks.transitions import editable
 
 
-def access(spec, task, slot, operations):
-    if not task or not editable(task) or task["pipeline"] != spec["pipelineId"]:
-        raise ValueError("工具需要当前工程中可编辑的任务")
+def permissions(spec, task):
+    """Only explicit goals grant rights. A declared tool slot alone does not grant an operation."""
+    if not task or task["pipeline"] != spec["pipelineId"]:
+        raise ValueError("工具需要当前工程中的任务")
+    if not editable(task):
+        return {}
     asset = next((a for a in spec["assets"] if a["assetTypeId"] == task["assetTypeId"]), None)
     if not asset:
         raise ValueError("找不到任务对应的资产类型")
     targets = set(task["targetGoalIds"])
+    result = {}
     for resource in asset["contract"]["nativeResources"]:
-        rules = [r for r in resource["serviceAccess"] if r["slot"] == slot and r["operation"] in operations]
-        granted = {}
-        for rule in rules:
+        tid = resource["adapterId"].split("/")[-1]
+        for rule in resource["serviceAccess"]:
             if rule["assetOnly"] and (not task.get("fileId") or task.get("deliverableId")):
                 continue
             if targets.intersection(rule["checkpointIds"]):
-                granted[rule["operation"]] = rule["inputRoles"]
-        if granted:
-            return resource["adapterId"].split("/")[-1], granted
-    raise ValueError(f"任务 {task['assetTypeId']} 的目标检查点未授权 {slot} 操作")
+                result.setdefault((tid, rule["slot"]), {})[rule["operation"]] = rule["inputRoles"]
+    return result
+
+
+def access(spec, task, slot, operations):
+    if not task or not editable(task):
+        raise ValueError("工具需要当前工程中可编辑的任务")
+    choices = []
+    for (tid, key), rules in permissions(spec, task).items():
+        if key == slot:
+            granted = {op: roles for op, roles in rules.items() if op in operations}
+            if granted:
+                choices.append((tid, granted))
+    if len(choices) > 1:
+        raise ValueError(f"当前任务的 {slot} 匹配多个可编辑源类型")
+    if not choices:
+        raise ValueError(f"任务 {task['assetTypeId']} 的目标检查点未授权 {slot} 操作")
+    return choices[0]

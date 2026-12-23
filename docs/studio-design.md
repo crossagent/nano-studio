@@ -9,12 +9,15 @@ Nano Studio 把「要交付什么」和「由谁、在哪里执行」分开管�
 | 概念 | 定义与边界 |
 |---|---|
 | **Reference · 参考** | 项目中可独立查阅、可被任务引作输入的参考资料；存在不代表已用于某个任务，更不代表验收或发布。 |
+| **Project Manifest · 工程清单** | `project.json` 中的工程事实，包括流程实例、服务绑定、资产登记、任务记录和失效记录。由 [application.project_manifest](../mcp/application/project_manifest.py) 校验与读写。 |
+| **Task Workspace · 任务工作区** | Task 对可重新打开的原生工程或文档的引用，以及当前允许操作的源、输入、候选与工具范围。可同时包含多个源类型。 |
 | **Task · 任务** | 一次实际制作或修改活动，拥有输入、可编辑源、候选交付、验收证据和状态。 |
 | **Artifact · 产物** | 已正式发布的交付结果；读取已发布版本，不显示制作中的最新工作文件。 |
 | **Gallery / List · 画廊 / 列表** | 同一数据集合的两种呈现模式，不是两套数据，也不是详情页。默认 Reference、Artifact 使用 Gallery，Task 使用 List。三个集合可以独立切换，保持同一组条目、顺序、过滤条件及详情入口；宿主支持时记忆偏好。 |
 | **Card Preview · 卡片预览** | 进入详情前直接显示在卡片上、源自该实体的实际内容（如缩略图、短文摘录、受支持预览帧）。原则适用于三种实体；没有实际可读内容就不显示预览。标题、文件数、状态和格式图标是元信息，不算预览，更不叫 View。画廊只对视口内需要预览的卡片懒加载；列表不请求预览。 |
 | **Reference View · 参考查看** | 从参考条目打开的独立只读详情，读取 Reference 自身内容与元信息；不读取任务源，不提供任务编辑、验收或产物发布。 |
-| **Editor View · 任务编辑** | 打开选定 Task 后进入的详情；展示该任务的可编辑源、工具、候选与证据，并按服务器许可提供制作与验收操作。不是单个文件的编辑器组件，创建任务也不是一个已存在任务的 Editor View。 |
+| **Target · 编辑对象** | 在原生工作空间中要修改的对象。当前通过登记源或任务内源定位到文件，文件内部的具体对象可在任务说明中描述。 |
+| **Editor View · 任务编辑** | 表现层中展示 Task Workspace 和核验信息的界面。Agent 可以直接通过 MCP 访问同一份任务工作区。 |
 | **Artifact View · 产物查看** | 打开已发布产物后的独立只读详情，读取发布时冻结的数据。可以查看或下载支持的文件，不跳到 Editor View，也不开放修改和审核操作。 |
 
 工作台入口仍为同级「参考｜流程｜任务｜产物」，初次进入项目选中任务。各详情可复用图像、文稿或模型展示组件；复用展示技术不改变数据归属和权限。
@@ -71,7 +74,7 @@ graph TD
 
 **生产规则独立于执行环境。** 生产领域层依据输入版本、检查结果、失效事件和审批记录计算状态，校验操作的前置条件。工程查询和任务执行可以复用同一规则，也能直接用内存数据测试。
 
-**工程管理与任务调度是应用层的两组用例。** [工程管理](../mcp/application/projects.py)负责建项和查询。[任务调度](../mcp/application/tasks/)负责执行外部发起的创建任务、准备输入、核验和发布等操作，编排一次请求内的调用顺序。两者共享[工程清单访问](../mcp/application/workspace.py)和[任务记录访问](../mcp/application/task_store.py)。工程查询无需启动任务执行，任务流转也无需读取工程页面的汇总结果。
+**工程管理与任务调度是应用层的两组用例。** [工程管理](../mcp/application/projects.py)负责建项和查询。[任务调度](../mcp/application/tasks/)负责执行外部发起的创建任务、准备输入、核验和发布等操作，编排一次请求内的调用顺序。两者共享[工程清单访问](../mcp/application/project_manifest.py)和[任务记录访问](../mcp/application/task_store.py)。工程查询无需启动任务执行，任务流转也无需读取工程页面的汇总结果。
 
 [协议总纲中的三层模型](protocol-design.md#1-三层模型)描述 Pipeline、Asset、Task 分别记录什么。这里的四层描述代码职责。两者通过 [Schema](../mcp/Schema/) 约定数据结构，具体业务的流程和验收标准由[业务配置](../pipelines/README.md)及工程实例提供。
 
@@ -97,6 +100,58 @@ graph TD
 - 只服务于某个用例、随该用例一起变化的步骤，**保留在所属模块内**。例如[收集候选文件](../mcp/application/tasks/validation.py)属于任务验收过程，拆成独立文件即可。
 - 同一概念跨层时，**按职责拆分**。例如[工程服务绑定](../mcp/application/services.py)读取外部为本项目选定的提供者，[服务接入](../mcp/infrastructure/services/)负责注册、凭证和调用。新增提供者时，沿用已有槽位和调用契约就可以保留原有任务规则。
 
+### Project Manifest 与 Task Workspace
+
+制作软件负责保存和重新打开原生工作空间。以 Blender 为例，`.blend` 就可以作为继续制作的入口，外部贴图或链接库仍由 Blender 解析。UE 使用 `.uproject` 打开工程，再定位任务登记的角色 `.uasset`。同一个原生工程可以服务于多个任务，各任务的授权和候选分别管理。关闭编辑界面或释放会话之后，已保存的文档仍能继续使用。未保存的状态只存在于原生会话中。
+
+工程清单记录项目事实。任务工作区的身份由 `project + task_id` 确定，随任务创建、变更和结束。工程详情中的 `tasks[].taskWorkspace` 与 `studio_task_get.taskWorkspace` 由[同一个查询](../mcp/application/task_store.py)生成，不回写工程清单。工作区可以引用工程的共享源，文件归属由任务明确登记。服务不能因为能访问工程目录就把其他任务的文件当成本任务的可编辑源。
+
+```mermaid
+flowchart LR
+  Manifest["Project Manifest · 工程清单"] --> Task["Task · 目标与输入版本"]
+  Task --> TW["Task Workspace · 任务工作区"]
+  TW -->|引用| W["原生 Workspace · 工程或文档"]
+  W --> T["Target · 任务授权的源与编辑对象"]
+  Contract["资产契约与显式目标"] --> TW
+  Members["任务源与登记成员"] --> TW
+  Candidates["任务候选索引"] --> TW
+  TW -->|查询| Query["应用层 · 任务查询"]
+  Query --> UI["表现层 · Editor View"]
+  Query --> API["表现层 · MCP 工具"]
+  TW -->|资源与操作边界| Call["应用层 · 服务调用"]
+```
+
+[任务领域规则](../mcp/domain/tasks/workspace.py)按可编辑源类型组织资源。[操作授权](../mcp/domain/tasks/operations.py)只使用显式目标。编辑界面不再按扩展名猜测登记源的工具类型。工作区提供的是查询时的事实，执行时服务重新读取任务与授权，保存候选前再次核对。
+
+| 任务工作区中的信息 | 用途 |
+|---|---|
+| `taskId`、`assetId`、`editable` | 当前任务、资产与可编辑状态 |
+| `inputs`、`preparedInputs`、`references` | 输入选择、已准备的输入与参考 ID |
+| `workspaces[].entry` | 工程内相对的原生打开入口。多个任务可引用同一工程。未能确定 UE 入口时为 `null` |
+| `workspaces[].targets[]` | 本任务的源引用 `ref`、相对路径 `path`、工程登记标记 `native` 和可用类型 `sourceTypes` |
+| `resources[]` | 每种源的 `sourceType`、`qualifiedId`、`candidates`、`serviceSlots`、`previewSlot`、`operations` 和检查点预览标记 |
+| `outputTypes` | 本任务的候选交付类型，独立核验可为空 |
+
+源条目的 `ref` 是可直接传给支持该源的服务或预览工具的引用。`native` 区分工程登记源和任务内源。两者可以有相同的相对路径。UE 原生工程文件可由登记成员指定，也可通过同类型登记文件中唯一匹配的工程确定。工作区没有独立的注册、删除、迁移或传入任意磁盘路径的接口。
+
+例如两个任务在同一原生工程调整两名角色。查询各自的工作区会得到相同的工程入口，每个任务只列出自己登记的角色。Creator 分别启动原生编辑器，候选写入各自的任务目录。
+
+```mermaid
+flowchart LR
+  A["Task A"] -->|引用| U["Workspace · Game.uproject"]
+  B["Task B"] -->|引用| U
+  U -->|A 的 Target| X["RoleA.uasset"]
+  U -->|B 的 Target| Y["RoleB.uasset"]
+  X --> S1["Creator 会话 A · 私有副本"] --> C1["任务 A 的候选"]
+  Y --> S2["Creator 会话 B · 私有副本"] --> C2["任务 B 的候选"]
+```
+
+**定位与写入分开判断。** 创建任务时的 `target_id` 选择生产目标。在工作空间内，Target 可以细到 Blender 中“画面左侧那一片远山”。外部 Agent 负责理解意图，Adapter 负责原生定位和说明歧义。当前文件以内的线索可写在 `issue`，不定义通用原生对象 ID。
+
+**并发由具体服务承诺。** 任务共享原生工程并不要求软件具备并发编辑能力。支持隔离副本的服务可以各自保存候选。只支持独占的服务可以在占用期间报告忙。Workspace 无需预测写入。
+
+**未来直接修改共享源时的原则。** Adapter 根据这次操作及保存方式确定可约束的写入范围，应用层核对任务权限，Service 在不同工具之间协调文件占用。只读共享不冲突，写入集合有交集就拒绝后来的请求。两个角色若要改同一材质包也会冲突。无法预先限定范围时，应先隔离编辑，写回时再检查冲突和源版本。当前实现用工作副本隔离 Creator 编辑。通用文件占用和对象消歧只记录设计，详见[职责与示例](../architecture/decisions/0003-task-workspace.md)。
+
 ### Task、Service、Run 与 Session
 
 **Task 描述生产目标，Service 提供执行能力。** 一个任务可以多次调用同一服务，也可以使用多种服务。是否采用结果、送验或交付由外部决定。一次调用成功、一次编辑保存、一次检查点通过是三个分别记录的事实。
@@ -105,26 +160,29 @@ graph TD
 
 ```mermaid
 flowchart TD
-  Caller["外部调度者或人"] -->|"指定任务、工具和输入"| App["应用层 · services"]
-  App -->|"任务与资产契约"| Task["生产领域 · tasks.operations"]
-  Task -.->|"获准操作和输入角色"| App
+  Caller["Agent 或人"] -->|"指定任务、工具和输入"| App["应用层 · services"]
+  App -->|"核对目标、登记源与授权"| Task["Task Workspace"]
+  Task -.->|"允许的资源和操作"| App
   subgraph Service["基础设施 · services"]
-    Dispatch["dispatch"] -->|"按绑定调用"| Adapter["adapters"]
-    Dispatch -->|"单次授权"| Runs["Run · runs"]
-    Adapter -->|"H3、云视频"| Runs
-    Adapter -->|"Creator"| Sessions["Session · sessions"]
+    Registry["registry · 能力契约与接入点"] --> Dispatch["dispatch · 选择与占用"]
+    Dispatch -->|"按声明顺序筛选"| EP["Endpoint · 接入点"]
+    EP --> Adapter["Adapter · 原生协议"]
+    Adapter -->|"同步调用"| Direct["直接返回结果"]
+    Adapter -->|"异步作业"| Runs["可选 Run · 去重和恢复"]
+    Adapter -->|"连续编辑"| Sessions["可选 Session · 绑定和版本"]
   end
-  App -->|"已校验的请求"| Dispatch
+  App -->|"工程绑定或单次授权"| Dispatch
   Dispatch -.->|"结果、状态、必要标识"| App
-  App -.->|"候选、错误或进度"| Caller
 ```
 
 | Service 内部模块 | 管理的事实 | 调用方需要知道的内容 |
 |---|---|---|
 | [Run](../mcp/infrastructure/services/runs/) | 一次执行的参数、单次授权、去重、提交状态与结果回收。H3 使用任务工作目录，云队列用本机账本记录授权及远端编号 | 以 `request_id` 或 `run_id` 续查，读取进度、错误、文件及规格 |
-| [Session](../mcp/infrastructure/services/sessions/) | 有状态工具的独占、连接、健康探测、复用与释放。Creator 由适配器负责 UE 操作与候选校验 | 携带 `session` 与 `revision` 继续编辑，读取当前帧、修改结果和保存的候选 |
+| [Session](../mcp/infrastructure/services/sessions/) | 按工程和任务隔离连接、健康探测、复用与释放。Creator 由适配器负责 UE 操作与候选校验 | 携带 `session` 与 `revision` 继续编辑，读取当前帧、修改结果和保存的候选 |
 
 Run 和 Session 是 Service 内部可独立使用的二级模块。一次同步调用可以两者都不用。Creator 的多次编辑共享一个会话，无需为每次读帧创建持久运行。任务不维护进程、端口、提供者请求编号或重连逻辑。生产服务的调用入口是 `dispatch`，配置和凭证分别经 `registry`、`credentials` 管理。`vault` 是包内模块，仅供凭证保存和服务执行使用。详见[架构决策 0002](../architecture/decisions/0002-service-runtime.md)。
+
+**执行位置和时间连续性分开表达。** Task Workspace 说明允许使用哪些资源，Endpoint 标识服务接入位置。同一接入点可承载多个运行实例。持续编辑靠 `session` 定位会话，修改和读帧用 `revision` 检查版本。异步任务靠 `run_id` 或 `request_id` 续查。一次同步调用可以依赖特定任务资源而无需保留会话。详见[架构决策 0003](../architecture/decisions/0003-task-workspace.md)。
 
 ### 运行时依赖方向
 
@@ -169,6 +227,8 @@ graph TD
 
 [工程锁](../mcp/infrastructure/storage/locks.py)按工程根路径区分。修改记录时还要持有该工程的跨进程文件锁。建项单独串行检查各根目录之间的重名冲突。服务目录、外部执行器等共享资源各自负责并发控制。
 
+Studio 进程内的同步 API 并发名额按 Endpoint 共享，调用开始前原子占用，成功和异常都释放。Blender 建模使用两个独立后台进程名额。Creator 默认一个会话，可在 CLI 接入点配置两个。每个会话独立进程和任务副本，操作按会话互斥。第一份会话占用 UE 原生预览名额，最后一份结束后释放。会话数和预览数分别管理，不能把两个会话理解成另有两份预览额度。
+
 [自动检查](../mcp/application/tasks/checks.py)读取任务和标准后释放工程锁，再运行测量。写入证据前重新取得锁，复核任务、标准、交付契约与输入版本。交付文件比较 Git 对象 ID，其他输入比较文件标识、大小和修改时间。期间发生变化时丢弃本次结果，调用方应重新检查。
 
 ### 业务模块隔离
@@ -180,7 +240,7 @@ graph TD
 | 同名源、交付或预览类型 | [类型解析](../mcp/domain/contracts.py)保留 `qualifiedId`。工程内继续用短 ID，组件注册按 `video/text_preview`、`shared/image_preview` 等完整 ID 查找。缺少绑定时使用通用组件。 |
 | 新增文稿、图片或媒体检查 | 在[业务模板](../pipelines/README.md)配置 View。预览参数范围由 `mcp/Schema/previews/<owner>/<id>.json` 决定。[参数契约](../mcp/Schema/preview_params.py)生成固定的工具 Schema 和具体 View 的参数 Schema。变更能力定义后重启服务并刷新工具列表。 |
 | 新增专业检查 | 在[视图协议](../mcp/Schema/views.py)注册协议规则和留证布局，在[应用注册表](../mcp/application/previews/registry.py)接入对应执行模块。业务 JSON 只能选择已注册能力，不能指定 Python 模块或脚本。 |
-| 新增候选机制 | 简单候选由源类型声明任务内索引。特殊工作区、生成记录和原片访问分别由 [UE](../mcp/application/previews/ue.py) 与 [Video](../mcp/application/previews/video.py) 模块处理。 |
+| 新增候选机制 | 简单候选由源类型声明任务内索引。特殊原生工程、生成记录和原片访问分别由 [UE](../mcp/application/previews/ue.py) 与 [Video](../mcp/application/previews/video.py) 模块处理。 |
 | 变更验收视图 | [验收策略](../mcp/domain/acceptance/policy.py)为本次选中的检查点冻结 `viewSnapshot`，包括标题、说明、检查项 ID 和执行配置。[选择逻辑](../mcp/domain/previews/selection.py)使用快照解析验收时的绑定，文件来自同一次验收的 Git 清单。 |
 | 可选模块不可用 | 原生渲染、专业视图、服务适配器和测量实现按注册项加载。导入失败时报告对应能力，其他能力仍可用。原生预览不切换引擎，不从其他模型补图。 |
 
@@ -258,7 +318,7 @@ Checkpoint 在代码中单独成包，定义仍随 Pipeline 保存在资产或�
 | Account · 账户 | 固定管理员 owner。所有允许访问 Nano Studio 的客户端共用此身份，无注册、角色和登录流程 |
 | Credential · 凭证 | 管理员拥有的 Windows DPAPI 密文或环境变量引用，绑定授权的 HTTPS Base URL |
 | Endpoint · 接入点 | HTTP API、CLI、MCP Stdio、MCP HTTP 或外部 Agent，保存连接地址或程序路径、可选默认凭证 |
-| Service · 服务 | 所属接入点、工具能力、操作、输入 Schema、可选模型 ID、可选覆盖凭证、启用状态 |
+| Service · 服务 | 工具能力、操作、输入 Schema、主接入点、显式备选接入点、可选模型与凭证、启用状态 |
 
 `studio_service_list` 返回 account、credentials、endpoints、services。统一管理入口 `studio_service_manage` 的 endpoint、credential、service 操作按 ID 新建或完整更新，remove_endpoint、remove_credential、remove_service 删除定义。启停作用于服务。存在引用时禁止删除。执行位置不参与项目绑定。
 
@@ -292,7 +352,7 @@ Checkpoint 在代码中单独成包，定义仍随 Pipeline 保存在资产或�
 
 1. 调用 `studio_service_list(project)` 查询项目的 `slots`、各工具可选的 `choices` 和当前 `bindings`。不传项目时只查询全局注册表。工具槽由当前工程的可编辑源契约提供。
 2. 调用 `studio_service_bind(project, slot, service_key)` 写入单个工具绑定。传 `unbound` 解绑。修改或移除服务定义前，先在引用它的项目中解绑。
-3. 调用 `studio_service_dispatch(project=..., key="blender", inputs=...)`。只有全局探测允许省略项目并指定服务 ID。每次只读取一个静态目标，不自动选机或回退。
+3. 调用 `studio_service_dispatch(project=..., key="blender", inputs=...)`。只有全局探测允许省略项目并指定服务 ID。工具槽绑定 Service。Service 在调用前从显式登记的接入点中选择，已派发的操作不会因失败被重放。
 
 ### 按请求授权的运行
 
@@ -308,9 +368,11 @@ Codex、Muse 等 Agent 可在全局设置中注册，能力可填工具 ID 列�
 
 ### 本机 Blender MCP
 
-适配器使用 [社区 MCP](https://github.com/ahujasid/mcp-for-blender/tree/4cae3ff6fd797c89a04a954a27f837d7dbcebc78) 2.6.7。将该版本检出到本机，`studio.local.json` 的 `blenderMcp.source` 指向检出目录，`blenderMcp.executable` 指向 Blender 可执行文件。全局注册 `blender-mcp`，使用内置 Blender MCP 接入点，能力 `blender`，操作 `execute_blender_code`，输入为 `task_id` 和 `code` 两个字符串。探测会实际启动一个临时 Blender 进程检查版本。
+适配器使用 [社区 MCP](https://github.com/ahujasid/mcp-for-blender/tree/4cae3ff6fd797c89a04a954a27f837d7dbcebc78) 2.6.7。将该版本检出到本机，`studio.local.json` 的 `blenderMcp.source` 指向检出目录，`blenderMcp.executable` 指向 Blender 可执行文件。全局注册 `blender-mcp`，使用内置 Blender MCP 接入点，能力 `blender`，操作 `execute_blender_code`，必填输入为 `task_id` 和 `code` 两个字符串，继续编辑时另传 `source`。探测会实际启动一个临时 Blender 进程检查版本。
 
-每次脚本在独立后台进程中运行，需自行 `import bpy`。将结果保存到注入的 `STUDIO_WORK` 目录，再通过返回的文件路径登记。脚本和结果保留在任务的 `Work/<运行ID>/` 中，不自动验收。后台模式由适配器轮询社区插件的主线程队列，插件端口只监听回环。社区安全模式已开启，仍应只向可信执行者授权。Blender 执行沿用 Nano Studio 的网络入口校验。允许本机回环和 studioListeners 中各监听地址对应的可信来源网段，包括物理局域网和 Tailscale。获准设备可在所有已绑定 Blender 的项目中执行脚本，无需额外令牌。请在网络层隔离访客设备。项目绑定、任务状态和工具能力检查仍然生效。
+省略 `source` 时从初始场景开始。继续编辑时从 `taskWorkspace.workspaces[].targets[].ref` 选择 `.blend`，或使用该任务已登记的 `candidate:名称`。适配器关闭自动执行，在原路径打开文档，通过原生另存将普通保存目标切换到 `Work/<调用ID>/working.blend`，保留相对引用关系。修改后脚本须显式保存。工作副本不自动登记为候选，不复制外部资源，也不承诺其他机器已具备全部依赖。
+
+每次脚本在独立后台进程中运行，需自行 `import bpy`。将结果保存到注入的 `STUDIO_WORK` 目录，再通过返回的文件路径登记。脚本和结果保留在任务的 `Work/<调用ID>/` 中，不自动验收。后台模式由适配器轮询社区插件的主线程队列，插件端口只监听回环。社区安全模式已开启，仍应只向可信执行者授权。Blender 执行沿用 Nano Studio 的网络入口校验。允许本机回环和 studioListeners 中各监听地址对应的可信来源网段，包括物理局域网和 Tailscale。获准设备可在所有已绑定 Blender 的项目中执行脚本，无需额外令牌。请在网络层隔离访客设备。项目绑定、任务状态和工具能力检查仍然生效。
 
 **已定义、已绑定、已接入、当前在线分别判断。** 保存服务定义不会安装执行器。连通性检查成功只说明检查操作可用。派发前应验证服务启用状态、操作兼容性、输入 Schema 和目标会话。停用、解绑或离线时保留人工路径，不应静默切换到其他服务。
 
@@ -385,9 +447,9 @@ node --test tests/test_components.mjs
 
 Task 创建时可显式提供 reference_ids。每份选中的原件在当时提交到本项目 Git 并复制到本任务 Inputs/References/<id>/。project.json 中对应任务的 reference_inputs 记录来源、原路径、Git 提交、任务内输入路径。原件后续修改不会污染旧任务。参考输入不能替代目标要求的上游已发布 Artifact。大文件仍能选择和核验；内嵌预览仅限支持的类型与大小。
 
-对于不能搬散的 UE 包，可由迁移程序在具体 Task 显式登记 source_members，每项为 {path,workspace?}。path 是完整原生工程中、项目 Source/ 下的相对文件，workspace 是其可选 .uproject。仍只有该 Task 的 Editor 展示这些成员，同一原生工程可被多个任务使用；发布只包括 Output 的冻结文件，不发布可编辑源。孤立原生包不是独立可运行的 UE 工程。没有可靠依赖或验收记录的任务保留待补齐状态。
+对于不能搬散的 UE 包，可由迁移程序在具体 Task 显式登记 source_members，每项为 {path,workspace?}。path 是完整原生工程中、项目 Source/ 下的相对文件，清单中的 `source_members[].workspace` 存储可选的 .uproject 路径。查询任务工作区时该路径以 `workspaces[].entry` 表达。仍只有该 Task 的 Editor 展示这些成员，同一原生工程可被多个任务使用；发布只包括 Output 的冻结文件，不发布可编辑源。孤立原生包不是独立可运行的 UE 工程。没有可靠依赖或验收记录的任务保留待补齐状态。
 
-任务编辑工具 `studio_task_link_native_source` 可把既有工程成员关联到本任务而不移动任何文件；未登记的项目文件不会自动出现。项目参考失联时仅标为不可用，不影响历史任务浏览；资料已选入任务后，参考原文件删除或更名也不影响已冻结任务输入。
+任务工具 `studio_task_link_native_source` 用 `native_project` 指明可选的 UE 原生工程文件。关联原生工程成员时保留原路径；未登记的项目文件不会自动出现。项目参考失联时仅标为不可用，不影响历史任务浏览；资料已选入任务后，参考原文件删除或更名也不影响已冻结任务输入。
 
 ### 列表列与时间来源
 

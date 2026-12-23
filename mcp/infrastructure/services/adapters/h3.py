@@ -42,7 +42,7 @@ def attach(key, unit, ep, credentials):
             and unit["capability"] == "generate_video" and unit["operation"] == "POST /prompt"
             and ep["kind"] == "api" and not ep["adapter"]
             and not unit["effectiveCredential"]):
-        return dict(schema=SCHEMA, taskOperations=["generate"], taskInput="audited")
+        return dict(schema=SCHEMA, asynchronous=True, taskOperations=["generate"], taskInput="audited")
 
 
 def _receipt(result):
@@ -99,7 +99,7 @@ def submit(client, task, args):
     media = h3_media.inspect(sources)
     if args.get("preflight"):
         return dict(status="ready", media=media)
-    work = local.workspace(task, run)
+    work = local.run_directory(task, run)
     if not local.claim(work, args, media):
         return local.resume(work, args, lambda folder: collect(client, folder))
     for key, path in sources.items():
@@ -236,7 +236,7 @@ def input_inspector(project, args, roles):
     validate_args(args)
     rid = args.get("request_id")
     if "video" not in args or (rid and not args.get("preflight")
-            and local.workspace(project / "Tasks" / args["task_id"], rid).exists()):
+            and local.run_directory(project / "Tasks" / args["task_id"], rid).exists()):
         return None
     if set(roles) != {"video", "first_frame"}:
         raise ValueError("请为输入契约声明 video 与 first_frame 的来源角色")
@@ -251,11 +251,11 @@ def execute(project, args, probe):
         validate_args(args)
         task = safe(project / "Tasks" / args["task_id"])
         if "run_id" in args:
-            return collect(client, local.workspace(task, args["run_id"]))
+            return collect(client, local.run_directory(task, args["run_id"]))
         if len(args) == 1:
             return local.list_runs(task, {"first_frame", "video"}, h3_progress.snapshot, "candidate.mp4")
         if args.get("request_id") and not args.get("preflight"):
-            work = local.workspace(task, args["request_id"])
+            work = local.run_directory(task, args["request_id"])
             if work.exists():
                 return local.resume(work, args, lambda folder: collect(client, folder))
         return submit(client, task, args)

@@ -65,7 +65,7 @@ def attach(key, unit, ep, credentials):
                      for c, address in [(upload["credential"], provider.REST),
                                         (unit["effectiveCredential"], provider.QUEUE)])
     return dict(schema=schema(model), runScoped=True, configured=configured,
-                taskOperations=["generate"], taskInput="media")
+                asynchronous=True, taskOperations=["generate"], taskInput="media")
 
 
 def _plan(key, unit, project, task, args, allowed, pins, provider):
@@ -131,8 +131,11 @@ def invoke(key, unit, ep, args, probe, project_path):
     if action != "preflight":
         run = ledger.read(project_path, tid, rid, key)
         expected = run.get("plan")
-        if expected and (expected["model"], expected["operation"]) != (unit["model"], unit["operation"]):
-            raise ValueError("服务模型已变更，请恢复原服务配置")
+        if expected and (expected["model"] != unit["model"] or expected["operation"] != unit["operation"]
+                         or expected["endpoint"] != unit["endpoint"]
+                         or expected["uploadEndpoint"] != unit["runtime"]["uploadEndpoint"]
+                         or expected["credentialRefs"] != [unit["effectiveCredential"], unit["upload"]["credential"]]):
+            raise ValueError("服务模型、接入点或凭证引用已变更，请恢复原服务配置")
         if action == "candidate":
             return queued.result(_candidate(project_path, run, args))
         if action == "status":

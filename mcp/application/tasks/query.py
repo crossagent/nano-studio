@@ -2,14 +2,13 @@
 
 from Schema.preview_params import view_params
 from infrastructure.storage.roots import root
-from application.previews.candidates import candidates
 from domain.acceptance import policy
 from domain.previews.selection import projected
 from domain.tasks import transitions
 from infrastructure.storage.locks import project_lock
 from application.pipelines import type_registry
-from application.task_store import find_task
-from application.workspace import definition, manifest
+from application.task_store import candidates, find_task, task_workspace
+from application.project_manifest import definition, manifest
 from domain.pipelines.targets import task_target
 
 
@@ -36,7 +35,9 @@ def get(project, task_id):
         # Do not scan all tasks or open media to predict readiness of an action.
         actions = transitions.available_actions(task, node, state_only=True)
         checkpoints = projected(node, validation)
-        available = candidates(p, task, node, type_registry([node])["editableTypes"])
+        types = type_registry([node])["editableTypes"]
+        available = candidates(p, task, node, types)
+        view_data = task_workspace(p, spec, task, node, types, available["candidatesByType"], data.get("assetFiles", []))
         previews = [
             dict(tool=tool, paramsSchema=view_params(
                 view[field], available["candidatesByType"].get(view[field].get("sourceType"), [])
@@ -52,6 +53,7 @@ def get(project, task_id):
             project=project,
             pipeline=spec["pipelineId"],
             id=task["id"],
+            issue=task["issue"],
             step=task["step"],
             assetId=task["assetId"],
             **({"fileId": task["fileId"], "source_members": task["source_members"]} if task.get("fileId") else {}),
@@ -64,6 +66,7 @@ def get(project, task_id):
             targetGoalIds=task["targetGoalIds"],
             checkpoints=checkpoints,
             **available,
+            **view_data,
             **({"previews": previews} if previews else {}),
             previewDiagnostics=[
                 dict(checkpointId=cp["checkpointId"], viewId=v["viewId"], reason="预览能力未提供 · View 未声明 editablePreview 或 artifactPreview")

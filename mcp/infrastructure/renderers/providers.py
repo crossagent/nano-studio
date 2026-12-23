@@ -86,6 +86,7 @@ def attach(state: dict, types) -> None:
             {
                 "name": key,
                 "operation": "preview",
+                "execution": dict(stateful=False, asynchronous=False, interactive=False, requiresTaskWorkspace=True),
                 "provider": "preview",
                 "endpoint": "local",
                 "enabled": True,

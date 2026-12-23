@@ -44,7 +44,7 @@ def validate_configuration(name, arguments, schema):
 def register(app):
     @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
     def studio_service_list(project: str = "") -> dict:
-        """查询管理员、全局服务、接入点和凭证引用。提供 project 时返回项目工具 slots、choices 和 bindings。"""
+        """查询管理员、全局服务、接入点和凭证引用。execution 描述状态与异步能力，provisions 列出候选接入点。提供 project 时返回项目工具 slots、choices 和 bindings。"""
         return services.listing(project)
 
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW_DESTRUCTIVE, structured_output=False)
@@ -55,6 +55,7 @@ def register(app):
     ) -> dict:
         """新增、更新、启停或移除服务、接入点与凭证引用。禁止传密钥。
         credential、endpoint、service 按对应 Schema 传 data，按 ID 完整替换。
+        可为同步服务显式指定 alternateEndpoints，不能给单次云任务配置备用地址。
         其他操作只传 action、key。Agent 服务仅声明 name、endpoint、capability。
         云视频传 runtime，由执行器提供 schema。要录入密钥，用 studio_workbench_open
         的 credential_form 指定 credential、endpoint 两个 ID，用户在工作台直接填写。"""

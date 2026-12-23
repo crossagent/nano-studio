@@ -221,6 +221,8 @@ if (process.argv.includes('--bundle')) {
       issue: id,
       state: 'fixture',
       source: [id + '.txt'],
+      taskWorkspace: {resources: [{sourceType:'text'}],
+        workspaces:[{entry:id+'.txt',targets:[{sourceTypes:['text'],path:id+'.txt',native:false}]}]},
       inputs: {},
       files: [{ kind: 'doc', key: id, path: 'Output/doc/' + id + '.txt' }],
       availableActions: [{ id: 'validate_pass', label: '核验通过' }],
@@ -557,8 +559,9 @@ test('registered Creator sources do not get extra groom, sequence or free previe
   const inline=[];
   const render = vm.runInNewContext(readFileSync(new URL('components/editable.js',ui),'utf8')+'\nrenderEditableSection',
     {add,click,editableTypes:()=>types,EDITOR_VIEWS:{},renderInlinePreview:(_,params)=>inline.push(params)});
-  const task={id:'T',source:['Source/MHC.uasset'],source_members:[{path:'Source/MHC.uasset'}],
-    checkpoints:[{views:[{editablePreview:{sourceType:'ue_project'}}]}]};
+  const resource={sourceType:'ue_project',qualifiedId:'metahuman/ue_project',checkpointPreview:true};
+  const workspaces=[{entry:'Source/Game.uproject',targets:[{path:'Source/MHC.uasset',native:true,sourceTypes:['ue_project']}]}];
+  const task={id:'T',taskWorkspace:{workspaces,resources:[resource]}};
   const host=element('div');
   const target={editable:Object.keys(types)};
   render(host,target,[task]);
@@ -567,6 +570,6 @@ test('registered Creator sources do not get extra groom, sequence or free previe
   assert.ok(byLabel(host,'ue_project (ue_project)'));
   render(element('div'),target,[{...task,checkpoints:[],viewValidationId:'history'}]);
   assert.equal(inline.length,0);
-  render(element('div'),target,[{...task,checkpoints:[]}]);
+  render(element('div'),target,[{...task,taskWorkspace:{workspaces,resources:[{...resource,checkpointPreview:false}]}}]);
   assert.equal(inline.length,1);
 });

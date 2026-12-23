@@ -1,6 +1,8 @@
 # UE Creator 常驻精修服务
 
-适用于 Win64 UE 5.9 的 MetaHumanCharacter。编辑期间保留一个原生 Creator 视口，支持直接读取未保存修改的当前帧。单次会话独占本机 Studio 的 UE 预览名额。无需提前启动 UE 或让它长期运行。
+适用于 Win64 UE 5.9 的 MetaHumanCharacter。编辑期间保留一个原生 Creator 视口，支持直接读取未保存修改的当前帧。每个会话拥有独立进程、连接、原生工程工作副本与版本号。CLI 接入点的 `maxSessions` 默认为 1，可在 Studio MCP 配置为 2。仅在内存和显存允许时提高上限。Studio 进程内的 Creator 会话组共同占用 UE 预览名额。无需提前启动 UE 或让它长期运行。
+
+同一原生工程的两个角色由两个 Task 分别引用各自的 `.uasset`。Creator 打开两份独立的工程副本，`save` 只登记当前任务的角色候选。两个会话可以使用相同候选名。单个 UE 进程内的多视口并行和共享工程原位写入不在此能力范围内。
 
 ## 接入
 
@@ -34,15 +36,15 @@ Studio 为工作副本临时监听 `127.0.0.1` 的系统分配端口。UE 工作
 
 | status 返回的 state | 操作 |
 |---|---|
-| idle、closed | 可用 begin 打开登记源或已保存候选。closed 的 reason 和 unsaved 描述本服务最近一次结束的会话 |
+| idle、closed | 可用 begin 打开登记源或已保存候选。closed 的 reason 和 unsaved 描述本任务最近一次结束的会话 |
 | starting、busy、closing | 正在启动、处理命令或退出，等待后再查。并发查询只读当前状态 |
 | ready | UE 主线程已响应且存在唯一的角色预览视口，可继续操作 |
 | viewport_unavailable、unresponsive、disconnected | 视口缺失、探测超时或连接异常。先检查窗口和会话日志，再查状态。不要自动重放修改 |
-| occupied | 其他任务正在使用 Creator。等待释放，不返回其他任务的会话详情 |
+| occupied | 其他任务已占满当前会话名额。等待释放，不返回其他任务的会话详情 |
 
 典型顺序为 `begin → inspect → face → capture → view → capture → save`。在同一会话中可以重复调整和读帧，`capture` 不改变 revision。读帧超时后先查 status。服务返回的 dirty 和 lastView 反映通过本服务执行的编辑与取景。手动拖动镜头后 capture 读取实际画面，复核固定角度前应重新 view。
 
-保留修改请先 save。discard、手动关闭 UE、关闭角色视口超过约 5 秒、服务断开或空闲 15 分钟均会结束工作会话，未保存的修改无法恢复。退出后由 Studio 释放预览名额，等下一次 begin 才启动新的编辑器。Studio 重启后不保留上次会话状态，可从任务候选索引选取已保存的版本。
+保留修改请先 save。discard、手动关闭 UE、关闭角色视口超过约 5 秒、服务断开或空闲 15 分钟均会结束工作会话，未保存的修改无法恢复。最后一个会话退出后由 Studio 释放预览名额，等下一次 begin 才启动新的编辑器。Studio 重启后不保留上次会话状态，可从任务候选索引选取已保存的版本。
 
 ## 候选与复核
 

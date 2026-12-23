@@ -25,7 +25,7 @@ def register(app):
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
     def studio_task_get(project: str, task_id: str) -> dict:
-        """按 ID 恢复任务状态、输入与验收结果。验收预览优先按 previews 中的 tool 和 arguments 调用，不自行推断机位或改用通用预览。"""
+        """按 ID 恢复任务状态、输入与验收结果。taskWorkspace.workspaces[].targets[] 提供源引用 ref，具体编辑对象可在任务说明 issue 中描述，resources 提供工具槽、操作授权和候选。验收预览优先按 previews 中的 tool 和 arguments 调用，不自行推断机位或改用通用预览。"""
         return query.get(project, task_id)
 
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)

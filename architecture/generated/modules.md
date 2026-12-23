@@ -12,46 +12,45 @@ flowchart TD
   n1["application.export"]
   n2["application.pipelines"]
   n3["application.previews"]
-  n4["application.projects"]
-  n5["application.reference_registration"]
-  n6["application.references"]
-  n7["application.services"]
-  n8["application.task_inputs"]
-  n9["application.task_store"]
-  n10["application.tasks"]
-  n11["application.workspace"]
+  n4["application.project_manifest"]
+  n5["application.projects"]
+  n6["application.reference_registration"]
+  n7["application.references"]
+  n8["application.services"]
+  n9["application.task_inputs"]
+  n10["application.task_store"]
+  n11["application.tasks"]
   n0 --> n2
-  n0 --> n9
-  n0 --> n11
-  n1 --> n9
-  n1 --> n11
+  n0 --> n4
+  n0 --> n10
+  n1 --> n4
+  n1 --> n10
   n3 --> n2
-  n3 --> n6
+  n3 --> n4
   n3 --> n7
-  n3 --> n9
-  n3 --> n11
+  n3 --> n8
+  n3 --> n10
   n4 --> n2
-  n4 --> n3
-  n4 --> n6
-  n4 --> n9
-  n4 --> n11
-  n5 --> n6
-  n5 --> n11
-  n6 --> n11
-  n7 --> n2
-  n7 --> n8
-  n7 --> n9
-  n7 --> n11
-  n8 --> n6
-  n9 --> n11
-  n10 --> n0
-  n10 --> n2
-  n10 --> n3
-  n10 --> n6
-  n10 --> n8
-  n10 --> n9
-  n10 --> n11
+  n5 --> n2
+  n5 --> n4
+  n5 --> n7
+  n5 --> n10
+  n6 --> n4
+  n6 --> n7
+  n7 --> n4
+  n8 --> n2
+  n8 --> n4
+  n8 --> n9
+  n8 --> n10
+  n9 --> n7
+  n10 --> n4
+  n11 --> n0
   n11 --> n2
+  n11 --> n3
+  n11 --> n4
+  n11 --> n7
+  n11 --> n9
+  n11 --> n10
 ```
 
 ## domain 层内依赖
@@ -101,16 +100,16 @@ flowchart TD
 | `application.export` | `infrastructure.storage` |
 | `application.pipelines` | `Schema`、`domain.contracts`、`domain.pipelines`、`infrastructure.storage` |
 | `application.previews` | `Schema`、`compat`、`domain.acceptance`、`domain.pipelines`、`domain.previews`、`domain.tasks`、`infrastructure.renderers`、`infrastructure.storage` |
+| `application.project_manifest` | `domain.pipelines`、`domain.projects`、`infrastructure.storage` |
 | `application.projects` | `compat`、`domain.assets`、`domain.checkpoints`、`domain.pipelines`、`domain.previews`、`domain.tasks`、`infrastructure.storage` |
 | `application.reference_registration` | `infrastructure.storage`、`infrastructure.validators` |
 | `application.references` | `infrastructure.storage` |
-| `application.services` | `domain.tasks`、`infrastructure.renderers`、`infrastructure.services`、`infrastructure.storage` |
+| `application.services` | `domain.pipelines`、`domain.tasks`、`infrastructure.renderers`、`infrastructure.services`、`infrastructure.storage` |
 | `application.task_inputs` | `domain.tasks`、`infrastructure.storage` |
 | `application.task_store` | `Schema`、`domain.tasks`、`infrastructure.storage` |
 | `application.tasks` | `Schema`、`domain.acceptance`、`domain.artifacts`、`domain.assets`、`domain.pipelines`、`domain.previews`、`domain.tasks`、`infrastructure.storage`、`infrastructure.validators` |
-| `application.workspace` | `domain.pipelines`、`domain.projects`、`infrastructure.storage` |
 | `compat` | `infrastructure.storage` |
-| `core` | `application.export`、`application.pipelines`、`application.previews`、`application.projects`、`application.tasks`、`application.workspace`、`domain.artifacts`、`domain.pipelines`、`infrastructure.storage` |
+| `core` | `application.export`、`application.pipelines`、`application.previews`、`application.project_manifest`、`application.projects`、`application.tasks`、`domain.artifacts`、`domain.pipelines`、`infrastructure.storage` |
 | `domain.acceptance` | `Schema` |
 | `domain.assets` | `Schema` |
 | `domain.checkpoints` | `Schema` |
@@ -122,8 +121,8 @@ flowchart TD
 | `infrastructure.services` | `Schema` |
 | `infrastructure.storage` | `Schema` |
 | `infrastructure.validators` | `Schema` |
-| `migrate_git_history` | `application.task_store`、`application.workspace`、`infrastructure.storage` |
-| `migrate_validation` | `application.task_store`、`application.workspace`、`domain.projects`、`infrastructure.storage` |
+| `migrate_git_history` | `application.project_manifest`、`application.task_store`、`infrastructure.storage` |
+| `migrate_validation` | `application.project_manifest`、`application.task_store`、`domain.projects`、`infrastructure.storage` |
 | `network` | `infrastructure.storage` |
 | `review_local` | `application.projects`、`application.tasks`、`domain.acceptance` |
 | `server` | `Schema`、`application.projects`、`infrastructure.renderers`、`network`、`tools`、`ui` |

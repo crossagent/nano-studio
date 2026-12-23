@@ -117,14 +117,18 @@ class CreatorTests(unittest.TestCase):
         services.bind("demo", "engine_action", "creator")
         self.tid = self.task("identity")
         self.index = self.p / "Tasks" / self.tid / "Work/editableCandidates.json"
-        self.enterContext(patch.object(creator.sessions, "monitor", lambda session: None))
+        self.enterContext(patch.object(creator.lifecycle.Worker, "monitor", lambda worker, session: None))
         self.enterContext(patch.object(creator.Session, "request", command))
         self.addCleanup(self.cleanup_session)
 
     def cleanup_session(self):
-        with creator.sessions.lock:
-            if creator.sessions.active:
-                creator.sessions.release()
+        for worker in list(creator.sessions.workers.values()):
+            with worker.lock:
+                worker.release()
+
+    @property
+    def worker(self):
+        return creator.sessions.workers[self.p, self.tid]
 
     def task(self, goal):
         return change("demo", "asset:character", "create", "test", asset_id="role",
@@ -134,20 +138,113 @@ class CreatorTests(unittest.TestCase):
         with patch.object(creator.subprocess, "Popen", side_effect=lambda *a, **kw: Process()):
             return services.dispatch("demo", "engine_action", dict(task_id=tid or self.tid, action=action, **kwargs))
 
+    def test_task_workspace_matches_editor_and_is_not_manifest_state(self):
+        original = (self.p / "project.json").read_bytes()
+        detail = query.get("demo", self.tid)["taskWorkspace"]
+        task = next(t for t in projects.view("demo")["tasks"] if t["id"] == self.tid)
+        self.assertEqual(detail, task["taskWorkspace"])
+        self.assertEqual(detail["taskId"], self.tid)
+        self.assertTrue(detail["editable"])
+        workspace, = detail["workspaces"]
+        self.assertEqual(workspace["entry"], "Source/UE/Game.uproject")
+        path = self.asset.relative_to(self.p).as_posix()
+        self.assertEqual(workspace["targets"], [
+            dict(path=path, ref="native:" + path, native=True, sourceTypes=["ue_project"])])
+        resource, = [r for r in detail["resources"] if r["sourceType"] == "ue_project"]
+        self.assertEqual(resource["qualifiedId"], "metahuman/ue_project")
+        self.assertEqual(resource["operations"], {"engine_action": ["face"]})
+        self.assertEqual(original, (self.p / "project.json").read_bytes())
+        self.assertNotIn(b"taskWorkspace", original)
+
+    def test_two_characters_share_workspace_without_sharing_targets_or_saves(self):
+        services.manage("endpoint", "editor", dict(name="UE", kind="cli",
+                        address=str(self.p.parent / "UnrealEditor.exe"), maxSessions=2))
+        other = self.asset.with_name("Other.uasset")
+        other.write_bytes(b"second")
+        assets.register("demo", "character", "other", other.relative_to(self.p).as_posix())
+        second = change("demo", "asset:character", "create", "other", asset_id="other",
+                        target_goal_ids=["identity"])["id"]
+        sessions = {}
+        for tid, source in [(self.tid, self.asset), (second, other)]:
+            workspace, = query.get("demo", tid)["taskWorkspace"]["workspaces"]
+            self.assertEqual(workspace["entry"], "Source/UE/Game.uproject")
+            target, = workspace["targets"]
+            self.assertEqual(target["ref"], "native:" + source.relative_to(self.p).as_posix())
+            sessions[tid] = self.call("begin", tid, visible=False)["session"]
+            self.assertEqual(creator.sessions.workers[self.p, tid].active.context["source"], source)
+        self.assertNotEqual(sessions[self.tid], sessions[second])
+        with self.assertRaisesRegex(ValueError, "切换"):
+            self.call("inspect", second, session=sessions[self.tid])
+        for tid, source in [(self.tid, self.asset), (second, other)]:
+            result = self.call("save", tid, session=sessions[tid], revision=0, candidate="look")
+            path = self.p / "Tasks" / tid / result["path"]
+            self.assertEqual(path.name, source.name)
+            self.assertEqual(path.read_bytes(), b"candidate")
+        self.assertEqual((self.asset.read_bytes(), other.read_bytes()), (b"original", b"second"))
+
+    def test_ambiguous_registered_workspace_does_not_pick_the_first_project(self):
+        (self.p / "Source/UE/Second.uproject").write_text("{}")
+        assets.register("demo", "character", "another", "Source/UE/Second.uproject")
+        workspace, = query.get("demo", self.tid)["taskWorkspace"]["workspaces"]
+        self.assertIsNone(workspace["entry"])
+        with self.assertRaisesRegex(ValueError, "唯一"):
+            self.call("begin")
+        self.assertFalse(creator.sessions.workers)
+
+    def test_two_sessions_hold_the_preview_lease_until_the_last_worker(self):
+        services.manage("endpoint", "editor", dict(name="UE", kind="cli",
+                        address=str(self.p.parent / "UnrealEditor.exe"), maxSessions=2))
+        unit = services.listing("demo")["services"]["creator"]
+        self.assertEqual(unit["execution"], dict(stateful=True, interactive=True,
+                                                  asynchronous=False, requiresTaskWorkspace=True))
+        b = self.task("body_fit")
+        c = self.task("identity")
+        first = self.call("begin", visible=False)["session"]
+        second = self.call("begin", b, visible=False)["session"]
+        self.assertNotEqual(first, second)
+        self.assertNotEqual(self.worker.active.work, creator.sessions.workers[self.p, b].active.work)
+        with self.assertRaisesRegex(ValueError, "切换"):
+            self.call("inspect", b, session=first)
+        with self.assertRaisesRegex(ValueError, "正在运行"):
+            self.call("begin", c)
+        with self.worker.lock:
+            self.assertEqual(self.call("status", b)["state"], "ready")
+        self.call("face", session=first, revision=0, moves=[dict(index=3, delta_mm=[0, .2, 0])])
+        self.assertEqual(self.call("status", b)["revision"], 0)
+        self.call("discard", session=first)
+        self.assertFalse(renderer("unreal").capacity.acquire(blocking=False))
+        self.assertEqual(self.call("status", b)["session"], second)
+        self.call("discard", b, session=second)
+        self.assertTrue(renderer("unreal").capacity.acquire(blocking=False))
+        renderer("unreal").capacity.release()
+
+    def test_endpoint_must_match_workspace_and_cannot_replace_live_worker(self):
+        editor = str(self.p.parent / "UnrealEditor.exe")
+        services.manage("endpoint", "other", dict(name="Other", kind="cli", address=editor + ".wrong"))
+        services.manage("service", "multi", dict(name="multi", endpoint="other", alternateEndpoints=["editor"],
+                        capability="metahuman/engine_action", operation="creator.refine", schema=creator.SCHEMA))
+        services.bind("demo", "engine_action", "multi")
+        sid = self.call("begin", visible=False)["session"]
+        self.assertEqual(self.worker.active.context["endpoint"], "editor")
+        services.manage("endpoint", "other", dict(name="Other", kind="cli", address=editor))
+        with self.assertRaisesRegex(ValueError, "迁移"):
+            self.call("inspect", session=sid)
+        self.call("discard", session=sid)
+
     def test_reuse_requires_a_responsive_viewport_and_same_task(self):
         other = self.task("body_fit")
         first = self.call("begin", visible=False)
         sid = first["session"]
         self.assertFalse(first["reused"])
         self.assertNotIn("pid", first)
-        self.assertEqual(jread(creator.sessions.active.work / "job.json")["operations"], ["face"])
+        self.assertEqual(jread(self.worker.active.work / "job.json")["operations"], ["face"])
         self.assertEqual(self.call("status", tid=other), {"active": False, "state": "occupied"})
         with self.assertRaisesRegex(ValueError, "运行"):
             self.call("begin", tid=other)
         with self.assertRaisesRegex(ValueError, "显示"):
             self.call("begin", visible=True)
         self.call("face", session=sid, revision=0, moves=[dict(index=3, delta_mm=[0, .2, 0])])
-        last_use = creator.sessions.active.last_use
+        last_use = self.worker.active.last_use
         same = self.call("begin", visible=False)
         self.assertTrue(same["reused"] and same["dirty"])
         self.assertEqual((same["session"], same["revision"]), (sid, 1))
@@ -158,10 +255,10 @@ class CreatorTests(unittest.TestCase):
         with patch.object(creator.Session, "request", return_value={"viewportReady": False}):
             self.assertEqual(self.call("status")["state"], "viewport_unavailable")
         self.assertEqual(self.call("status")["state"], "ready")
-        self.assertEqual(creator.sessions.active.last_use, last_use)
-        with creator.sessions.lock:
+        self.assertEqual(self.worker.active.last_use, last_use)
+        with self.worker.lock:
             self.assertEqual(self.call("status")["state"], "busy")
-        creator.sessions.active.proc.kill()
+        self.worker.active.proc.kill()
         self.assertEqual(self.call("status"), dict(active=False, state="closed", reason="exited", unsaved=True))
         new = self.call("begin")
         self.assertNotEqual(new["session"], sid)
@@ -175,7 +272,7 @@ class CreatorTests(unittest.TestCase):
             self.call("capture", session=sid)
         with self.assertRaisesRegex(ValueError, "版本"):
             self.call("capture", session=sid, revision=0)
-        session = creator.sessions.active
+        session = self.worker.active
         with patch.object(creator.Session, "request", native_request), \
                 patch.object(session.channel, "request", side_effect=TimeoutError):
             with self.assertRaisesRegex(TimeoutError, "读帧超时"):
@@ -231,7 +328,7 @@ class CreatorTests(unittest.TestCase):
             self.assertEqual(render.call_args.args[1], path)
             self.assertTrue(render.call_args.args[2]["requireCreator"])
         sid = self.call("begin", from_candidate="one")["session"]
-        self.assertEqual(creator.sessions.active.path.read_bytes(), b"candidate")
+        self.assertEqual(self.worker.active.path.read_bytes(), b"candidate")
         with self.assertRaisesRegex(ValueError, "已存在"):
             self.call("save", session=sid, revision=0, candidate="ONE")
         self.call("discard", session=sid)
@@ -264,7 +361,7 @@ class CreatorTests(unittest.TestCase):
         with patch.object(creator.Session, "request", side_effect=TimeoutError):
             with self.assertRaises(TimeoutError):
                 self.call("begin")
-        self.assertIsNone(creator.sessions.active)
+        self.assertFalse(creator.sessions.workers)
         self.assertTrue(renderer("unreal").capacity.acquire(blocking=False))
         renderer("unreal").capacity.release()
 
