@@ -9,6 +9,7 @@ SHELL = (
     "dom",
     "components/document",
     "mcp-client",
+    "credential-entry",
     "home",
     "assets",
     "collections",

@@ -74,6 +74,7 @@ scope_application_reference_registration -> scope_application_workspace "允许�
 scope_application_references -> scope_application_workspace "允许直接导入"
 scope_application_services -> scope_application_h3_inputs "允许直接导入"
 scope_application_services -> scope_application_pipelines "允许直接导入"
+scope_application_services -> scope_application_task_inputs "允许直接导入"
 scope_application_services -> scope_application_task_store "允许直接导入"
 scope_application_services -> scope_application_workspace "允许直接导入"
 scope_application_task_inputs -> scope_application_references "允许直接导入"

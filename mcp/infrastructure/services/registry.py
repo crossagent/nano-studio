@@ -36,7 +36,7 @@ def has_reference(node):
 def definition(kind, data, old, state):
     allowed = {
         "endpoint": {"name", "kind", "address", "credential"},
-        "service": {"name", "endpoint", "capability", "operation", "schema", "credential", "model"},
+        "service": {"name", "endpoint", "capability", "operation", "schema", "credential", "model", "runtime"},
         "credential": {"name", "kind", "ref"},
     }
     if data.keys() - allowed[kind]:
@@ -67,6 +67,24 @@ def definition(kind, data, old, state):
         raise ValueError("内置适配器只支持原有操作")
     agent = ep["kind"] == "agent"
     operation = "agent.provide" if agent else field(data, "operation")
+    if "runtime" in data:
+        cfg = data["runtime"]
+        if (ep["kind"] != "api" or "schema" in data or not isinstance(cfg, dict)
+                or set(cfg) != {"uploadEndpoint", "usdCentsPerSecond", "maxCostCents"}
+                or any(type(cfg[k]) is not int or not 1 <= cfg[k] <= 100000
+                       for k in ("usdCentsPerSecond", "maxCostCents"))):
+            raise ValueError("云视频服务需要上传接入点与整数美分单价及上限，Schema 由适配器声明")
+        reference(cfg, "uploadEndpoint", state["endpoints"], False)
+        unit = dict(name=name, endpoint=endpoint, capability=field(data, "capability"),
+                    credential=credential, operation=operation, runtime=cfg, schema={"type": "object"},
+                    model=field(data, "model"), enabled=old.get("enabled", True))
+        preview = dict(unit, effectiveCredential=credential or ep["credential"],
+                       upload=state["endpoints"][cfg["uploadEndpoint"]])
+        attach("", preview, ep, state["credentials"])
+        if not preview.get("runScoped"):
+            raise ValueError(preview.get("adapterError", "不支持此单次运行配置"))
+        unit["schema"] = preview["schema"]
+        return unit
     schema = {"type": "object", "additionalProperties": False} if agent else data.get("schema")
     if not isinstance(schema, dict) or schema.get("type") != "object" or has_reference(schema):
         raise ValueError("输入 Schema 必须是 object，不能使用引用")
@@ -96,7 +114,8 @@ def change(state, db, action, key, data):
     if removing and not old:
         raise ValueError("定义不存在")
     new = {} if removing else definition(kind, data, old, state)
-    if kind == "endpoint" and any(s["endpoint"] == key for s in state["services"].values()):
+    if kind == "endpoint" and any(key in (s["endpoint"], s.get("runtime", {}).get("uploadEndpoint"))
+                                  for s in state["services"].values()):
         if removing or old["kind"] != new["kind"]:
             raise ValueError("请先移除或迁移该接入点下的服务")
     if kind == "credential":
@@ -121,6 +140,8 @@ def snapshot(action="list", key="", data=None):
     for service_id, unit in state["services"].items():
         ep = state["endpoints"][unit["endpoint"]]
         unit["effectiveCredential"] = unit["credential"] or ep["credential"]
+        if "runtime" in unit:
+            unit["upload"] = state["endpoints"][unit["runtime"]["uploadEndpoint"]]
         if ep["kind"] == "agent":
             unit.update(provider="agent", bound=False)
         else:

@@ -41,6 +41,7 @@ flowchart TD
   n8 --> n13
   n9 --> n3
   n9 --> n4
+  n9 --> n10
   n9 --> n11
   n9 --> n13
   n10 --> n8
@@ -108,7 +109,7 @@ flowchart TD
 | `application.reference_registration` | `infrastructure.storage`、`infrastructure.validators` |
 | `application.references` | `infrastructure.storage` |
 | `application.services` | `domain.tasks`、`infrastructure.renderers`、`infrastructure.services`、`infrastructure.storage` |
-| `application.task_inputs` | `infrastructure.storage` |
+| `application.task_inputs` | `domain.tasks`、`infrastructure.storage` |
 | `application.task_store` | `Schema`、`domain.tasks`、`infrastructure.storage` |
 | `application.tasks` | `Schema`、`domain.acceptance`、`domain.artifacts`、`domain.assets`、`domain.pipelines`、`domain.previews`、`domain.tasks`、`infrastructure.storage`、`infrastructure.validators` |
 | `application.workspace` | `domain.pipelines`、`domain.projects`、`infrastructure.storage` |

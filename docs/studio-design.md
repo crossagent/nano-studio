@@ -232,7 +232,7 @@ Agent 使用 studio_service_manage 管理全局注册表，使用 studio_service
 
 通用 HTTPS 适配器支持 Bearer 认证、JSON POST、可选固定 model 和 JSON 响应（最多 8 MiB），不跟随重定向。探测只连接 TLS，不校验密钥。流式、轮询、签名鉴权和媒体下载需专用适配器。
 
-凭证在本机授权。工作台不提供录入表单。工具可见性不提供访问鉴权。可信宿主和加密传输是前提，白名单客户端均有管理员权限。同一 Windows 用户下的任意代码（包括 Blender 脚本）不在密钥隔离范围内。操作步骤见 [README](../README.md#管理接入点和-api-key)。
+凭证在本机按 HTTPS 地址授权。工作台的凭证管理页只能读取服务目录、申请一次性加密表单并提交密文。项目视图不提供服务管理、派发或生产写入。工具可见性不提供访问鉴权。可信宿主和加密传输是前提，白名单客户端均有管理员权限。同一 Windows 用户下的任意代码（包括 Blender 脚本）不在密钥隔离范围内。操作步骤见 [README](../README.md#管理接入点和-api-key)。
 
 ### Service 只服务于 Editable Source
 
@@ -258,6 +258,14 @@ Agent 使用 studio_service_manage 管理全局注册表，使用 studio_service
 1. 调用 `studio_service_list(project)` 查询项目的 `slots`、各工具可选的 `choices` 和当前 `bindings`。不传项目时只查询全局注册表。旧管理器返回的流程级槽位不参与 Nano Studio 解析。
 2. 调用 `studio_service_bind(project, slot, service_key)` 写入单个工具绑定。传 `unbound` 解绑。修改或移除服务定义前，先在引用它的项目中解绑。
 3. 调用 `studio_service_dispatch(project=..., key="blender", inputs=...)`。只有全局探测允许省略项目并指定服务 ID。每次只读取一个静态目标，不自动选机或回退。
+
+### 按请求授权的运行
+
+`choices` 表示可写入项目的默认绑定。`runChoices` 表示只能逐次授权的服务。后者须显式指定任务、服务和请求 ID，由本机注册表记录预检计划摘要和预算上限。两种作用域不可互换。任务授权不改项目清单，与同一项目的另一幕或另一条运行独立。系统不会在本机生成失败后自动切换到收费服务。
+
+应用层验证任务状态、目标、工具槽、上游版本及可用输入。基础设施层的[运行记录](../mcp/infrastructure/services/run_ledger.py)负责单次授权和状态变更，[云视频执行器](../mcp/infrastructure/services/adapters/cloud_video.py)负责核价、锁定实际字节和回收原片，[提供者适配器](../mcp/infrastructure/services/adapters/fal_queue.py)封装模型能力、凭证用途和远程协议。增加提供者应在执行器内登记模型和传输实现，保持应用层与 H3 不依赖特定云模型。
+
+外部调度者决定是否提交、授权金额、裁切范围和最终采用。服务在提交前持久化状态，连接中断时宁可保留待核对记录也不重发。运行输出只进入任务 Work。详见[云视频执行协议](cloud-video.md)。
 
 ### Agent 服务提供者
 

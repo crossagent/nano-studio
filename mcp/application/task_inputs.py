@@ -35,3 +35,17 @@ def checked_inputs(p, taskdir, rows, refs, task):
         if refs != task.get("prepared_inputs"):
             raise ValueError("请先实际提取输入，再验收")
         input_files(p, taskdir, rows, refs)
+
+
+def media_inputs(project, task, rows):
+    """Only exact, verified input members can be submitted alongside task-local Work media."""
+    from domain.tasks.dependencies import resolve_inputs
+
+    refs = resolve_inputs(rows, task, require_prepared=True)
+    checked_inputs(project, project / "Tasks" / task["id"], rows, refs, task)
+    allowed = {item["input_path"] for item in task.get("reference_inputs", [])}
+    for row in rows:
+        if row["id"] in refs.values():
+            allowed.update(f"Inputs/{row['id']}/{item['path'][7:]}" for item in row["files"]
+                           if item["path"].startswith("Output/"))
+    return allowed, refs

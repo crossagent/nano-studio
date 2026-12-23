@@ -74,9 +74,11 @@ Nano Studio 通过 Streamable HTTP 独立运行。Codex 只需注册一次 URL�
 
 ### 管理接入点和 API Key
 
-MCP App 只用于成果汇报。Agent 通过 `studio_service_manage` 管理接入点、服务和凭证引用，通过 `studio_service_bind` 绑定工程服务。所有客户端共用管理员 `owner`，只允许可信管理员访问。工具可见性不能替代鉴权。
+Agent 通过 `studio_service_manage` 管理接入点、服务和凭证引用，通过 `studio_service_bind` 绑定工程服务。所有客户端共用管理员 `owner`，只允许可信管理员访问。工具可见性不能替代鉴权。
 
-密钥由操作员在本机运行 `.venv/Scripts/python.exe mcp/credential.py <凭证ID> <HTTPS地址>` 后通过不回显提示录入。环境变量型凭证也需本机授权。不要把密钥发到聊天、普通 MCP 工具、URL、命令参数或项目文件。
+在可信宿主中用 `studio_workbench_open` 打开项目列表，点「凭证管理」，核对每个接入点的 HTTPS 地址后在加密表单录入密钥。表单只显示已关联接入点的 DPAPI 凭证。也可在本机运行 `.venv/Scripts/python.exe mcp/credential.py <凭证ID> <HTTPS地址>` 后通过不回显提示录入。环境变量型凭证也需本机授权。不要把密钥发到聊天、普通 MCP 工具、URL、命令参数或项目文件。
+
+云端镜头生成使用[单次运行绑定](docs/cloud-video.md)。预检、授权、上传排队与下载分开执行。每个请求独立核对输入、预算与服务，项目已有 H3 绑定保持不变。
 
 ### 网络访问白名单
 

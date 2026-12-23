@@ -71,9 +71,11 @@ def describe(result, project, p):
     bindings = data.get("services", {})
     tools = _slots(types)
     for slot, info in tools.items():
-        info["choices"] = [k for k, unit in result["services"].items()
-                           if compatible(unit, slot, project, info["qualifiedId"]) and unit["enabled"]
-                           and (info["kind"]=="preview" or selectable(unit))]
+        info["choices"] = []
+        for k, unit in result["services"].items():
+            if (compatible(unit, slot, project, info["qualifiedId"]) and unit["enabled"]
+                    and (info["kind"] == "preview" or selectable(unit))):
+                info.setdefault("runChoices" if unit.get("runScoped") else "choices", []).append(k)
     return dict(result, project=project, slots=tools, bindings=bindings)
 
 
@@ -91,10 +93,22 @@ def manage(action, key, data):
         return registry(action, key, data)
 
 
-def bind(project, slot, service_key):
+def bind(project, slot, service_key, *, task_id=None, request_id=None, plan_sha256=None, max_cost_cents=None):
     p = root(project)
     with REGISTRY_LOCK:
         result = registry()
+        if any(v is not None for v in (task_id, request_id, plan_sha256, max_cost_cents)):
+            from infrastructure.services import run_ledger
+            data = manifest(p)
+            spec, nodes = definition(p, data)
+            task = find_task(p, spec, nodes, task_id, data) if isinstance(task_id, str) else None
+            _video_task(task)
+            result["slots"] = slots([nodes[task["step"] - 1]])
+            unit = require_service(result, service_key, slot, project)
+            if (not unit.get("runScoped") or slot not in result["slots"] or not isinstance(request_id, str)
+                    or type(max_cost_cents) is not int or max_cost_cents > unit["runtime"]["maxCostCents"]):
+                raise ValueError("单次绑定需要当前任务支持的云服务、请求 ID 和有效预算")
+            return run_ledger.authorize(p, task_id, request_id, service_key, plan_sha256, max_cost_cents)
         with project_lock(p), mutation_lock(p):
             data = manifest(p)
             _, nodes = definition(p, data)
@@ -108,7 +122,8 @@ def bind(project, slot, service_key):
                 if slot not in result["slots"]:
                     raise ValueError(f"项目未声明工具 {slot}，请使用 studio_service_list(project) 查看")
                 if service_key != "unbound":
-                    require_service(result, service_key, slot, project)
+                    if require_service(result, service_key, slot, project).get("runScoped"):
+                        raise ValueError("云端服务仅允许单次绑定，不能修改项目默认服务")
                     bindings[slot] = service_key
             save_manifest(p, data)
             return describe(result, project, p)
@@ -175,7 +190,23 @@ def _creator_operation(project, task, args, read_tasks, invoke):
     return result
 
 
-PROJECT_OPERATIONS = {"comfy-h3": _h3_operation, "ue-creator": _creator_operation}
+def _video_task(task):
+    if (not task or not editable(task) or task["pipeline"] != "video" or task["assetTypeId"] != "shot"
+            or not set(task["targetGoalIds"]).intersection({"shot_ready", "shot_motion_ready"})):
+        raise ValueError("仅允许制作中的镜头任务使用云视频生成")
+
+
+def _cloud_operation(project, task, args, read_tasks, invoke):
+    from application.task_inputs import media_inputs
+    _video_task(task)
+    allowed, pins = set(), {}
+    if args.get("action") in ("preflight", "submit"):
+        allowed, pins = media_inputs(project, task, read_tasks())
+    return invoke((args, allowed, pins))
+
+
+PROJECT_OPERATIONS = {"comfy-h3": _h3_operation, "ue-creator": _creator_operation,
+                      "cloud-video": _cloud_operation}
 
 
 def dispatch(project, key, inputs, probe=False):
@@ -196,12 +227,17 @@ def dispatch(project, key, inputs, probe=False):
     tools = slots(nodes)
     if key not in tools:
         raise ValueError(f"项目未声明工具 {key}")
-    service = data.get("services", {}).get(key)
+    scoped = "service_key" in inputs
+    service = inputs["service_key"] if scoped else data.get("services", {}).get(key)
+    if scoped and (not isinstance(service, str) or not service or probe):
+        raise ValueError("单次运行需要有效服务 ID，请用 preflight 检查")
     if not service:
         raise ValueError(f"项目 {project} 尚未绑定 {key}，请在项目设置中选择服务")
     result = registry()
     result["slots"] = tools
     unit = require_service(result, service, key, project)
+    if scoped != bool(unit.get("runScoped")):
+        raise ValueError("服务作用域不匹配，不能绕过项目绑定")
     if unit.get("provider") == "agent":
         raise ValueError(f"{service} 是项目绑定的外部 Agent，Nano Studio 不直接调用该服务")
     args = {} if probe else dict(inputs)

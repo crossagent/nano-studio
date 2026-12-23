@@ -31,18 +31,29 @@ def register(app):
         data 总是含 name。credential 另含 kind(dpapi/env)、ref(环境变量名)。
         endpoint 另含 kind(api/cli/mcp_stdio/mcp_http/agent)、address、可选 credential。
         service 另含 endpoint、capability、operation、schema、可选 model 和 credential（默认继承）。
+        云视频用 operation=fal.queue.video，runtime 含 uploadEndpoint、usdCentsPerSecond 和 maxCostCents，
+        其 schema 由模型适配器提供，无需传入。
         启停使用服务 ID。请在工作台凭证页录入密钥。"""
         return services.manage(action, key, data)
 
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
-    def studio_service_bind(project: str, slot: str, service_key: str) -> dict:
-        """为单个项目绑定工具 ID（如 blender）到 choices 中的服务，传 unbound 解绑。本项目各资产共享。"""
-        return services.bind(project, slot, service_key)
+    def studio_service_bind(project: str, slot: str, service_key: str, task_id: str | None = None,
+                            request_id: str | None = None, plan_sha256: str | None = None,
+                            max_cost_cents: int | None = None) -> dict:
+        """choices 绑定到项目，unbound 解除项目绑定。runChoices 仅授权一次运行，
+        必须附 task_id、request_id、预检 plan_sha256 和已获批准的美元美分上限 max_cost_cents。
+        单次绑定不改项目默认服务，不上传或生成。"""
+        return services.bind(project, slot, service_key, task_id=task_id, request_id=request_id,
+                             plan_sha256=plan_sha256, max_cost_cents=max_cost_cents)
 
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
     async def studio_service_dispatch(key: str, inputs: dict, project: str = "",
                                       probe: bool = False) -> dict:
-        """按 project 和工具 key 执行静态绑定。仅全局探测可省略 project。
+        """按 project 和工具 key 执行绑定。仅全局探测可省略 project。
+        云视频 key=generate_video。inputs 使用 task_id、service_key、request_id 和 action。
+        preflight 带 videos、images 与 params，授权绑定后原参改为 submit。status 只用前四项，
+        断线只查原请求，禁止自动补发。原片在 Work/<request_id>/original.mp4。
+        candidate 明确传 start_frame（从 0 开始）和 frame_count，另存 candidate.mp4。
         Creator 精修用 key=engine_action，inputs 含 task_id 和 action。status 查询就绪状态，
         begin 启动或复用同一工作副本。capture 传 session 和 revision 读取当前原生视口，
         支持未保存修改。save 另存候选或 discard 放弃并关闭。

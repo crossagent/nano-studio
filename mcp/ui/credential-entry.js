@@ -10,7 +10,7 @@ async function encryptCredential(challenge, bytes) {
   return {ticket: challenge.ticket, wrapped: encode(wrapped), iv: encode(iv), ciphertext: encode(ciphertext)};
 }
 
-function credentialEntry(card, id, credential, endpoints) {
+function credentialEntry(card, id, credential, endpoints, refresh) {
   const targets = Object.entries(endpoints).filter(([, ep]) => ep.kind === 'api' && ep.address.startsWith('https://'));
   if (!targets.length) {
     add(card, 'p', '请先添加 HTTPS API 接入点，再录入密钥。', 'muted');
@@ -48,7 +48,7 @@ function credentialEntry(card, id, credential, endpoints) {
         if (challenge.address !== address) throw Error('授权地址已更改，请刷新设置');
         const encrypted = await encryptCredential(challenge, bytes);
         await tool('studio_credential_save', encrypted);
-        await managePage('凭证');
+        await refresh();
         S.textContent = '已加密保存，尚未向服务商验证密钥。';
       } finally {
         bytes.fill(0);

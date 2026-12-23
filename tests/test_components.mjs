@@ -253,6 +253,9 @@ if (process.argv.includes('--bundle')) {
                 options: { fixture: {} },
                 errors: {},
               }
+            : m.params.name === 'studio_service_list'
+              ? {credentials:{fal:{name:'Queue key',kind:'dpapi'},orphan:{name:'No endpoint',kind:'dpapi'}},
+                 endpoints:{queue:{kind:'api',address:'https://queue.fal.run',credential:'fal'}}}
             : m.params.name === 'studio_project_get'
               ? db
               : {};
@@ -278,6 +281,10 @@ if (process.argv.includes('--bundle')) {
     });
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(status.textContent || '', '');
+    await byLabel(body, '凭证管理').onclick();
+    assert.ok(byLabel(body, 'Queue key'));
+    assert.ok(!byLabel(body, 'No endpoint'));
+    await byLabel(body, '← 返回项目列表').onclick();
     await byLabel(body, '打开工作台 →').onclick();
     assert.equal(status.textContent || '', '');
     const nav = all(body).find((n) => n['aria-label'] === '项目导航');
@@ -306,7 +313,7 @@ if (process.argv.includes('--bundle')) {
     assert.equal(all(archiveRow).filter(n=>n.tag==='time').length,0);
     assert.ok(byLabel(body,'交付标准'));
     assert.ok(!byLabel(body,'设置'));
-    assert.doesNotMatch(script,/studio_(?:service_|credential_|task_|asset_invalidate|project_init)/);
+    assert.doesNotMatch(script,/studio_(?:service_(?!list\b)|credential_(?!begin\b|save\b)|task_|asset_invalidate|project_init)/);
   });
 }
 

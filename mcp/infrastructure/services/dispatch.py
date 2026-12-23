@@ -3,7 +3,7 @@
 from importlib import import_module
 
 ADAPTERS = {"blender": "blender", "comfy-h3": "h3", "http": "http", "manager": "manager",
-            "ue-creator": "creator"}
+            "ue-creator": "creator", "cloud-video": "cloud_video"}
 
 
 def _load(adapter):
@@ -20,6 +20,8 @@ def _eligible(name, key, ep, unit):
         return ep["adapter"] == name
     if name in ("blender", "manager"):
         return False
+    if name == "cloud-video" or "runtime" in unit:
+        return name == "cloud-video" and "runtime" in unit
     if name == "ue-creator":
         return ep.get("kind") == "cli" and unit.get("operation") == "creator.refine"
     if name == "comfy-h3" and key != "minimax-h3":
@@ -42,7 +44,11 @@ def attach(key, unit, ep, credentials):
         except ValueError as exc:
             unit["adapterError"] = str(exc)
             continue
-        metadata = implementation.attach(key, unit, ep, credentials)
+        try:
+            metadata = implementation.attach(key, unit, ep, credentials)
+        except ValueError as exc:
+            unit["adapterError"] = str(exc)
+            continue
         if metadata is not None:
             matches[name] = metadata
     if len(matches) > 1:

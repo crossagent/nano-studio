@@ -24,11 +24,11 @@ const context = {
     if (name === 'studio_credential_begin') return challenge;
     return {saved: true};
   },
-  managePage() {},
 };
 const form = vm.runInNewContext(readFileSync(new URL('../mcp/ui/credential-entry.js', import.meta.url), 'utf8') +
   '\ncredentialEntry', context);
-form({}, 'main', {}, {'test-api': {kind:'api', name:'Cloud', address:challenge.address}});
+let refreshed = false;
+form({}, 'main', {}, {'test-api': {kind:'api', name:'Cloud', address:challenge.address}}, () => {refreshed = true;});
 buttons['录入 API Key'].onclick();
 const input = fields.find(f => f.tag === 'input');
 const select = fields.find(f => f.tag === 'select');
@@ -39,6 +39,7 @@ select.onchange();
 input.value = sample;
 await buttons['加密保存并授权'].onclick();
 assert.equal(input.value, '');
+assert.ok(refreshed);
 assert.equal(calls[0].args.endpoint, 'test-api');
 assert.equal(calls[1].name, 'studio_credential_save');
 process.stdout.write(JSON.stringify(calls[1].args));
