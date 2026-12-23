@@ -3,6 +3,7 @@ import json
 import math
 import os
 from pathlib import Path
+import socket
 import time
 import traceback
 
@@ -17,7 +18,43 @@ if (ROOT != WORK / "UE" or WORK.name != JOB["session"] or WORK.parent.name != "C
 editor = ue.get_editor_subsystem(ue.AssetEditorSubsystem)
 creator = ue.get_editor_subsystem(ue.MetaHumanCharacterEditorSubsystem)
 world = ue.get_editor_subsystem(ue.UnrealEditorSubsystem).get_editor_world()
-state = dict(ticks=0, revision=0, last=None, idle=time.monotonic(), busy=False, asset=None, modified=None)
+state = dict(ticks=0, revision=0, idle=time.monotonic(), busy=False, asset=None,
+             modified=None, pending=None, ready=False, buffer=bytearray())
+
+
+def connect():
+    # The server listens on loopback only until this one-use handshake succeeds.
+    link = socket.create_connection(("127.0.0.1", int(os.environ.pop("STUDIO_CREATOR_PORT"))), timeout=5)
+    hello = dict(session=JOB["session"], key=os.environ.pop("STUDIO_CREATOR_KEY"), pid=os.getpid())
+    link.sendall(json.dumps(hello).encode() + b"\n")
+    link.setblocking(False)
+    return link
+
+
+def receive():
+    if state["pending"]:
+        return state["pending"]
+    buf = state["buffer"]
+    # A delayed status reply can leave another whole command in the buffer.
+    if b"\n" not in buf:
+        try:
+            chunk = link.recv(16384)
+        except BlockingIOError:
+            return None
+        if not chunk:
+            raise ConnectionError("Studio 已断开")
+        buf.extend(chunk)
+        if len(buf) > 65536:
+            raise RuntimeError("Creator 请求过大")
+    if b"\n" not in buf:
+        return None
+    line, _, state["buffer"] = buf.partition(b"\n")
+    command = json.loads(line)
+    token = command["token"]
+    if len(token) != 32 or any(c not in "0123456789abcdef" for c in token):
+        raise RuntimeError("无效的 Creator 请求编号")
+    state["pending"] = command
+    return command
 
 
 def points():
@@ -65,6 +102,7 @@ def frame_view(actor, frame, yaw):
     direction = ue.Vector(-math.sin(angle), math.cos(angle), 0)
     size = ue.StudioViewportLibrary.frame_creator(actor, center, direction, max(10., radius), 18.001738)
     if size.x and size.y:
+        state.update(size=size, frame=frame, yaw=yaw)
         return dict(frame=frame, yaw=yaw, viewport=[size.x, size.y])
 
 
@@ -72,12 +110,21 @@ def open_editor():
     asset = ue.load_asset(JOB["package"])
     if not isinstance(asset, ue.MetaHumanCharacter):
         raise RuntimeError("所选资产不是 MetaHumanCharacter")
+    # Match the studio Face preview on the private working copy.
+    asset.set_editor_property("preview_material_type", ue.MetaHumanCharacterSkinPreviewMaterial.EDITABLE)
+    settings = asset.get_editor_property("viewport_settings")
+    settings.character_environment = ue.MetaHumanCharacterEnvironment.STUDIO
+    settings.rendering_quality_profile_index = 0
+    settings.show_viewport_overlays = False
+    settings.light_rotation = 0.
+    asset.set_editor_property("viewport_settings", settings)
     if not editor.open_editor_for_assets([asset]):
         raise RuntimeError("无法打开 Creator 编辑器")
-    state.update(asset=asset, opened=time.monotonic())
+    state.update(asset=asset, opened=time.monotonic(), ready=False)
 
 
 def finish():
+    link.close()
     ue.unregister_slate_post_tick_callback(state["handle"])
     try:
         if state["asset"]:
@@ -104,12 +151,30 @@ def apply(command, actor):
                 raise RuntimeError("重置未还原初始控制点，关闭会话并放弃修改")
             state["modified"] = None
             state["revision"] += 1
+        state["ready"] = True
         return dict(**result, character=asset.get_path_name(), goals=JOB["goals"],
                     landmarks=len(current.get("landmarksMm", [])), constraints=len(current.get("constraints", {})))
     if action == "inspect":
         return read_controls()
     if action == "view":
-        return frame_view(actor, command["frame"], command["yaw"])
+        result = frame_view(actor, command["frame"], command["yaw"])
+        if not result:
+            raise ValueError("Creator 视口不可用，请检查窗口大小和角色加载状态")
+        return result
+    if action == "capture":
+        if state["ticks"] < state["settleTick"] or time.monotonic() < state["settleTime"]:
+            return
+        size = state["size"]
+        output = WORK / "render.png"
+        try:
+            output.unlink(missing_ok=True)
+            if not ue.StudioViewportLibrary.capture_creator(actor, size) or not output.is_file():
+                raise ValueError("Creator 原生视口读取失败或尺寸已变化，请执行 view 后重试")
+            output.replace(WORK / "Frames" / (command["token"] + ".png"))
+        except OSError as exc:
+            raise ValueError("写入 Creator 工作帧失败，请检查任务目录") from exc
+        return dict(capturePath="creator_viewport", viewport=[size.x, size.y],
+                    lastView=dict(frame=state["frame"], yaw=state["yaw"]), dirty=bool(state["modified"]))
     if action == "save":
         if state["modified"] == "face":
             creator.commit_face_state(asset)
@@ -154,14 +219,19 @@ def apply(command, actor):
 
 
 def reply(command, **data):
-    state.update(last=command["token"], idle=time.monotonic())
+    state["pending"] = None
+    if command["action"] != "status" and "error" not in data:
+        state["idle"] = time.monotonic()
     payload = dict(token=command["token"], revision=state["revision"], **data)
     encoded = json.dumps(payload, ensure_ascii=False, allow_nan=False)
-    with (WORK / "events.jsonl").open("a", encoding="utf-8") as log:
-        log.write(json.dumps(dict(command=command, **payload), ensure_ascii=False) + "\n")
-    tmp = WORK / "response.tmp"
-    tmp.write_text(encoded, encoding="utf-8")
-    tmp.replace(WORK / "response.json")
+    if command["action"] != "status":
+        with (WORK / "events.jsonl").open("a", encoding="utf-8") as log:
+            log.write(json.dumps(dict(command=command, **payload), ensure_ascii=False) + "\n")
+    link.settimeout(1)
+    try:
+        link.sendall(encoded.encode("utf-8") + b"\n")
+    finally:
+        link.setblocking(False)
 
 
 def tick(dt):
@@ -177,14 +247,18 @@ def tick(dt):
         if state["ticks"] < 6 or now < state.get("next", 0):
             return
         state["next"] = now + .06
-        path = WORK / "command.json"
-        if not path.is_file() or path.stat().st_mtime_ns == state.get("handled"):
-            return
-        stamp = path.stat().st_mtime_ns
-        command = json.loads(path.read_text(encoding="utf-8"))
-        if command["token"] == state["last"]:
+        command = receive()
+        if state["ready"] and now >= state.get("checkViewport", 0):
+            state["checkViewport"] = now + 1
+            if ue.StudioViewportLibrary.creator_actor():
+                state.pop("missingSince", None)
+            elif now - state.setdefault("missingSince", now) > 5:
+                return finish()
+        if not command:
             return
         action = command["action"]
+        if action == "status":
+            return reply(command, result=dict(viewportReady=bool(ue.StudioViewportLibrary.creator_actor())))
         if action == "discard":
             reply(command, result=dict(discarded=True))
             return finish()
@@ -197,6 +271,8 @@ def tick(dt):
             return open_editor()
         actor = ue.StudioViewportLibrary.creator_actor()
         if not actor:
+            if state["ready"]:
+                raise ValueError("Creator 角色视口已关闭或暂不可用")
             if now - state["opened"] > 120:
                 raise RuntimeError("Creator 角色视口不可用")
             return
@@ -204,12 +280,17 @@ def tick(dt):
         result = apply(command, actor)
         if result is None:
             return
+        if action in ("begin", "reset", "view", "face", "body"):
+            initial = action in ("begin", "reset")
+            state.update(settleTick=state["ticks"] + (40 if initial else 10),
+                         settleTime=time.monotonic() + (3 if initial else .35))
         result.update(actor=actor.get_name(), ticks=state["ticks"],
                       applyMs=round((time.monotonic()-start)*1000, 2))
         reply(command, result=result)
-        state["handled"] = stamp
         if action == "save":
             finish()
+    except ConnectionError:
+        finish()
     except Exception as exc:
         ue.log_error(traceback.format_exc())
         fatal = not isinstance(exc, ValueError) or not command or command["action"] in ("begin", "reset")
@@ -221,4 +302,10 @@ def tick(dt):
         state["busy"] = False
 
 
+(WORK / "Frames").mkdir(exist_ok=True)
+try:
+    link = connect()
+except OSError:
+    ue.SystemLibrary.execute_console_command(world, "QUIT_EDITOR")
+    raise
 state["handle"] = ue.register_slate_post_tick_callback(tick)

@@ -1,6 +1,6 @@
 # UE Creator 常驻精修服务
 
-适用于 Win64 UE 5.9 的 MetaHumanCharacter。编辑期间保留一个原生 Creator 视口，MCP 返回控制点、参数和会话版本。工作台只按需渲染已保存的源或候选。单次会话独占本机 Studio 的 UE 预览名额。保存、放弃、关闭窗口或空闲 15 分钟后结束会话。
+适用于 Win64 UE 5.9 的 MetaHumanCharacter。编辑期间保留一个原生 Creator 视口，支持直接读取未保存修改的当前帧。单次会话独占本机 Studio 的 UE 预览名额。无需提前启动 UE 或让它长期运行。
 
 ## 接入
 
@@ -11,14 +11,15 @@
 
 ## 调用
 
-通过 `studio_service_dispatch(project=项目名, key="engine_action", inputs=参数对象)` 调用。每次都传 task_id 和 action。除 begin 和 status 外还需传当前 session。修改和保存还需传上次回读的 revision，过期请求会被拒绝。先 inspect 再根据本角色的数据选择控制点或参数。
+通过 `studio_service_dispatch(project=项目名, key="engine_action", inputs=参数对象)` 调用。每次都传 task_id 和 action。除 begin 和 status 外还需传当前 session。修改、读帧和保存还需传上次回读的 revision，过期请求会被拒绝。先 inspect 再根据本角色的数据选择控制点或参数。
 
 | action | 输入与结果 |
 |---|---|
-| begin | 默认显示原生窗口。可用 visible=false 在桌面会话中隐藏窗口，或传 from_candidate 从当前任务的同包路径候选继续。返回 session、revision 和窗口信息 |
-| status | 查询本任务会话。连接中断后先检查状态和任务候选，避免重复操作 |
+| begin | 新建时默认显示窗口，visible=false 可隐藏。传 from_candidate 从当前任务的同包路径候选继续。重复请求同一任务、绑定与起点时探测并复用就绪的会话，返回 session、revision 和 reused。显式要求不同的窗口模式会报错 |
+| status | 实时探测本任务的 Creator，返回 state。活动会话包含 dirty、revision、fromCandidate、lastView 和 idleRemainingSec。查询状态不延长空闲时间 |
 | inspect | 读取 landmarksMm 数组或 constraints 字典。身体数据是 UE 约束范围、激活状态和目标值 |
 | view | frame 选 face、body 或 neck。yaw 为 −180 到 180 的整数度。只移动相机 |
+| capture | 传 session 和 revision。等待视口稳定后直接读取当前原生像素，不移动相机。返回 PNG 数据地址 image、工作帧相对路径 path、sha256、画幅 viewport、最近一次服务取景 lastView 和 dirty。窗口尺寸变化时先重新 view |
 | face | moves 为 1 到 32 项，每项包含不重复的零基 index 和三维 delta_mm。按 UE 坐标传入毫米增量，服务限制单轴单步不超过 5 mm。返回各点移动前后的读数 |
 | body | constraint 选 inspect 返回的参数名。value 使用 Creator 的原生单位和范围，一次只设置一个参数 |
 | reset | 关闭并重新打开工作副本的资产编辑器，核对初始控制点或约束，复位失败则结束会话 |
@@ -27,8 +28,24 @@
 
 一次修改只涉及面部或身体。要连续调整两者，先保存面部结果并按项目要求复核 Save Pose，再以已选版本进行身体调整。只使用 Creator 公开控制点和 Body Constraints。不要向服务提交脚本、文件路径、DNA 或外部形体状态。
 
+## 会话状态和退出
+
+Studio 为工作副本临时监听 `127.0.0.1` 的系统分配端口。UE 工作脚本主动连接，核对会话、一次性密钥和本次启动的进程 ID 后立刻关闭监听。后续命令复用这条连接。UE 的通用 MCP 端口是否开放无法说明指定角色是否可用。Studio 只管理自己启动的副本，手动打开的 UE 不参与复用或退出。
+
+| status 返回的 state | 操作 |
+|---|---|
+| idle、closed | 可用 begin 打开登记源或已保存候选。closed 的 reason 和 unsaved 描述本服务最近一次结束的会话 |
+| starting、busy、closing | 正在启动、处理命令或退出，等待后再查。并发查询只读当前状态 |
+| ready | UE 主线程已响应且存在唯一的角色预览视口，可继续操作 |
+| viewport_unavailable、unresponsive、disconnected | 视口缺失、探测超时或连接异常。先检查窗口和会话日志，再查状态。不要自动重放修改 |
+| occupied | 其他任务正在使用 Creator。等待释放，不返回其他任务的会话详情 |
+
+典型顺序为 `begin → inspect → face → capture → view → capture → save`。在同一会话中可以重复调整和读帧，`capture` 不改变 revision。读帧超时后先查 status。服务返回的 dirty 和 lastView 反映通过本服务执行的编辑与取景。手动拖动镜头后 capture 读取实际画面，复核固定角度前应重新 view。
+
+保留修改请先 save。discard、手动关闭 UE、关闭角色视口超过约 5 秒、服务断开或空闲 15 分钟均会结束工作会话，未保存的修改无法恢复。退出后由 Studio 释放预览名额，等下一次 begin 才启动新的编辑器。Studio 重启后不保留上次会话状态，可从任务候选索引选取已保存的版本。
+
 ## 候选与复核
 
 每次启动在任务 `Work/Creator/<session>/` 创建独立的 UE 工程，复制 Content 下的资产包及其附属文件。目录中同时保留会话日志。应预留足够的本机空间。工程使用内置 MetaHuman 与 Python 模块，不加载源工程的自定义启动脚本、插件或关卡。需要这些内容的检查继续使用对应的原生工程流程。
 
-保存后重新读取 `studio_task_get.previews`，根据工作视图的参数声明将 candidate 传给 `studio_editable_preview`。工作帧不写入 Evidence。验收留证通过 `studio_artifact_preview` 单独读取。服务不替换登记源，不执行验收或发布。
+会话读帧保存在 `Work/Creator/<session>/Frames/`，单帧 PNG 上限为 8 MiB。保存后重新读取 `studio_task_get.previews`，根据工作视图的参数声明将 candidate 传给 `studio_editable_preview`。工作帧不写入 Evidence。验收留证通过 `studio_artifact_preview` 单独读取。服务不替换登记源，不执行验收或发布。

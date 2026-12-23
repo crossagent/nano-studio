@@ -43,6 +43,9 @@ def register(app):
     async def studio_service_dispatch(key: str, inputs: dict, project: str = "",
                                       probe: bool = False) -> dict:
         """按 project 和工具 key 执行静态绑定。仅全局探测可省略 project。
+        Creator 精修用 key=engine_action，inputs 含 task_id 和 action。status 查询就绪状态，
+        begin 启动或复用同一工作副本。capture 传 session 和 revision 读取当前原生视口，
+        支持未保存修改。save 另存候选或 discard 放弃并关闭。
         H3 用 key=generate_video。inputs 仅传 task_id 列出运行，加 run_id 续查并取回。
         带 video、first_frame 和 preflight=true 仅预检。正式生成加 prompt，建议自定
         request_id（32 位小写十六进制），断线后用该值作 run_id 查询，勿另起请求。"""

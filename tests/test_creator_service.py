@@ -1,15 +1,24 @@
-"""Exercise Creator task authorization, candidate registration and the separate working View."""
+"""Exercise Creator sessions, native viewport reads and candidate registration."""
+import base64
+import hashlib
+import json
 import os
 from pathlib import Path
+import socket
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 import unittest
 from unittest.mock import patch
+
+from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp"))
 from infrastructure.services.adapters import creator
 from infrastructure.storage.files import jread, jwrite
 from infrastructure.renderers.registry import renderer
+
+native_request = creator.Session.request
 
 with tempfile.TemporaryDirectory() as td:
     config = Path(td) / "config.json"
@@ -39,11 +48,42 @@ class Process:
 
 
 def command(session, args):
+    if args["action"] == "status":
+        return {"viewportReady": True}
     if args["action"] == "save":
         session.path.write_bytes(b"candidate")
     if args["action"] == "face":
         session.revision += 1
     return {}
+
+
+class ChannelTests(unittest.TestCase):
+    def test_handshake_rejects_wrong_worker_and_ignores_late_reply(self):
+        channel = creator.Channel()
+        self.addCleanup(channel.close)
+        env = channel.environment()
+        address = ("127.0.0.1", int(env["STUDIO_CREATOR_PORT"]))
+        self.assertEqual(channel.listener.getsockname(), address)
+        hello = dict(pid=Process.pid, key=env["STUDIO_CREATOR_KEY"], session="s")
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            accept = pool.submit(channel.accept, "s", Process(), 5)
+            for change in (dict(pid=34), dict(key="invalid"), dict(session="other")):
+                with socket.create_connection(address, timeout=2) as wrong:
+                    wrong.sendall(json.dumps({**hello, **change}).encode() + b"\n")
+                    self.assertFalse(wrong.recv(1))
+            with socket.create_connection(address, timeout=2) as worker:
+                worker.sendall(json.dumps(hello).encode() + b"\n")
+                accept.result(timeout=5)
+                self.assertEqual(channel.listener.fileno(), -1)
+                result = pool.submit(channel.request, dict(action="status", task_id="local"), 2)
+                with worker.makefile("rb") as reader:
+                    request = json.loads(reader.readline())
+                self.assertEqual(set(request), {"action", "token"})
+                response = dict(token=request["token"], revision=3, result=dict(viewportReady=True))
+                worker.sendall(b'{"token":"late"}\n' + json.dumps(response).encode() + b"\n")
+                self.assertEqual(result.result(timeout=3), response)
+            with self.assertRaises(ConnectionError):
+                channel.request(dict(action="status"), 2)
 
 
 class CreatorTests(unittest.TestCase):
@@ -93,6 +133,74 @@ class CreatorTests(unittest.TestCase):
     def call(self, action, tid=None, **kwargs):
         with patch.object(creator.subprocess, "Popen", side_effect=lambda *a, **kw: Process()):
             return services.dispatch("demo", "engine_action", dict(task_id=tid or self.tid, action=action, **kwargs))
+
+    def test_reuse_requires_a_responsive_viewport_and_same_task(self):
+        other = self.task("body_fit")
+        first = self.call("begin", visible=False)
+        sid = first["session"]
+        self.assertFalse(first["reused"])
+        self.assertEqual(self.call("status", tid=other), {"active": False, "state": "occupied"})
+        with self.assertRaisesRegex(ValueError, "运行"):
+            self.call("begin", tid=other)
+        with self.assertRaisesRegex(ValueError, "显示"):
+            self.call("begin", visible=True)
+        self.call("face", session=sid, revision=0, moves=[dict(index=3, delta_mm=[0, .2, 0])])
+        last_use = creator._active.last_use
+        same = self.call("begin", visible=False)
+        self.assertTrue(same["reused"] and same["dirty"])
+        self.assertEqual((same["session"], same["revision"]), (sid, 1))
+        with patch.object(creator.Session, "request", side_effect=TimeoutError):
+            self.assertEqual(self.call("status")["state"], "unresponsive")
+            with self.assertRaisesRegex(ValueError, "未就绪"):
+                self.call("begin")
+        with patch.object(creator.Session, "request", return_value={"viewportReady": False}):
+            self.assertEqual(self.call("status")["state"], "viewport_unavailable")
+        self.assertEqual(self.call("status")["state"], "ready")
+        self.assertEqual(creator._active.last_use, last_use)
+        with creator._LOCK:
+            self.assertEqual(self.call("status")["state"], "busy")
+        creator._active.proc.kill()
+        self.assertEqual(self.call("status"), dict(active=False, state="closed", reason="exited", unsaved=True))
+        new = self.call("begin")
+        self.assertNotEqual(new["session"], sid)
+        self.call("discard", session=new["session"])
+        self.assertEqual(self.call("status")["reason"], "discard")
+
+    def test_capture_matches_frame_and_revision_without_saving(self):
+        sid = self.call("begin")["session"]
+        self.call("face", session=sid, revision=0, moves=[dict(index=3, delta_mm=[0, .2, 0])])
+        with self.assertRaises(ValueError):
+            self.call("capture", session=sid)
+        with self.assertRaisesRegex(ValueError, "版本"):
+            self.call("capture", session=sid, revision=0)
+        session = creator._active
+        with patch.object(creator.Session, "request", side_effect=TimeoutError):
+            with self.assertRaisesRegex(TimeoutError, "读帧超时"):
+                self.call("capture", session=sid, revision=1)
+        self.assertTrue(self.call("status")["dirty"])
+        token = "b" * 32
+        path = session.work / "Frames" / (token + ".png")
+        path.parent.mkdir()
+        response = dict(revision=1, token=token, result=dict(viewport=[5, 3], dirty=True))
+        with patch.object(creator.Session, "request", native_request), \
+                patch.object(session.channel, "request", return_value=response):
+            with self.assertRaisesRegex(ValueError, "当前帧"):
+                self.call("capture", session=sid, revision=1)
+            path.write_bytes(b"not an image")
+            with self.assertRaisesRegex(ValueError, "PNG"):
+                self.call("capture", session=sid, revision=1)
+            Image.new("RGB", (4, 3)).save(path)
+            with self.assertRaisesRegex(ValueError, "画幅"):
+                self.call("capture", session=sid, revision=1)
+            Image.new("RGB", (5, 3)).save(path)
+            frame = self.call("capture", session=sid, revision=1)
+        self.assertEqual(frame["sha256"], hashlib.sha256(path.read_bytes()).hexdigest())
+        self.assertEqual(frame["path"], path.relative_to(session.task).as_posix())
+        self.assertEqual(base64.b64decode(frame["image"].split(",")[1]), path.read_bytes())
+        self.assertTrue(frame["active"] and frame["dirty"])
+        self.assertEqual(frame["revision"], 1)
+        self.assertFalse(self.index.exists())
+        self.assertEqual(self.asset.read_bytes(), b"original")
 
     def test_working_candidate_is_not_evidence(self):
         sid = self.call("begin")["session"]

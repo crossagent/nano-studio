@@ -30,6 +30,8 @@ MetaHumanCharacter 单角色静帧只读取 MetaHuman Creator 资产编辑器的
 
 首次部署或切换 UE 版本时，使用服务配置中的 UnrealEditor.exe 路径运行 `./platform/preview/StudioViewportBuild/Build.ps1 -UnrealEditor <路径>`。需要匹配的 Win64 C++ 构建工具。模块由预览进程按命令行加载，无需安装到角色工程。
 
+制作中的角色可用 [Creator 常驻精修服务](platform/unreal/README.md)。通过 `engine_action` 的 `status` 探测视口，`begin` 打开或复用任务工作副本，`capture` 直接读取未保存的当前画面。工作帧仅供调整时对照。关闭 UE 前用 `save` 保留候选，或用 `discard` 放弃修改。服务不接管手动打开的 UE。
+
 检查点验收先读 `studio_task_get.previews`。工作台和 MCP 按同一 View 选择两种入口。实时查看登记源或可编辑候选用 `studio_editable_preview`，读取任务文件、留证或指定历史验收版本用 `studio_artifact_preview`。缺少执行配置、输入或留证时说明原因，不用另一种来源补位。详见[检查点预览协议](docs/pipeline.md#检查点预览协议)。
 
 
