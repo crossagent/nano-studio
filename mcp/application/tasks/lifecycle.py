@@ -17,7 +17,8 @@ from application.tasks.validation import capture, register_artifact, verify_file
 from application.previews.receipts import require_previews
 from application.previews.evidence import require_artifacts
 from application.pipelines import type_registry
-from infrastructure.storage import versions
+from infrastructure.storage import source_versions, versions
+from domain.tasks.workspace import records as source_records
 from application.project_manifest import definition, manifest
 from domain.pipelines.targets import task_target
 from domain.tasks.dependencies import resolve_inputs
@@ -70,9 +71,10 @@ def change(
                 extra_goal_ids=extra_goal_ids, input_task_ids=input_task_ids,
             )
             if "fileId" in t:
-                path = t["source_members"][0]["path"]
+                path = source_records(t, data["assetFiles"])[0]["path"]
                 contained_file(p, path, "Source")
                 require_registered(p, node, [path])
+                t["gitCommit"] = source_versions.pin(p, path)
             pins = references.pin(
                 p,
                 references.selected(

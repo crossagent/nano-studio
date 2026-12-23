@@ -42,7 +42,7 @@ def draft(spec, nodes, rows, asset_files, *, task_id, step, issue, asset_id,
         entry = next((f for f in files if f["fileId"] == asset_id), None)
         if not entry:
             raise ValueError("请用 asset_id 指定同类型的已登记 fileId，见 studio_project_get.assetFiles")
-        t.update(fileId=asset_id, source_members=[{"path": entry["path"]}])
+        t["fileId"] = asset_id
     if input_task_ids is not None:
         t["input_task_ids"] = input_task_ids
     t["assetId"] = resolve_asset_id(node, t)

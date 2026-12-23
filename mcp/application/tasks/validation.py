@@ -6,8 +6,9 @@ from application.assets import require_registered
 from application.pipelines import type_registry
 from domain.assets.sources import validate_source
 from infrastructure.storage.files import safe
-from infrastructure.storage.members import members
-from infrastructure.storage import versions
+from application.task_store import task_members
+from application.project_manifest import manifest
+from infrastructure.storage import source_versions, versions
 from domain.acceptance import policy
 from application.previews.receipts import require_previews
 
@@ -31,11 +32,14 @@ def collect(p, d, node, task):
                 )
             )
 
-    native = members(p, task)
+    entries = manifest(p)["assetFiles"] if task.get("fileId") else []
+    native = task_members(p, task, entries)
     if task.get("fileId") and any(m["kind"] == "Source" for m, _ in candidates):
         raise ValueError("已绑定实例的任务不能另附第二个源文件")
     require_registered(p, node, [r["path"] for r, _ in native])
     for r, source in native:
+        if task.get("fileId"):
+            source = source_versions.resolve(p, task, r["path"]).blob
         candidates.append(
             ({"path": r["path"], "kind": "Source", "project_member": True}, source)
         )
@@ -95,7 +99,8 @@ def register_artifact(p, d, node, task, validation):
         sources = [f for f in files if f["kind"] == "Source"]
         expected = versions.inspect(p, task["id"], sources) if sources else {}
         current = {
-            f["path"]: versions.git(p, "hash-object", "--no-filters", "--", str(src)).strip()
+            f["path"]: src.oid.encode() if isinstance(src, versions.Blob) else
+                       versions.git(p, "hash-object", "--no-filters", "--", str(src)).strip()
             for f, src in candidates if f["kind"] == "Source"
         }
         if current != {path: oid for path, (_, oid) in expected.items()}:

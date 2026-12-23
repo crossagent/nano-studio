@@ -149,7 +149,7 @@ class CreatorTests(unittest.TestCase):
         workspace, = detail["sources"]
         self.assertEqual(workspace["entry"], "Source/UE/Game.uproject")
         path = self.asset.relative_to(self.p).as_posix()
-        self.assertEqual(workspace, dict(entry="Source/UE/Game.uproject", path=path, fileId="role",
+        self.assertEqual(workspace, dict(entry="Source/UE/Game.uproject", path=path, fileId="role", gitCommit=task["gitCommit"],
                                          ref="native:" + path, native=True, sourceTypes=["ue_project"]))
         resource, = [r for r in detail["resources"] if r["sourceType"] == "ue_project"]
         self.assertEqual(resource["qualifiedId"], "metahuman/ue_project")
@@ -164,7 +164,7 @@ class CreatorTests(unittest.TestCase):
         face_task, body_task = [query.get("demo", tid)["taskWorkspace"] for tid in (self.tid, body)]
         self.assertEqual(face_task["sources"], body_task["sources"])
         entry, = face_task["sources"]
-        self.assertEqual(set(entry), {"entry", "ref", "path", "native", "sourceTypes", "fileId"})
+        self.assertEqual(set(entry), {"entry", "ref", "path", "native", "sourceTypes", "fileId", "gitCommit"})
         face, torso = [next(r for r in t["resources"] if r["sourceType"] == "ue_project")
                        for t in (face_task, body_task)]
         self.assertEqual(face["operations"], {"engine_action": ["face"]})
@@ -410,11 +410,23 @@ class CreatorTests(unittest.TestCase):
             self.call("inspect", tid=other, session=sid)
         with self.assertRaisesRegex(ValueError, "切换"):
             self.call("inspect", session="f"*32)
-        self.asset.write_bytes(b"concurrent update")
+        self.worker.active.path.write_bytes(b"external checkout edit")
         with self.assertRaisesRegex(ValueError, "源或候选"):
             self.call("save", session=sid, revision=0, candidate="test")
         self.call("discard", session=sid)
         self.assertFalse(self.index.exists())
+
+    def test_registered_source_drift_before_and_during_session_is_isolated(self):
+        first = query.get("demo", self.tid)
+        self.asset.write_bytes(b"later version")
+        other = self.task("identity")
+        self.assertNotEqual(query.get("demo", other)["gitCommit"], first["gitCommit"])
+        session = self.call("begin")
+        self.assertEqual(self.worker.active.path.read_bytes(), b"original")
+        self.asset.write_bytes(b"concurrent update")
+        saved = self.call("save", session=session["session"], revision=0, candidate="pinned")
+        self.assertEqual(saved["sourceCommit"], first["gitCommit"])
+        self.assertEqual(self.asset.read_bytes(), b"concurrent update")
 
     def test_invalid_inputs_and_failed_start_release_capacity(self):
         for args in ({"action": "begin"}, {"action": "begin", "task_id": self.tid, "path": "../"},

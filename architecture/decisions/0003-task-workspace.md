@@ -4,7 +4,7 @@
 
 ## 决策
 
-**Task 说明从哪里继续，Service 负责怎样执行。** 继续编辑已有内容时，入口是任务声明的 Editable Source。项目登记源沿用 `fileId`，任务内源使用本任务的相对引用。当输入已经冻结，文件身份与 Git 提交一起确定内容。一次提交可以含多个源，单凭提交号无法选择角色。
+**Task 说明从哪里继续，Service 负责怎样执行。** 继续编辑已有内容时，入口是任务声明的 Editable Source。项目登记源使用 `fileId` 和绑定时的 `gitCommit`，任务内源使用本任务的相对引用。当输入已经冻结，文件身份与 Git 提交一起确定内容。一次提交可以含多个源，单凭提交号无法选择角色。
 
 | 场景 | Task 声明 | Adapter 准备 |
 |---|---|---|
@@ -16,7 +16,7 @@
 
 ## 本机工作副本
 
-1. 本机 Creator 和 Blender 按需调用 [Git 存储](../../mcp/infrastructure/storage/worktrees.py)。以 Adapter 选定的实际文件建立可复用的基线提交，避免遗漏尚未提交的依赖。相同输入允许多个独立的 detached Worktree。Task 与副本没有一一对应关系。
+1. 本机 Creator 和 Blender 按需调用 [Git 存储](../../mcp/infrastructure/storage/worktrees.py)。Adapter 直接将任务的入口文件版本放入副本。Blender 解析相对引用，Creator 使用原有的 UE 工程准备流程。此处只固定入口，其他依赖仍取决于当前环境。相同输入允许多个独立的 detached Worktree。Task 与副本没有一一对应关系。
 2. Git 通过 `refs/studio/worktrees/` 保留可恢复的提交。工作副本和其绑定由 Service 管理，任务清单无需保存 Worktree ID 或分支。回收副本可丢弃未登记过程文件。服务拒绝清理正在使用的副本或尚未固定的登记候选。恢复边界见[操作说明](../../docs/service-configuration.md#本机工作副本的回收与恢复)。
 3. Creator 保存角色候选后由人或外部调度者决定是否采用。需要交付时，制作方把选定内容导出至交付任务的 `Output/` 并按原有流程核验、终审和发布。无需合并任务分支。
 

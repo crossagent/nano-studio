@@ -2,10 +2,12 @@
 
 import hashlib
 from pathlib import Path
+from contextlib import ExitStack
 
 from infrastructure.renderers import providers
 from infrastructure.renderers.registry import renderer
 from infrastructure.renderers.render import render
+from infrastructure.storage import source_versions
 from infrastructure.storage.files import contained_file, safe
 from application.previews.receipts import inputs_for, fingerprints
 from infrastructure.storage.roots import root
@@ -53,6 +55,11 @@ def preview(
     turnaround: str | None = None,
     task_view: tuple[str, str] | None = None,
 ) -> dict:
+    with ExitStack() as opened:
+        return _preview(opened, project, asset_id, task_id, source_type, source, params, turnaround, task_view)
+
+
+def _preview(opened, project, asset_id, task_id, source_type, source, params, turnaround, task_view):
     p = root(project)
     data = manifest(p)
     spec, nodes = definition(p, data)
@@ -94,11 +101,18 @@ def preview(
             work_source(contract, source)
         path = contained_file(p / "Tasks" / task_id, source, "Work")
     else:
-        record, path = resolve_source(p, task, node, types["editableTypes"], source_type, source)
+        record, path = resolve_source(p, task, node, types["editableTypes"], source_type, source, data.get("assetFiles", []))
         if extension and source.startswith("candidate:"):
             native_project = extension.candidate_native_project(p, task_id, path)
         elif "workspace" in record:
             native_project = contained_file(p, record["workspace"], "Source")
+    revision = None
+    if record and task.get("fileId"):
+        revision = source_versions.resolve(p, task, record["path"])
+        if not revision.matches(path):
+            if extension:
+                extension.require_live_source()
+            path = opened.enter_context(revision.materialize(directory=path.parent))
     companion = None
     if extension:
         native_project, companion = extension.prepare(
@@ -135,7 +149,7 @@ def preview(
     if companion and source_stamp(companion) != target_stamp:
         raise ValueError("参考文件已变化，请重新预览")
     preview_contract.validate_payload(protocol_id, protocol, data)
-    if source_stamp(path) != before:
+    if source_stamp(path) != before or (revision and not revision.matches(path)):
         raise ValueError(f"{source} 在预览期间发生变化，请重新预览")
     payload = dict(data)
     if turnaround:

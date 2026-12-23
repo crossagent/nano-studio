@@ -105,13 +105,14 @@ graph TD
 
 ```mermaid
 flowchart TD
-  P["Project Manifest · 资产登记与任务事实"] --> T["Task · 目标、输入和可编辑源"]
-  T --> W["Task Workspace · 从哪里继续"]
+  P["Project Manifest · 资产登记与任务事实"] --> T["Task · 目标与输入"]
+  T -->|fileId + gitCommit| F["Editable Source · 文件身份与基线"]
+  F --> W["Task Workspace · 从哪里继续"]
   W --> E["Editor View 或外部 Agent"]
   E -->|选择服务和源| S["Service · 校验权限和容量，选择 Endpoint"]
   S --> L["本机 Adapter"]
   S --> R["远端 Adapter"]
-  L -->|UE Creator 或 Blender| G["Git · 独立的 detached Worktree"]
+  L -->|按任务版本检出入口文件| G["Git · 独立的 detached Worktree"]
   R --> D["服务自行准备目录、会话或直接接收输入"]
   G --> C["任务结果或候选"]
   D --> C
@@ -126,6 +127,7 @@ flowchart TD
 | `taskWorkspace` 字段 | 用途 |
 |---|---|
 | `sources[].fileId` | 已登记可编辑源的稳定身份。任务内未登记的文件没有此字段 |
+| `sources[].gitCommit` | 绑定时固定的源文件版本。仅登记源具有此字段 |
 | `sources[].ref` | 支持选源的服务或预览工具接收的引用。工程登记源带 `native:` 前缀 |
 | `sources[].entry` | 原生工程或文档相对于项目的路径。无法确定唯一 UE 工程入口时为 `null` |
 | `sources[].path`、`native`、`sourceTypes` | 源路径、是否为工程成员、匹配的源类型 |
@@ -136,9 +138,11 @@ flowchart TD
 
 #### 文件身份、版本与副本
 
-`fileId` 确定文件，Git 提交确定一棵目录树。源文件已暂存或进入过某次核验，均不能保证当前工作文件与该版本一致。只有文件身份已经确定、内容有可读取的快照时，选择历史内容才只需补充版本。核验与交付继续用 `studio-versions` 中的 `gitCommit` 和文件路径。Task 无需维护第二套版本目录。
+创建任务时，[任务应用层](../mcp/application/tasks/lifecycle.py)按 `fileId` 解析登记路径，由 [Git 存储](../mcp/infrastructure/storage/source_versions.py)固定该文件的当前字节。登记源的 Task 只保存 `fileId` 与 `gitCommit`。登记路径、可选的原生工程入口归工程登记表。未绑定任务第一次关联已登记文件时才固定版本。字段和修订规则见 [Task 协议](pipeline.md#task-协议字段)。
 
-本机 [Creator](../mcp/infrastructure/services/adapters/creator.py) 和 [Blender](../mcp/infrastructure/services/adapters/blender.py) 通过 [Git 存储](../mcp/infrastructure/storage/worktrees.py) 为每次新会话或执行检出独立副本。Adapter 先选定允许的文件，用当前字节生成基线，工程尚无首个提交也可执行。同一份输入树对应同一个基线提交。副本没有任务分支，不做 Git 合并。远端服务可自行创建目录、使用已有环境或直接处理输入。
+共享源的变化不会自动推进任务。显式修订用独立的 Git 引用记录本任务的修改，创建基线不变。验收与交付使用 `studio-versions` 中各自的 `gitCommit` 和文件路径。
+
+本机 [Creator](../mcp/infrastructure/services/adapters/creator.py) 和 [Blender](../mcp/infrastructure/services/adapters/blender.py) 通过 [Git 存储](../mcp/infrastructure/storage/worktrees.py) 为每次新会话或执行检出独立副本。Adapter 直接将固定的入口文件放入副本，不要求逐任务配置文件列表或自动扫描依赖图。Blender 仍按原生方式解析相对引用。Creator 沿用现有 UE 工程准备规则，用任务指定版本替换所选角色包。其他资源可能随环境变化。相同的输入树对应同一个副本基线提交。副本没有任务分支，不做 Git 合并。远端服务可自行创建目录、使用已有环境或直接处理输入。
 
 Creator 保存时记录所选角色包和附属文件的提交，候选索引保留在副本外。Blender 只固定初始场景文件，脚本产物须另行保存。回收只删除已停用的本机副本，保留 Git 引用，详见[操作与恢复范围](service-configuration.md#本机工作副本的回收与恢复)。
 
@@ -362,7 +366,7 @@ Codex、Muse 等 Agent 可在全局设置中注册，能力可填工具 ID 列�
 
 适配器使用 [社区 MCP](https://github.com/ahujasid/mcp-for-blender/tree/4cae3ff6fd797c89a04a954a27f837d7dbcebc78) 2.6.7。将该版本检出到本机，`studio.local.json` 的 `blenderMcp.source` 指向检出目录，`blenderMcp.executable` 指向 Blender 可执行文件。全局注册 `blender-mcp`，使用内置 Blender MCP 接入点，能力 `blender`，操作 `execute_blender_code`，必填输入为 `task_id` 和 `code` 两个字符串，继续编辑时另传 `source`。探测会实际启动一个临时 Blender 进程检查版本。
 
-省略 `source` 时从初始场景开始。继续编辑时从 `taskWorkspace.sources[].ref` 选择 `.blend`，或使用该任务已登记的 `candidate:名称`。适配器关闭自动执行，在原路径打开文档，通过原生另存将普通保存目标切换到 `Work/<调用ID>/working.blend`，保留相对引用关系。修改后脚本须显式保存。工作副本不自动登记为候选，不复制外部资源，也不承诺其他机器已具备全部依赖。
+省略 `source` 时使用任务绑定的 `.blend`，没有绑定场景时从初始场景开始。继续编辑时从 `taskWorkspace.sources[].ref` 选择 `.blend`，或使用该任务已登记的 `candidate:名称`。适配器关闭自动执行，在原路径打开文档，通过原生另存将普通保存目标切换到 `Work/<调用ID>/working.blend`，保留相对引用关系。修改后脚本须显式保存。工作副本不自动登记为候选，不复制外部资源，也不承诺其他机器已具备全部依赖。
 
 每次脚本在独立后台进程中运行，需自行 `import bpy`。将结果保存到注入的 `STUDIO_WORK` 目录，再通过返回的文件路径登记。脚本和结果保留在任务的 `Work/<调用ID>/` 中，不自动验收。后台模式由适配器轮询社区插件的主线程队列，插件端口只监听回环。社区安全模式已开启，仍应只向可信执行者授权。Blender 执行沿用 Nano Studio 的网络入口校验。允许本机回环和 studioListeners 中各监听地址对应的可信来源网段，包括物理局域网和 Tailscale。获准设备可在所有已绑定 Blender 的项目中执行脚本，无需额外令牌。请在网络层隔离访客设备。项目绑定、任务状态和工具能力检查仍然生效。
 
@@ -440,7 +444,7 @@ node --test tests/test_components.mjs
 
 Task 创建时可显式提供 reference_ids。每份选中的原件在当时提交到本项目 Git 并复制到本任务 Inputs/References/<id>/。project.json 中对应任务的 reference_inputs 记录来源、原路径、Git 提交、任务内输入路径。原件后续修改不会污染旧任务。参考输入不能替代目标要求的上游已发布 Artifact。大文件仍能选择和核验；内嵌预览仅限支持的类型与大小。
 
-对于不能搬散的 UE 包，可由迁移程序在具体 Task 显式登记 source_members，每项为 {path,workspace?}。path 是完整原生工程中、项目 Source/ 下的相对文件，清单中的 `source_members[].workspace` 存储可选的 .uproject 路径。查询任务工作区时该路径以 `sources[].entry` 表达。仍只有该 Task 的 Editor 展示这些成员，同一原生工程可被多个任务使用；发布只包括 Output 的冻结文件，不发布可编辑源。孤立原生包不是独立可运行的 UE 工程。没有可靠依赖或验收记录的任务保留待补齐状态。
+UE 包留在同一原生工程中。注册源通过 `assetFiles[].nativeProject` 可显式指定 `.uproject`，工作区查询以 `sources[].entry` 展示。旧工程未绑定实例的原生成员保留在原任务范围内。发布仅包括已核验的交付文件。
 
 任务工具 `studio_task_link_native_source` 用 `native_project` 指明可选的 UE 原生工程文件。关联原生工程成员时保留原路径；未登记的项目文件不会自动出现。项目参考失联时仅标为不可用，不影响历史任务浏览；资料已选入任务后，参考原文件删除或更名也不影响已冻结任务输入。
 

@@ -13,6 +13,11 @@ from Schema.ue_views import check_fit
 from application.previews.artifact import evidence
 
 
+def require_live_source():
+    # UE resolves package names inside its Content tree. A renamed sibling is a different package.
+    raise ValueError("UE 工程的当前源与任务版本不同，请从该任务的 Creator 副本读取视口或预览候选")
+
+
 def registered_pair(p, files, task, source, target, native_project):
     """Resolve a read-only companion without granting a second editable membership."""
     paths = {r["path"] for r in files if r["assetTypeId"] == task["assetTypeId"]}
@@ -64,7 +69,7 @@ def prepare(p, data, task, path, record, native_project, normalized, engine):
             companion = next(
                 (
                     f
-                    for r, f in members(p, task)
+                    for r, f in members(p, task.get("source_members", []))
                     if r["path"] == target and r.get("workspace") == record.get("workspace")
                 ),
                 None,

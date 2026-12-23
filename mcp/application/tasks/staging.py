@@ -10,10 +10,10 @@ from domain.assets.sources import validate_source
 from infrastructure.storage.roots import root
 from infrastructure.storage.resources import stage_file
 from infrastructure.storage.locks import project_lock, mutation_lock
-from application.task_store import locate_task, save_task, utc_now
+from application.task_store import locate_task, put_task, save_task, utc_now
 from infrastructure.storage.transfer import receive
 from domain.tasks.transitions import REVIEW, editable
-from application.project_manifest import definition
+from application.project_manifest import definition, manifest, save_manifest
 
 
 def _stage_into_task(
@@ -116,37 +116,39 @@ def register_source(
 
 
 def link_native_source(project, task_id, member_path, native_project=""):
-    """Explicit task-owned membership; no copies of native UE packages."""
+    """First binding fixes a version. Repeating it must never change the task baseline."""
+    from infrastructure.storage import source_versions
     from infrastructure.storage.members import members
 
     p = root(project)
     with project_lock(p), mutation_lock(p):
-        spec, nodes = definition(p)
+        data = manifest(p)
+        spec, nodes = definition(p, data)
         _, task, d = locate_task(p, spec, nodes, task_id)
         if not editable(task):
             raise ValueError("仅制作中或已退回的任务可以登记源文件")
         node = nodes[task["step"] - 1]
         validate_source(node, type_registry([node]), member_path)
         item = {"path": member_path, **({"workspace": native_project} if native_project else {})}
-        entries = task.get("source_members", [])
-        if task.get("fileId"):
-            if entries[0]["path"] != member_path:
-                raise ValueError("该实例只允许使用已绑定的注册源文件")
-            entries = [item]
-        if item not in entries:
-            entries = [*entries, item]
-        candidate = {**task, "source_members": entries}
-        members(p, candidate)
+        members(p, [item])
         require_registered(p, node, [member_path])
-        if not task.get("fileId"):
-            from application.project_manifest import manifest
-            if len(entries) != 1 or task.get("validation") or any(f.is_file() for f in (d / "Source").rglob("*")):
+        entry = next(f for f in data["assetFiles"] if f["path"] == member_path)
+        if task.get("fileId"):
+            if task["fileId"] != entry["fileId"]:
+                raise ValueError("该实例只允许使用已绑定的注册源文件")
+        else:
+            if task.get("source_members") or task.get("validation") or any(f.is_file() for f in (d / "Source").rglob("*")):
                 raise ValueError("已有源文件或验收历史，请另建任务并指定 asset_id")
-            entry = next(f for f in manifest(p)["assetFiles"] if f["path"] == member_path)
-            candidate.update(fileId=entry["fileId"], assetId=entry["fileId"])
-        candidate["updated_at"] = utc_now()
-        save_task(d, candidate)
-        return {"project": project, "task_id": task_id, "source_member": item}
+            task.update(fileId=entry["fileId"], assetId=entry["fileId"],
+                        gitCommit=source_versions.pin(p, member_path))
+        if native_project:
+            if entry.get("nativeProject", native_project) != native_project:
+                raise ValueError("登记源已经绑定其他原生工程")
+            entry["nativeProject"] = native_project
+        task["updated_at"] = utc_now()
+        put_task(data, task)
+        save_manifest(p, data)
+        return dict(project=project, task_id=task_id, fileId=task["fileId"], gitCommit=task["gitCommit"])
 
 
 def stage_output(

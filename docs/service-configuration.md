@@ -78,9 +78,9 @@ Agent 可以提出配置、打开表单、查询配置状态。用户在工作�
 
 ## 从 Task Workspace 继续编辑
 
-登记 UE 文件时，`studio_task_link_native_source` 的可选路径参数由 `workspace` 改名为 `native_project`，只接收工程 `Source/` 内的 `.uproject`。调用方须同步更新。Project Manifest 已保存的 `source_members[].workspace` 字段保持原义，不需要改写。
+首次关联已登记文件时，`studio_task_link_native_source` 固定文件版本。可选的 `native_project` 只接收工程 `Source/` 内的 `.uproject`，由资产登记表保存。重复关联不会替换任务版本。
 
-从 `studio_task_get(project, task_id)` 的 `taskWorkspace.sources[]` 中选择可编辑源。登记源的 `fileId` 标识文件，`entry` 提示所属原生工程或可打开的文档。`sourceTypes` 对应到 `resources[]` 的工具槽和操作权限。支持选源的调用传入该项的 `ref`。Blender 支持任务的 `Source/…`、`native:Source/…` 和已索引的 `candidate:名称`，省略 `source` 时从空场景开始。以下是 `studio_service_dispatch` 的参数。
+从 `studio_task_get(project, task_id)` 的 `taskWorkspace.sources[]` 中选择可编辑源。登记源的 `fileId` 标识文件，`gitCommit` 标识任务创建或首次绑定时的版本，`entry` 提示所属原生工程或可打开的文档。`sourceTypes` 对应到 `resources[]` 的工具槽和操作权限。支持选源的调用传入该项的 `ref`。Blender 支持任务的 `Source/…`、`native:Source/…` 和已索引的 `candidate:名称`，省略 `source` 时打开绑定的 `.blend`，没有绑定场景时从空场景开始。以下是 `studio_service_dispatch` 的参数。
 
 ```json
 {"project":"demo","key":"blender","inputs":{"task_id":"T-0123456789abcdef","source":"Source/model.blend","code":"import bpy\\nprint(bpy.data.filepath)"}}
@@ -90,13 +90,15 @@ Studio 将普通保存目标切换到任务内独立的 `working.blend`。只有
 
 ## 本机工作副本的回收与恢复
 
+任务只指定可编辑源。Adapter 直接取该文件的任务版本，外链文件和其他资源沿用原生工具的处理方式。没有逐任务的复制清单。
+
 本机 UE Creator 在新会话开始时、Blender 在每次执行时准备独立的 Git Worktree。相同输入可使用同一基线提交，未给 Task 创建分支。远端服务按自己的契约准备环境，无需调用本机副本接口。
 
 1. 调用 `studio_service_worktrees(project, task_id)` 查看服务为本任务创建的副本。返回的 `worktree_id` 用于管理，`commit` 是可恢复的提交，`present` 和 `locked` 表示目录是否存在、Git 是否锁定。
 2. 关闭会话或等待脚本结束。确认重要内容已保留，再调用 `studio_service_worktree(project, task_id, worktree_id, action="remove")`。只释放该副本的磁盘空间，不清理 Git 对象。接口拒绝其他任务的 ID、锁定的副本、手动切换的分支和没有对应 Git 内容的已登记候选。
 3. 需要重新检出时，调用同一接口并传 `action="restore"`。只重建整个缺失的目录，不覆盖已有目录。读取已登记候选时，若对应副本已回收，服务也会按需恢复。单纯查询候选清单不触发检出。
 
-**回收会丢弃没有写入提交的中间文件。** Creator 保存时固定角色包及附属文件，返回 `gitCommit`。Blender 保留执行前的场景文件或空基线，脚本结果、后续修改及外部资源不会自动入库。重要输出应先移交到副本外的任务目录。备份或迁移工程时，需同时保留工程 Git 对象和 `refs/studio/worktrees/` 下的引用，只备份当前分支无法保证恢复。
+**回收会丢弃没有写入提交的中间文件。** Creator 保存时固定角色包及附属文件，返回 `gitCommit`。Blender 保留执行前的场景文件或空基线，脚本结果、后续修改及外部资源不会自动入库。重要输出应先移交到副本外的任务目录。备份或迁移工程时，需同时保留工程 Git 对象和 `refs/studio/` 下的基线、修订和工作副本引用，只备份当前分支无法保证恢复。
 
 ## 用户直接填写 API Key
 

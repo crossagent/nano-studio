@@ -12,7 +12,7 @@ Nano Studio 采用[四层架构](docs/studio-design.md#四层架构设计原则)
 
 开发前可查阅[一级模块的划分标准](docs/studio-design.md#一级模块的划分标准)、[依赖方向](docs/studio-design.md#运行时依赖方向)、[扩展生产能力](docs/studio-design.md#扩展生产能力)、[并发边界](docs/studio-design.md#耗时操作与并发边界)和[模块索引](docs/studio-design.md#模块索引)。
 
-[Project Manifest](docs/studio-design.md#project-manifest-与-task-workspace) 保存工程事实。Task 用可编辑源声明从哪里继续工作。调用 `studio_task_get` 查看 `taskWorkspace.sources[]`，登记源沿用 `fileId`。Editor View 展示这些入口和可用操作。
+[Project Manifest](docs/studio-design.md#project-manifest-与-task-workspace) 保存工程事实。Task 用可编辑源声明从哪里继续工作。调用 `studio_task_get` 查看 `taskWorkspace.sources[]`，已绑定的任务以 `fileId` 和创建时的 `gitCommit` 引用登记源。详见 [Task 协议字段](docs/pipeline.md#task-协议字段)和[登记源旧任务升级](docs/pipeline.md#登记源旧任务升级)。Editor View 展示这些入口和可用操作。
 
 Service 选择 Endpoint，由 Adapter 准备执行环境。本机 UE Creator 和 Blender 使用独立的 [Git 工作副本](docs/service-configuration.md#本机工作副本的回收与恢复)，无需逐任务建分支或合并。远端服务自行准备环境。保存候选后由人或外部调度者决定是否采用，交付仍走核验和发布流程。Run 和 Session 是 Service 按需使用的内部机制。见[调用关系](docs/studio-design.md#taskservicerun-与-session)和[Service 二级模块图](architecture/generated/services.md)。
 
@@ -135,6 +135,6 @@ Nano Studio 通过 Streamable HTTP 独立运行。Codex 只需注册一次 URL�
 
 V6 一个注册实例对应一个源文件。创建任务用 `asset_id` 指定登记的 `fileId`，用 `input_task_ids` 选择发布版本，见[实例和任务示例](docs/pipeline.md#一实例一注册源文件)。初始化不预建文件清单。先从 `studio_project_get` 的 `targets[].assetTypeId` 选择本工程的资产类型，检查 `assetFiles` 是否已有所需文件。首次在工程 `Source/` 下创建原生文件后，调用 `studio_asset_register(project, asset_type_id, file_id, path)`。每个文件使用工程内唯一、稳定的逻辑 ID 和相对路径。已有资产沿用登记路径修改，参数和迭代说明写入任务，禁止用新 ID 为同一资产另起版本名。
 
-远程 Agent 可通过 `studio_task_read_source` 读取任务绑定的注册源，用 `studio_task_update_source` 携带旧摘要原位修订。源文件、交付候选和证据共用 `upload_chunk` 分块上传，见[远程文件上传和修订](docs/pipeline.md#远程文件上传和修订)。
+远程 Agent 可通过 `studio_task_read_source` 读取任务绑定的注册源，共享源仍与任务版本一致时，用 `studio_task_update_source` 携带旧摘要原位修订。源文件、交付候选和证据共用 `upload_chunk` 分块上传，见[远程文件上传和修订](docs/pipeline.md#远程文件上传和修订)。
 
 登记时，MCP 仅对通过校验且尚未跟踪的指定源文件执行 `git add -f -- <path>`，即使该文件被忽略也会暂存。已跟踪文件的暂存内容保持不变。提交版本时将登记信息所在的 `project.json` 与资产修改一并提交。任务通过 `studio_task_link_native_source` 关联同类型登记文件。旧工程可按需登记原路径，历史快照保持原样。任务内的候选文件、证据与输出沿用原有归档流程。

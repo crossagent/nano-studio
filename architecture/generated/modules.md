@@ -121,6 +121,7 @@ flowchart TD
 | `infrastructure.services` | `Schema` |
 | `infrastructure.storage` | `Schema` |
 | `infrastructure.validators` | `Schema` |
+| `migrate_editable_sources` | `application.project_manifest`、`application.task_store`、`domain.projects`、`domain.tasks`、`infrastructure.storage` |
 | `migrate_git_history` | `application.project_manifest`、`application.task_store`、`infrastructure.storage` |
 | `migrate_validation` | `application.project_manifest`、`application.task_store`、`domain.projects`、`infrastructure.storage` |
 | `network` | `infrastructure.storage` |

@@ -38,9 +38,7 @@ def read_task(record, spec, nodes, files=()):
         raise ValueError(f"{task['id']}: 目标或输入契约已变化，请显式迁移任务")
     if "fileId" in task:
         entry = next((f for f in files if f["fileId"] == task["fileId"]), None)
-        members = task.get("source_members", [])
-        if (not entry or entry["assetTypeId"] != task["assetTypeId"]
-                or len(members) != 1 or members[0].get("path") != entry["path"]):
+        if not entry or entry["assetTypeId"] != task["assetTypeId"]:
             raise ValueError(f"{task['id']}: 资产实例与注册源文件不匹配")
     expected = asset_id(nodes[step], task)
     if task.get("assetId") != expected:

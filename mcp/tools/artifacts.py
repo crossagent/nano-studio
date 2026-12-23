@@ -90,7 +90,7 @@ def register(app, *, read_chunk):
         project: str, task_id: str, file_id: FileId,
         offset: int | None = None, expected_sha256: Sha256 | None = None,
     ) -> dict:
-        """读取可编辑任务绑定的工程注册源。默认返回路径、size 和 sha256。传 offset=0 获取首块
+        """读取任务固定的登记源或本任务显式修订后的版本。返回路径、gitCommit、size 和 sha256。传 offset=0 获取首块
         content_base64，之后带 expected_sha256 和 next_offset 作为 offset 续读，直到 next_offset 为空。
         """
         return registered_source.read_source(project, task_id, file_id, offset, expected_sha256)
@@ -104,7 +104,7 @@ def register(app, *, read_chunk):
         """用 studio_task_read_source 返回的 sha256 作为 expected_sha256，原位更新任务绑定的唯一注册源。
         传 content（UTF-8 ≤256 KiB）或 content_base64（每次原始字节 ≤2.75 MiB）。大文件逐块编码，
         每块附 upload_chunk={offset,total,sha256}（字节偏移、总字节数 ≤2 GiB、新文件完整小写摘要）。
-        按 next_offset 续传，返回 path 才完成。留存旧版并清除同源可编辑任务的检查结果，不验收或发布。
+        按 next_offset 续传，返回 path 才完成。共享源已变化时报告冲突。仅更新本任务的 Git 修订及检查结果，不验收或发布。
         """
         return registered_source.update_source(
             project, task_id, file_id, expected_sha256, content=content,
@@ -115,7 +115,7 @@ def register(app, *, read_chunk):
     def studio_task_link_native_source(
         project: str, task_id: str, member_path: str, native_project: str = ""
     ) -> dict:
-        """关联已登记的同类型源文件。native_project 可指定 Source 下的 .uproject 原生工程文件，不移动 UE 包。"""
+        """首次关联已登记的同类型源文件时固定 gitCommit。重复关联不换版。native_project 可指定 Source 下的 .uproject 原生工程文件，不移动 UE 包。"""
         return staging.link_native_source(project, task_id, member_path, native_project)
 
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)

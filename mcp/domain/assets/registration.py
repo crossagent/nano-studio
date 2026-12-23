@@ -17,7 +17,7 @@ def registration(nodes, files, asset_type_id, file_id, path):
     """Return the record and whether it needs to be inserted."""
     record = dict(fileId=file_id, assetTypeId=asset_type_id, path=path)
     for old in files:
-        if old == record:
+        if all(old.get(key) == value for key, value in record.items()):
             return old, False
         if old["fileId"].casefold() == file_id.casefold() or old["path"].casefold() == path.casefold():
             raise ValueError("文件 ID 或路径已登记，请沿用原有绑定")

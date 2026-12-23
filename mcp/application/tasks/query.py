@@ -56,7 +56,7 @@ def get(project, task_id):
             issue=task["issue"],
             step=task["step"],
             assetId=task["assetId"],
-            **({"fileId": task["fileId"], "source_members": task["source_members"]} if task.get("fileId") else {}),
+            **({"fileId": task["fileId"], "gitCommit": task["gitCommit"]} if task.get("fileId") else {}),
             **({"readSource": dict(tool="studio_task_read_source", arguments=dict(
                 project=project, task_id=task_id, file_id=task["fileId"],
             ))} if task.get("fileId") and transitions.editable(task) else {}),

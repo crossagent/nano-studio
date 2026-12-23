@@ -3,6 +3,7 @@
 import base64
 import os
 from functools import lru_cache
+from contextlib import nullcontext
 
 from Schema.transfer import READ_BYTES
 from application.assets import require_registered
@@ -13,7 +14,8 @@ from infrastructure.storage.files import safe
 from infrastructure.storage.roots import root
 from infrastructure.storage.files import contained_file
 from infrastructure.storage.resources import copy_atomic
-from infrastructure.storage import versions
+from infrastructure.storage import source_versions
+from domain.tasks.workspace import records
 from infrastructure.storage.locks import project_lock, mutation_lock
 from application.task_store import find_task, utc_now
 from infrastructure.storage.transfer import receive, sha256
@@ -39,38 +41,46 @@ def _bound(p, data, task_id, file_id):
     if not editable(task):
         raise ValueError("仅制作中或已退回的任务可以操作当前注册源")
     node = nodes[task["step"] - 1]
-    relative = task["source_members"][0]["path"]
-    source = contained_file(p, relative, "Source")
-    if source.stat().st_nlink != 1:
+    relative = records(task, data["assetFiles"])[0]["path"]
+    source = contained_file(p, relative, "Source", require=False)
+    if source.is_file() and source.stat().st_nlink != 1:
         raise ValueError("注册源文件不支持硬链接")
     validate_source(node, type_registry([node]), relative)
     require_registered(p, node, [relative])
-    return source
+    return source_versions.resolve(p, task, relative)
+
+
+@lru_cache(maxsize=32)
+def _matches(revision, version):
+    return revision.matches(revision.original)
 
 
 def read_source(project, task_id, file_id, offset=None, expected_sha256=None):
     p = root(project)
     with project_lock(p):
-        source = _bound(p, manifest(p), task_id, file_id)
-        before = source.stat()
-        digest = _read_digest(source, _version(before))
-        if expected_sha256 is not None and digest != expected_sha256:
-            raise ValueError("源文件已变化，请重新读取")
-        result = dict(project=project, task_id=task_id, file_id=file_id,
-                      path=source.relative_to(p).as_posix(), sha256=digest, size=before.st_size)
-        if offset is not None:
-            if not 0 <= offset <= before.st_size or (offset and not expected_sha256):
-                raise ValueError("读取偏移越界或续读缺少 expected_sha256")
-            with source.open("rb") as stream:
-                stream.seek(offset)
-                block = stream.read(READ_BYTES)
-            end = offset + len(block)
-            result.update(content_base64=base64.b64encode(block).decode("ascii"),
-                          next_offset=end if end < before.st_size else None)
-        after = source.stat()
-        if _version(before) != _version(after):
-            raise ValueError("读取期间源文件已变化，请重试")
-        return result
+        revision = _bound(p, manifest(p), task_id, file_id)
+        original = revision.original
+        before = _version(original.stat()) if original.is_file() else None
+        same = before and _matches(revision, before)
+        with nullcontext(original) if same else revision.materialize() as source:
+            size = source.stat().st_size
+            digest = _read_digest(source, before) if same else sha256(source)
+            if expected_sha256 is not None and digest != expected_sha256:
+                raise ValueError("源文件已变化，请重新读取")
+            result = dict(project=project, task_id=task_id, file_id=file_id,
+                          path=revision.path, sha256=digest, size=size, gitCommit=revision.commit)
+            if offset is not None:
+                if not 0 <= offset <= size or (offset and not expected_sha256):
+                    raise ValueError("读取偏移越界或续读缺少 expected_sha256")
+                with source.open("rb") as stream:
+                    stream.seek(offset)
+                    block = stream.read(READ_BYTES)
+                end = offset + len(block)
+                result.update(content_base64=base64.b64encode(block).decode("ascii"),
+                              next_offset=end if end < size else None)
+            if same and _version(safe(original).stat()) != before:
+                raise ValueError("读取期间源文件已变化，请重试")
+            return result
 
 
 def update_source(project, task_id, file_id, expected_sha256, *, content=None,
@@ -80,33 +90,35 @@ def update_source(project, task_id, file_id, expected_sha256, *, content=None,
     p = root(project)
     with project_lock(p), mutation_lock(p):
         data = manifest(p)
-        source = _bound(p, data, task_id, file_id)
+        revision = _bound(p, data, task_id, file_id)
+        source = revision.original
+        if not revision.matches(source):
+            raise ValueError("版本冲突，共享源已偏离任务固定版本，请新建任务或另存候选")
+        current = revision.commit
         validate_name(source.name, text=content is not None)
 
         def commit(part, previous, digest):
-            now = utc_now()
+            nonlocal current
             before = source.stat()
-            old = dict(path=source.relative_to(p).as_posix(), project_member=True)
-            old["gitCommit"] = versions.store(p,{old["path"]:source},task_id+" before source edit")
-            for record in data["tasks"]:
-                if record.get("fileId") == file_id and editable(record):
-                    record["checkResults"] = {}
-                    record["record_updated_utc"] = record["updated_at"] = now
-                    if record["id"] == task_id:
-                        record.setdefault("sourceRevisions", []).append(
-                            dict(fileId=file_id, gitCommit=old["gitCommit"], previous=previous, sha256=digest, utc=now)
-                        )
-            if sha256(source) != previous:
-                raise ValueError("保存旧版期间源文件已变化，请重新读取")
-            if _version(before) != _version(safe(source).stat()):
-                raise ValueError("源文件已变化，请重新读取")
-            os.replace(part, source)
+            if not revision.matches(source):
+                raise ValueError("版本冲突，当前源已偏离任务固定版本")
+            record = next(t for t in data["tasks"] if t["id"] == task_id)
+            record["checkResults"] = {}
+            record["record_updated_utc"] = record["updated_at"] = utc_now()
+            current = revision.advance(part, f"{task_id} update {file_id}\n\n{previous} -> {digest}")
             try:
-                save_manifest(p, data)
+                if sha256(source) != previous or _version(before) != _version(safe(source).stat()):
+                    raise ValueError("保存期间源文件已变化，请重新读取")
+                os.replace(part, source)
+                try:
+                    save_manifest(p, data)
+                except Exception:
+                    if sha256(source) == digest:
+                        with revision.materialize() as saved:
+                            copy_atomic(saved, source)
+                    raise
             except Exception:
-                if sha256(source) == digest:
-                    with versions.materialize(p,task_id,old) as saved:
-                        copy_atomic(saved, source)
+                revision.rollback(current)
                 raise
 
         result = receive(
@@ -118,4 +130,4 @@ def update_source(project, task_id, file_id, expected_sha256, *, content=None,
             return result
         _, digest, size, changed = result
         return dict(project=project, task_id=task_id, file_id=file_id,
-                    path=source.relative_to(p).as_posix(), sha256=digest, size=size, changed=changed)
+                    path=revision.path, gitCommit=current, sha256=digest, size=size, changed=changed)

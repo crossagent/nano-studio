@@ -186,7 +186,7 @@ class RemoteTextTest(unittest.IsolatedAsyncioTestCase):
                     revised_source = ("# remote revision\n" + "a" * 270000).encode()
                     done = await chunks("update_source", revised_source, pin, native, text.encode())
                     self.assertTrue(done["changed"])
-                    self.assertEqual(subprocess.check_output(["git","show","studio-versions:Source/"+name],cwd=project,env={k:v for k,v in os.environ.items() if not k.upper().startswith("GIT_")}), text.encode())
+                    self.assertEqual(subprocess.check_output(["git","show",bound["gitCommit"]+":Source/"+name],cwd=project,env={k:v for k,v in os.environ.items() if not k.upper().startswith("GIT_")}), text.encode())
                     self.assertFalse(list((project / "Tasks" / bound["id"] / "Source").iterdir()))
                     await rpc("update_source", fail=True, **pin, content="stale edit")
                     await rpc("read_source", fail=True, **pin, offset=4)
@@ -196,8 +196,9 @@ class RemoteTextTest(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(b"".join(base64.b64decode(x["content_base64"]) for x in (first, last)), revised_source)
                     record = next(t for t in json.loads((project / "project.json").read_text(encoding="utf8"))["tasks"]
                                   if t["id"] == bound["id"])
-                    rev, = record["sourceRevisions"]
-                    self.assertEqual((rev["previous"], rev["sha256"]), (meta["sha256"], done["sha256"]))
+                    self.assertEqual(record["gitCommit"], bound["gitCommit"])
+                    self.assertNotEqual(done["gitCommit"], bound["gitCommit"])
+                    self.assertEqual(first["gitCommit"], done["gitCommit"])
                     final = await rpc("update_source", **ref, expected_sha256=done["sha256"], content=revised)
                     self.assertTrue(final["changed"])
                     self.assertEqual(native.read_bytes(), revised.encode())

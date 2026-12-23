@@ -1,5 +1,6 @@
 """Project Git history. Keep the user's checked-out branch and index untouched."""
 
+from dataclasses import dataclass
 import os
 import re
 import subprocess
@@ -66,13 +67,25 @@ def task_path(task_id, item):
     return relative(f"Tasks/{task_id}/{path}")
 
 
+@dataclass(frozen=True)
+class Blob:
+    oid: str
+
+    def __post_init__(self):
+        if not OID.fullmatch(self.oid):
+            raise ValueError("无效的 Git 文件版本")
+
+
 def write_tree(p, sources, *, parent=None, expected=None, removed=()):
     """Write exact bytes to an isolated index. The project checkout stays untouched."""
-    names = []
+    names = {}
+    written = {}
     for path, source in sources.items():
         relative(path)
-        rel = safe(source).relative_to(p).as_posix()
-        names.append(relative(rel))
+        if isinstance(source, Blob):
+            written[path] = source.oid
+        else:
+            names[path] = relative(safe(source).relative_to(p).as_posix())
     ids = (
         git(
             p,
@@ -80,19 +93,19 @@ def write_tree(p, sources, *, parent=None, expected=None, removed=()):
             "-w",
             "--no-filters",
             "--stdin-paths",
-            data=b"".join((name + "\n").encode() for name in names),
+            data=b"".join((name + "\n").encode() for name in names.values()),
         )
         .decode()
         .splitlines()
     )
+    written.update(zip(names, ids, strict=True))
     if expected:
-        written = dict(zip(sources, ids, strict=True))
         for cid, (path, blob) in expected.items():
             if written.get(path) != blob:
                 raise ValueError(f"{cid} 交付文件已变化，请重新检查")
     entries = b"".join(
         f"100644 {oid}\t{path}\0".encode()
-        for path, oid in zip(sources, ids, strict=True)
+        for path, oid in written.items()
     )
     with tempfile.TemporaryDirectory() as tmp:
         index = Path(tmp) / "index"

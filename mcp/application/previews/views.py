@@ -8,6 +8,7 @@ from domain.previews.selection import (
     select_view,
 )
 from domain.tasks.records import records
+from domain.tasks.workspace import records as source_records
 from domain.tasks.transitions import editable
 from infrastructure.storage.roots import root
 from Schema import preview_params
@@ -85,7 +86,7 @@ def editable_view(project, task_id, checkpoint_id=None, view_id=None, *, params=
     inputs = dict(binding["params"])
     if "yaw" in protocol["paramsSchema"].get("properties", {}):
         inputs["yaw"] = result["angle"]
-    paths = [m["path"] for m in task.get("source_members", [])]
+    paths = [m["path"] for m in source_records(task, data.get("assetFiles", []))]
     extension = adapter(protocol)
     if extension:
         paths = extension.live_inputs(data, task, binding, result, inputs, options, paths)

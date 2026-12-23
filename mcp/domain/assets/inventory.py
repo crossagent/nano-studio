@@ -38,11 +38,14 @@ def inventory(spec, tasks, events, files=()):
             }
             for t in rows:
                 members = {m["path"]: m for m in t.get("source_members", [])}
+                if t.get("fileId"):
+                    entry = registered[t["fileId"]]
+                    members[entry["path"]] = {"workspace": entry.get("nativeProject")}
                 for path in t["source"]:
                     member = members.get(path)
                     ref = "native:" + path if member else path
                     resource = {"taskId": t["id"], "source": ref, "path": path}
-                    if member and "workspace" in member:
+                    if member and member.get("workspace"):
                         resource["workspace"] = member["workspace"]
                     item["nativeResources"].append(resource)
                 if t["published"]:

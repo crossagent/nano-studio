@@ -130,7 +130,7 @@ def register_candidate(project, context, name, result):
     path = contained_file(folder, result["path"], "Work")
     package = context["source"].relative_to(context["native_project"].parent)
     if (path != folder / "Work/Creator" / result["session"] / "UE" / package
-            or _digest(path) != result["sha256"] or _digest(context["source"]) != result["sourceSha256"]):
+            or _digest(path) != result["sha256"] or context["source_version"].commit != result["sourceCommit"]):
         raise ValueError("候选或登记源已改变，未登记候选")
     records[name] = result["path"]
     if len(json.dumps(records, ensure_ascii=False, indent=2).encode()) > 65536:
@@ -139,13 +139,15 @@ def register_candidate(project, context, name, result):
     result["candidate"] = name
 
 
-def _checkout(project, task_id, work, content):
+def _checkout(project, task_id, work, content, revision):
     # Include the actual native resources, even if uncommitted. Never run the source
     # project's plug-ins, startup scripts, maps or arbitrary .ini commands.
     files = {}
     for path in content.rglob("*"):
         if path.suffix.lower() in (".uasset", ".ubulk", ".uexp", ".uptnl") and path.is_file():
             files[path.relative_to(content.parent).as_posix()] = safe(path)
+    if revision:
+        files[revision.original.relative_to(content.parent).as_posix()] = revision.blob
     with tempfile.TemporaryDirectory(dir=work) as folder:
         cfg = Path(folder) / "DefaultEngine.ini"
         cfg.write_text(
@@ -183,20 +185,24 @@ class Session(lifecycle.Session):
                     or not self.content.is_relative_to(self.task / "Work")
                     or len(list(self.content.parent.glob("*.uproject"))) != 1):
                 raise ValueError("候选应与登记角色的 UE 包路径一致")
-        self.original = _digest(context["source"])
-        self.baseline = _digest(self.base)
+        self.source_version = None if candidate else context["source_version"]
+        self.baseline = _digest(self.base) if candidate else None
         self.view = None
 
     def start(self, visible):
         self.visible = visible
         self.work.mkdir(parents=True)
-        self.tree = _checkout(self.project, self.context["task_id"], self.work, self.content)
+        self.tree = _checkout(self.project, self.context["task_id"], self.work, self.content, self.source_version)
         self.path = self.tree.path / self.base.relative_to(self.content.parent)
-        if _digest(self.path) != self.baseline:
+        if self.source_version:
+            if not self.source_version.matches(self.path):
+                raise ValueError("检出内容与任务固定版本不符")
+            self.baseline = _digest(self.path)
+        elif _digest(self.path) != self.baseline:
             raise ValueError("检出期间角色文件发生变化")
         rel = self.path.relative_to(self.work / "UE/Content").with_suffix("")
         job = dict(package="/Game/" + rel.as_posix(), operations=self.context["operations"], session=self.id,
-                   original=self.original, baseline=self.baseline)
+                   sourceCommit=self.context["source_version"].commit, baseline=self.baseline)
         jwrite(self.work / "job.json", job)
         cmd = [str(self.context["editor"]), str(self.work / "UE/Creator.uproject"),
                f"-ABSLOG={self.work / 'editor.log'}", f"-Plugin={PLUGIN}", "-EnablePlugins=StudioViewport",
@@ -257,8 +263,7 @@ class Session(lifecycle.Session):
     def verify(self, args):
         action = args["action"]
         if action in ("face", "body", "save", "begin") and (
-                _digest(self.context["source"]) != self.original
-                or self.base != self.context["source"] and _digest(self.base) != self.baseline
+                self.source_version is None and _digest(self.base) != self.baseline
                 or _digest(self.path) != self.baseline):
             raise ValueError("源或候选已改变，请放弃本次会话")
         if action == "save":
@@ -282,8 +287,8 @@ class Session(lifecycle.Session):
             self.tree.unlock()
 
     def saved(self):
-        if self.proc.returncode or _digest(self.context["source"]) != self.original:
-            raise ValueError("UE 退出异常或源已变化，不登记候选")
+        if self.proc.returncode:
+            raise ValueError("UE 退出异常，不登记候选")
         # Only the selected package and its native sidecars are task edits.
         files = {self.path.relative_to(self.tree.path).as_posix(): self.path}
         removed = []
@@ -296,7 +301,7 @@ class Session(lifecycle.Session):
                 removed.append(name)
         commit = self.tree.save(files, removed=removed)
         return dict(saved=True, path=self.path.relative_to(self.task).as_posix(), gitCommit=commit,
-                    sha256=_digest(self.path), sourceSha256=self.original)
+                    sha256=_digest(self.path), sourceCommit=self.context["source_version"].commit)
 
 
 sessions = lifecycle.Manager(Session)

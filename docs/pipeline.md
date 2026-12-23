@@ -72,7 +72,7 @@ UE 可选严格预览参数如下。
 
 在工程 `Source/` 下维护可编辑源。调用 `studio_asset_register` 登记文件，使用返回的 `fileId` 作为 `studio_task_create.asset_id`。实例 ID 在项目内唯一，不能使用保留的类型 ID。已登记文件可在 `studio_project_get.assetFiles` 查询，状态位于对应资产类型的 `instances[fileId]`。同一实例的后续任务沿用原 ID 和源路径。验收记录关联当时的 Git 文件版本，每个实例的每项交付独立计版。
 
-同类已有注册文件时，新任务必须明确选取一个。没有注册文件时，任务暂按资产类型汇总，无法区分多个实例。若先建立了空任务，可在首次验收前通过登记原生源成员绑定唯一文件。绑定后直接修改工程源文件，不能再追加任务源副本。预览注册文件时用 `native:Source/...`。不同类型不按角色名、场次或镜号自动合并。
+同类已有注册文件时，新任务必须明确选取一个。没有注册文件时，任务暂按资产类型汇总，无法区分多个实例。若先建立了空任务，可在首次验收前通过登记原生源成员绑定唯一文件。绑定时固定文件版本。显式修改用 `studio_task_update_source`，不能再追加任务源副本。预览注册文件时用 `native:Source/...`。不同类型不按角色名、场次或镜号自动合并。
 
 ### 视频任务的实际输入
 
@@ -147,6 +147,31 @@ V6 的检查点关系表达质量依赖。任务创建时可另传有序的 `inp
 3. 收到 `status="uploading"` 就将下一块的 `offset` 设为 `next_offset`。超时可重发相同的块。未完成的分块留在任务 `Work/.uploads/`，不参与验收。完整性校验失败后从头重传。
 4. 收到 `path` 并核对 `sha256` 后才算写入成功。例如音乐用 `asset_kind="audio_track"` 和 `target_name="score.wav"`，镜头视频用 `asset_kind="video_clip"` 和 `target_name="shot.mp4"`。后续照常检查、验收和终审。
 
+### Task 协议字段
+
+持久化协议以 [TaskBinding](../mcp/Schema/project.py) 为准。工程清单的 `tasks[]` 按创建时间从新到旧排列。下表区分任务事实和查询时计算的内容。
+
+| 职责 | 保存的任务字段 | 约束 |
+|---|---|---|
+| 身份与状态 | `id`、`issue`、`state`、`record_updated_utc`、`updated_at` | 任务 ID、制作说明、流转状态与更新时间 |
+| 所属流程和实例 | `pipeline`、`pipelineVersion`、`assetTypeId`、`assetId` | 登记实例的 `assetId` 等于 `fileId` |
+| 目标与交付 | `targetGoalIds`、`extraGoalIds`、`deliverableId` | 独立核验没有交付 ID。交付任务可以附加检查点 |
+| 可编辑源 | `fileId`、`gitCommit` | 成对出现，分别指向登记文件、绑定时的 Git 提交。路径和原生工程信息由 `assetFiles[]` 解析 |
+| 上游与参考 | `input_task_ids`、`inputs`、`prepared_inputs`、`reference_inputs` | 选定的发布任务、输入映射、已提取的输入和参考快照 |
+| 检查和验收 | `checkResults`、`files`、`validation`、`validation_history` | 自动检查、冻结文件、当次结论和历次验收。文件版本保存在各自的 `gitCommit` 中 |
+| 终审与发布 | `reviews`、`review_note`、`version` | 通过、退回、发布事件及交付序号。`version` 与 Git 提交分开计量 |
+
+`studio_task_create` 接收 `target_id`、`issue` 和相应的可选参数。MCP 解析目标并保存实例与检查点。当前协议还保留 `requiredDeliverableIds=[]` 和 `inputMode=null`，实际输入通过 `input_task_ids` 选择。存量工程可以保留迁移来源、原生成员和旧修订日志。没有登记源的新建任务允许先使用任务内的 `Source/`，此时没有可固定的 `fileId`。
+
+`studio_task_get` 返回的 `step`、`taskWorkspace`、`checkpoints`、`criteria`、`previews`、候选列表和可用操作来自查询。任务目录存放工作产物，Service 管理 Endpoint、Run、Session 和 Worktree。以上内容不作为创建任务的版本参数。
+
+#### 登记源的版本
+
+1. 创建任务用 `asset_id` 选择已登记的 `fileId`。MCP 读取工作文件的实际字节，忽略暂存版本与行尾转换。空任务首次调用 `studio_task_link_native_source` 时执行同样的固定操作，重复绑定不换版。
+2. `taskWorkspace.sources[]` 里的 `gitCommit` 与任务顶层的 `gitCommit` 一样，始终表示创建或绑定时的基线。相同路径和内容可共享提交。Git 通过 `refs/studio/sources/` 保留基线。找不到固定版本时报错。
+3. 任务读源、使用登记源执行、预览与验收都从这份内容开始。若本任务已经显式修订，使用本任务在 `refs/studio/edits/<任务ID>` 下的最新提交。查询实际版本用 `studio_task_read_source`。选择候选通过各自的服务契约完成，不会推进登记源版本。
+4. 只固定入口文件。Blender 的外链、UE 的其他包和执行环境沿用工具自身的解析方式。UE 的共享包与任务版本不同时，直接预览会报告冲突，可以使用 Creator 会话读帧或预览已保存的候选。
+
 #### 远程修改已注册的 Source
 
 1. 若 `studio_task_get` 返回 `fileId`，使用它的 `readSource.tool` 和 `readSource.arguments`，或直接调用 `studio_task_read_source(project, task_id, file_id)`。默认只返回元数据，保存返回的 `sha256`。已发布的任务需先用同一 `asset_id` 创建新任务。
@@ -163,7 +188,7 @@ V6 的检查点关系表达质量依赖。任务创建时可另传有序的 `inp
    }
    ```
 
-4. 发生版本冲突时重新读取并合并改动。已绑定的注册源只接受原位更新，不能传目标路径或另建副本。文件须仍在工程 Git 跟踪中。更新前按注册路径将旧内容提交至项目 Git 的 `studio-versions` 分支，发起修订的任务在 `sourceRevisions` 记录 Git 提交、前后摘要和时间。相同内容重试返回 `changed=false`。更新会清除同源可编辑任务的检查结果，原有验收和发布记录保留。更新不改动用户工作分支或暂存区，也不自动重做 Output。
+4. 只有共享文件仍与任务工作版本一致时可以原位更新。相同内容重试返回 `changed=false`。更新成功后 Git 记录修订，清除本任务的检查结果，其他任务继续使用自己的版本。若共享文件已被其他人改写，请另存候选，或从当前共享版本新建任务。写入不改变用户分支或暂存区，也不重做 Output。
 
 ### 镜头生成服务的作用域
 
@@ -396,7 +421,7 @@ v6 模板只维护一张检查点图。编译器检查全局 ID、缺失引用�
 
 `studio_project_get` 的 `assets[].instances[assetId]` 提供以下投影。
 
-- `nativeResources[]` 保存任务 ID、实际文件引用，工程清单的原生工程成员可带 `workspace` 字段，值是 `.uproject` 路径。任务查询的 `taskWorkspace.sources[]` 按可编辑源返回 `ref` 和原生入口 `entry`。登记源还提供稳定的 `fileId`，多个源可以共用一个原生入口。工作源不会随查看操作自动复制或导出。
+- `nativeResources[]` 保存任务 ID、实际文件引用，登记文件可带 `nativeProject` 字段，值是 `.uproject` 路径。任务查询的 `taskWorkspace.sources[]` 按可编辑源返回 `ref` 和原生入口 `entry`。登记源还提供稳定的 `fileId`，多个源可以共用一个原生入口。工作源不会随查看操作自动复制或导出。
 - `checkResults[checkId]` 关联各任务中最近核验的结论、证据与任务。通过 `studio_asset_invalidate(project, asset_id, check_ids, reason)` 显式标记需要复核的检查项。失效记录保存在项目中，阻止旧证据通过或发布，已发布版本保留。
 - `goalStatuses[goalId]` 返回 unknown、passed、failed 或 stale，并列出 `blockedByGoalIds`。模板标准变化或显式失效可使旧证据变为 stale。系统不会自动解析 Blender 或 UE 内部的组件差异，制作方需要说明受影响的检查项。
 - `published[deliverableId]` 记录该实例最近发布的任务、版本和锁定输入。采用其他输入版本要建立新任务。
@@ -433,3 +458,9 @@ Agent 通过 `studio_service_bind` 分别绑定操作槽与预览槽。提供者
 停用旧版调用方。先用 `.venv/Scripts/python.exe mcp/migrate_validation.py <工程目录> ...` 预检指定的 V5 工程。加 `--backup <新的工程外目录>` 时，工具会先保存各工程原始清单，再写入通过校验的 V6 清单。保持工程定制、Git 版本与发布事实。对缺少对应结论的记录，迁移会停止，不自动补验。历史视图缺失时保留空缺。
 
 V6 移除 `studio_task_submit`、`submission_id` 和任务上的独立提交记录。检查项的观察要求改用 `facts`。服务拒绝旧版本和旧参数，运行时不执行迁移。
+
+### 登记源旧任务升级
+
+在旧服务停写后运行 `.venv/Scripts/python.exe mcp/migrate_editable_sources.py <工程目录> ...` 预检。增加 `--backup <新的工程外目录>` 后先备份原清单，再升级。制作中和已退回任务以升级时的登记文件为起点，无法追溯当初创建任务时尚未保存的内容。其他任务沿用已验收的源文件字节，无法唯一还原时停止。没有登记源的任务保留原记录。
+
+备份工程要包含 `project.json`、工作文件、Git 对象、`studio-versions` 和 `refs/studio/` 下的引用。只复制用户分支不足以恢复这些版本。

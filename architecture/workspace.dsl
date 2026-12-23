@@ -8,7 +8,7 @@ workspace "Nano Studio" "生产工具、状态维护和外部决策的边界" {
             api = container "Studio MCP" "执行请求、校验规则和维护状态" "Python" {
                 !include generated/components.dsl
             }
-            storage = container "工程与历史版本" "保存 Project Manifest、任务源、候选和交付版本" "文件系统与 Git"
+            storage = container "工程与历史版本" "保存 Project Manifest、按 fileId 和 gitCommit 固定的任务源、候选和交付版本" "文件系统与 Git"
         }
         operator -> client "查看工程和验收依据"
         operator -> scheduler "安排生产与确认交付"

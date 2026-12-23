@@ -8,7 +8,7 @@ import uuid
 
 from Schema.common import TASK_ID
 from infrastructure.storage.files import safe
-from infrastructure.storage.versions import OID, git, relative, write_tree
+from infrastructure.storage.versions import Blob, OID, git, relative, write_tree
 
 
 PREFIX = "refs/studio/worktrees"
@@ -24,7 +24,7 @@ def _git(p, *args, **kw):
 def _commit(p, files, parent=None, *, removed=()):
     for name, path in files.items():
         relative(name)
-        if (not safe(path).is_file() or path.stat().st_nlink != 1
+        if ((not isinstance(path, Blob) and (not safe(path).is_file() or path.stat().st_nlink != 1))
                 or any(part.lower() == ".gitattributes" for part in Path(name).parts)):
             raise ValueError("工作副本只允许普通文件")
     tree = write_tree(p, files, parent=parent, removed=removed)

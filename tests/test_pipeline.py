@@ -288,7 +288,9 @@ class PipelineTest(unittest.TestCase):
             link_native_source("甲",a,member)
         entry = register("甲", "character", "head", member)
         self.assertEqual(p.view("甲")["assetFiles"], [entry])
-        link_native_source("甲",a,member,"Source/Unreal/Demo.uproject")
+        pinned = link_native_source("甲",a,member,"Source/Unreal/Demo.uproject")
+        self.assertEqual(register("甲", "character", "head", member)["nativeProject"], "Source/Unreal/Demo.uproject")
+        self.assertEqual(link_native_source("甲", a, member)["gitCommit"], pinned["gitCommit"])
         tasks={t["id"]:t for t in p.view("甲")["tasks"]}
         self.assertEqual(tasks[a]["source"],[member])
         workspace, = tasks[a]["taskWorkspace"]["sources"]
@@ -403,7 +405,8 @@ class PipelineTest(unittest.TestCase):
             self.assertEqual(out["params"]["fitTarget"], target)
             self.assertEqual(render.call_args.kwargs["context"]["native_project"], folder / native_project)
             self.assertEqual(render.call_args.kwargs["context"]["fit_target"], folder / target)
-            self.assertEqual(query.get("甲", tid)["source_members"], [{"path": role}])
+            self.assertNotIn("source_members", query.get("甲", tid))
+            self.assertEqual(query.get("甲", tid)["fileId"], "role")
             for kwargs in [dict(view_id="lip_compare"), dict(checkpoint_id="dna_anchor"),
                            dict(params={"angle": 60}), dict(params={"skinMode": "clay"})]:
                 with self.assertRaises(ValueError):
@@ -411,6 +414,9 @@ class PipelineTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 preview.preview("甲", "role", tid, "ue_project", "native:" + role,
                                 dict(fitTarget="Source/UE/Content/Other.uasset"))
+            (folder / role).write_bytes(b"new shared package")
+            with self.assertRaisesRegex(ValueError, "任务版本不同"):
+                checkpoint.editable_view(**call["arguments"], params={"angle": 45})
             render.assert_called_once()
 
         base = folder / "Tasks" / tid

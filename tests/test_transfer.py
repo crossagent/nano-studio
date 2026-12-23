@@ -167,6 +167,83 @@ class TransferTest(unittest.TestCase):
         task["state"] = transitions.PUBLISHED
         self.assertEqual(check_results.current(task, dict(checks=[check]))["quality"]["status"], "passed")
 
+    def test_task_pins_actual_bytes_not_index_and_validation_does_not_follow_another_task(self):
+        from application.tasks import query, validation
+        from application.tasks.staging import link_native_source
+        from application.project_manifest import definition
+        from application.task_store import find_task
+        from infrastructure.storage import versions
+        from domain.projects.manifest import validate_manifest
+        from copy import deepcopy
+
+        p = self.reference_project()
+        path = "Source/故事.md"
+        src = p / path
+        src.parent.mkdir()
+        src.write_bytes(b"staged")
+        register("film", "outline", "story", path)
+        src.write_bytes(b"selected\r\n")
+        a, b = [pipeline.change("film", "outline", "create", name, asset_id="story") for name in ("a", "b")]
+        self.assertEqual(a["gitCommit"], b["gitCommit"])
+        self.assertNotIn("source_members", a)
+        self.assertEqual(_git(p, "show", ":" + path), b"staged")
+        self.assertEqual(_git(p, "show", a["gitCommit"] + ":" + path), b"selected\r\n")
+        self.assertEqual(_git(p, "for-each-ref", "refs/heads/"), b"")
+        src.write_bytes(b"outside")
+        tid = a["id"]
+        self.assertEqual(link_native_source("film", tid, path)["gitCommit"], a["gitCommit"])
+        item, = query.get("film", tid)["taskWorkspace"]["sources"]
+        self.assertEqual((item["fileId"], item["gitCommit"]), ("story", a["gitCommit"]))
+        new = pipeline.change("film", "outline", "create", "new", asset_id="story")
+        self.assertNotEqual(new["gitCommit"], a["gitCommit"])
+        src.unlink()
+        _git(p, "gc", "--prune=now")
+        body = bound.read_source("film", tid, "story", offset=0)
+        self.assertEqual(base64.b64decode(body["content_base64"]), b"selected\r\n")
+        spec, nodes = definition(p)
+        task = find_task(p, spec, nodes, tid)
+        frozen, = validation.capture(p, p / "Tasks" / tid, nodes[task["step"] - 1], task, {}, passing=False)
+        self.assertEqual(versions.read(p, tid, frozen, 100), b"selected\r\n")
+        doc = manifest(p)
+        for key in (None, "HEAD", "a"*39, "b"*41):
+            invalid = deepcopy(doc)
+            invalid["tasks"][0]["gitCommit"] = key
+            with self.assertRaises(ValueError):
+                validate_manifest("film", invalid)
+        _git(p, "update-ref", "-d", "refs/studio/sources/" + a["gitCommit"])
+        with self.assertRaisesRegex(ValueError, "Git"):
+            bound.read_source("film", tid, "story")
+
+    def test_source_upgrade_and_missing_pin_fail_closed(self):
+        import migrate_editable_sources as upgrade
+        from domain.projects.manifest import validate_manifest
+        p = self.reference_project()
+        path = "Source/story.md"
+        src = p / path
+        src.parent.mkdir()
+        src.write_bytes(b"first")
+        register("film", "outline", "story", path)
+        with patch("infrastructure.storage.source_versions.pin", side_effect=ValueError("Git failed")):
+            with self.assertRaisesRegex(ValueError, "Git failed"):
+                pipeline.change("film", "outline", "create", "failed", asset_id="story")
+        self.assertEqual(manifest(p)["tasks"], [])
+        task = pipeline.change("film", "outline", "create", "original", asset_id="story")
+        doc = manifest(p)
+        old, = doc["tasks"]
+        del old["gitCommit"]
+        old["source_members"] = [dict(path=path)]
+        with self.assertRaisesRegex(ValueError, "显式迁移"):
+            validate_manifest("film", doc)
+        src.write_bytes(b"at migration")
+        data, plan = upgrade.plan(p, doc)
+        upgraded = upgrade.prepare(p, data, plan)
+        current, = upgraded["tasks"]
+        self.assertNotIn("source_members", current)
+        self.assertNotEqual(task["gitCommit"], current["gitCommit"])
+        self.assertEqual(_git(p, "show", current["gitCommit"] + ":" + path), b"at migration")
+        self.assertFalse(upgrade.plan(p, upgraded)[1])
+        self.assertEqual(manifest(p)["tasks"][0]["gitCommit"], task["gitCommit"])
+
     def test_shared_registered_source(self):
         key = self.root.as_posix()
         with patch.dict(project.ROOTS, {key: (self.root, "video")}, clear=True):
@@ -197,11 +274,16 @@ class TransferTest(unittest.TestCase):
                 bound.update_source("film", b, "story", old, **chunk(pending, 4, None))
             self.assertEqual(source.read_bytes(), b"revised")
             self.assertEqual(_git(p, "show", ":Source/story.md"), b"original")
-            self.assertEqual(_git(p,"show","studio-versions:Source/story.md"), b"original")
+            self.assertEqual(_git(p, "show", done["gitCommit"] + "^:Source/story.md"), b"original")
+            self.assertEqual(_git(p, "show", done["gitCommit"] + ":Source/story.md"), b"revised")
+            self.assertEqual(bound.read_source("film", b, "story")["sha256"], old)
+            self.assertEqual(bound.read_source("film", a, "story")["sha256"], done["sha256"])
             records = {t["id"]: t for t in manifest(p)["tasks"]}
-            self.assertEqual(len(records[a]["sourceRevisions"]), 1)
+            self.assertEqual(records[a]["gitCommit"], records[b]["gitCommit"])
+            self.assertNotIn("sourceRevisions", records[a])
             self.assertNotIn("sourceRevisions", records[b])
-            self.assertFalse(any(t["checkResults"] for t in records.values()))
+            self.assertFalse(records[a]["checkResults"])
+            self.assertTrue(records[b]["checkResults"])
             _git(p, "update-index", "--force-remove", "--", "Source/story.md")
             with self.assertRaisesRegex(ValueError, "Git"):
                 bound.update_source("film", b, "story", done["sha256"], content="untracked")

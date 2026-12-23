@@ -1,6 +1,20 @@
 """Describe the original documents from which a task can resume."""
 
 
+def records(task, files):
+    """Registered paths belong to the project. Unregistered native members are task-local."""
+    if not task.get("fileId"):
+        return task.get("source_members", [])
+    entries = [f for f in files if f["fileId"] == task["fileId"] and f["assetTypeId"] == task["assetTypeId"]]
+    if len(entries) != 1:
+        raise ValueError("任务没有唯一的注册源文件")
+    entry, = entries
+    record = {"path": entry["path"]}
+    if entry.get("nativeProject"):
+        record["workspace"] = entry["nativeProject"]
+    return [record]
+
+
 def matching_types(node, types, path, *, native):
     """A native extension may cover multiple distinct editing contracts."""
     matches = [tid for tid in node["editable"]
@@ -18,7 +32,7 @@ def preview_types(node):
             for cp in node["checkpoints"] for view in cp["views"] if view.get("editablePreview")}
 
 
-def describe(node, types, files):
+def describe(node, types, files, task):
     """Return one reference per authorized file and its native workspace entry."""
     sources = []
     for entry, path, native, file_id in files:
@@ -26,5 +40,5 @@ def describe(node, types, files):
         if source_types:
             ref = ("native:" if native else "") + path
             sources.append(dict(entry=entry, ref=ref, path=path, native=native, sourceTypes=source_types,
-                                **({"fileId": file_id} if file_id else {})))
+                                **({"fileId": file_id, "gitCommit": task["gitCommit"]} if file_id else {})))
     return sources

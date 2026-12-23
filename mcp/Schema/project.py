@@ -14,6 +14,7 @@ class AssetFile(Contract):
     fileId: FileId
     assetTypeId: Id
     path: Text
+    nativeProject: Text | None = None
 
 
 class EvidenceRef(Contract):
@@ -89,6 +90,7 @@ class TaskBinding(Contract):
     assetTypeId: Id
     assetId: FileId
     fileId: FileId | None = None
+    gitCommit: str | None = Field(default=None, pattern=r"^(?:[a-f0-9]{40}|[a-f0-9]{64})$")
     deliverableId: Id | None
     targetGoalIds: Ids
     validation: ValidationResult | None = None
@@ -115,7 +117,10 @@ class TaskBinding(Contract):
                 raise ValueError(f"任务 {self.id} 缺少交付声明")
             if self.state == "已完成" and self.deliverableId:
                 raise ValueError(f"任务 {self.id} 需要交付终审")
-        if "fileId" in self.model_fields_set and self.fileId != self.assetId:
+        if {"fileId", "gitCommit"} & self.model_fields_set:
+            if not self.fileId or not self.gitCommit or "source_members" in self.model_fields_set:
+                raise ValueError(f"任务 {self.id} 需要 fileId 和 gitCommit，请显式迁移可编辑源")
+        if self.fileId and self.fileId != self.assetId:
             raise ValueError(f"任务 {self.id} 的 fileId 与 assetId 不一致")
         if any(entry.fileId != self.fileId for entry in self.sourceRevisions):
             raise ValueError(f"任务 {self.id} 的源文件修订记录与 fileId 不一致")

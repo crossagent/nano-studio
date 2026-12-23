@@ -6,9 +6,9 @@ from infrastructure.services.registry import snapshot as registry
 from infrastructure.renderers import providers
 from application.pipelines import type_registry
 from infrastructure.storage.roots import root, projects
-from infrastructure.storage import worktrees
+from infrastructure.storage import source_versions, worktrees
 from infrastructure.storage.locks import project_lock, mutation_lock
-from application.task_store import candidate_index, find_task, resolve_source, tasks
+from application.task_store import candidate_index, find_task, resolve_source, task_members, tasks
 from domain.tasks.operations import access, slot_types
 from domain.tasks.workspace import matching_types
 from domain.pipelines.targets import task_target
@@ -173,7 +173,6 @@ def bind(project, slot, service_key, *, task_id=None, request_id=None, plan_sha2
 def _native_context(project, tid, key, unit):
     from infrastructure.renderers.registry import renderer
     from infrastructure.storage.files import contained_file
-    from infrastructure.storage.members import members
 
     data = manifest(project)
     spec, nodes = definition(project, data)
@@ -184,12 +183,12 @@ def _native_context(project, tid, key, unit):
     contract = types[resource]
     slot = contract["previewSlot"]["id"]
     binding = data["services"].get(slot)
-    if not binding or not task.get("source_members") or "candidateIndex" not in contract:
+    if not binding or not task.get("fileId") or "candidateIndex" not in contract:
         raise ValueError("请检查登记源、候选索引和原生预览绑定")
     cfg = providers.providers(types, required=binding)[binding]
     if cfg["renderer"] != unit["renderer"] or slot not in cfg["slots"]:
         raise ValueError("原生编辑服务与预览服务不匹配")
-    entries = members(project, task)
+    entries = task_members(project, task, data["assetFiles"])
     if len(entries) != 1 or resource not in matching_types(node, types, entries[0][0]["path"], native=True):
         raise ValueError("当前任务工作区需要唯一的已登记可编辑源")
     member, source = entries[0]
@@ -197,6 +196,7 @@ def _native_context(project, tid, key, unit):
     context = dict(task_id=tid, operations=sorted(grants), editor=cfg["executable"],
                    service=data["services"].get(key), index=contract["candidateIndex"]["path"],
                    source=source, native_project=native_project,
+                   source_version=source_versions.resolve(project, task, member["path"]),
                    members=[f["path"] for f in data["assetFiles"] if f["assetTypeId"] == task["assetTypeId"]],
                    capacity=renderer(cfg["renderer"]).capacity)
     return execution.prepare_resource(unit, project, context)
@@ -275,10 +275,16 @@ def dispatch(project, key, inputs, probe=False):
         raise ValueError("该服务需要当前任务")
     if unit["taskInput"] == "editable":
         source = None
+        if "source" not in args and task.get("fileId"):
+            (member, _), = task_members(p, task, data["assetFiles"])
+            if set(resources) & set(matching_types(node, types, member["path"], native=True)):
+                args["source"] = "native:" + member["path"]
         if "source" in args:
             if len(resources) != 1:
                 raise ValueError("无法唯一确定当前工具的可编辑源类型")
-            _, source = resolve_source(p, task, node, types, resources[0], args["source"])
+            record, source = resolve_source(p, task, node, types, resources[0], args["source"], data.get("assetFiles", []))
+            if record and task.get("fileId"):
+                source = source_versions.resolve(p, task, record["path"])
         return invoke((args, source))
     if unit["taskInput"] == "native":
         return _native_operation(p, task_id, key, unit, args, invoke)

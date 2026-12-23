@@ -25,7 +25,7 @@ def register(app):
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
     def studio_task_get(project: str, task_id: str) -> dict:
-        """按 ID 恢复任务状态、输入与验收结果。taskWorkspace.sources[] 提供可编辑源引用 ref、登记源身份 fileId 和原生入口 entry，resources 提供工具槽、操作授权和候选。验收预览优先按 previews 中的 tool 和 arguments 调用，不自行推断机位或改用通用预览。"""
+        """按 ID 恢复任务状态、输入与验收结果。taskWorkspace.sources[] 提供可编辑源引用 ref、登记源身份 fileId、创建基线 gitCommit 和原生入口 entry，resources 提供工具槽、操作授权和候选。验收预览优先按 previews 中的 tool 和 arguments 调用，不自行推断机位或改用通用预览。"""
         return query.get(project, task_id)
 
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
@@ -51,7 +51,7 @@ def register(app):
         asset_id: str | None = None,
         input_task_ids: list[str] | None = None,
     ) -> dict:
-        """target_id 取项目 targets[].id。V6 用 asset_id 选择同类型已注册 fileId，用 input_task_ids 按顺序指定本项目发布任务，再 pull_inputs。独立核验用 target_goal_ids 选择检查点。"""
+        """target_id 取项目 targets[].id。V6 用 asset_id 选择同类型已注册 fileId，自动按当前文件内容固定 gitCommit。用 input_task_ids 按顺序指定本项目发布任务，再 pull_inputs。独立核验用 target_goal_ids 选择检查点。"""
         return lifecycle.change(
             project,
             target_id,

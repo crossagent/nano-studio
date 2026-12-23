@@ -65,6 +65,27 @@ class TaskWorkspaceTests(unittest.TestCase):
                     services.dispatch("demo", "blender", dict(task_id=tid, source=source, code="print(1)"))
             self.assertEqual(load.call_count, 2)
 
+    def test_blender_uses_the_bound_revision_and_preserves_live_source(self):
+        from application.assets import register
+        scene = self.p / "Source/studio.blend"
+        scene.parent.mkdir()
+        scene.write_bytes(b"pinned")
+        register("demo", "aligned_model", "rig", "Source/studio.blend")
+        info = change("demo", "model", "create", "continue", asset_id="rig")
+        scene.write_bytes(b"other task")
+
+        def run(settings, code, work, *, source):
+            self.assertEqual(source.parent, scene.parent)
+            self.assertEqual(source.read_bytes(), b"pinned")
+            self.assertEqual((work / "working.blend").read_bytes(), b"pinned")
+            return "ok"
+
+        with patch.object(blender, "module_from_spec") as load, patch.object(blender, "spec_from_file_location"):
+            load.return_value.run.side_effect = run
+            services.dispatch("demo", "blender", dict(task_id=info["id"], code="print(1)"))
+        self.assertEqual(list(scene.parent.iterdir()), [scene])
+        self.assertEqual(scene.read_bytes(), b"other task")
+
     def test_local_blender_removal_preserves_history_and_refuses_unpinned_candidates(self):
         from infrastructure.storage.versions import git
         before = (self.p / "project.json").read_bytes()
