@@ -1,4 +1,4 @@
-"""MetaHuman V6 view constraints. Only loaded for the registered UE capability."""
+"""MetaHuman V7 view constraints. Only loaded for the registered UE capability."""
 
 from typing import Literal
 

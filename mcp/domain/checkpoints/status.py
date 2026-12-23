@@ -3,11 +3,32 @@
 from domain.checkpoints.projection import by_id, check_options
 
 
-def stale_checks(events, asset, utc):
+def scope_key(row):
+    return row["assetTypeId"], row.get("fileId")
+
+
+def validate_recheck(spec, rows, asset_type_id, file_id, check_ids, reason):
+    row = next((t for t in rows if scope_key(t) == (asset_type_id, file_id)), None)
+    if not row:
+        raise ValueError("该类型和登记源范围内没有任务，请核对 asset_type_id 和 file_id")
+    role = next(a for a in spec["assetTypes"] if a["assetTypeId"] == row["assetTypeId"])
+    available = by_id(role, "checks", "checkId")
+    if (
+        not check_ids
+        or len(set(check_ids)) != len(check_ids)
+        or not set(check_ids) <= available.keys()
+        or not reason.strip()
+    ):
+        raise ValueError(
+            f"请提供失效原因及非空的检查项列表，允许 {list(available)}"
+        )
+
+
+def stale_checks(events, task, utc):
     return {
         key
         for event in events
-        if event["assetId"] == asset and event["utc"] >= utc
+        if scope_key(event) == scope_key(task) and event["utc"] >= utc
         for key in event["checkIds"]
     }
 
@@ -20,7 +41,7 @@ def evaluate(role, rows, events):
         verdict = t.get("validation")
         if not verdict:
             continue
-        invalid = stale_checks(events, t["assetId"], verdict["capturedAt"])
+        invalid = stale_checks(events, t, verdict["capturedAt"])
         for criterion in verdict["criteria"]:
             cid = criterion["id"]
             if cid not in checks or (
@@ -52,7 +73,7 @@ def evaluate(role, rows, events):
     statuses = {}
     for gid in role["goalOrder"]:
         g = goals[gid]
-        # v6 links describe progress only. Each checklist keeps its own verdict.
+        # v7 links describe progress only. Each checklist keeps its own verdict.
         values = {results.get(k, {}).get("status", "unknown") for k in g["checkIds"]
                   if checks[k].get("severity") != "warning"}
         if "failed" in values:

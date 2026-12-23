@@ -14,7 +14,7 @@ class ServiceAccess(Contract):
     slot: Id
     operation: Id
     checkpointIds: Ids
-    assetOnly: bool = False
+    registeredAssessmentOnly: bool = False
     inputRoles: dict[Id, Id] = Field(default_factory=dict)
 
 

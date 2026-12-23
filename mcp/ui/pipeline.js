@@ -239,8 +239,7 @@ function renderPipeline(view) {
   const progress = view === 'progress';
   add(B,'h1',progress ? '工程进度' : project + ' · 交付标准');
   if (progress) {
-    const states = db.assets.flatMap(role => Object.values(role.instances)
-      .flatMap(instance => Object.values(instance.goalStatuses)));
+    const states = db.progress.flatMap(row => Object.values(row.goalStatuses));
     const summary = add(B,'div',undefined,'row');
     add(summary, 'strong', '检查点通过 ' + states.filter(s => s.status === 'passed').length + ' / ' + states.length);
     if(!db.tasks.length) add(summary,'span','尚未开始 · 0 个任务','badge');
@@ -250,16 +249,18 @@ function renderPipeline(view) {
   } else {
     add(B,'p','当前项目的交付要求、质量目标和验收证据。','muted');
   }
-  add(B,'p',db.pipeline + ' · ' + db.assets.length + ' 类资产 · ' + db.deliverables.length + ' 项交付','muted');
+  add(B,'p',db.pipeline + ' · ' + db.assetTypes.length + ' 类资产 · ' + db.deliverables.length + ' 项交付','muted');
   const nodes=[];
   const checkpoints = new Map();
-  for (const asset of db.assets) {
+  const rowsFor = typeId => db.progress.filter(row => row.assetTypeId === typeId);
+  for (const asset of db.assetTypes) {
+    const rows = progress ? rowsFor(asset.assetTypeId) : [];
     for (const group of [asset, ...asset.components]) {
       for (const cp of group.checkpoints || []) {
         if (cp.prerequisiteCheckpointIds) checkpoints.set(cp.checkpointId, {
           asset: asset.assetTypeId, title: cp.goal,
-          status: Object.values(asset.instances || {}).length &&
-            Object.values(asset.instances).every(i => i.goalStatuses[cp.checkpointId]?.status === 'passed')
+          status: rows.length &&
+            rows.every(i => i.goalStatuses[cp.checkpointId]?.status === 'passed')
               ? 'passed' : 'unknown',
         });
       }
@@ -268,14 +269,14 @@ function renderPipeline(view) {
   const layout=progress ? add(B,'div',undefined,'flow-layout') : B;
   const graph=progress && add(layout,'div',undefined,'flow-graph');
   const inspector=progress ? add(layout,'div',undefined,'flow-info') : B;
-  for (const role of db.assets) {
+  for (const role of db.assetTypes) {
     const panel=add(inspector,'section',undefined,'detail-panel');
     panel.dataset.asset=role.assetTypeId;
     const head=add(panel,'header');
     add(head,'strong',role.title);
     add(head,'code',role.assetTypeId);
-    const instances=progress ? Object.values(role.instances) : [];
-    if(progress && db.tasks.length && !instances.length) add(head,'span','暂无实例','badge');
+    const scopes=progress ? rowsFor(role.assetTypeId) : [];
+    if(progress && db.tasks.length && !scopes.length) add(head,'span','尚无任务','badge');
     const links=progress && add(panel,'div',undefined,'flow-links');
     const parts=new Map(role.contract.components.map(c=>[c.componentId,c.title]));
     const sections=[role,...role.components];
@@ -296,22 +297,22 @@ function renderPipeline(view) {
         const pending = cp && parents.filter(id => checkpoints.get(id)?.status !== 'passed');
         const mandatory = goal.checkIds.filter(id => checks.get(id).severity !== 'warning');
         const completed = cp && progress
-          ? mandatory.filter(id => instances[0]?.checkResults[id]?.status === 'passed').length : 0;
+          ? mandatory.filter(id => scopes[0]?.checkResults[id]?.status === 'passed').length : 0;
         details.dataset.goal=goal.goalId;
         const summary=add(details,'summary',goal.title+' · '+goal.checkIds.length+' 项检查');
-        if(progress && cp && instances.length===1) add(summary,'span',completed+' / '+mandatory.length+' 项通过','badge');
+        if(progress && cp && scopes.length===1) add(summary,'span',completed+' / '+mandatory.length+' 项通过','badge');
         else if(progress && !db.tasks.length) add(summary,'span',initial,'badge');
-        else if(instances.length===1) add(summary,'span',statusNames[instances[0].goalStatuses[goal.goalId].status],'badge');
-        if(instances.length>1) {
-          const passed=instances.filter(i=>i.goalStatuses[goal.goalId].status==='passed').length;
-          add(summary,'span',passed+' / '+instances.length+' 通过','badge');
+        else if(scopes.length===1) add(summary,'span',statusNames[scopes[0].goalStatuses[goal.goalId].status],'badge');
+        if(scopes.length>1) {
+          const passed=scopes.filter(i=>i.goalStatuses[goal.goalId].status==='passed').length;
+          add(summary,'span',passed+' / '+scopes.length+' 通过','badge');
         }
         if(progress) {
-          const states=instances.map(i=>i.goalStatuses[goal.goalId]);
+          const states=scopes.map(i=>i.goalStatuses[goal.goalId]);
           const passed=states.filter(s=>s.status==='passed').length;
           const state=['failed','stale','unknown','passed'].find(k=>states.some(s=>s.status===k));
-          let label=!db.tasks.length?initial:!state?'暂无实例':statusNames[state]+(states.length>1?' · '+passed+'/'+states.length+' 通过':'');
-          if (cp && state === 'unknown' && instances.length===1) {
+          let label=!db.tasks.length?initial:!state?'尚无任务':statusNames[state]+(states.length>1?' · '+passed+'/'+states.length+' 通过':'');
+          if (cp && state === 'unknown' && scopes.length===1) {
             const active = db.tasks.find(t => t.assetTypeId === cp.asset && t.targetGoalIds.includes(goal.goalId)
               && !t.published && t.state !== '已完成');
             label = active?.state || (completed ? '待核验' : pending.length ? '等待前置条件' : '未开始');
@@ -323,10 +324,10 @@ function renderPipeline(view) {
         if (section.checkpoints) renderCheckpointGuide(details, section.checkpoints.find(c => c.checkpointId === goal.goalId),
           progress ? db.tasks.filter(t => t.assetTypeId === cp?.asset && t.targetGoalIds.includes(goal.goalId)) : []);
         if(parents.length && !progress) add(details,'p','前置检查点 · '+names(parents));
-        for(const instance of instances) {
-          if(!db.tasks.length || (cp && instances.length===1)) continue;
-          const status=instance.goalStatuses[goal.goalId];
-          add(details,'p',instance.assetId+' · '+statusNames[status.status]+
+        for(const row of scopes) {
+          if(!db.tasks.length || (cp && scopes.length===1)) continue;
+          const status=row.goalStatuses[goal.goalId];
+          add(details,'p',(row.fileId || '未绑定文件')+' · '+statusNames[status.status]+
             (status.blockedByGoalIds?.length?' · 等待 '+names(status.blockedByGoalIds):''));
         }
         for(const mode of ['automatic','subjective',undefined]) {
@@ -339,9 +340,9 @@ function renderPipeline(view) {
             if(check.validator) add(details,'small',check.validator.validatorId+' · v'+check.validator.version);
             if(check.reviewer) add(details,'small',check.reviewer==='human'?'本机人工核对':'Agent 核对');
             for(const req of check.facts || []) add(details,'div','核验事实 · '+req,'muted');
-            for(const instance of instances) {
-              const result=instance.checkResults[id];
-              if(result) click(details,instance.assetId+' · '+statusNames[result.status]+' · '+result.reason,
+            for(const row of scopes) {
+              const result=row.checkResults[id];
+              if(result) click(details,(row.fileId || '未绑定文件')+' · '+statusNames[result.status]+' · '+result.reason,
                 ()=>openReport('tasks',{id:result.taskId}));
             }
           }
@@ -356,12 +357,12 @@ function renderPipeline(view) {
       if (!progress) add(row,'p','前置检查点 · '+names(prerequisites));
       add(row,'p','导出 · '+d.exportIds.join(' / ')+' · '+(d.finalReviewer==='human'?'人工终审':'Agent 终审'));
       if(!progress) continue;
-      const releases=instances.map(i=>i.published[d.deliverableId]).filter(Boolean);
+      const releases=scopes.map(i=>i.published[d.deliverableId]).filter(Boolean);
       const waiting = d.prerequisiteCheckpointIds?.some(id => checkpoints.get(id)?.status !== 'passed');
-      const label=!db.tasks.length || (!releases.length && waiting)?'等待前置条件':!instances.length?'暂无实例':!releases.length?'未发布':
-        instances.length===1?'已发布 v'+releases[0].version:releases.length+'/'+instances.length+' 已发布';
+      const label=!db.tasks.length || (!releases.length && waiting)?'等待前置条件':!scopes.length?'尚无任务':!releases.length?'未发布':
+        scopes.length===1?'已发布 v'+releases[0].version:releases.length+'/'+scopes.length+' 已发布';
       nodes.push({key:'delivery:'+d.deliverableId,title:d.title,panel,links,delivery:d.deliverableId,content:row,label,
-        state:releases.length && releases.length===instances.length?'published':'pending',
+        state:releases.length && releases.length===scopes.length?'published':'pending',
         from:prerequisites.map(key)});
     }
   }

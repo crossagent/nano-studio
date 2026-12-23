@@ -14,7 +14,7 @@ from infrastructure.services.store import BLENDER_KEY, BLENDER_SCHEMA
 def attach(key, unit, ep, credentials):
     if (key == BLENDER_KEY and ep["adapter"] == "blender" and unit["operation"] == "execute_blender_code"
             and unit["capability"] == "blender" and config_file().get("blenderMcp")):
-        return dict(schema=BLENDER_SCHEMA, taskInput="editable", requiresTaskWorkspace=True, maxConcurrent=2)
+        return dict(schema=BLENDER_SCHEMA, taskInput="editable", requiresWorkspace=True, maxConcurrent=2)
 
 
 def invoke(key, unit, ep, args, probe, project_path):

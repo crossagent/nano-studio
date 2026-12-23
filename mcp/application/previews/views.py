@@ -8,7 +8,7 @@ from domain.previews.selection import (
     select_view,
 )
 from domain.tasks.records import records
-from domain.tasks.workspace import records as source_records
+from domain.editable_sources.bindings import records as source_records
 from domain.tasks.transitions import editable
 from infrastructure.storage.roots import root
 from Schema import preview_params
@@ -50,7 +50,6 @@ def resolve(project, task_id, checkpoint_id, view_id, params, field, validation_
         checkIds=view["checkIds"],
         angle=select_angle(binding, options),
         angles=binding["angles"],
-        assetId=task["assetId"],
         taskId=task_id,
     )
     return p, data, node, task, binding, result, options
@@ -86,7 +85,7 @@ def editable_view(project, task_id, checkpoint_id=None, view_id=None, *, params=
     inputs = dict(binding["params"])
     if "yaw" in protocol["paramsSchema"].get("properties", {}):
         inputs["yaw"] = result["angle"]
-    paths = [m["path"] for m in source_records(task, data.get("assetFiles", []))]
+    paths = [m["path"] for m in source_records(task, data.get("sourceFiles", []))]
     extension = adapter(protocol)
     if extension:
         paths = extension.live_inputs(data, task, binding, result, inputs, options, paths)
@@ -107,7 +106,7 @@ def editable_view(project, task_id, checkpoint_id=None, view_id=None, *, params=
         raise ValueError("View 需要唯一的已登记主资产或指定任务 Source 文件")
     mode = binding.get("turnaround")
     try:
-        payload = preview(project, task["assetId"], task_id, source_type, source, inputs,
+        payload = preview(project, task_id, source_type, source, inputs,
                           **({"turnaround": mode} if mode else {}),
                           **({"task_view": (result["checkpointId"], result["viewId"])} if local else {}))
     except (ValueError, FileNotFoundError) as exc:

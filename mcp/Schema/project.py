@@ -10,7 +10,7 @@ from .views import ViewSnapshot
 from .pipeline import Check, Pipeline, PipelineVersion, require_pipeline_version
 
 
-class AssetFile(Contract):
+class SourceFile(Contract):
     fileId: FileId
     assetTypeId: Id
     path: Text
@@ -88,7 +88,6 @@ class TaskBinding(Contract):
     pipeline: Id
     pipelineVersion: PipelineVersion
     assetTypeId: Id
-    assetId: FileId
     fileId: FileId | None = None
     gitCommit: str | None = Field(default=None, pattern=r"^(?:[a-f0-9]{40}|[a-f0-9]{64})$")
     deliverableId: Id | None
@@ -120,8 +119,6 @@ class TaskBinding(Contract):
         if {"fileId", "gitCommit"} & self.model_fields_set:
             if not self.fileId or not self.gitCommit or "source_members" in self.model_fields_set:
                 raise ValueError(f"任务 {self.id} 需要 fileId 和 gitCommit，请显式迁移可编辑源")
-        if self.fileId and self.fileId != self.assetId:
-            raise ValueError(f"任务 {self.id} 的 fileId 与 assetId 不一致")
         if any(entry.fileId != self.fileId for entry in self.sourceRevisions):
             raise ValueError(f"任务 {self.id} 的源文件修订记录与 fileId 不一致")
         if len(set(self.input_task_ids)) != len(self.input_task_ids):
@@ -137,10 +134,22 @@ class TaskBinding(Contract):
         if isinstance(raw, dict):
             key = raw.get("id", "?")
             require_pipeline_version(raw.get("pipelineVersion"), f"tasks[{key}].pipelineVersion")
-            obsolete = {"scope", "shot_inputs", "submission", "submission_history", "submissionId", "candidateValidation"} & raw.keys()
+            obsolete = {
+                "assetId", "taskWorkspace", "workspace", "worktree", "scope", "shot_inputs",
+                "submission", "submission_history", "submissionId", "candidateValidation",
+            } & raw.keys()
             if obsolete:
                 raise ValueError(f"任务 {key} 存在过期字段 {sorted(obsolete)}，请显式迁移到当前任务协议")
         return raw
+
+
+class Invalidation(Contract):
+    invalidationId: Text
+    assetTypeId: Id
+    fileId: FileId | None = None
+    checkIds: Ids
+    reason: Text
+    utc: Text
 
 
 class Project(Contract):
@@ -152,9 +161,30 @@ class Project(Contract):
     enabled: list[Id] = Field(default_factory=list)
     services: dict[Id, Text] = Field(default_factory=dict)
     tasks: list[TaskBinding]
-    assetFiles: list[AssetFile] = Field(default_factory=list)
+    sourceFiles: list[SourceFile] = Field(default_factory=list)
     references: list[dict]
-    invalidations: list[dict]
+    invalidations: list[Invalidation]
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_asset_registry(cls, data):
+        if isinstance(data, dict) and {"assets", "assetFiles", "instances"} & data.keys():
+            raise ValueError("旧资产实例字段已移除，请显式迁移到 sourceFiles")
+        return data
+
+    @model_validator(mode="after")
+    def validate_bindings(self):
+        types = {item.assetTypeId for item in self.pipeline.assetTypes}
+        files = {item.fileId: item.assetTypeId for item in self.sourceFiles}
+        if (len({key.casefold() for key in files}) != len(self.sourceFiles)
+                or len({item.path.casefold() for item in self.sourceFiles}) != len(self.sourceFiles)):
+            raise ValueError("登记源 fileId 或 path 重复")
+        if not set(files.values()) <= types:
+            raise ValueError("登记源的 assetTypeId 未在流程中声明")
+        for row in [*self.tasks, *self.invalidations]:
+            if row.assetTypeId not in types or (row.fileId is not None and files.get(row.fileId) != row.assetTypeId):
+                raise ValueError(f"{row.assetTypeId} 的任务或失效记录与登记源不匹配")
+        return self
 
     @field_validator("services")
     @classmethod

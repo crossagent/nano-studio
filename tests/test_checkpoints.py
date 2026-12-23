@@ -41,7 +41,7 @@ class CheckpointTests(unittest.TestCase):
     def test_rechecking_parent_keeps_component_verdict_and_is_scoped_to_instance(self):
         criteria = scope(self.asset, ["layout", "motion"], delivery=False)["checks"]
         row = {
-            "id": "t", "assetId": "a", "state": "已完成",
+            "id": "t", "assetTypeId": "model", "fileId": "a", "state": "已完成",
             "validation": {
                 "id": "s", "capturedAt": "01", "criteria": criteria, "utc": "02", "outcome": "pass",
                 "results": {c["id"]: {"outcome": "pass", "reason": "ok", "evidence": []}
@@ -49,8 +49,8 @@ class CheckpointTests(unittest.TestCase):
             },
         }
         events = [
-            {"assetId": "a", "utc": "03", "checkIds": ["layout"]},
-            {"assetId": "b", "utc": "03", "checkIds": ["motion"]},
+            {"assetTypeId": "model", "fileId": "a", "utc": "03", "checkIds": ["layout"]},
+            {"assetTypeId": "model", "fileId": "b", "utc": "03", "checkIds": ["motion"]},
         ]
         states, _ = evaluate(self.asset, [row], events)
         self.assertEqual(states["layout"]["status"], "stale")

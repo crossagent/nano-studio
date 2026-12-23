@@ -3,7 +3,7 @@
 import uuid
 
 from domain.tasks.creation import draft, next_version
-from application.assets import require_registered
+from application.editable_sources import require_registered
 from application import references
 from infrastructure.storage.files import contained_file, safe
 from infrastructure.storage.catalog import acceptance_policy
@@ -18,7 +18,7 @@ from application.previews.receipts import require_previews
 from application.previews.evidence import require_artifacts
 from application.pipelines import type_registry
 from infrastructure.storage import source_versions, versions
-from domain.tasks.workspace import records as source_records
+from domain.editable_sources.bindings import records as source_records
 from application.project_manifest import definition, manifest
 from domain.pipelines.targets import task_target
 from domain.tasks.dependencies import resolve_inputs
@@ -31,7 +31,7 @@ def change(
     issue="",
     task_id="",
     *,
-    asset_id=None,
+    file_id=None,
     input_task_ids=None,
     reference_ids=None,
     note="",
@@ -66,12 +66,12 @@ def change(
         if action == "create":
             task_id = "T-" + uuid.uuid4().hex[:16]
             t, node = draft(
-                spec, nodes, rows, data.get("assetFiles", []), task_id=task_id, step=step,
-                issue=issue, asset_id=asset_id, target_goal_ids=target_goal_ids,
+                spec, nodes, rows, data.get("sourceFiles", []), task_id=task_id, step=step,
+                issue=issue, file_id=file_id, target_goal_ids=target_goal_ids,
                 extra_goal_ids=extra_goal_ids, input_task_ids=input_task_ids,
             )
             if "fileId" in t:
-                path = source_records(t, data["assetFiles"])[0]["path"]
+                path = source_records(t, data["sourceFiles"])[0]["path"]
                 contained_file(p, path, "Source")
                 require_registered(p, node, [path])
                 t["gitCommit"] = source_versions.pin(p, path)
@@ -88,8 +88,8 @@ def change(
                 references.extract(p, d, pins, create=True)
                 t["reference_inputs"] = pins
         else:
-            if asset_id is not None or input_task_ids is not None:
-                raise ValueError("实例和输入任务在创建时确定")
+            if file_id is not None or input_task_ids is not None:
+                raise ValueError("登记源和输入任务在创建时确定")
             if reference_ids is not None:
                 raise ValueError("参考输入在创建任务时固定")
             t = next(

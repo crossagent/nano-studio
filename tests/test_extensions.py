@@ -241,4 +241,4 @@ class ExtensionTests(unittest.TestCase):
 
         asyncio.run(exercise("studio_task_check_run", "tools.tasks.checks.run", dict(inputs={})))
         asyncio.run(exercise("studio_editable_preview", "tools.artifacts.editable_preview",
-                             dict(asset_id="A", source_type="doc", source="Source/test.md")))
+                             dict(source_type="doc", source="Source/test.md")))

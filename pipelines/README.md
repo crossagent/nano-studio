@@ -1,5 +1,7 @@
 # 业务配置
 
+V7 的 `pipeline.json` 用 `assetTypes[]` 列出类型引用以及类型和组件的检查点。具体文件由工程登记。Task 以 `fileId` 和 `gitCommit` 引用登记源，工作环境由 Service 和 Adapter 管理。详见[协议设计总纲](../docs/protocol-design.md#1-生产信息的归属)。
+
 每个业务目录完整描述一条生产流程。[影视](video/pipeline.json) 和 [数字人](metahuman/pipeline.json) 共用 [MCP Schema](../mcp/Schema/) 及[引用校验](../mcp/domain/contracts.py)。新增流程可在现有能力范围内创建一个目录，目录名须与 `pipelineId` 相同。项目列表发现含 `pipeline.json` 的业务目录，保留名 `shared` 只存放公共配置。
 
 | 位置 | 业务决定什么 | 例子 |
@@ -26,11 +28,11 @@
 `editable/*.json` 声明服务槽。资产类型的 `nativeResources[].serviceAccess` 在该资源已有的槽内，声明哪些显式目标允许哪些操作。以[数字人](metahuman/asset-types/character.json)的面部编辑为例。
 
 ```json
-{"slot":"engine_action","operation":"face","checkpointIds":["identity"],"assetOnly":true}
+{"slot":"engine_action","operation":"face","checkpointIds":["identity"],"registeredAssessmentOnly":true}
 ```
 
 - `slot` 必须属于该资源的 `serviceSlots`。同一资源的 `slot` 与 `operation` 组合唯一。`checkpointIds` 至少包含一个本资产的检查点，不能重复。编译时检查引用。
-- 需要任务授权的适配器声明支持的操作。只有可编辑任务的 `targetGoalIds` 命中任一授权目标才可执行，前置目标不会自动获得权限。`assetOnly` 为真时还必须有已登记的 `fileId`，并且不能是交付任务。缺少匹配规则时拒绝。
+- 需要任务授权的适配器声明支持的操作。只有可编辑任务的 `targetGoalIds` 命中任一授权目标才可执行，前置目标不会自动获得权限。`registeredAssessmentOnly` 为真时还必须有已登记的 `fileId`，并且不能是交付任务。缺少匹配规则时拒绝。
 - 可选的 `inputRoles` 将输入字段映射到本流程中的上游资产类型。[镜头](video/asset-types/shot.json)的 H3 核验用它区分已发布的白模和首帧。工作文件与固定参考按各自来源核对。
 - 工程实例引用仓库中的资产类型。修改授权会影响引用该资产类型的已有工程。变更检查点 ID 时同步核对这些工程。新增服务绑定、修改权限、选择交付产物是独立操作。
 

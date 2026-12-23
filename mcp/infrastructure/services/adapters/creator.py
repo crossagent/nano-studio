@@ -80,7 +80,7 @@ def attach(key, unit, ep, credentials):
     if (ep["kind"] == "cli" and unit["capability"].endswith("/engine_action")
             and unit["operation"] == "creator.refine" and not unit["effectiveCredential"]):
         return dict(schema=SCHEMA, taskOperations=["face", "body"], taskInput="native", renderer="unreal",
-                    stateful=True, interactive=True, requiresTaskWorkspace=True, supportsAlternates=True,
+                    stateful=True, interactive=True, requiresWorkspace=True, supportsAlternates=True,
                     sessionBusy=sessions.busy(ep.get("maxSessions", 1)))
 
 

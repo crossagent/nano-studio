@@ -18,7 +18,7 @@ with tempfile.TemporaryDirectory() as td:
         from core import pipeline
         from infrastructure.storage import roots as project
         from infrastructure.validators.ingress import validate_content
-        from application.assets import register
+        from application.editable_sources import register
         from application import reference_registration, references
         from infrastructure.storage.tracking import _git
         from domain.tasks import transitions
@@ -183,7 +183,7 @@ class TransferTest(unittest.TestCase):
         src.write_bytes(b"staged")
         register("film", "outline", "story", path)
         src.write_bytes(b"selected\r\n")
-        a, b = [pipeline.change("film", "outline", "create", name, asset_id="story") for name in ("a", "b")]
+        a, b = [pipeline.change("film", "outline", "create", name, file_id="story") for name in ("a", "b")]
         self.assertEqual(a["gitCommit"], b["gitCommit"])
         self.assertNotIn("source_members", a)
         self.assertEqual(_git(p, "show", ":" + path), b"staged")
@@ -192,9 +192,9 @@ class TransferTest(unittest.TestCase):
         src.write_bytes(b"outside")
         tid = a["id"]
         self.assertEqual(link_native_source("film", tid, path)["gitCommit"], a["gitCommit"])
-        item, = query.get("film", tid)["taskWorkspace"]["sources"]
+        item, = query.get("film", tid)["editableSources"]
         self.assertEqual((item["fileId"], item["gitCommit"]), ("story", a["gitCommit"]))
-        new = pipeline.change("film", "outline", "create", "new", asset_id="story")
+        new = pipeline.change("film", "outline", "create", "new", file_id="story")
         self.assertNotEqual(new["gitCommit"], a["gitCommit"])
         src.unlink()
         _git(p, "gc", "--prune=now")
@@ -225,9 +225,9 @@ class TransferTest(unittest.TestCase):
         register("film", "outline", "story", path)
         with patch("infrastructure.storage.source_versions.pin", side_effect=ValueError("Git failed")):
             with self.assertRaisesRegex(ValueError, "Git failed"):
-                pipeline.change("film", "outline", "create", "failed", asset_id="story")
+                pipeline.change("film", "outline", "create", "failed", file_id="story")
         self.assertEqual(manifest(p)["tasks"], [])
-        task = pipeline.change("film", "outline", "create", "original", asset_id="story")
+        task = pipeline.change("film", "outline", "create", "original", file_id="story")
         doc = manifest(p)
         old, = doc["tasks"]
         del old["gitCommit"]
@@ -235,6 +235,10 @@ class TransferTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "显式迁移"):
             validate_manifest("film", doc)
         src.write_bytes(b"at migration")
+        doc["assetFiles"] = doc.pop("sourceFiles")
+        doc["pipeline"]["assets"] = doc["pipeline"].pop("assetTypes")
+        doc["pipeline"]["version"] = 6
+        old.update(assetId="story", pipelineVersion=6)
         data, plan = upgrade.plan(p, doc)
         upgraded = upgrade.prepare(p, data, plan)
         current, = upgraded["tasks"]
@@ -253,7 +257,7 @@ class TransferTest(unittest.TestCase):
             source.parent.mkdir()
             source.write_bytes(b"original")
             register("film", "outline", "story", "Source/story.md")
-            a, b = [pipeline.change("film", "outline", "create", issue, asset_id="story")["id"]
+            a, b = [pipeline.change("film", "outline", "create", issue, file_id="story")["id"]
                     for issue in ("first", "second")]
             data = manifest(p)
             for task in data["tasks"]:

@@ -7,7 +7,7 @@ from pydantic import Field, model_validator
 from .views import ReviewView
 from .common import Contract, Id, Ids, Text
 
-PipelineVersion = Literal[6]
+PipelineVersion = Literal[7]
 CURRENT_VERSION, = get_args(PipelineVersion)
 
 
@@ -87,7 +87,7 @@ class Component(Contract):
     checkpoints: list[Checkpoint]
 
 
-class Asset(Contract):
+class AssetTypeUse(Contract):
     assetTypeId: Id
     checkpoints: list[Checkpoint]
     components: list[Component]
@@ -110,7 +110,7 @@ class Pipeline(Contract):
     validators: list[Validator] | None = None
     skills: list[Skill]
     views: list[ReviewView]
-    assets: list[Asset] = Field(min_length=1)
+    assetTypes: list[AssetTypeUse] = Field(min_length=1)
     deliverables: list[Delivery] = Field(min_length=1)
 
     @model_validator(mode="before")

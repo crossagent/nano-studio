@@ -1,4 +1,4 @@
-# 0003 Task Workspace 与 Service 的职责
+# 0003 Editable Source 与 Service Workspace 的职责
 
 状态为已采纳。补充 [0002](0002-service-runtime.md)。
 
@@ -12,7 +12,13 @@
 | Blender | 本任务的场景源或候选，允许从空场景新建 | 按原生引用规则打开，普通保存重定向到副本 |
 | 远端服务 | 契约要求的输入和参数 | 按服务需要准备远端目录、上传或直接执行 |
 
-[工程清单](../../mcp/application/project_manifest.py)管理工程事实。[任务工作区](../../mcp/domain/tasks/workspace.py)列出授权范围内的源和原生入口。[任务查询](../../mcp/application/task_store.py)汇总输入、[操作权限](../../mcp/domain/tasks/operations.py)和候选。Editor View 负责展示。要改哪个局部写入任务说明或原生操作参数，流程生产目标仍由 `target_id` 选择。
+[工程清单](../../mcp/application/project_manifest.py)管理工程事实。[可编辑源查询](../../mcp/domain/editable_sources/bindings.py)列出授权范围内的源和原生入口。[任务查询](../../mcp/application/task_store.py)汇总输入、[操作权限](../../mcp/domain/tasks/operations.py)和候选。Editor View 负责展示。要改哪个局部写入任务说明或原生操作参数，流程生产目标仍由 `target_id` 选择。
+
+## 归属
+
+Pipeline 声明 AssetType 与组件检查点，工程登记具体源文件。Task 只保留类型和可选的登记源引用。验收按任务留存，进度按类型和可选文件计算。Artifact 由交付任务发布。原有独立 Asset 实例层及其 ID 已移除。
+
+Workspace 属于 Service 的执行环境。Adapter 决定是否需要隔离副本、如何定位原生工程、怎样准备依赖以及何时回收。任务、源和 Workspace 无需一一对应。
 
 ## 本机工作副本
 
@@ -36,6 +42,6 @@
 ## 约束与验证
 
 - 只有可访问本次资源、符合相同契约且有额度的接入点才可承接请求。没有合格入口时报告失败，外部决定是否等待或调整服务。
-- 任务工作区的引用不保证目标机器拥有全部依赖。禁止由文件扩展名推断跨机迁移或凭证授权。
+- 可编辑源的引用不保证目标机器拥有全部依赖。禁止由文件扩展名推断跨机迁移或凭证授权。
 - 活动会话的修改按任务和版本隔离。原生工具耗时操作不持有工程写锁。保存时再次验证绑定及源文件，随后只在当前任务下登记候选。
-- [任务工作区测试](../../tests/test_task_workspace.py)、[会话隔离测试](../../tests/test_creator_service.py)、[接入点选择测试](../../tests/test_service_registry.py)和[云端执行测试](../../tests/test_cloud_video.py)覆盖这些边界。
+- [可编辑源测试](../../tests/test_editable_sources.py)、[会话隔离测试](../../tests/test_creator_service.py)、[接入点选择测试](../../tests/test_service_registry.py)和[云端执行测试](../../tests/test_cloud_video.py)覆盖这些边界。

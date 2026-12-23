@@ -12,17 +12,17 @@ Nano Studio 采用[四层架构](docs/studio-design.md#四层架构设计原则)
 
 开发前可查阅[一级模块的划分标准](docs/studio-design.md#一级模块的划分标准)、[依赖方向](docs/studio-design.md#运行时依赖方向)、[扩展生产能力](docs/studio-design.md#扩展生产能力)、[并发边界](docs/studio-design.md#耗时操作与并发边界)和[模块索引](docs/studio-design.md#模块索引)。
 
-[Project Manifest](docs/studio-design.md#project-manifest-与-task-workspace) 保存工程事实。Task 用可编辑源声明从哪里继续工作。调用 `studio_task_get` 查看 `taskWorkspace.sources[]`，已绑定的任务以 `fileId` 和创建时的 `gitCommit` 引用登记源。详见 [Task 协议字段](docs/pipeline.md#task-协议字段)和[登记源旧任务升级](docs/pipeline.md#登记源旧任务升级)。Editor View 展示这些入口和可用操作。
+[Project Manifest](docs/studio-design.md#editable-source-与-service-workspace) 保存工程事实。Task 用 Editable Source 声明编辑起点。调用 `studio_task_get` 查看 `editableSources[]`，已绑定的任务以 `fileId` 和 `gitCommit` 引用登记源。Service 管理 Workspace，Adapter 按需准备环境。Editor View 展示源文件和可用操作。详见 [Task 协议字段](docs/pipeline.md#task-协议字段)和[显式升级到 V7](docs/pipeline.md#显式升级到-v7)。
 
 Service 选择 Endpoint，由 Adapter 准备执行环境。本机 UE Creator 和 Blender 使用独立的 [Git 工作副本](docs/service-configuration.md#本机工作副本的回收与恢复)，无需逐任务建分支或合并。远端服务自行准备环境。保存候选后由人或外部调度者决定是否采用，交付仍走核验和发布流程。Run 和 Session 是 Service 按需使用的内部机制。见[调用关系](docs/studio-design.md#taskservicerun-与-session)和[Service 二级模块图](architecture/generated/services.md)。
 
 ## 制作流程和服务
 
-设计资产类型、划分检查点或调整工具权限前，先读[协议设计总纲](docs/protocol-design.md)。总纲说明 Pipeline、Asset、Task 的职责，以及文件依赖和成品注册的归属。
+设计资产类型、划分检查点或调整工具权限前，先读[协议设计总纲](docs/protocol-design.md)。总纲说明 Pipeline、AssetType、Task、Artifact 的职责，以及文件依赖和成品注册的归属。
 
 [Pipeline 结构审核](docs/pipeline.md) · [MetaHuman 流程](pipelines/metahuman/pipeline.json) · [Video 流程](pipelines/video/pipeline.json)
 
-新建项目依赖 Git。每个项目使用独立目录与独立 Git 仓库。通过 `studio_project_init` 创建时，项目将全局模板复制到 `project.json` 的 `pipeline` 字段，任务、参考和失效记录初始化为空数组。业务目录下的 [资产类型](pipelines/README.md) 定义原生资源适配器、物理组件与导出能力。V6 模板在资产及组件上声明检查点和验收要求，实际文件输入由任务选择，单独列出交付要求。调用 `studio_pipeline_get` 可读取完整模板。在项目「交付标准」查看该工程自己的实例。在工作台「进度」页可检查各目标的依赖、待核验事实和实例状态，查看关联任务和已发布产物。Agent 可通过 [studio_pipeline_update 修改共享交付标准](docs/pipeline.md#agent-修改交付标准)，只影响未来创建的工程。当前工程由 Agent 直接编辑工程根目录 `project.json` 的 `pipeline` 字段，不提供工程实例读写接口。视频和数字人模板、工程实例及任务均须符合 [MCP 当前 Schema](mcp/Schema/)（Pipeline V6）。旧协议须显式迁移后才能继续生产。`studio_project_list` 的 `errors` 列出不符合规范的模板和工程。模板经验更新不会覆盖工程定制。
+新建项目依赖 Git。每个项目使用独立目录与独立 Git 仓库。通过 `studio_project_init` 创建时，项目将全局模板复制到 `project.json` 的 `pipeline` 字段，任务、参考和失效记录初始化为空数组。业务目录下的 [资产类型](pipelines/README.md) 定义原生资源适配器、物理组件与导出能力。V7 模板通过 `assetTypes[]` 引用类型，在类型及组件上声明检查点和验收要求，实际文件输入由任务选择，单独列出交付要求。调用 `studio_pipeline_get` 可读取完整模板。在项目「交付标准」查看该工程自己的实例。在工作台「进度」页可检查各目标的依赖、待核验事实和按类型与文件汇总的状态，查看关联任务和已发布产物。Agent 可通过 [studio_pipeline_update 修改共享交付标准](docs/pipeline.md#agent-修改交付标准)，只影响未来创建的工程。当前工程由 Agent 直接编辑工程根目录 `project.json` 的 `pipeline` 字段，不提供工程实例读写接口。视频和数字人模板、工程实例及任务均须符合 [MCP 当前 Schema](mcp/Schema/)（Pipeline V7）。旧协议须显式迁移后才能继续生产。`studio_project_list` 的 `errors` 列出不符合规范的模板和工程。模板经验更新不会覆盖工程定制。
 
 **检查点推进资产，交付规则选择产物。** `AssetType.exports` 声明导出能力，`Pipeline.deliverables` 选择导出项、必验检查点和终审人。同一个资产可多次独立核验，也可以按不同交付要求导出多个版本。完成制作后直接调用 `studio_task_validate`，系统将依据和结论写在同一次验收记录中。详见[任务与验收](docs/pipeline.md#任务与验收)。
 
@@ -133,7 +133,7 @@ Nano Studio 通过 Streamable HTTP 独立运行。Codex 只需注册一次 URL�
 
 ### 按需新增工程资产
 
-V6 一个注册实例对应一个源文件。创建任务用 `asset_id` 指定登记的 `fileId`，用 `input_task_ids` 选择发布版本，见[实例和任务示例](docs/pipeline.md#一实例一注册源文件)。初始化不预建文件清单。先从 `studio_project_get` 的 `targets[].assetTypeId` 选择本工程的资产类型，检查 `assetFiles` 是否已有所需文件。首次在工程 `Source/` 下创建原生文件后，调用 `studio_asset_register(project, asset_type_id, file_id, path)`。每个文件使用工程内唯一、稳定的逻辑 ID 和相对路径。已有资产沿用登记路径修改，参数和迭代说明写入任务，禁止用新 ID 为同一资产另起版本名。
+创建任务用 `file_id` 指定登记的可编辑源，用 `input_task_ids` 选择上游发布版本，见[登记和任务示例](docs/pipeline.md#登记可编辑源)。先从 `studio_project_get` 的 `assetTypes[]` 选择类型，检查 `sourceFiles[]` 是否已有所需文件。首次在工程 `Source/` 下创建原生文件后，调用 `studio_source_register(project, asset_type_id, file_id, path)`。每个文件使用工程内唯一、稳定的 ID 和相对路径。沿用原登记修改，进度和发布版本按类型与可选文件独立汇总。
 
 远程 Agent 可通过 `studio_task_read_source` 读取任务绑定的注册源，共享源仍与任务版本一致时，用 `studio_task_update_source` 携带旧摘要原位修订。源文件、交付候选和证据共用 `upload_chunk` 分块上传，见[远程文件上传和修订](docs/pipeline.md#远程文件上传和修订)。
 

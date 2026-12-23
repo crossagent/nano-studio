@@ -4,9 +4,9 @@ from pathlib import Path
 
 from infrastructure.validators.ingress import validate_content, validate_name
 from domain.artifacts.validation import validate_output
-from application.assets import require_registered
+from application.editable_sources import require_registered
 from application.pipelines import type_registry
-from domain.assets.sources import validate_source
+from domain.editable_sources.sources import validate_source
 from infrastructure.storage.roots import root
 from infrastructure.storage.resources import stage_file
 from infrastructure.storage.locks import project_lock, mutation_lock
@@ -50,7 +50,7 @@ def _stage_into_task(
         if not editable(t) and not exporting:
             raise ValueError("仅「制作中」或「已退回」状态的任务允许登记文件")
         if subdir == "Source" and t.get("fileId"):
-            raise ValueError(f"该实例已有唯一注册源，file_id={t['fileId']}，请用 studio_task_read_source 和 studio_task_update_source 修改，勿追加任务 Source 副本")
+            raise ValueError(f"该任务已有唯一注册源，file_id={t['fileId']}，请用 studio_task_read_source 和 studio_task_update_source 修改，勿追加任务 Source 副本")
         if validator is not None:
             node = nodes[t["step"] - 1]
             validator(node, type_registry([node]), d / subdir)
@@ -129,17 +129,17 @@ def link_native_source(project, task_id, member_path, native_project=""):
             raise ValueError("仅制作中或已退回的任务可以登记源文件")
         node = nodes[task["step"] - 1]
         validate_source(node, type_registry([node]), member_path)
-        item = {"path": member_path, **({"workspace": native_project} if native_project else {})}
+        item = {"path": member_path, **({"nativeProject": native_project} if native_project else {})}
         members(p, [item])
         require_registered(p, node, [member_path])
-        entry = next(f for f in data["assetFiles"] if f["path"] == member_path)
+        entry = next(f for f in data["sourceFiles"] if f["path"] == member_path)
         if task.get("fileId"):
             if task["fileId"] != entry["fileId"]:
-                raise ValueError("该实例只允许使用已绑定的注册源文件")
+                raise ValueError("该任务只允许使用已绑定的注册源文件")
         else:
             if task.get("source_members") or task.get("validation") or any(f.is_file() for f in (d / "Source").rglob("*")):
-                raise ValueError("已有源文件或验收历史，请另建任务并指定 asset_id")
-            task.update(fileId=entry["fileId"], assetId=entry["fileId"],
+                raise ValueError("已有源文件或验收历史，请另建任务并指定 file_id")
+            task.update(fileId=entry["fileId"],
                         gitCommit=source_versions.pin(p, member_path))
         if native_project:
             if entry.get("nativeProject", native_project) != native_project:

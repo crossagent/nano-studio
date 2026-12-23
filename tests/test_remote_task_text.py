@@ -164,10 +164,10 @@ class RemoteTextTest(unittest.IsolatedAsyncioTestCase):
                     native = project / "Source" / name
                     native.parent.mkdir(exist_ok=True)
                     native.write_bytes(text.encode())
-                    entry = await session.call_tool("studio_asset_register", dict(
+                    entry = await session.call_tool("studio_source_register", dict(
                         project="smoke", asset_type_id="outline", file_id="demo", path="Source/" + name))
                     self.assertFalse(entry.isError, entry.content)
-                    bound = await rpc("create", target_id="outline", issue="revise existing", asset_id="demo")
+                    bound = await rpc("create", target_id="outline", issue="revise existing", file_id="demo")
                     ref = dict(task_id=bound["id"], file_id="demo")
                     hint = (await rpc("get", task_id=bound["id"]))["readSource"]
                     self.assertEqual(hint, dict(tool="studio_task_read_source", arguments=dict(project="smoke", **ref)))

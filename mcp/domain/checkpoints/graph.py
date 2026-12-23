@@ -17,7 +17,7 @@ def ordered(edges: dict, context: str) -> list[str]:
 
 def checkpoint_order(p: Pipeline, metrics) -> list[str]:
     name = p.pipelineId
-    checkpoints = [cp for a in p.assets for group in [a, *a.components] for cp in group.checkpoints]
+    checkpoints = [cp for a in p.assetTypes for group in [a, *a.components] for cp in group.checkpoints]
     catalog = [v.validatorId for v in p.validators or []]
     references(catalog, metrics, "validators")
     for cp in checkpoints:

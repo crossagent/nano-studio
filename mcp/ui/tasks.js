@@ -2,12 +2,12 @@ function renderTaskCollection() {
   add(B, 'h1', '任务');
   if (db.description) add(B, 'p', db.description, 'muted');
   const filters = add(B, 'div', undefined, 'row gallery-controls');
-  const assetLabel = add(filters,'label','可编辑资产');
+  const assetLabel = add(filters,'label','资产类型');
   const asset = add(filters,'select');
   asset.id = 'task-asset-filter';
   assetLabel.htmlFor = asset.id;
-  add(asset,'option','全部资产').value = '';
-  for (const role of db.assets) add(asset,'option',role.title).value = role.assetTypeId;
+  add(asset,'option','全部类型').value = '';
+  for (const role of db.assetTypes) add(asset,'option',role.title).value = role.assetTypeId;
   asset.value = taskFilterProject === project ? assetFilter : '';
   const stageLabel = add(filters, 'label', '任务目标');
   stageLabel.htmlFor = 'task-stage-filter';
@@ -16,7 +16,7 @@ function renderTaskCollection() {
   function stages() {
     cp.replaceChildren();
     add(cp,'option','全部任务目标').value = '';
-    for (const role of db.assets) {
+    for (const role of db.assetTypes) {
       if (asset.value && role.assetTypeId !== asset.value) continue;
       const group = add(cp,'optgroup');
       group.label = role.title;
@@ -58,7 +58,7 @@ function renderTaskCollection() {
         : [...(t.working_files?.Output || []),...(t.working_files?.Evidence || []),...(t.source || [])];
       if (mode === 'gallery' && paths.some(previewablePath))
         queueCardPreview(b,{category:'task',id:t.id});
-      add(b, 'small', t.assetId + ' · ' + db.targets[t.step - 1].title);
+      add(b, 'small', (t.fileId || t.assetTypeId) + ' · ' + db.targets[t.step - 1].title);
       add(b, 'strong', t.issue || t.id);
       add(b, 'span', t.state, 'badge');
       add(b, 'small', t.id);
@@ -83,7 +83,7 @@ function renderEditorView({ id }) {
   add(p, 'h1', t.issue || t.id);
   add(p, 'p', t.id + ' · ' + t.state + (t.version ? ' · v' + t.version : ''), 'muted');
 
-  add(p,'p','资产 ' + t.assetId + ' · ' + t.targetGoalIds.join('、'));
+  add(p,'p',(t.fileId ? '登记源 ' + t.fileId : '类型 ' + t.assetTypeId) + ' · ' + t.targetGoalIds.join('、'));
   if (db.pipeline === 'video' && node.editable.includes('timeline_edit')) renderVideoCandidates(p, t);
   for (const cp of t.checkpoints || []) renderCheckpointGuide(p, cp, [t]);
   add(p, 'h3', '可编辑的源文件与工具');
@@ -167,10 +167,11 @@ function renderTaskRecord(container,t) {
     add(card, 'h2', '任务记录');
     refs(card, t.inputs);
     for (const r of t.reference_inputs || []) add(card, "small", "参考输入："+r.title+" · "+r.input_path);
-    const sources = t.taskWorkspace.sources;
-    const entries = sources.filter(s => s.native && s.entry && s.path !== s.entry).map(s => s.entry);
+    const sources = t.editableSources;
+    if (t.gitCommit) add(card, 'small', '编辑起点 ' + t.fileId + ' · ' + t.gitCommit.slice(0, 12));
+    const entries = sources.filter(s => s.native && s.nativeDocument && s.path !== s.nativeDocument).map(s => s.nativeDocument);
     for (const entry of new Set(entries)) add(card, 'small', '原生工程文件：' + entry);
-    if (sources.some(s => !s.entry)) add(card, 'small', '尚未确定唯一的原生工程入口');
+    if (sources.some(s => !s.nativeDocument)) add(card, 'small', '尚未确定唯一的原生工程入口');
 
     if (t.input_blocker) add(card, 'p', t.input_blocker, 'muted');
     if (t.source_error) add(card, 'p', '原生可编辑源不可用：'+t.source_error, 'muted');

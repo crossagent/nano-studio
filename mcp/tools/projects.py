@@ -3,7 +3,7 @@
 import asyncio
 from typing import Literal
 
-from application import assets, pipelines, projects, reference_registration, services
+from application import editable_sources, pipelines, projects, reference_registration, services
 from application.previews import cards as card_previews
 from Schema.pipeline import Pipeline
 from Schema.transfer import UploadChunk
@@ -97,8 +97,8 @@ def register(app, *, present):
         return projects.create(name, template, root, enabled or [], description)
 
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
-    def studio_asset_register(project: str, asset_type_id: str, file_id: str, path: str) -> dict:
-        """新增工程资产文件。使用本工程目标的 assetTypeId、稳定文件 ID 和已存在的 Source/ 相对路径。
-        首次登记暂存未跟踪文件，不提交。后续原路径修改，禁止为同一 ID 换名。查询 studio_project_get.assetFiles。
+    def studio_source_register(project: str, asset_type_id: str, file_id: str, path: str) -> dict:
+        """登记工程可编辑源文件。使用本工程目标的 assetTypeId、稳定文件 ID 和已存在的 Source/ 相对路径。
+        首次登记暂存未跟踪文件，不提交。后续原路径修改，禁止为同一 ID 换名。查询 studio_project_get.sourceFiles。
         """
-        return assets.register(project, asset_type_id, file_id, path)
+        return editable_sources.register(project, asset_type_id, file_id, path)

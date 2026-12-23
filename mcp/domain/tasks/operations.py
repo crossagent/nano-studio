@@ -1,4 +1,4 @@
-"""Resolve task operations from the asset's declared native resource, never from a provider ID."""
+"""Resolve task operations from the asset type's declared native resource, never from a provider ID."""
 
 from domain.tasks.transitions import editable
 
@@ -14,7 +14,7 @@ def permissions(spec, task):
         raise ValueError("工具需要当前工程中的任务")
     if not editable(task):
         return {}
-    asset = next((a for a in spec["assets"] if a["assetTypeId"] == task["assetTypeId"]), None)
+    asset = next((a for a in spec["assetTypes"] if a["assetTypeId"] == task["assetTypeId"]), None)
     if not asset:
         raise ValueError("找不到任务对应的资产类型")
     targets = set(task["targetGoalIds"])
@@ -22,7 +22,7 @@ def permissions(spec, task):
     for resource in asset["contract"]["nativeResources"]:
         tid = resource["adapterId"].split("/")[-1]
         for rule in resource["serviceAccess"]:
-            if rule["assetOnly"] and (not task.get("fileId") or task.get("deliverableId")):
+            if rule["registeredAssessmentOnly"] and (not task.get("fileId") or task.get("deliverableId")):
                 continue
             if targets.intersection(rule["checkpointIds"]):
                 result.setdefault((tid, rule["slot"]), {})[rule["operation"]] = rule["inputRoles"]

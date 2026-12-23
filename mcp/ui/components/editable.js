@@ -30,7 +30,7 @@ function renderEditableSection(container, target, rows) {
   }
   function show(task) {
     body.replaceChildren();
-    const { resources, sources: documents } = task.taskWorkspace;
+    const { editableResources: resources, editableSources: documents } = task;
     const members = resource => documents.filter(doc => doc.sourceTypes.includes(resource.sourceType));
     add(body, 'small', '任务 ' + task.id);
     const inline = new Map();

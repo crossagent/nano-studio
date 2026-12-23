@@ -87,7 +87,7 @@ def attach_endpoints(key, unit, state):
         unit["execution"] = dict(
             stateful=unit.pop("stateful", False), asynchronous=unit.pop("asynchronous", False),
             interactive=unit.pop("interactive", False),
-            requiresTaskWorkspace=unit.pop("requiresTaskWorkspace", False),
+            requiresWorkspace=unit.pop("requiresWorkspace", False),
         )
 
 
@@ -141,4 +141,4 @@ def execute(result, key, args, probe, project_path=None):
                 _inflight[eid] -= 1
                 if not _inflight[eid]:
                     del _inflight[eid]
-    raise ValueError("服务接入点繁忙或不满足当前任务工作区要求，请检查服务配置和预览版本")
+    raise ValueError("服务接入点繁忙或不满足服务执行环境要求，请检查服务配置和预览版本")

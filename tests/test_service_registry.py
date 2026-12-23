@@ -47,7 +47,7 @@ class CatalogTests(unittest.TestCase):
         registry.snapshot("endpoint", "backup", dict(self.endpoint, maxConcurrent=1))
         state = registry.snapshot("service", "draw", dict(self.unit, alternateEndpoints=["backup"]))
         self.assertEqual(state["services"]["draw"]["execution"], dict(
-            stateful=False, asynchronous=False, requiresTaskWorkspace=False, interactive=False))
+            stateful=False, asynchronous=False, requiresWorkspace=False, interactive=False))
         calls = []
 
         def nested(key, unit, ep, args, probe, project_path):

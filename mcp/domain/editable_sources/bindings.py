@@ -11,7 +11,7 @@ def records(task, files):
     entry, = entries
     record = {"path": entry["path"]}
     if entry.get("nativeProject"):
-        record["workspace"] = entry["nativeProject"]
+        record["nativeProject"] = entry["nativeProject"]
     return [record]
 
 
@@ -33,12 +33,12 @@ def preview_types(node):
 
 
 def describe(node, types, files, task):
-    """Return one reference per authorized file and its native workspace entry."""
+    """Return one reference per authorized file and its native document."""
     sources = []
     for entry, path, native, file_id in files:
         source_types = matching_types(node, types, path, native=native)
         if source_types:
             ref = ("native:" if native else "") + path
-            sources.append(dict(entry=entry, ref=ref, path=path, native=native, sourceTypes=source_types,
+            sources.append(dict(nativeDocument=entry, ref=ref, path=path, native=native, sourceTypes=source_types,
                                 **({"fileId": file_id, "gitCommit": task["gitCommit"]} if file_id else {})))
     return sources

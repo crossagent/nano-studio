@@ -1,12 +1,12 @@
-"""Build a draft and resolve the selected asset and input identities without I/O."""
+"""Build a draft and resolve the editable file and input identities without I/O."""
 
-from domain.assets.inventory import asset_id as resolve_asset_id
 from domain.pipelines.targets import task_target
 from domain.tasks.dependencies import selected_inputs
+from domain.checkpoints.status import scope_key
 from domain.tasks.transitions import DRAFT, PUBLISHED
 
 
-def draft(spec, nodes, rows, asset_files, *, task_id, step, issue, asset_id,
+def draft(spec, nodes, rows, source_files, *, task_id, step, issue, file_id,
           target_goal_ids, extra_goal_ids, input_task_ids):
     if not 1 <= len(issue.strip()) <= 2000:
         raise ValueError("请填写 1–2000 字任务说明")
@@ -37,15 +37,14 @@ def draft(spec, nodes, rows, asset_files, *, task_id, step, issue, asset_id,
         t["extraGoalIds"] = list(extra_goal_ids)
     node = task_target(spec, nodes, t)
     t["targetGoalIds"] = node["targetGoalIds"]
-    files = [f for f in asset_files if f["assetTypeId"] == t["assetTypeId"]]
-    if files or asset_id is not None:
-        entry = next((f for f in files if f["fileId"] == asset_id), None)
+    files = [f for f in source_files if f["assetTypeId"] == t["assetTypeId"]]
+    if files or file_id is not None:
+        entry = next((f for f in files if f["fileId"] == file_id), None)
         if not entry:
-            raise ValueError("请用 asset_id 指定同类型的已登记 fileId，见 studio_project_get.assetFiles")
-        t["fileId"] = asset_id
+            raise ValueError("请用 file_id 指定同类型的已登记 fileId，见 studio_project_get.sourceFiles")
+        t["fileId"] = file_id
     if input_task_ids is not None:
         t["input_task_ids"] = input_task_ids
-    t["assetId"] = resolve_asset_id(node, t)
     t["requiredDeliverableIds"] = node["requires"]
     t["inputMode"] = None
     t["inputs"] = selected_inputs(rows, t)
@@ -53,8 +52,8 @@ def draft(spec, nodes, rows, asset_files, *, task_id, step, issue, asset_id,
 
 
 def next_version(task, rows):
-    return 1 + sum(
-        row["step"] == task["step"] and row["state"] == PUBLISHED
-        and row["assetId"] == task["assetId"]
-        for row in rows
-    )
+    # A V6 history split by file may have gaps. Never reissue an old number.
+    versions = (row["version"] for row in rows
+                if row["state"] == PUBLISHED and row["deliverableId"] == task["deliverableId"]
+                and scope_key(row) == scope_key(task))
+    return max(versions, default=0) + 1

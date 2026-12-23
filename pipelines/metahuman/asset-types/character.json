@@ -9,13 +9,13 @@
           "slot": "engine_action",
           "operation": "face",
           "checkpointIds": ["identity"],
-          "assetOnly": true
+          "registeredAssessmentOnly": true
         },
         {
           "slot": "engine_action",
           "operation": "body",
           "checkpointIds": ["body_fit"],
-          "assetOnly": true
+          "registeredAssessmentOnly": true
         }
       ]
     },

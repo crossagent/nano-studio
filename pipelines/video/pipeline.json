@@ -1,6 +1,6 @@
 {
   "pipelineId": "video",
-  "version": 6,
+  "version": 7,
   "validators": [
     {
       "validatorId": "image_spec",
@@ -231,7 +231,7 @@
       "instructions": "对照规格报告和交付清单，从头至尾带声播放成片。"
     }
   ],
-  "assets": [
+  "assetTypes": [
     {
       "assetTypeId": "outline",
       "checkpoints": [

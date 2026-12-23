@@ -1,6 +1,6 @@
 """Compile the current pipeline schema, asset contracts and delivery targets."""
 
-from Schema.pipeline import Asset, Pipeline
+from Schema.pipeline import AssetTypeUse, Pipeline
 from domain import contracts
 from domain.acceptance.capabilities import METRICS
 from domain.checkpoints.graph import checkpoint_order
@@ -9,7 +9,7 @@ from domain.contracts import references, unique
 from domain.pipelines.targets import target
 
 
-def asset_contract(name, asset: Asset, load) -> dict:
+def asset_contract(name, asset: AssetTypeUse, load) -> dict:
     tid = asset.assetTypeId
     contract = load(name, "asset-types", tid)
     parts = unique([c.componentId for c in contract.components], tid)
@@ -20,7 +20,7 @@ def asset_contract(name, asset: Asset, load) -> dict:
     return contract.model_dump()
 
 
-def checkpoint_asset(name, asset: Asset, skills, views, order, load):
+def compile_asset_type(name, asset: AssetTypeUse, skills, views, order, load):
     """Resolve guidance and project checkpoints onto the task and progress views."""
     data = asset.model_dump(exclude_none=True)
     data["pipelineId"] = name
@@ -34,30 +34,30 @@ def compile_pipeline(raw: dict, name: str, load) -> dict:
     p = Pipeline.model_validate(raw)
     if p.pipelineId != name:
         raise ValueError(f"{name}: pipelineId 不匹配")
-    ids = unique([a.assetTypeId for a in p.assets], name)
+    ids = unique([a.assetTypeId for a in p.assetTypes], name)
     unique([d.deliverableId for d in p.deliverables], name)
     order = checkpoint_order(p, METRICS)
     unique([s.skillId for s in p.skills], "skills")
     unique([v.viewId for v in p.views], "views")
     skills = {s.skillId: s.model_dump() for s in p.skills}
     views = {v.viewId: v.model_dump(exclude_none=True) for v in p.views}
-    assets = {a.assetTypeId: checkpoint_asset(name, a, skills, views, order, load) for a in p.assets}
+    declarations = {a.assetTypeId: compile_asset_type(name, a, skills, views, order, load) for a in p.assetTypes}
     nodes = []
     for d in p.deliverables:
         references([d.assetTypeId], ids, d.deliverableId)
         selected = d.prerequisiteCheckpointIds
-        references(selected, assets[d.assetTypeId]["goalOrder"], d.deliverableId)
+        references(selected, declarations[d.assetTypeId]["goalOrder"], d.deliverableId)
         nodes.append(
             target(
-                assets[d.assetTypeId],
+                declarations[d.assetTypeId],
                 selected,
                 d.model_dump(exclude_none=True),
             )
         )
-    nodes.extend(target(a, a["goalOrder"]) for a in assets.values())
+    nodes.extend(target(a, a["goalOrder"]) for a in declarations.values())
     return {
         **p.model_dump(exclude_none=True),
         "checkpointOrder": order,
-        "assets": list(assets.values()),
+        "assetTypes": list(declarations.values()),
         "targets": nodes,
     }

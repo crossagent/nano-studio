@@ -46,7 +46,6 @@ def digest(path: Path) -> str:
 
 def preview(
     project: str,
-    asset_id: str,
     task_id: str,
     source_type: str,
     source: str,
@@ -56,16 +55,16 @@ def preview(
     task_view: tuple[str, str] | None = None,
 ) -> dict:
     with ExitStack() as opened:
-        return _preview(opened, project, asset_id, task_id, source_type, source, params, turnaround, task_view)
+        return _preview(opened, project, task_id, source_type, source, params, turnaround, task_view)
 
 
-def _preview(opened, project, asset_id, task_id, source_type, source, params, turnaround, task_view):
+def _preview(opened, project, task_id, source_type, source, params, turnaround, task_view):
     p = root(project)
     data = manifest(p)
     spec, nodes = definition(p, data)
     task = find_task(p, spec, nodes, task_id, data)
-    if not task or task["assetId"] != asset_id:
-        raise ValueError(f"任务 {task_id} 不属于资产 {asset_id}")
+    if not task:
+        raise ValueError(f"找不到任务 {task_id}")
     node = nodes[task["step"] - 1]
     if task_view or source.startswith("native:"):
         node = task_target(spec, nodes, task)
@@ -88,7 +87,7 @@ def _preview(opened, project, asset_id, task_id, source_type, source, params, tu
     normalized = preview_contract.validate_params(protocol_id, protocol, params)
     key = data.get("services", {}).get(slot)
     if not key:
-        raise ValueError(f"{asset_id}: 请先绑定 {slot}")
+        raise ValueError(f"{task_id}: 请先绑定 {slot}")
     registry = services.listing(project)
     services.require_service(registry, key, slot, project)
     cfg = providers.providers(types["editableTypes"], required=key)[key]
@@ -101,11 +100,11 @@ def _preview(opened, project, asset_id, task_id, source_type, source, params, tu
             work_source(contract, source)
         path = contained_file(p / "Tasks" / task_id, source, "Work")
     else:
-        record, path = resolve_source(p, task, node, types["editableTypes"], source_type, source, data.get("assetFiles", []))
+        record, path = resolve_source(p, task, node, types["editableTypes"], source_type, source, data.get("sourceFiles", []))
         if extension and source.startswith("candidate:"):
             native_project = extension.candidate_native_project(p, task_id, path)
-        elif "workspace" in record:
-            native_project = contained_file(p, record["workspace"], "Source")
+        elif "nativeProject" in record:
+            native_project = contained_file(p, record["nativeProject"], "Source")
     revision = None
     if record and task.get("fileId"):
         revision = source_versions.resolve(p, task, record["path"])
@@ -166,7 +165,6 @@ def _preview(opened, project, asset_id, task_id, source_type, source, params, tu
         protocol=protocol_id,
         qualifiedProtocol=protocol["qualifiedId"],
         payloadKind=actual_kind,
-        assetId=asset_id,
         taskId=task_id,
         source=source,
         provider=key,

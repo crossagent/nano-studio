@@ -19,7 +19,7 @@ def type_registry(nodes):
 
 def compile_definition(name, raw):
     spec = compile_pipeline(raw, name, catalog.load)
-    contracts.validate_references(spec["targets"], spec["assets"], catalog.load)
+    contracts.validate_references(spec["targets"], spec["assetTypes"], catalog.load)
     return spec
 
 

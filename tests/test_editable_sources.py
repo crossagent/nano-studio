@@ -43,12 +43,12 @@ class TaskWorkspaceTests(unittest.TestCase):
         jwrite(self.task / "Work/blenderCandidates.json", {"A": "Work/alternate.blend"})
 
     def test_source_and_candidate_belong_to_one_task(self):
-        scope = query.get("demo", self.a)["taskWorkspace"]
-        resources = scope["resources"]
+        scope = query.get("demo", self.a)
+        resources = scope["editableResources"]
         resource, = [r for r in resources if r["sourceType"] == "blender_scene"]
         self.assertEqual(resource["candidates"], ["A"])
-        workspace, = scope["sources"]
-        self.assertEqual(workspace["entry"], f"Tasks/{self.a}/Source/model.blend")
+        workspace, = scope["editableSources"]
+        self.assertEqual(workspace["nativeDocument"], f"Tasks/{self.a}/Source/model.blend")
         self.assertIn(resource["sourceType"], workspace["sourceTypes"])
         self.assertNotIn("fileId", workspace)
         ref = workspace["ref"]
@@ -66,12 +66,12 @@ class TaskWorkspaceTests(unittest.TestCase):
             self.assertEqual(load.call_count, 2)
 
     def test_blender_uses_the_bound_revision_and_preserves_live_source(self):
-        from application.assets import register
+        from application.editable_sources import register
         scene = self.p / "Source/studio.blend"
         scene.parent.mkdir()
         scene.write_bytes(b"pinned")
         register("demo", "aligned_model", "rig", "Source/studio.blend")
-        info = change("demo", "model", "create", "continue", asset_id="rig")
+        info = change("demo", "model", "create", "continue", file_id="rig")
         scene.write_bytes(b"other task")
 
         def run(settings, code, work, *, source):
@@ -141,7 +141,7 @@ class TaskWorkspaceTests(unittest.TestCase):
     def test_stateless_task_execution_owns_neither_session_nor_async_run(self):
         unit = services.listing("demo")["services"]["blender-mcp"]
         self.assertEqual(unit["execution"], dict(stateful=False, asynchronous=False,
-                                                  interactive=False, requiresTaskWorkspace=True))
+                                                  interactive=False, requiresWorkspace=True))
         self.assertEqual(unit["provisions"][0]["maxConcurrent"], 2)
-        with self.assertRaisesRegex(ValueError, "任务工作区"):
+        with self.assertRaisesRegex(ValueError, "执行环境"):
             services.dispatch("demo", "blender", dict(code="print(1)"))

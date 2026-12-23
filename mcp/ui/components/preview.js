@@ -182,7 +182,6 @@ function renderInlinePreview(container, { task, source, native, adapterIds }) {
           'studio_editable_preview',
           {
             project,
-            asset_id: task.assetId,
             task_id: task.id,
             source_type: activeAdapter,
             source: native ? 'native:' + source : source,
@@ -243,7 +242,7 @@ function renderPreviewView({ id, preview: targetPreview }) {
   add(
     panel,
     'p',
-    '资产 ' + t.assetId + ' · 任务 ' + t.id + ' · 适配器 ' + (typeDef?.label || targetPreview.sourceType),
+    (t.fileId ? '登记源 ' + t.fileId : '类型 ' + t.assetTypeId) + ' · 任务 ' + t.id + ' · 适配器 ' + (typeDef?.label || targetPreview.sourceType),
     'muted',
   );
   const cacheKey = previewCacheKey(t.id, targetPreview.sourceType, targetPreview.source);
@@ -274,7 +273,6 @@ function renderPreviewView({ id, preview: targetPreview }) {
         'studio_editable_preview',
         {
           project,
-          asset_id: t.assetId,
           task_id: t.id,
           source_type: targetPreview.sourceType,
           source: targetPreview.native ? 'native:' + targetPreview.source : targetPreview.source,

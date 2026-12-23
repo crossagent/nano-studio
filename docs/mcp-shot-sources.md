@@ -49,7 +49,7 @@
 
 ## 提取镜头输入
 
-通过 `studio_task_create` 创建镜头任务（`target_id="shot"`）。用 `asset_id` 选择注册文件，用 `input_task_ids` 按顺序指定同镜白模和首帧的已发布任务 ID，再调用 `studio_task_pull_inputs` 锁定输入。剪辑同样按顺序指定已发布任务。历史采用清单仅供只读查阅，不能代替发布任务。
+通过 `studio_task_create` 创建镜头任务（`target_id="shot"`）。用 `file_id` 选择注册文件，用 `input_task_ids` 按顺序指定同镜白模和首帧的已发布任务 ID，再调用 `studio_task_pull_inputs` 锁定输入。剪辑同样按顺序指定已发布任务。历史采用清单仅供只读查阅，不能代替发布任务。
 
 提取不修改正式媒体、不运行 Blender 或 H3、不代表新镜头生成。正式写入前另加人工审核；Nano Studio 的内部交付发布不等同于复制进项目正式资产目录。
 
@@ -61,6 +61,6 @@
 .venv/Scripts/python.exe -B mcp/review_local.py 'example' 'T-0123456789abcdef' approve
 ~~~
 
-可选动作 `approve`、`reject`、`publish`。终端列出项目、任务、资产实例、上游、验收版本和候选导出。写核验意见，并照提示输入动作和完整任务 ID。终审通过后可另行发布。只有写任务状态/记录，不替换原项目资产。若显示项目正在修改，先刷新并重试；若进程确已退出仍被阻塞，由维护者查清无其他工作再处理残留锁。该方式限制 MCP 的入口，不是通用身份认证；应由有权操作该本机项目的人运行。
+可选动作 `approve`、`reject`、`publish`。终端列出项目、任务、类型与登记源、上游、验收版本和候选导出。写核验意见，并照提示输入动作和完整任务 ID。终审通过后可另行发布。只有写任务状态/记录，不替换原项目资产。若显示项目正在修改，先刷新并重试；若进程确已退出仍被阻塞，由维护者查清无其他工作再处理残留锁。该方式限制 MCP 的入口，不是通用身份认证；应由有权操作该本机项目的人运行。
 
 逐项核验与最终验收见 [Nano Studio 设计](studio-design.md#核验与终审)。隔离集成测试运行 tests/test_graph.py；浏览器回归见 tests/test_ui.py。

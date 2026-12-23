@@ -90,7 +90,7 @@ def authorize_review(task, node, action, validation_id, note, local_review_note,
         return result
     if not task["deliverableId"] or result["outcome"] != "pass":
         raise ValueError("产物必须先通过 Validation")
-    expired = stale_checks(invalidations, task["assetId"], result["capturedAt"])
+    expired = stale_checks(invalidations, task, result["capturedAt"])
     stale = expired.intersection(c["id"] for c in result["criteria"])
     if stale:
         raise ValueError(f"证据已失效，请重新验收: {sorted(stale)}")

@@ -45,7 +45,6 @@ def candidates(project, p, task_id, task, node):
             )
         return dict(
             taskId=task_id,
-            assetId=task["assetId"],
             candidates=rows,
             previewHelp="已发布白模原片。直接按 preview.tool 和 preview.arguments 分块读取至 eof=true。"
             if rows
@@ -77,7 +76,6 @@ def candidates(project, p, task_id, task, node):
                             "tool": "studio_editable_preview",
                             "arguments": dict(
                                 project=project,
-                                asset_id=task["assetId"],
                                 task_id=task_id,
                                 source_type="timeline_edit",
                                 source=source,
@@ -88,7 +86,6 @@ def candidates(project, p, task_id, task, node):
     rows.sort(key=lambda row: row["modifiedMs"], reverse=True)
     return dict(
         taskId=task_id,
-        assetId=task["assetId"],
         candidates=rows,
         previewHelp="选中候选后用 preview.arguments 调用 preview.tool，再用返回的 video.token "
         "调用 studio_preview_media_read。runId 仅标识生成记录，候选视频不使用 studio_artifact_preview。",

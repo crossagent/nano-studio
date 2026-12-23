@@ -7,7 +7,7 @@ from domain.previews.selection import projected
 from domain.tasks import transitions
 from infrastructure.storage.locks import project_lock
 from application.pipelines import type_registry
-from application.task_store import candidates, find_task, task_workspace
+from application.task_store import candidates, find_task, editable_data
 from application.project_manifest import definition, manifest
 from domain.pipelines.targets import task_target
 
@@ -37,7 +37,7 @@ def get(project, task_id):
         checkpoints = projected(node, validation)
         types = type_registry([node])["editableTypes"]
         available = candidates(p, task, node, types)
-        view_data = task_workspace(p, spec, task, node, types, available["candidatesByType"], data.get("assetFiles", []))
+        view_data = editable_data(p, spec, task, node, types, available["candidatesByType"], data.get("sourceFiles", []))
         previews = [
             dict(tool=tool, paramsSchema=view_params(
                 view[field], available["candidatesByType"].get(view[field].get("sourceType"), [])
@@ -55,7 +55,6 @@ def get(project, task_id):
             id=task["id"],
             issue=task["issue"],
             step=task["step"],
-            assetId=task["assetId"],
             **({"fileId": task["fileId"], "gitCommit": task["gitCommit"]} if task.get("fileId") else {}),
             **({"readSource": dict(tool="studio_task_read_source", arguments=dict(
                 project=project, task_id=task_id, file_id=task["fileId"],

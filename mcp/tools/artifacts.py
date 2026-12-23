@@ -28,20 +28,20 @@ def register(app, *, read_chunk):
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
     def studio_editable_preview(
-        project: str, task_id: str, asset_id: str | None = None, source_type: str | None = None,
+        project: str, task_id: str, source_type: str | None = None,
         source: str | None = None, params: EditableParams = Field(default_factory=dict),
         checkpoint_id: str | None = None, view_id: str | None = None,
     ) -> dict:
         """按 checkpoint_id 和 view_id 实时预览。选项只放在 params 对象中，字段和取值见
-        studio_task_get.previews[].paramsSchema。自由预览传 asset_id、source_type、source，
+        studio_task_get.previews[].paramsSchema。自由预览传 source_type、source，
         params 遵循对应源的预览协议。旧客户端须升级后调用。"""
         if view_id is not None or checkpoint_id is not None:
-            if any(x is not None for x in (asset_id, source_type, source)):
+            if any(x is not None for x in (source_type, source)):
                 raise ValueError("View 已指定源，请勿混用自由预览参数")
             return views.editable_view(project, task_id, checkpoint_id, view_id, params=params)
-        if not (asset_id and source_type and source):
+        if not (source_type and source):
             raise ValueError("请指定 View 或完整的可编辑源")
-        result = editable_preview(project, asset_id, task_id, source_type, source, params)
+        result = editable_preview(project, task_id, source_type, source, params)
         if result.get("video", {}).get("token"):
             result["next"] = {
                 "tool": "studio_preview_media_read",

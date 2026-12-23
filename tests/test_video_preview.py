@@ -34,7 +34,7 @@ class VideoPreviewTest(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, STUDIO_PREVIEW_CACHE_DIR=str(self.root / "cache")))
         self.enterContext(patch.object(preview, "root", return_value=self.root))
         self.enterContext(patch.object(preview, "definition", return_value=({}, [node])))
-        self.enterContext(patch.object(preview, "find_task", return_value={"id": self.task, "assetId": "shot", "step": 1}))
+        self.enterContext(patch.object(preview, "find_task", return_value={"id": self.task, "assetTypeId": "shot", "step": 1}))
         self.enterContext(patch.object(preview, "manifest", return_value={
             "services": {"preview_timeline_edit": "local-media"}}))
         self.enterContext(patch.object(preview.services, "listing", return_value={}))
@@ -43,7 +43,7 @@ class VideoPreviewTest(unittest.TestCase):
             "local-media": {"renderer": "media"}}))
 
     def read(self, source):
-        return preview.preview("demo", "shot", self.task, "timeline_edit", source)
+        return preview.preview("demo", self.task, "timeline_edit", source)
 
     def test_list_and_play_original(self):
         (self.path.parent / "other.mp4").write_bytes(self.data)
@@ -74,7 +74,7 @@ class VideoPreviewTest(unittest.TestCase):
         obj.write_bytes(self.data)
         files = snapshot(self.root,self.task,[(dict(kind="video_clip",path="Output/video_clip/clay.mp4"),obj),
               (dict(kind="Evidence",path="Evidence/test.mp4"),obj)],"previs")
-        task = dict(assetId="previs/demo",step=1,state="已发布",files=files)
+        task = dict(assetTypeId="previs",step=1,state="已发布",files=files)
         preview.definition.return_value = ({}, [{"pipelineId": "video", "assetTypeId": "previs", "editable": ["blender_scene"]}])
         preview.find_task.return_value = task
         row, = preview.video_candidates("demo", self.task)["candidates"]

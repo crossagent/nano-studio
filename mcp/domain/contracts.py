@@ -58,10 +58,10 @@ def type_registry(nodes, load):
     )
 
 
-def validate_references(nodes, assets, load):
-    registry = type_registry([bindings(a["pipelineId"], a["contract"]) for a in assets], load)
-    asset_types = {a["assetTypeId"] for a in assets}
-    for asset in assets:
+def validate_references(nodes, declarations, load):
+    registry = type_registry([bindings(a["pipelineId"], a["contract"]) for a in declarations], load)
+    asset_types = {a["assetTypeId"] for a in declarations}
+    for asset in declarations:
         for resource in asset["contract"]["nativeResources"]:
             cfg = registry["editableTypes"][local_id(resource["adapterId"])]
             slots = {slot["id"] for slot in cfg["serviceSlots"]}

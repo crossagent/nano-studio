@@ -16,7 +16,7 @@ def target(
     contract = asset["contract"]
     tid = asset["assetTypeId"]
     exports = {e["exportId"]: contracts.local_id(e["artifactTypeId"]) for e in contract["exports"]}
-    key = delivery["deliverableId"] if delivery else "asset:" + tid
+    key = delivery["deliverableId"] if delivery else "type:" + tid
     if delivery:
         references(delivery["exportIds"], exports, f"{key}.exports")
     refs = contracts.bindings(asset["pipelineId"], contract)
@@ -49,7 +49,7 @@ def target(
 
 def task_target(spec, nodes, task):
     node = nodes[task["step"] - 1]
-    asset = next(a for a in spec["assets"] if a["assetTypeId"] == node["assetTypeId"])
+    asset = next(a for a in spec["assetTypes"] if a["assetTypeId"] == node["assetTypeId"])
     if node["deliverableId"]:
         extra = task.get("extraGoalIds")
         if not extra:

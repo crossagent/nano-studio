@@ -24,7 +24,7 @@ with tempfile.TemporaryDirectory() as td:
     config = Path(td) / "config.json"
     jwrite(config, dict(roots=[dict(path=td, default="metahuman")]))
     with patch.dict(os.environ, STUDIO_CONFIG=str(config)):
-        from application import assets, projects, services
+        from application import editable_sources, projects, services
         from application.previews import views
         from application.tasks import query
         from application.tasks.lifecycle import change
@@ -108,8 +108,8 @@ class CreatorTests(unittest.TestCase):
         self.asset.write_bytes(b"original")
         (self.asset.parent / "extra.py").write_text("ignore")
         (self.p / "Source/UE/Game.uproject").write_text("{}")
-        assets.register("demo", "character", "role", "Source/UE/Content/Role/Character.uasset")
-        assets.register("demo", "character", "engine", "Source/UE/Game.uproject")
+        editable_sources.register("demo", "character", "role", "Source/UE/Content/Role/Character.uasset")
+        editable_sources.register("demo", "character", "engine", "Source/UE/Game.uproject")
         services.manage("endpoint", "editor", dict(name="UE", kind="cli", address=str(editor)))
         services.manage("service", "creator", dict(name="Creator", endpoint="editor", operation="creator.refine",
                           capability="metahuman/engine_action", schema=creator.SCHEMA))
@@ -131,7 +131,7 @@ class CreatorTests(unittest.TestCase):
         return creator.sessions.workers[self.p, self.tid]
 
     def task(self, goal):
-        return change("demo", "asset:character", "create", "test", asset_id="role",
+        return change("demo", "type:character", "create", "test", file_id="role",
                       target_goal_ids=[goal])["id"]
 
     def call(self, action, tid=None, **kwargs):
@@ -139,19 +139,22 @@ class CreatorTests(unittest.TestCase):
             process.Popen.side_effect = lambda *a, **kw: Process()
             return services.dispatch("demo", "engine_action", dict(task_id=tid or self.tid, action=action, **kwargs))
 
-    def test_task_workspace_matches_editor_and_is_not_manifest_state(self):
+    def test_editable_data_matches_editor_and_is_not_manifest_state(self):
         original = (self.p / "project.json").read_bytes()
-        detail = query.get("demo", self.tid)["taskWorkspace"]
+        detail = query.get("demo", self.tid)
         task = next(t for t in projects.view("demo")["tasks"] if t["id"] == self.tid)
-        self.assertEqual(detail, task["taskWorkspace"])
-        self.assertEqual(detail["taskId"], self.tid)
+        for key in ("editableSources", "editableResources", "fileId", "gitCommit", "assetTypeId"):
+            self.assertEqual(detail[key], task[key])
+        self.assertNotIn("taskWorkspace", detail)
+        self.assertNotIn("assetId", task)
+        self.assertEqual(detail["id"], self.tid)
         self.assertTrue(detail["editable"])
-        workspace, = detail["sources"]
-        self.assertEqual(workspace["entry"], "Source/UE/Game.uproject")
+        workspace, = detail["editableSources"]
+        self.assertEqual(workspace["nativeDocument"], "Source/UE/Game.uproject")
         path = self.asset.relative_to(self.p).as_posix()
-        self.assertEqual(workspace, dict(entry="Source/UE/Game.uproject", path=path, fileId="role", gitCommit=task["gitCommit"],
+        self.assertEqual(workspace, dict(nativeDocument="Source/UE/Game.uproject", path=path, fileId="role", gitCommit=task["gitCommit"],
                                          ref="native:" + path, native=True, sourceTypes=["ue_project"]))
-        resource, = [r for r in detail["resources"] if r["sourceType"] == "ue_project"]
+        resource, = [r for r in detail["editableResources"] if r["sourceType"] == "ue_project"]
         self.assertEqual(resource["qualifiedId"], "metahuman/ue_project")
         self.assertEqual(resource["operations"], {"engine_action": ["face"]})
         self.assertEqual(original, (self.p / "project.json").read_bytes())
@@ -161,11 +164,11 @@ class CreatorTests(unittest.TestCase):
         body = self.task("body_fit")
         self.index.parent.mkdir(parents=True, exist_ok=True)
         jwrite(self.index, {"face_v1": "Work/face_v1.uasset"})
-        face_task, body_task = [query.get("demo", tid)["taskWorkspace"] for tid in (self.tid, body)]
-        self.assertEqual(face_task["sources"], body_task["sources"])
-        entry, = face_task["sources"]
-        self.assertEqual(set(entry), {"entry", "ref", "path", "native", "sourceTypes", "fileId", "gitCommit"})
-        face, torso = [next(r for r in t["resources"] if r["sourceType"] == "ue_project")
+        face_task, body_task = [query.get("demo", tid) for tid in (self.tid, body)]
+        self.assertEqual(face_task["editableSources"], body_task["editableSources"])
+        entry, = face_task["editableSources"]
+        self.assertEqual(set(entry), {"nativeDocument", "ref", "path", "native", "sourceTypes", "fileId", "gitCommit"})
+        face, torso = [next(r for r in t["editableResources"] if r["sourceType"] == "ue_project")
                        for t in (face_task, body_task)]
         self.assertEqual(face["operations"], {"engine_action": ["face"]})
         self.assertEqual(torso["operations"], {"engine_action": ["body"]})
@@ -177,14 +180,14 @@ class CreatorTests(unittest.TestCase):
                         address=str(self.p.parent / "UnrealEditor.exe"), maxSessions=2))
         other = self.asset.with_name("Other.uasset")
         other.write_bytes(b"second")
-        assets.register("demo", "character", "other", other.relative_to(self.p).as_posix())
-        second = change("demo", "asset:character", "create", "other", asset_id="other",
+        editable_sources.register("demo", "character", "other", other.relative_to(self.p).as_posix())
+        second = change("demo", "type:character", "create", "other", file_id="other",
                         target_goal_ids=["identity"])["id"]
         sessions = {}
         bases = set()
         for tid, source in [(self.tid, self.asset), (second, other)]:
-            workspace, = query.get("demo", tid)["taskWorkspace"]["sources"]
-            self.assertEqual(workspace["entry"], "Source/UE/Game.uproject")
+            workspace, = query.get("demo", tid)["editableSources"]
+            self.assertEqual(workspace["nativeDocument"], "Source/UE/Game.uproject")
             self.assertEqual(workspace["fileId"], "role" if tid == self.tid else "other")
             self.assertEqual(workspace["ref"], "native:" + source.relative_to(self.p).as_posix())
             opened = self.call("begin", tid, visible=False)
@@ -249,9 +252,9 @@ class CreatorTests(unittest.TestCase):
 
     def test_ambiguous_registered_workspace_does_not_pick_the_first_project(self):
         (self.p / "Source/UE/Second.uproject").write_text("{}")
-        assets.register("demo", "character", "another", "Source/UE/Second.uproject")
-        workspace, = query.get("demo", self.tid)["taskWorkspace"]["sources"]
-        self.assertIsNone(workspace["entry"])
+        editable_sources.register("demo", "character", "another", "Source/UE/Second.uproject")
+        workspace, = query.get("demo", self.tid)["editableSources"]
+        self.assertIsNone(workspace["nativeDocument"])
         with self.assertRaisesRegex(ValueError, "唯一"):
             self.call("begin")
         self.assertFalse(creator.sessions.workers)
@@ -261,7 +264,7 @@ class CreatorTests(unittest.TestCase):
                         address=str(self.p.parent / "UnrealEditor.exe"), maxSessions=2))
         unit = services.listing("demo")["services"]["creator"]
         self.assertEqual(unit["execution"], dict(stateful=True, interactive=True,
-                                                  asynchronous=False, requiresTaskWorkspace=True))
+                                                  asynchronous=False, requiresWorkspace=True))
         b = self.task("body_fit")
         c = self.task("identity")
         first = self.call("begin", visible=False)["session"]

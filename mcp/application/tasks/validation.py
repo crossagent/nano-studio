@@ -2,9 +2,9 @@
 
 from domain.artifacts.validation import validate_measurement, validate_outputs
 from infrastructure.validators.content import CONTENT_CHECKS
-from application.assets import require_registered
+from application.editable_sources import require_registered
 from application.pipelines import type_registry
-from domain.assets.sources import validate_source
+from domain.editable_sources.sources import validate_source
 from infrastructure.storage.files import safe
 from application.task_store import task_members
 from application.project_manifest import manifest
@@ -32,10 +32,10 @@ def collect(p, d, node, task):
                 )
             )
 
-    entries = manifest(p)["assetFiles"] if task.get("fileId") else []
+    entries = manifest(p)["sourceFiles"] if task.get("fileId") else []
     native = task_members(p, task, entries)
     if task.get("fileId") and any(m["kind"] == "Source" for m, _ in candidates):
-        raise ValueError("已绑定实例的任务不能另附第二个源文件")
+        raise ValueError("已绑定登记源的任务不能另附第二个源文件")
     require_registered(p, node, [r["path"] for r, _ in native])
     for r, source in native:
         if task.get("fileId"):

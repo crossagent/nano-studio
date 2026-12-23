@@ -8,13 +8,13 @@ from compat.legacy_assets import adopted
 from infrastructure.storage import catalog as pipeline_catalog
 from application import references
 from application.pipelines import type_registry
-from domain.assets.inventory import inventory
+from domain.checkpoints.progress import progress
 from domain.checkpoints.status import stale_checks
 from infrastructure.storage.files import contained_file, safe
 from infrastructure.storage.roots import ROOTS, new_folder, projects, root
 from domain.previews.selection import projected
 from infrastructure.storage.locks import CREATE_LOCK, project_lock
-from application.task_store import candidates, tasks, task_workspace
+from application.task_store import candidates, tasks, editable_data
 from domain.tasks.check_results import current
 from domain.tasks.transitions import PUBLISHED, available_actions, editable
 from application.project_manifest import definition, manifest, save_manifest
@@ -109,7 +109,7 @@ def _published_utc(task):
     return None
 
 
-def _existing_assets(p, files):
+def _existing_sources(p, files):
     paths = []
     for entry in files:
         try:
@@ -129,13 +129,13 @@ def _task_files(directory, folder):
     ]
 
 
-def _add_task_files(p, spec, task, node, types, asset_files):
+def _add_task_files(p, spec, task, node, types, source_files):
     directory = p / "Tasks" / task["id"]
     try:
         task.update(candidates(p, task, node, types))
     except (ValueError, OSError) as exc:
         task["candidateError"] = str(exc)
-    task.update(task_workspace(p, spec, task, node, types, task.get("candidatesByType", {}), asset_files))
+    task.update(editable_data(p, spec, task, node, types, task.get("candidatesByType", {}), source_files))
     if task["state"] != PUBLISHED:
         task["working_files"] = {
             folder: _task_files(directory, folder)
@@ -159,7 +159,7 @@ def _add_task_status(t, node, rows, invalidations):
     t["availableActions"] = available_actions(t, node)
     if validation:
         stale = stale_checks(
-            invalidations, t["assetId"], validation["capturedAt"]
+            invalidations, t, validation["capturedAt"]
         )
         t["staleCheckIds"] = [
             c["id"] for c in validation["criteria"] if c["id"] in stale
@@ -184,7 +184,7 @@ def view(project):
         sources = adopted(p, info)
         deliverable_ids = {node["deliverableId"] for node in nodes}
         result = {
-            "existingAssetPaths": _existing_assets(p, info.get("assetFiles", [])),
+            "existingSourcePaths": _existing_sources(p, info.get("sourceFiles", [])),
             "project": project,
             "name": info["name"],
             "description": info.get("description", ""),
@@ -192,7 +192,7 @@ def view(project):
             "pipeline": name,
             "pipelineVersion": spec["version"],
             "targets": nodes,
-            "assetFiles": info.get("assetFiles", []),
+            "sourceFiles": info.get("sourceFiles", []),
             "deliverables": [
                 d
                 for d in spec["deliverables"]
@@ -211,7 +211,8 @@ def view(project):
         result["invalidations"] = info["invalidations"]
         for t in rows:
             node = task_target(spec, nodes, t)
-            _add_task_files(p, spec, t, node, registry["editableTypes"], info.get("assetFiles", []))
+            _add_task_files(p, spec, t, node, registry["editableTypes"], info.get("sourceFiles", []))
             _add_task_status(t, node, rows, info["invalidations"])
-        result["assets"] = inventory(spec, rows, result["invalidations"], result["assetFiles"])
+        result["assetTypes"] = [{**item, "title": item["contract"]["title"]} for item in spec["assetTypes"]]
+        result["progress"] = progress(spec["assetTypes"], rows, result["invalidations"], result["sourceFiles"])
         return result

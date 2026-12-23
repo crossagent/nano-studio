@@ -1,5 +1,6 @@
 """Run production checks before validation and retain their evidence on the task."""
 import uuid
+from datetime import UTC, datetime
 
 from Schema.validators import VALIDATORS
 from application.pipelines import type_registry
@@ -13,9 +14,29 @@ from infrastructure.validators import measurements
 from domain.tasks import transitions
 from domain.tasks.check_results import current
 from infrastructure.storage.locks import project_lock, mutation_lock
-from application.task_store import find_task, save_task, utc_now
-from application.project_manifest import definition, manifest
+from application.task_store import find_task, save_task, tasks, utc_now
+from application.project_manifest import definition, manifest, save_manifest
+from domain.checkpoints.status import validate_recheck
 from domain.pipelines.targets import task_target
+
+
+def invalidate(project: str, asset_type_id: str, check_ids: list[str], reason: str, *, file_id=None) -> dict:
+    p = root(project)
+    with project_lock(p), mutation_lock(p):
+        data = manifest(p)
+        spec, nodes = definition(p, data)
+        validate_recheck(spec, tasks(p, spec, nodes, data), asset_type_id, file_id, check_ids, reason)
+        entry = {
+            "invalidationId": uuid.uuid4().hex,
+            "assetTypeId": asset_type_id,
+            **({"fileId": file_id} if file_id is not None else {}),
+            "checkIds": check_ids,
+            "reason": reason,
+            "utc": datetime.now(UTC).isoformat(),
+        }
+        data["invalidations"].append(entry)
+        save_manifest(p, data)
+        return entry
 
 
 def context(p, task_id):

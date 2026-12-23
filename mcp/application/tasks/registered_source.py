@@ -6,16 +6,16 @@ from functools import lru_cache
 from contextlib import nullcontext
 
 from Schema.transfer import READ_BYTES
-from application.assets import require_registered
+from application.editable_sources import require_registered
 from infrastructure.validators.ingress import validate_content, validate_name
 from application.pipelines import type_registry
-from domain.assets.sources import validate_source
+from domain.editable_sources.sources import validate_source
 from infrastructure.storage.files import safe
 from infrastructure.storage.roots import root
 from infrastructure.storage.files import contained_file
 from infrastructure.storage.resources import copy_atomic
 from infrastructure.storage import source_versions
-from domain.tasks.workspace import records
+from domain.editable_sources.bindings import records
 from infrastructure.storage.locks import project_lock, mutation_lock
 from application.task_store import find_task, utc_now
 from infrastructure.storage.transfer import receive, sha256
@@ -37,11 +37,11 @@ def _bound(p, data, task_id, file_id):
     spec, nodes = definition(p, data)
     task = find_task(p, spec, nodes, task_id, data)
     if not task or not file_id or task.get("fileId") != file_id:
-        raise ValueError("file_id 必须与任务绑定的注册源文件一致")
+        raise ValueError("file_id 必须与任务绑定的登记源文件一致")
     if not editable(task):
         raise ValueError("仅制作中或已退回的任务可以操作当前注册源")
     node = nodes[task["step"] - 1]
-    relative = records(task, data["assetFiles"])[0]["path"]
+    relative = records(task, data["sourceFiles"])[0]["path"]
     source = contained_file(p, relative, "Source", require=False)
     if source.is_file() and source.stat().st_nlink != 1:
         raise ValueError("注册源文件不支持硬链接")

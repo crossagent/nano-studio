@@ -82,7 +82,7 @@ class ProjectServices(unittest.TestCase):
         cfg.write_text(json.dumps(data))
         task=change("alpha",1,"create","read current source")
         path=register_source("alpha",task["id"],target_name="scene.md",content="first")
-        args=("alpha","outline",task["id"],"markdown_source")
+        args=("alpha",task["id"],"markdown_source")
         with self.assertRaisesRegex(ValueError,"绑定"):
             preview(*args,"Source/scene.md")
         services.bind("alpha","generate_text","text")
@@ -101,7 +101,7 @@ class ProjectServices(unittest.TestCase):
         with self.assertRaises(ValueError):
             preview(*args,"Source/../task.json")
         with self.assertRaises(ValueError):
-            preview("alpha","script",task["id"],"markdown_source","Source/scene.md")
+            preview("alpha",task["id"],"other_source","Source/scene.md")
         with self.assertRaises(ValueError):
             services.dispatch("alpha","preview_markdown_source",{})
         with self.assertRaises(ValueError):

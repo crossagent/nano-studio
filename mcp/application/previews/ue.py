@@ -63,14 +63,14 @@ def prepare(p, data, task, path, record, native_project, normalized, engine):
             raise ValueError("拟合对照需要已登记的 UE 工程和静帧模式")
         if task.get("fileId"):
             native_project, companion = registered_pair(
-                p, data["assetFiles"], task, record["path"], target, native_project
+                p, data["sourceFiles"], task, record["path"], target, native_project
             )
         else:
             companion = next(
                 (
                     f
                     for r, f in members(p, task.get("source_members", []))
-                    if r["path"] == target and r.get("workspace") == record.get("workspace")
+                    if r["path"] == target and r.get("nativeProject") == record.get("nativeProject")
                 ),
                 None,
             )
@@ -94,7 +94,7 @@ def live_inputs(data, task, binding, result, params, options, paths):
     if reference:
         targets = [
             f["path"]
-            for f in data.get("assetFiles", [])
+            for f in data.get("sourceFiles", [])
             if f["fileId"] == reference and f["assetTypeId"] == task["assetTypeId"]
         ]
         if len(targets) != 1:

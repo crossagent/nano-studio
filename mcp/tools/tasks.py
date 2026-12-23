@@ -2,7 +2,8 @@
 
 from typing import Literal
 
-from application.assets import invalidate
+from Schema.common import FileId, Id
+
 from application.tasks import checks, lifecycle, query
 from typing_extensions import TypedDict
 
@@ -17,15 +18,15 @@ class CriterionResult(TypedDict):
 
 def register(app):
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
-    def studio_asset_invalidate(
-        project: str, asset_id: str, check_ids: list[str], reason: str
+    def studio_check_invalidate(
+        project: str, asset_type_id: Id, check_ids: list[Id], reason: str, file_id: FileId | None = None
     ) -> dict:
-        """标记指定资产已过期的检查，保留历史证据并阻止旧版本发布。"""
-        return invalidate(project, asset_id, check_ids, reason)
+        """标记指定类型和文件的检查失效。省略 file_id 仅影响未绑定文件的任务，保留历史证据并阻止旧版本发布。"""
+        return checks.invalidate(project, asset_type_id, check_ids, reason, file_id=file_id)
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
     def studio_task_get(project: str, task_id: str) -> dict:
-        """按 ID 恢复任务状态、输入与验收结果。taskWorkspace.sources[] 提供可编辑源引用 ref、登记源身份 fileId、创建基线 gitCommit 和原生入口 entry，resources 提供工具槽、操作授权和候选。验收预览优先按 previews 中的 tool 和 arguments 调用，不自行推断机位或改用通用预览。"""
+        """按 ID 恢复任务状态、输入与验收结果。editableSources[] 提供可编辑源引用 ref、登记源身份 fileId、创建基线 gitCommit 和原生文档 nativeDocument，editableResources 提供工具槽、操作授权和候选。验收预览优先按 previews 中的 tool 和 arguments 调用，不自行推断机位或改用通用预览。"""
         return query.get(project, task_id)
 
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
@@ -48,10 +49,10 @@ def register(app):
         reference_ids: list[str] | None = None,
         target_goal_ids: list[str] | None = None,
         extra_goal_ids: list[str] | None = None,
-        asset_id: str | None = None,
+        file_id: FileId | None = None,
         input_task_ids: list[str] | None = None,
     ) -> dict:
-        """target_id 取项目 targets[].id。V6 用 asset_id 选择同类型已注册 fileId，自动按当前文件内容固定 gitCommit。用 input_task_ids 按顺序指定本项目发布任务，再 pull_inputs。独立核验用 target_goal_ids 选择检查点。"""
+        """target_id 取项目 targets[].id。V7 用 file_id 选择同类型已注册 fileId，自动按当前文件内容固定 gitCommit。用 input_task_ids 按顺序指定本项目发布任务，再 pull_inputs。独立核验用 target_goal_ids 选择检查点。"""
         return lifecycle.change(
             project,
             target_id,
@@ -60,7 +61,7 @@ def register(app):
             reference_ids=reference_ids,
             target_goal_ids=target_goal_ids,
             extra_goal_ids=extra_goal_ids,
-            asset_id=asset_id,
+            file_id=file_id,
             input_task_ids=input_task_ids,
         )
 
@@ -77,7 +78,7 @@ def register(app):
         note: str,
         results: dict[str, CriterionResult],
     ) -> dict:
-        """只填 studio_task_get.criteria 中未在 checkResults 记录的项，引用 Evidence/ 相对路径。V6 视频逐项写出实际观察，不能复用相同理由和证据通过多项。全部已记录则传 {}。交付任务另需终审，未预生成的文件可在验收通过后暂存。"""
+        """只填 studio_task_get.criteria 中未在 checkResults 记录的项，引用 Evidence/ 相对路径。V7 视频逐项写出实际观察，不能复用相同理由和证据通过多项。全部已记录则传 {}。交付任务另需终审，未预生成的文件可在验收通过后暂存。"""
         return lifecycle.change(
             project,
             None,

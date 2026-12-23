@@ -8,7 +8,7 @@
 
 ```mermaid
 flowchart TD
-  n0["application.assets"]
+  n0["application.editable_sources"]
   n1["application.export"]
   n2["application.pipelines"]
   n3["application.previews"]
@@ -22,7 +22,6 @@ flowchart TD
   n11["application.tasks"]
   n0 --> n2
   n0 --> n4
-  n0 --> n10
   n1 --> n4
   n1 --> n10
   n3 --> n2
@@ -59,23 +58,21 @@ flowchart TD
 flowchart TD
   n0["domain.acceptance"]
   n1["domain.artifacts"]
-  n2["domain.assets"]
-  n3["domain.checkpoints"]
-  n4["domain.contracts"]
+  n2["domain.checkpoints"]
+  n3["domain.contracts"]
+  n4["domain.editable_sources"]
   n5["domain.pipelines"]
   n6["domain.previews"]
   n7["domain.projects"]
   n8["domain.tasks"]
   n0 --> n6
   n2 --> n3
-  n3 --> n4
   n5 --> n0
+  n5 --> n2
   n5 --> n3
-  n5 --> n4
   n8 --> n0
   n8 --> n1
   n8 --> n2
-  n8 --> n3
   n8 --> n5
 ```
 
@@ -96,24 +93,24 @@ flowchart TD
 
 | 导入方 | 直接依赖 |
 | --- | --- |
-| `application.assets` | `domain.assets`、`infrastructure.storage` |
+| `application.editable_sources` | `domain.editable_sources`、`infrastructure.storage` |
 | `application.export` | `infrastructure.storage` |
 | `application.pipelines` | `Schema`、`domain.contracts`、`domain.pipelines`、`infrastructure.storage` |
-| `application.previews` | `Schema`、`compat`、`domain.acceptance`、`domain.pipelines`、`domain.previews`、`domain.tasks`、`infrastructure.renderers`、`infrastructure.storage` |
+| `application.previews` | `Schema`、`compat`、`domain.acceptance`、`domain.editable_sources`、`domain.pipelines`、`domain.previews`、`domain.tasks`、`infrastructure.renderers`、`infrastructure.storage` |
 | `application.project_manifest` | `domain.pipelines`、`domain.projects`、`infrastructure.storage` |
-| `application.projects` | `compat`、`domain.assets`、`domain.checkpoints`、`domain.pipelines`、`domain.previews`、`domain.tasks`、`infrastructure.storage` |
+| `application.projects` | `compat`、`domain.checkpoints`、`domain.pipelines`、`domain.previews`、`domain.tasks`、`infrastructure.storage` |
 | `application.reference_registration` | `infrastructure.storage`、`infrastructure.validators` |
 | `application.references` | `infrastructure.storage` |
-| `application.services` | `domain.pipelines`、`domain.tasks`、`infrastructure.renderers`、`infrastructure.services`、`infrastructure.storage` |
+| `application.services` | `domain.editable_sources`、`domain.pipelines`、`domain.tasks`、`infrastructure.renderers`、`infrastructure.services`、`infrastructure.storage` |
 | `application.task_inputs` | `domain.tasks`、`infrastructure.storage` |
-| `application.task_store` | `Schema`、`domain.tasks`、`infrastructure.storage` |
-| `application.tasks` | `Schema`、`domain.acceptance`、`domain.artifacts`、`domain.assets`、`domain.pipelines`、`domain.previews`、`domain.tasks`、`infrastructure.storage`、`infrastructure.validators` |
+| `application.task_store` | `Schema`、`domain.editable_sources`、`domain.tasks`、`infrastructure.storage` |
+| `application.tasks` | `Schema`、`domain.acceptance`、`domain.artifacts`、`domain.checkpoints`、`domain.editable_sources`、`domain.pipelines`、`domain.previews`、`domain.tasks`、`infrastructure.storage`、`infrastructure.validators` |
 | `compat` | `infrastructure.storage` |
 | `core` | `application.export`、`application.pipelines`、`application.previews`、`application.project_manifest`、`application.projects`、`application.tasks`、`domain.artifacts`、`domain.pipelines`、`infrastructure.storage` |
 | `domain.acceptance` | `Schema` |
-| `domain.assets` | `Schema` |
 | `domain.checkpoints` | `Schema` |
 | `domain.contracts` | `Schema` |
+| `domain.editable_sources` | `Schema` |
 | `domain.pipelines` | `Schema` |
 | `domain.previews` | `Schema` |
 | `domain.projects` | `Schema` |
@@ -123,8 +120,8 @@ flowchart TD
 | `infrastructure.validators` | `Schema` |
 | `migrate_editable_sources` | `application.project_manifest`、`application.task_store`、`domain.projects`、`domain.tasks`、`infrastructure.storage` |
 | `migrate_git_history` | `application.project_manifest`、`application.task_store`、`infrastructure.storage` |
-| `migrate_validation` | `application.project_manifest`、`application.task_store`、`domain.projects`、`infrastructure.storage` |
+| `migrate_validation` | `migrate_editable_sources` |
 | `network` | `infrastructure.storage` |
 | `review_local` | `application.projects`、`application.tasks`、`domain.acceptance` |
 | `server` | `Schema`、`application.projects`、`infrastructure.renderers`、`network`、`tools`、`ui` |
-| `tools` | `Schema`、`application.assets`、`application.export`、`application.pipelines`、`application.previews`、`application.projects`、`application.reference_registration`、`application.services`、`application.tasks` |
+| `tools` | `Schema`、`application.editable_sources`、`application.export`、`application.pipelines`、`application.previews`、`application.projects`、`application.reference_registration`、`application.services`、`application.tasks` |

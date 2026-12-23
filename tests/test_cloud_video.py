@@ -75,7 +75,7 @@ class CloudVideo(unittest.TestCase):
         registry.snapshot("endpoint", "external", dict(name="Local", kind="agent"))
         registry.snapshot("service", "local", dict(name="Existing", endpoint="external", capability="generate_video"))
         listing = services.bind("film", "generate_video", "local")
-        self.assertFalse(listing["services"]["cloud"]["execution"]["requiresTaskWorkspace"])
+        self.assertFalse(listing["services"]["cloud"]["execution"]["requiresWorkspace"])
         self.assertEqual(listing["slots"]["generate_video"]["runChoices"], ["cloud"])
         self.assertNotIn("cloud", listing["slots"]["generate_video"]["choices"])
         self.original = (self.p / "project.json").read_bytes()

@@ -33,11 +33,11 @@ with tempfile.TemporaryDirectory() as td:
 
 def fixture(folder, schemas):
     template = catalog.template_source("video")
-    for key in ("skills", "views", "assets", "deliverables"):
+    for key in ("skills", "views", "assetTypes", "deliverables"):
         template[key] = template[key][:1]
     template["pipelineId"] = "sample"
     template["validators"] = []
-    template["assets"][0]["assetTypeId"] = "character"
+    template["assetTypes"][0]["assetTypeId"] = "character"
     template["deliverables"][0]["assetTypeId"] = "character"
     template["views"][0].update(
         editablePreview=dict(
@@ -345,7 +345,7 @@ class BusinessIsolation(unittest.TestCase):
         change("demo", 1, "reject", task_id=self.tid, note="revise", validation_id=sub["id"])
         data = jread(path)
         data["pipeline"]["views"][0]["viewId"] = "new_view"
-        data["pipeline"]["assets"][0]["checkpoints"][0]["views"][0]["viewId"] = "new_view"
+        data["pipeline"]["assetTypes"][0]["checkpoints"][0]["views"][0]["viewId"] = "new_view"
         jwrite(path, data)
         self.assertEqual(views.artifact_view(**call["arguments"])["text"], "original")
         with self.assertRaises(ValueError):
@@ -388,7 +388,7 @@ class BusinessIsolation(unittest.TestCase):
         path = self.project / "project.json"
         data = jread(path)
         template["views"].append(dict(view, viewId="other"))
-        uses = template["assets"][0]["checkpoints"][0]["views"]
+        uses = template["assetTypes"][0]["checkpoints"][0]["views"]
         uses.append(dict(uses[0], viewId="other"))
         jwrite(path, dict(data, pipeline=template))
         with self.assertRaisesRegex(ValueError, "view_id"):

@@ -5,11 +5,12 @@ from datetime import datetime, timezone
 
 from Schema.common import TASK_ID
 from application.project_manifest import manifest, save_manifest
-from domain.tasks import operations, workspace
+from domain.tasks import operations
+from domain.editable_sources import bindings
 from domain.tasks.records import read_task, records
 from domain.tasks.transitions import editable
 from infrastructure.storage.files import contained_file, jread, safe
-from infrastructure.storage.members import candidate_file, members, workspace_entry
+from infrastructure.storage.members import candidate_file, members, native_document
 
 
 def save_task(directory, task):
@@ -35,13 +36,13 @@ def put_task(data, task):
 
 def tasks(p, spec, nodes, data=None):
     data = manifest(p) if data is None else data
-    return [read_task(record, spec, nodes, data.get("assetFiles", [])) for record in records(data).values()]
+    return [read_task(record, spec, nodes, data.get("sourceFiles", [])) for record in records(data).values()]
 
 
 def find_task(p, spec, nodes, task_id, data=None):
     data = manifest(p) if data is None else data
     record = records(data).get(task_id)
-    return read_task(record, spec, nodes, data.get("assetFiles", [])) if record else None
+    return read_task(record, spec, nodes, data.get("sourceFiles", [])) if record else None
 
 
 def utc_now():
@@ -62,7 +63,7 @@ def locate_task(p, spec, nodes, task_id, step=None):
 def _editable_resources(spec, task, node, types, candidates):
     """Join the task's operations and candidate names by editable type, even before a source exists."""
     grants = operations.permissions(spec, task)
-    covered = workspace.preview_types(node)
+    covered = bindings.preview_types(node)
     resources = []
     for tid in node["editable"]:
         contract = types[tid]
@@ -77,10 +78,10 @@ def _editable_resources(spec, task, node, types, candidates):
 
 
 def task_members(p, task, files):
-    return members(p, workspace.records(task, files), pinned=bool(task.get("fileId")))
+    return members(p, bindings.records(task, files), pinned=bool(task.get("fileId")))
 
 
-def task_workspace(p, spec, task, node, types, candidates, asset_files):
+def editable_data(p, spec, task, node, types, candidates, source_files):
     """Read only this task's Source and explicit project members. Never enumerate project Source."""
     directory = p / "Tasks" / task["id"]
     local = [] if task.get("fileId") else sorted(
@@ -89,27 +90,23 @@ def task_workspace(p, spec, task, node, types, candidates, asset_files):
     native = []
     result = {}
     try:
-        native = [record for record, _ in task_members(p, task, asset_files)]
+        native = [record for record, _ in task_members(p, task, source_files)]
     except (ValueError, OSError) as exc:
         result["source_error"] = str(exc)
     result["source"] = local + [record["path"] for record in native]
     files = []
     for path in local:
-        entry = workspace_entry(path, local)
+        entry = native_document(path, local)
         files.append((f"Tasks/{task['id']}/{entry}" if entry else None, path, False, None))
     if native:
-        registered = [f["path"] for f in asset_files if f["assetTypeId"] == task["assetTypeId"]]
+        registered = [f["path"] for f in source_files if f["assetTypeId"] == task["assetTypeId"]]
         for record in native:
-            entry = record.get("workspace") or workspace_entry(record["path"], registered)
+            entry = record.get("nativeProject") or native_document(record["path"], registered)
             files.append((entry, record["path"], True, task.get("fileId")))
-    result["taskWorkspace"] = dict(
-        taskId=task["id"], assetId=task["assetId"], editable=editable(task),
-        inputs=task["inputs"], preparedInputs=task.get("prepared_inputs", {}),
-        references=[r["id"] for r in task.get("reference_inputs", [])],
-        sources=workspace.describe(node, types, files, task),
-        resources=_editable_resources(spec, task, node, types, candidates),
-        outputTypes=node["exports"],
-    )
+    result["editableSources"] = bindings.describe(node, types, files, task)
+    result["editableResources"] = _editable_resources(spec, task, node, types, candidates)
+    result["editable"] = editable(task)
+    result["outputTypes"] = node["exports"]
     return result
 
 
@@ -152,7 +149,7 @@ def candidates(p, task, node, types):
     )
 
 
-def resolve_source(project, task, node, types, source_type, source, asset_files):
+def resolve_source(project, task, node, types, source_type, source, source_files):
     """Resolve exactly the task-owned reference used by both editing and preview."""
     directory = project / "Tasks" / task["id"]
     if not isinstance(source, str) or source_type not in node["editable"]:
@@ -163,15 +160,15 @@ def resolve_source(project, task, node, types, source_type, source, asset_files)
             raise ValueError("任务未提供这个可编辑候选")
         return {}, candidate_file(project, task["id"], ref)
     if source.startswith("native:"):
-        match = next(((r, f) for r, f in task_members(project, task, asset_files) if r["path"] == source[7:]), None)
+        match = next(((r, f) for r, f in task_members(project, task, source_files) if r["path"] == source[7:]), None)
         if not match:
             raise ValueError("原生源文件未登记在此任务")
-        if source_type not in workspace.matching_types(node, types, match[0]["path"], native=True):
+        if source_type not in bindings.matching_types(node, types, match[0]["path"], native=True):
             raise ValueError("原生源文件不属于当前任务的可编辑源类型")
         return match
     if task.get("fileId"):
         raise ValueError("已登记任务须选择绑定源或本任务候选")
     path = contained_file(directory, source, "Source")
-    if source_type not in workspace.matching_types(node, types, source, native=False):
+    if source_type not in bindings.matching_types(node, types, source, native=False):
         raise ValueError("源文件不属于当前任务的可编辑源类型")
     return {}, path

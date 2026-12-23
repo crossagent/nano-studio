@@ -50,7 +50,7 @@ Agent 可以提出配置、打开表单、查询配置状态。用户在工作�
 
 ## 服务契约与接入点选择
 
-工程选择 Service，调用方继续使用工具槽和任务 ID。直接接入的执行器通过 `execution` 声明 `stateful`、`asynchronous`、`interactive` 和 `requiresTaskWorkspace`。这些特性由执行器给出，不能由调用方随意修改。`requiresTaskWorkspace` 表示依赖任务的编辑上下文。只需核对任务权限或媒体输入的服务仍可要求 `task_id`，无需检出本机工程。候选接入点在 `provisions` 中按优先顺序列出。`bound` 表示适配器接入状态，`busy` 表示采样时名额已满。两者都不保证远端在线或任务源已就绪。执行时还会核对资源并占用名额。
+工程选择 Service，调用方继续使用工具槽和任务 ID。直接接入的执行器通过 `execution` 声明 `stateful`、`asynchronous`、`interactive` 和 `requiresWorkspace`。这些特性由执行器给出，不能由调用方随意修改。`requiresWorkspace` 表示执行器需要准备工作环境。只需核对任务权限或媒体输入的服务仍可要求 `task_id`，无需检出本机工程。候选接入点在 `provisions` 中按优先顺序列出。`bound` 表示适配器接入状态，`busy` 表示采样时名额已满。两者都不保证远端在线或任务源已就绪。执行时还会核对资源并占用名额。
 
 | 配置字段 | 范围与含义 |
 |---|---|
@@ -71,16 +71,16 @@ Agent 可以提出配置、打开表单、查询配置状态。用户在工作�
 
 ## 同一 UE 工程并行精修两名角色
 
-1. 确认项目已登记一个 `.uproject` 和其中两个不同的 MetaHumanCharacter 包。用各自的 `fileId` 作为 `asset_id` 创建两个有对应操作权限的任务。
+1. 确认项目已登记一个 `.uproject` 和其中两个不同的 MetaHumanCharacter 包。用各自的 `fileId` 作为 `file_id` 创建两个有对应操作权限的任务。
 2. 查看项目的 `engine_action` 绑定。管理员可通过 `studio_service_manage` 在对应 CLI 接入点的完整定义中设置 `maxSessions=2`。默认是 1，资源不足时保留默认值。
 3. 分别对两个任务调用 `studio_service_dispatch`，选择 `key=engine_action` 和 `action=begin`。每个任务使用自己的 `session` 与 `revision`，可同时修改、读帧并保存。无须外部选择进程。
 4. 两次 `save` 各自登记候选，`discard` 只放弃对应会话。当前模式使用两个独立编辑器进程和任务副本，两个原始角色包都保持原样。
 
-## 从 Task Workspace 继续编辑
+## 从 Editable Source 继续编辑
 
-首次关联已登记文件时，`studio_task_link_native_source` 固定文件版本。可选的 `native_project` 只接收工程 `Source/` 内的 `.uproject`，由资产登记表保存。重复关联不会替换任务版本。
+首次关联已登记文件时，`studio_task_link_native_source` 固定文件版本。可选的 `native_project` 只接收工程 `Source/` 内的 `.uproject`，由工程的源文件登记表保存。重复关联不会替换任务版本。
 
-从 `studio_task_get(project, task_id)` 的 `taskWorkspace.sources[]` 中选择可编辑源。登记源的 `fileId` 标识文件，`gitCommit` 标识任务创建或首次绑定时的版本，`entry` 提示所属原生工程或可打开的文档。`sourceTypes` 对应到 `resources[]` 的工具槽和操作权限。支持选源的调用传入该项的 `ref`。Blender 支持任务的 `Source/…`、`native:Source/…` 和已索引的 `candidate:名称`，省略 `source` 时打开绑定的 `.blend`，没有绑定场景时从空场景开始。以下是 `studio_service_dispatch` 的参数。
+从 `studio_task_get(project, task_id)` 的 `editableSources[]` 中选择可编辑源。登记源的 `fileId` 标识文件，`gitCommit` 标识任务创建或首次绑定时的版本，`nativeDocument` 提示所属原生工程或可打开的文档。`sourceTypes` 对应到 `editableResources[]` 的工具槽和操作权限。支持选源的调用传入该项的 `ref`。Blender 支持任务的 `Source/…`、`native:Source/…` 和已索引的 `candidate:名称`，省略 `source` 时打开绑定的 `.blend`，没有绑定场景时从空场景开始。以下是 `studio_service_dispatch` 的参数。
 
 ```json
 {"project":"demo","key":"blender","inputs":{"task_id":"T-0123456789abcdef","source":"Source/model.blend","code":"import bpy\\nprint(bpy.data.filepath)"}}

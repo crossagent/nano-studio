@@ -192,7 +192,7 @@ test('video candidates load on request and preview only the selected run', async
   };
   const render = vm.runInNewContext(['tasks.js', 'components/preview.js']
     .map(file => readFileSync(new URL(file, ui), 'utf8')).join('\n') + '\nrenderVideoCandidates', context);
-  render(host, { id: 'T-test', assetId: 'shot' });
+  render(host, { id: 'T-test', assetTypeId: 'shot' });
   assert.equal(calls.length, 0);
   await byLabel(host, '查看候选视频').onclick();
   const select = all(host).find(n => n.tag === 'select');
@@ -217,19 +217,19 @@ if (process.argv.includes('--bundle')) {
     const listeners = [];
     const tasks = ['first', 'second'].map((id) => ({
       id,
-      step: 1, assetId:'story',targetGoalIds:['story_ready'],requiredDeliverableIds:[],checks:[],
+      step: 1, assetTypeId:'story',targetGoalIds:['story_ready'],requiredDeliverableIds:[],checks:[],
       issue: id,
       state: 'fixture',
       source: [id + '.txt'],
-      taskWorkspace: {resources: [{sourceType:'text'}],
-        sources:[{entry:id+'.txt',sourceTypes:['text'],path:id+'.txt',native:false}]},
+      editableResources: [{sourceType:'text'}],
+        editableSources:[{nativeDocument:id+'.txt',sourceTypes:['text'],path:id+'.txt',native:false}],
       inputs: {},
       files: [{ kind: 'doc', key: id, path: 'Output/doc/' + id + '.txt' }],
       availableActions: [{ id: 'validate_pass', label: '核验通过' }],
     }));
     const db = {
       pipeline: 'fixture',
-      assets:[{assetTypeId:'story',title:'Story'}],
+      assetTypes:[{assetTypeId:'story',title:'Story'}],
       directory: 'demo',
       inputs: [{}],
       tasks,
@@ -354,16 +354,18 @@ test('alignment shows measured transforms and warns on nonzero pivots', () => {
 });
 
 test('progress links cross assets in both directions without changing checklist verdicts', () => {
-  const role = (asset, id, parents, status) => ({
+  const role = (asset, id, parents) => ({
     assetTypeId: asset, title: asset, components: [], contract: { components: [] },
     goals: [{ goalId: id, title: id, checkIds: [id], inputIds: [], prerequisiteCheckpointIds: parents }],
     checkpoints: [{ checkpointId: id, goal: id, prerequisiteCheckpointIds: parents, skills: [], views: [] }],
     checks: [{ checkId: id, criteria: id, facts: [] }], inputs: [],
-    instances: { [asset]: { goalStatuses: { [id]: { status } }, checkResults: { [id]: { status } }, published: {} } },
   });
   const db = {
-    pipeline: 'metahuman', pipelineVersion: 5,
-    assets: [role('character', 'trace', ['align'], 'passed'), role('model', 'align', [], 'stale')],
+    pipeline: 'metahuman', pipelineVersion: 7,
+    assetTypes: [role('character', 'trace', ['align']), role('model', 'align', [])],
+    progress: [['character', 'trace', 'passed'], ['model', 'align', 'stale']].map(([assetTypeId, id, status]) => ({
+      assetTypeId, goalStatuses: { [id]: { status } }, checkResults: { [id]: { status } }, published: {},
+    })),
     tasks: [{assetTypeId: 'model', targetGoalIds: ['align'], state: '已完成'}],
     deliverables: [{assetTypeId: 'model', deliverableId: 'bundle', title: 'Bundle',
       prerequisiteCheckpointIds: ['align'], exportIds: []}],
@@ -560,8 +562,8 @@ test('registered Creator sources do not get extra groom, sequence or free previe
   const render = vm.runInNewContext(readFileSync(new URL('components/editable.js',ui),'utf8')+'\nrenderEditableSection',
     {add,click,editableTypes:()=>types,EDITOR_VIEWS:{},renderInlinePreview:(_,params)=>inline.push(params)});
   const resource={sourceType:'ue_project',qualifiedId:'metahuman/ue_project',checkpointPreview:true};
-  const sources=[{entry:'Source/Game.uproject',path:'Source/MHC.uasset',native:true,sourceTypes:['ue_project']}];
-  const task={id:'T',taskWorkspace:{sources,resources:[resource]}};
+  const sources=[{nativeDocument:'Source/Game.uproject',path:'Source/MHC.uasset',native:true,sourceTypes:['ue_project']}];
+  const task={id:'T',editableSources:sources,editableResources:[resource]};
   const host=element('div');
   const target={editable:Object.keys(types)};
   render(host,target,[task]);
@@ -570,6 +572,6 @@ test('registered Creator sources do not get extra groom, sequence or free previe
   assert.ok(byLabel(host,'ue_project (ue_project)'));
   render(element('div'),target,[{...task,checkpoints:[],viewValidationId:'history'}]);
   assert.equal(inline.length,0);
-  render(element('div'),target,[{...task,taskWorkspace:{sources,resources:[{...resource,checkpointPreview:false}]}}]);
+  render(element('div'),target,[{...task,editableResources:[{...resource,checkpointPreview:false}]}]);
   assert.equal(inline.length,1);
 });

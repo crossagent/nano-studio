@@ -33,8 +33,8 @@ EXPECTED_TOOLS = {
     'studio_card_preview',
     'studio_task_link_native_source',
     'studio_project_get',
-    'studio_pipeline_get', 'studio_pipeline_update', 'studio_asset_invalidate',
-    'studio_project_init', 'studio_asset_register',
+    'studio_pipeline_get', 'studio_pipeline_update', 'studio_check_invalidate',
+    'studio_project_init', 'studio_source_register',
     'studio_task_create',
     'studio_task_get',
     'studio_task_check_run',
@@ -97,7 +97,7 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
         manifest = json.loads((folder / "project.json").read_text(encoding="utf8"))
         self.assertEqual(manifest["pipeline"], await self.call("studio_pipeline_get", pipeline=template, source=True))
         if agent_test:
-            for a in manifest["pipeline"]["assets"]:
+            for a in manifest["pipeline"]["assetTypes"]:
                 for cp in a["checkpoints"]:
                     for c in cp["checklist"]:
                         if c.get("reviewer") == "human":
@@ -154,9 +154,9 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 (folder / 'Source').mkdir(exist_ok=True)
                 if not (folder / filename).exists():
                     (folder / filename).write_bytes(b'fixture')
-                    await self.call('studio_asset_register', project=key, asset_type_id=kind,
+                    await self.call('studio_source_register', project=key, asset_type_id=kind,
                                     file_id=file_id, path=filename)
-                extra['asset_id'] = file_id
+                extra['file_id'] = file_id
                 if node['id'] == 'shot':
                     extra['input_task_ids'] = [published['previs'], published['key']]
                 if node['id'] == 'edit':
@@ -174,7 +174,8 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn('library', summary)
             required = {published[ref] for ref in node['requires']}
             if template == 'video':
-                self.assertEqual(task['assetId'], file_id)
+                self.assertEqual(task['fileId'], file_id)
+                self.assertNotIn('assetId', task)
                 required = set(extra.get('input_task_ids', []))
             self.assertEqual(set(task['inputs'].values()), required)
             work = folder / 'Tasks' / task['id']
@@ -469,13 +470,13 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 self.session = session
                 await session.initialize()
                 spec = await self.call("studio_pipeline_get", pipeline="metahuman")
-                self.assertEqual([a["assetTypeId"] for a in spec["assets"]],["turnaround","aligned_model","character"])
+                self.assertEqual([a["assetTypeId"] for a in spec["assetTypes"]],["turnaround","aligned_model","character"])
                 self.assertEqual(spec["targets"][2]["requires"], [])
                 self.assertEqual(spec["deliverables"][2]["prerequisiteCheckpointIds"], ["appearance"])
                 self.assertLess(spec["checkpointOrder"].index("alignment"), spec["checkpointOrder"].index("facial_trace"))
                 raw = await self.call("studio_pipeline_get", pipeline="metahuman", source=True)
                 self.assertNotIn("targets", raw)
-                self.assertNotIn("contract", raw["assets"][0])
+                self.assertNotIn("contract", raw["assetTypes"][0])
                 await self.refused("studio_pipeline_update", pipeline="video", template=raw)
                 await self.refused("studio_pipeline_update", pipeline="metahuman", template=spec)
                 tools = await session.list_tools()
@@ -487,10 +488,13 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(worktree["properties"]["action"]["enum"], ["remove", "restore"])
                 self.assertNotIn("path", worktree["properties"])
                 update = schemas["studio_pipeline_update"]
-                self.assertEqual(update["$defs"]["Pipeline"]["properties"]["version"]["const"], 6)
+                self.assertEqual(update["$defs"]["Pipeline"]["properties"]["version"]["const"], 7)
                 create = schemas["studio_task_create"]["properties"]
-                self.assertFalse({"scope", "shot_inputs"} & create.keys())
-                self.assertTrue({"asset_id", "input_task_ids"} <= create.keys())
+                self.assertFalse({"scope", "shot_inputs", "asset_id", "workspace"} & create.keys())
+                self.assertFalse({"file_id", "asset_id"} & schemas["studio_editable_preview"]["properties"].keys())
+                self.assertNotIn("studio_asset_register", schemas)
+                self.assertNotIn("asset_id", schemas["studio_check_invalidate"]["properties"])
+                self.assertTrue({"file_id", "input_task_ids"} <= create.keys())
                 for tool in tools.tools:
                     if tool.name.startswith("studio_credential_"):
                         self.assertEqual(tool.meta["ui"]["visibility"], ["app"])
@@ -539,7 +543,7 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 await self.exercise(second, scratch, 'optional', 'metahuman', ['packaging'], 5)
                 await self.exercise(first, scratch, 'normal', 'metahuman', [], 4)
 
-                bake = await self.call("studio_task_create", project="normal", target_id="asset:character",
+                bake = await self.call("studio_task_create", project="normal", target_id="type:character",
                                        target_goal_ids=["face_texture_bake"], issue="Test check tools")
                 params = dict(project="normal", task_id=bake["id"])
                 status = await self.call("studio_task_check_get", **params)
@@ -549,7 +553,7 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(report["results"]["bake_image_spec"]["status"], "error")
                 await self.refused("studio_task_validate", decision="pass", note="test", results={}, **params)
 
-                assessment = await self.call("studio_task_create", project="normal", target_id="asset:aligned_model",
+                assessment = await self.call("studio_task_create", project="normal", target_id="type:aligned_model",
                                              target_goal_ids=["hairless"], issue="Review 3D head and hair")
                 ident = {"project":"normal", "task_id":assessment["id"]}
                 await self.call("studio_task_attach_evidence", **ident, target_name="proof.md", content="hair visible")
@@ -561,12 +565,12 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 await self.refused("studio_task_publish", **ident)
                 for status in ("failed","stale"):
                     if status=="stale":
-                        await self.call("studio_asset_invalidate", project="normal", asset_id="aligned_model",
+                        await self.call("studio_check_invalidate", project="normal", asset_type_id="aligned_model",
                                         check_ids=["model_parts_3d","model_join_3d"], reason="source updated")
                     view = await self.call("studio_project_get", project="normal")
-                    states = view["assets"][1]["instances"]["aligned_model"]["goalStatuses"]
+                    states = next(r for r in view["progress"] if r["assetTypeId"] == "aligned_model" and "fileId" not in r)["goalStatuses"]
                     self.assertEqual(states["hairless"]["status"], status)
-                    self.assertEqual(view["assets"][0]["instances"]["turnaround"]["goalStatuses"]["likeness"]["status"], "passed")
+                    self.assertEqual(next(r for r in view["progress"] if r["assetTypeId"] == "turnaround" and "fileId" not in r)["goalStatuses"]["likeness"]["status"], "passed")
 
                 export_res = await self.call('studio_artifact_export', project='demo', target_dir=str(exported), deliverable_id='outline')
                 self.assertEqual(export_res['count'], 1)

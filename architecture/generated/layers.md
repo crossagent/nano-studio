@@ -33,9 +33,7 @@ flowchart TD
   n6 --> n5
   n7 --> n1
   n7 --> n5
-  n8 --> n1
-  n8 --> n4
-  n8 --> n5
+  n8 --> n6
   n9 --> n5
   n10 --> n1
   n10 --> n4

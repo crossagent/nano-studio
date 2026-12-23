@@ -45,7 +45,7 @@ def export_artifact(project, target_dir, deliverable_id="", task_id="", asset_ki
             for t in rows:
                 if deliverable_id and t["deliverableId"] != deliverable_id:
                     continue
-                key = (t["assetId"], t["deliverableId"])
+                key = (t["assetTypeId"], t.get("fileId", ""), t["deliverableId"])
                 if key not in latest or t["version"] > latest[key]["version"]:
                     latest[key] = t
             selected = [latest[key] for key in sorted(latest)]
@@ -72,7 +72,8 @@ def export_artifact(project, target_dir, deliverable_id="", task_id="", asset_ki
                 exported.append(
                     dict(
                         task_id=t["id"],
-                        assetId=t["assetId"],
+                        assetTypeId=t["assetTypeId"],
+                        **({"fileId": t["fileId"]} if t.get("fileId") else {}),
                         deliverableId=t["deliverableId"],
                         version=t["version"],
                         kind=item["kind"],

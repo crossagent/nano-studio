@@ -1,7 +1,6 @@
 """Resolve stored tasks against the current project targets and registered files."""
 
 from Schema.common import TASK_ID
-from domain.assets.inventory import asset_id
 from domain.pipelines.targets import task_target
 
 
@@ -39,10 +38,5 @@ def read_task(record, spec, nodes, files=()):
     if "fileId" in task:
         entry = next((f for f in files if f["fileId"] == task["fileId"]), None)
         if not entry or entry["assetTypeId"] != task["assetTypeId"]:
-            raise ValueError(f"{task['id']}: 资产实例与注册源文件不匹配")
-    expected = asset_id(nodes[step], task)
-    if task.get("assetId") != expected:
-        raise ValueError(
-            f"{task['id']}: 资产身份不匹配，预期 {expected}，请先显式迁移项目任务"
-        )
+            raise ValueError(f"{task['id']}: 登记源与任务类型不匹配")
     return task

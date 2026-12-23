@@ -14,13 +14,13 @@ class ArchitectureTests(unittest.TestCase):
     def test_rejects_wrong_layer_sibling_or_interface(self):
         for source, target in [
             ("domain.tasks.creation", "infrastructure.storage.files"),
-            ("infrastructure.storage", "domain.assets"),
+            ("infrastructure.storage", "domain.editable_sources"),
             ("application.projects", "application.tasks.query"),
             ("domain.checkpoints.status", "domain.tasks.records"),
             ("domain.pipelines.targets", "domain.acceptance.policy"),
             ("application.tasks.lifecycle", "application.previews.views"),
             ("application.previews.evidence", "application.services"),
-            ("domain.assets.sources", "domain.assets.other"),
+            ("domain.editable_sources.sources", "domain.editable_sources.other"),
             ("domain.checkpoints.status", "subprocess"),
             ("tools.tasks", "mcp.domain.tasks"),
             ("application.projects", "core.pipeline"),

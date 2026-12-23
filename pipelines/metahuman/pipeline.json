@@ -1,6 +1,6 @@
 {
   "pipelineId": "metahuman",
-  "version": 6,
+  "version": 7,
   "skills": [
     {
       "skillId": "lock_identity",
@@ -411,7 +411,7 @@
       "instructions": "正侧动画抽帧，配合权重及骨架还原数据。"
     }
   ],
-  "assets": [
+  "assetTypes": [
     {
       "assetTypeId": "turnaround",
       "checkpoints": [
