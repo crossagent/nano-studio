@@ -111,7 +111,13 @@ def _ffmpeg_path(cfg: dict) -> str:
 
 
 def render(
-    cfg: dict, src: Path, params: dict, context: dict | None, work: Path
+    cfg: dict,
+    src: Path,
+    params: dict,
+    context: dict | None,
+    work: Path,
+    *,
+    editor_timeout: int = 480,
 ) -> dict:
     workspace = context.get("workspace") if context else None
     proj_root = context.get("project_root") if context else None
@@ -175,12 +181,12 @@ def render(
             env={**os.environ, "STUDIO_PREVIEW_DIR": str(work)},
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
-            timeout=480,
+            timeout=editor_timeout,
             startupinfo=startup,
             creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
         )
     except subprocess.TimeoutExpired as exc:
-        raise ValueError("unreal 预览超过 480 秒，已终止") from exc
+        raise ValueError(f"unreal 预览超过 {editor_timeout} 秒，已终止") from exc
     result_file = work / "result.json"
     trace = result.stdout.decode("utf8", "replace")
     if not trace.strip() and ue_log.is_file():

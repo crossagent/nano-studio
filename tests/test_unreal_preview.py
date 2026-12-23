@@ -3,11 +3,12 @@
 import base64
 import json
 import os
+import runpy
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from PIL import Image
 from starlette.testclient import TestClient
@@ -30,7 +31,68 @@ def _make_png(path: Path, color: tuple[int, int, int]) -> None:
     img.save(path, format="PNG")
 
 
+def _load_capture_worker(root: Path, ue: Mock):
+    (root / "request.json").write_text("{}", encoding="utf-8")
+    with patch.dict(os.environ, STUDIO_PREVIEW_DIR=str(root)), patch.dict(
+        sys.modules, unreal=ue
+    ):
+        return runpy.run_path(str(BASE / "platform/preview/ue_capture.py"))
+
+
 class StrictReviewTests(unittest.TestCase):
+    def test_groom_compilation_wait_precedes_world_and_character_load(self):
+        ue = Mock()
+        with tempfile.TemporaryDirectory() as folder:
+            capture = _load_capture_worker(Path(folder), ue)
+        main = capture["main"]
+        for mode in ("video", "contact_sheet", "still"):
+            commands = []
+            ue.SystemLibrary.execute_console_command.side_effect = (
+                lambda world, command: commands.append(command)
+            )
+            with patch.dict(main.__globals__, PARAMS={"mode": mode},
+                            _prepare_world=Mock(side_effect=StopIteration)):
+                with self.assertRaises(StopIteration):
+                    main()
+            self.assertEqual(
+                "fx.Niagara.ForceWaitForCompilationOnActivate 1" in commands,
+                mode != "still",
+            )
+
+    def test_pie_finishes_pending_groom_and_mesh_jobs_together(self):
+        ue = Mock()
+        with tempfile.TemporaryDirectory() as folder:
+            capture = _load_capture_worker(Path(folder), ue)
+        finish = capture["_finish_pie_bindings"]
+        world = object()
+        finish(world, [])
+        ue.SystemLibrary.execute_console_command.assert_not_called()
+        finish(world, ["Hair"])
+        ue.SystemLibrary.execute_console_command.assert_called_once_with(
+            world, "Editor.AsyncAssetCompilationFinishAll"
+        )
+
+    def test_sequence_audio_uses_ue59_audio_track_and_section(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            wav = root / "line.wav"
+            wav.touch()
+            ue = Mock()
+            capture = _load_capture_worker(root, ue)
+            sequence = Mock(spec=["find_tracks_by_type"])
+            track = Mock(spec=["get_sections"])
+            section = Mock(spec=["get_sound"])
+            sequence.find_tracks_by_type.return_value = [track]
+            track.get_sections.return_value = [section]
+            data = section.get_sound.return_value.get_editor_property.return_value
+            data.extract_filenames.return_value = [str(root / "missing.wav"), str(wav)]
+            read = capture["_extract_sequence_audio"]
+            self.assertEqual(read(sequence), str(wav))
+            sequence.find_tracks_by_type.assert_called_once_with(ue.MovieSceneAudioTrack)
+            section.get_sound.return_value.get_editor_property.assert_called_once_with("asset_import_data")
+            data.extract_filenames.return_value = []
+            self.assertEqual(read(sequence), "")
+
     def test_no_implicit_still_or_turntable(self):
         job = dict(sourceExt=".uasset", params=dict(requireCreator=True))
         unreal._check_review(job, dict(capturePath="creator_viewport"))
@@ -219,6 +281,23 @@ class UnrealContractAndRenderTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     render.render(cfg, role, params, context={"workspace": project, **extra})
             run.assert_not_called()
+
+    def test_offline_editor_timeout_does_not_change_default(self):
+        project = self.root / "Demo.uproject"
+        project.write_text("{}")
+        source = self.root / "Content" / "Stage.umap"
+        source.parent.mkdir()
+        source.touch()
+        cfg = {"executable": "UnrealEditor.exe"}
+        for options, expected in (({"editor_timeout": 1500}, 1500), ({}, 480)):
+            with patch.object(unreal.subprocess, "run") as run:
+                run.side_effect = unreal.subprocess.TimeoutExpired([], expected)
+                with self.assertRaisesRegex(ValueError, f"超过 {expected} 秒"):
+                    unreal.render(
+                        cfg, source, {"mode": "video"}, {"workspace": project},
+                        self.root, **options,
+                    )
+                self.assertEqual(run.call_args.kwargs["timeout"], expected)
 
     def test_mocked_unreal_still_contact_sheet_and_video(self):
         proj_dir = self.root / "Proj"

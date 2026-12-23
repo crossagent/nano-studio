@@ -120,7 +120,62 @@ def _h3_operation(project, task, args, read_tasks, invoke):
     return run(project, task, args, read_tasks, invoke)
 
 
-PROJECT_OPERATIONS = {"comfy-h3": _h3_operation}
+def _creator_target(project, tid):
+    from infrastructure.renderers.registry import renderer
+    from infrastructure.storage.files import contained_file
+
+    data = manifest(project)
+    spec, nodes = definition(project, data)
+    task = find_task(project, spec, nodes, tid, data)
+    if (not task or not editable(task) or task["pipeline"] != "metahuman"
+            or task["assetTypeId"] != "character" or not task.get("fileId") or task.get("deliverableId")):
+        raise ValueError("Creator 只接受制作中的已登记 MetaHuman 角色资产任务")
+    goals = set(task["targetGoalIds"]) & {"identity", "body_fit"}
+    if not goals:
+        raise ValueError("Creator 精修需要 identity 或 body_fit 检查点")
+    types = type_registry([nodes[task["step"] - 1]])["editableTypes"]
+    contract = types["ue_project"]
+    source = contained_file(project, task["source_members"][0]["path"], "Source")
+    projects = [contained_file(project, f["path"], "Source") for f in data["assetFiles"]
+                if f["assetTypeId"] == "character" and f["path"].lower().endswith(".uproject")
+                and source.is_relative_to((project / f["path"]).parent / "Content")]
+    if len(projects) != 1 or source.suffix.lower() != ".uasset":
+        raise ValueError("请登记唯一的角色 UE 工程和其中的 MetaHumanCharacter")
+    slot = contract["previewSlot"]["id"]
+    key = data["services"].get(slot)
+    if not key:
+        raise ValueError(f"尚未配置 {slot}")
+    cfg = providers.providers(types, required=key)[key]
+    if cfg["renderer"] != "unreal" or slot not in cfg["slots"]:
+        raise ValueError("Creator 需要绑定 UE 原生预览服务")
+    return dict(task_id=tid, goals=sorted(goals), source=source, workspace=projects[0],
+                editor=cfg["executable"], service=data["services"].get("engine_action"),
+                index=contract["candidateIndex"]["path"], capacity=renderer("unreal").capacity)
+
+
+def _creator_operation(project, task, args, read_tasks, invoke):
+    from infrastructure.services.adapters import creator
+
+    creator.validate(args)
+    if not task or task["id"] != args["task_id"]:
+        raise ValueError("Creator 需要当前任务")
+    tid = task["id"]
+    context = _creator_target(project, tid)
+    action = args["action"]
+    goal = {"face": "identity", "body": "body_fit"}.get(action)
+    if goal and goal not in context["goals"]:
+        raise ValueError(f"任务缺少 {goal}，无法执行 {action}")
+    result = invoke((context, args))
+    if action == "save":
+        # Do not hold a project lock during a native editor call.
+        with project_lock(project), mutation_lock(project):
+            if context != _creator_target(project, tid):
+                raise ValueError("制作任务或服务已改变，未登记候选")
+            creator.register_candidate(project, context, args["candidate"], result)
+    return result
+
+
+PROJECT_OPERATIONS = {"comfy-h3": _h3_operation, "ue-creator": _creator_operation}
 
 
 def dispatch(project, key, inputs, probe=False):
@@ -161,8 +216,8 @@ def dispatch(project, key, inputs, probe=False):
         if not task or not editable(task) or key not in slots([nodes[task["step"] - 1]]):
             raise ValueError("任务不存在、不可编辑或未声明该工具")
 
-    def invoke():
-        return execute(result, service, args, probe, project_path=p)
+    def invoke(payload=args):
+        return execute(result, service, payload, probe, project_path=p)
 
     handler = PROJECT_OPERATIONS.get(unit.get("adapter"))
     if probe or not handler:

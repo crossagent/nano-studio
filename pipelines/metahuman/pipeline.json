@@ -290,14 +290,25 @@
       }
     },
     {
-      "viewId": "lip_compare",
-      "title": "嘴部局部对照",
-      "instructions": "同尺度展示外部头、无 Key 基线及有 Key 候选的正侧面。相机平移需注明。"
-    },
-    {
-      "viewId": "face_sections",
-      "title": "截面及位置复核",
-      "instructions": "显示脸颊、鼻尖与下颌测量表，分列世界偏移及共用解剖基准下的局部差异。"
+      "viewId": "creator_face_work",
+      "title": "Creator 面部精修 · 工作候选",
+      "instructions": "在 Creator 常驻视口调整控制点。保存后同机位检查登记源和候选的嘴角、唇缘、鼻尖、脸颊及下颌。另附同尺度嘴部对照与截面测量记录，区分世界偏移及局部差异。",
+      "editablePreview": {
+        "sourceType": "ue_project",
+        "allowCandidates": true,
+        "params": {
+          "mode": "still",
+          "cameraFrame": "face",
+          "lighting": "studio",
+          "skinMode": "clay",
+          "quality": "epic",
+          "requireCreator": true
+        },
+        "angles": [0, 45, 90, -45, -90],
+        "options": {
+          "skinMode": ["clay", "editable", "topology"]
+        }
+      }
     },
     {
       "viewId": "pose_overlap",
@@ -1245,15 +1256,10 @@
                   ]
                 },
                 {
-                  "viewId": "lip_compare",
+                  "viewId": "creator_face_work",
                   "checkIds": [
+                    "identity_3",
                     "identity_lips"
-                  ]
-                },
-                {
-                  "viewId": "face_sections",
-                  "checkIds": [
-                    "identity_3"
                   ]
                 }
               ],

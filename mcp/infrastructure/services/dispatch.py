@@ -2,7 +2,8 @@
 
 from importlib import import_module
 
-ADAPTERS = {"blender": "blender", "comfy-h3": "h3", "http": "http", "manager": "manager"}
+ADAPTERS = {"blender": "blender", "comfy-h3": "h3", "http": "http", "manager": "manager",
+            "ue-creator": "creator"}
 
 
 def _load(adapter):
@@ -19,6 +20,8 @@ def _eligible(name, key, ep, unit):
         return ep["adapter"] == name
     if name in ("blender", "manager"):
         return False
+    if name == "ue-creator":
+        return ep.get("kind") == "cli" and unit.get("operation") == "creator.refine"
     if name == "comfy-h3" and key != "minimax-h3":
         return False
     if name in ("http", "comfy-h3"):

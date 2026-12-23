@@ -28,6 +28,7 @@ def projected(node, validation):
             views=[
                 {k: value for k, value in view.items() if k != "editablePreview"}
                 for view in by_id.get(cp["checkpointId"], [])
+                if view.get("artifactPreview")
             ],
         )
         for cp in node["checkpoints"]

@@ -32,19 +32,28 @@ function renderEditableSection(container, target, rows) {
     body.replaceChildren();
     const paths = task?.source || [];
     if (task) add(body, 'small', '任务 ' + task.id);
-    const matchingAdapters = (path) =>
-      target.editable.filter((tid) => {
+    const covered = new Set((task?.checkpoints || []).flatMap(cp =>
+      cp.views.map(view => view.editablePreview?.sourceType).filter(Boolean)));
+    const registered = new Set((task?.source_members || []).map(item => item.path));
+    const matchingAdapters = path => {
+      const matching = target.editable.filter(tid => {
         const def = types[tid];
         return def && def.extensions.some((ext) => path.toLowerCase().endsWith(ext));
       });
-    if (task && paths.length) {
+      // A registered .uasset may match character, groom and sequence extensions.
+      // Prefer the task's declared source over unrelated extension matches.
+      const selected = matching.filter(tid => covered.has(tid));
+      return registered.has(path) && selected.length ? selected : matching;
+    };
+    if (task && !task.viewValidationId && paths.length) {
       const seen = new Set();
       for (const path of paths) {
         if (seen.has(path)) continue;
         seen.add(path);
-        const adapterIds = matchingAdapters(path);
+        const native = registered.has(path);
+        const adapterIds = matchingAdapters(path).filter(tid =>
+          !(native && covered.has(tid) && types[tid].qualifiedId === 'metahuman/ue_project'));
         if (!adapterIds.length) continue;
-        const native = Boolean(task.source_members?.some((item) => item.path === path));
         renderInlinePreview(body, { task, source: path, native, adapterIds });
       }
     }
@@ -54,9 +63,8 @@ function renderEditableSection(container, target, rows) {
         add(body, 'p', '未注册的可编辑类型：' + typeId, 'muted');
         continue;
       }
-      const sources = paths.filter((path) =>
-        typeDef.extensions.some((ext) => path.toLowerCase().endsWith(ext)),
-      );
+      const sources = paths.filter(path => matchingAdapters(path).includes(typeId));
+      if (covered.size && !covered.has(typeId) && !sources.length) continue;
       const renderer = EDITOR_VIEWS[typeDef.editorView];
       const mount = add(body, 'div');
       const shell = (tags) => renderEditorShell(mount, { typeId, typeDef, target, sources }, tags);

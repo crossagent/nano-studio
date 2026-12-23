@@ -406,24 +406,51 @@ test('review view delegates protocol and evidence selection to MCP, preserving t
   assert.equal(calls[1][0],'studio_artifact_preview');
   assert.equal(calls.length,2);
   assert.ok(all(box).some(el => el.textContent?.includes('缺少帧')));
-  await byLabel(box,'实时渲染登记源').onclick();
+  const working = all(host).find(e => e.dataset.preview === 'editablePreview');
+  assert.equal(byLabel(box,'实时渲染登记源'),undefined);
+  assert.equal(byLabel(working,'刷新留证'),undefined);
+  await byLabel(working,'30°').onclick();
   assert.equal(calls[2][0],'studio_editable_preview');
   assert.equal(calls[2][1].params.angle,30);
 });
 
-test('Save Pose reports only registered task DNA and distinguishes a missing file', () => {
-  const path = 'Source/DNA/Body.dna';
-  const db = {pipeline:'metahuman',directory:'D:/Example', assetFiles:[{path},{path:'Source/Other.dna'}], existingAssetPaths:[path]};
-  const render = vm.runInNewContext(readFileSync(new URL('pipeline.js',ui),'utf8')+'\nrenderCheckpointGuide',{db,add});
-  function show(members) {
-    const host = element('div');
-    render(host,{goal:'Save Pose',views:[{viewId:'pose_file'}]},[{source_members:members}]);
-    return host.children[0].children.map(n => n.textContent).join(' ');
-  }
-  assert.match(show([{path}]), /已存在.*D:\/Example\/Source\/DNA\/Body.dna/);
-  db.existingAssetPaths = [];
-  assert.match(show([{path}]), /未找到/);
-  assert.match(show([]), /尚未关联/);
+test('work and evidence get independent selectors without stale or duplicated preview entries', async () => {
+  const calls=[];
+  const tool = async (name,args) => {
+    calls.push([name,args]);
+    return {origin:'live',image:'frame',source:'candidate:A'};
+  };
+  const render = vm.runInNewContext(readFileSync(new URL('pipeline.js',ui),'utf8')+'\nrenderCheckpointGuide',
+    {project:'demo',db:{pipeline:'metahuman'},add,click,tool});
+  const host=element('div');
+  const fit = {viewId:'neutral_compare',title:'拟合',instructions:'叠图',checkIds:['shape'],
+    editablePreview:{sourceType:'ue_project',referenceFileId:'head_target',angles:[0],params:{poseView:'initial'}},
+    artifactPreview:{layout:'fit_pair',evidenceFolder:'SolveUE',angles:[0]}};
+  const work = {viewId:'creator_face_work',title:'精修',instructions:'候选',checkIds:['shape'],
+    editablePreview:{sourceType:'ue_project',allowCandidates:true,angles:[0,45],params:{}}};
+  const table = {viewId:'face_sections',title:'截面表',checkIds:['shape'],
+    artifactPreview:{layout:'file',angles:[0],params:{filename:'Sections.md'}}};
+  const cp = {checkpointId:'identity',goal:'头部',skills:[],views:[fit,work,table]};
+  render(host,cp,[{id:'T',working_files:{Evidence:['Evidence/Sections.md']},candidatesByType:{ue_project:['A']}}]);
+  const [editor,artifact] = all(host).filter(e=>e.dataset.preview);
+  const choice=all(editor).find(e=>e.tag==='select');
+  assert.deepEqual(choice.children.map(o=>o.value),['neutral_compare','creator_face_work']);
+  assert.equal(all(artifact).some(e=>e.tag==='select'),false);
+  assert.ok(byLabel(artifact,'截面表'));
+  assert.equal(all(host).some(e=>e.textContent?.includes('自由查看')),false);
+  choice.value='creator_face_work';
+  choice.onchange();
+  assert.equal(calls.length,0);
+  const source=all(editor).filter(e=>e.tag==='select')[1];
+  source.value='A';
+  await byLabel(editor,'45°').onclick();
+  assert.equal(calls[0][0],'studio_editable_preview');
+  assert.equal(calls[0][1].view_id,'creator_face_work');
+  assert.equal(calls[0][1].params.candidate,'A');
+  const empty=element('div');
+  render(empty,cp,[{id:'T',working_files:{Evidence:[]}}]);
+  assert.equal(all(empty).some(e=>e.dataset.preview==='artifactPreview'),false);
+  assert.equal(calls.length,1);
 });
 
 test('body review compares evidence via MCP and keeps live controls separate', async () => {
@@ -437,14 +464,18 @@ test('body review compares evidence via MCP and keeps live controls separate', a
   const render = vm.runInNewContext(readFileSync(new URL('pipeline.js',ui),'utf8')+'\nrenderCheckpointGuide',
     {project:'demo',db:{},add,click,tool});
   const host = element('div');
-  const view = {viewId:'custom',title:'body',instructions:'',checkIds:['shape'],artifactPreview:{angles:[0,90,180]},editablePreview:{
+  const view = {viewId:'custom',title:'body',instructions:'',checkIds:['shape'],artifactPreview:{layout:'body_compare',angles:[0,90,180]},editablePreview:{
     angles:[0,90,180,45],params:{cameraFrame:'body',skinMode:'clay'},evidenceFolder:'Native',
     bodyReview:{frames:['body','neck'],skins:['clay','editable']}}};
   render(host,{checkpointId:'fit',goal:'shape',skills:[],views:[view]},[{id:'t1'}]);
   const box = all(host).find(e=>e.ontoggle);
   box.open=true;
   await box.ontoggle();
-  const [frame,skin,primary,compare] = all(box).filter(e=>e.tag==='select');
+  const working = all(host).find(e => e.dataset.preview === 'editablePreview');
+  const [frame,skin] = all(working).filter(e=>e.tag==='select');
+  const [primary,compare] = all(box).filter(e=>e.tag==='select');
+  assert.equal(all(box).filter(e=>e.tag==='select').length,2);
+  assert.equal(byLabel(box,'斜侧面'),undefined);
   assert.equal(primary.value,'A');
   compare.value='B';
   await compare.onchange();
@@ -452,7 +483,7 @@ test('body review compares evidence via MCP and keeps live controls separate', a
   assert.deepEqual(calls.slice(-2).map(x=>[x.params.angle,x.params.candidate,x.name]),[[90,'A','studio_artifact_preview'],[90,'B','studio_artifact_preview']]);
   assert.deepEqual(all(box).filter(x=>x.tag==='img').map(x=>x.src),['A','B']);
   frame.value='neck'; skin.value='editable';
-  await byLabel(box,'实时渲染登记源').onclick();
+  await byLabel(working,'实时渲染登记源').onclick();
   const last = calls.at(-1);
   assert.equal(last.params.candidate,undefined);
   assert.equal(last.params.cameraFrame,'neck');
@@ -501,6 +532,7 @@ test('historical checkpoint chooses its frozen view and plays original media', a
     const task={id:'T',viewValidationId:'s1',validation:{viewSnapshot:{}},
       checkpoints:[{...cp,views:[{...view,viewId:'old'}]}]};
     render(host,cp,[task]);
+    assert.equal(all(host).some(el=>el.dataset.preview==='editablePreview'),false);
     const box=all(host).find(el=>el.ontoggle);
     box.open=true;
     await box.ontoggle();
@@ -510,4 +542,24 @@ test('historical checkpoint chooses its frozen view and plays original media', a
     assert.equal(calls[0][1].validation_id,'s1');
     assert.equal(all(box).find(el=>el.tag===kind).src,'blob:'+kind);
   }
+});
+
+test('registered Creator sources do not get extra groom, sequence or free preview controls', () => {
+  const types = Object.fromEntries(['ue_project','groom_source','level_sequence_source'].map(id =>
+    [id,{qualifiedId:'metahuman/'+id,extensions:['.uasset'],label:id,editorView:id}]));
+  const inline=[];
+  const render = vm.runInNewContext(readFileSync(new URL('components/editable.js',ui),'utf8')+'\nrenderEditableSection',
+    {add,click,editableTypes:()=>types,EDITOR_VIEWS:{},renderInlinePreview:(_,params)=>inline.push(params)});
+  const task={id:'T',source:['Source/MHC.uasset'],source_members:[{path:'Source/MHC.uasset'}],
+    checkpoints:[{views:[{editablePreview:{sourceType:'ue_project'}}]}]};
+  const host=element('div');
+  const target={editable:Object.keys(types)};
+  render(host,target,[task]);
+  assert.equal(inline.length,0);
+  assert.equal(all(host).filter(el=>el.tag==='article').length,1);
+  assert.ok(byLabel(host,'ue_project (ue_project)'));
+  render(element('div'),target,[{...task,checkpoints:[],viewValidationId:'history'}]);
+  assert.equal(inline.length,0);
+  render(element('div'),target,[{...task,checkpoints:[]}]);
+  assert.equal(inline.length,1);
 });

@@ -755,19 +755,17 @@ def _extract_sequence_audio(seq_asset) -> str:
     if not seq_asset:
         return ""
     try:
-        for track in seq_asset.get_master_tracks():
-            if "Audio" not in track.get_class().get_name():
-                continue
+        for track in seq_asset.find_tracks_by_type(u.MovieSceneAudioTrack):
             for section in track.get_sections():
-                sound = section.get_editor_property("sound")
+                sound = section.get_sound()
                 if sound:
                     import_data = sound.get_editor_property("asset_import_data")
                     if import_data:
                         for p in import_data.extract_filenames():
                             if p and Path(p).is_file():
                                 return str(p)
-    except Exception:
-        pass
+    except Exception as exc:
+        u.log_warning(f"[StudioUEPreview] Could not read sequence audio: {exc}")
     return ""
 
 
@@ -1301,6 +1299,14 @@ def _review_capture(world, label):
     STATE["handle"] = u.register_slate_post_tick_callback(tick)
 
 
+def _finish_pie_bindings(world, active_grooms):
+    # PIE can rebuild the face mesh and its groom bindings after BeginPlay.
+    # Let UE finish queued jobs in dependency order before rebinding the actor.
+    if active_grooms:
+        u.SystemLibrary.execute_console_command(world, "Editor.AsyncAssetCompilationFinishAll")
+        _log("Finished pending PIE mesh and groom compilation")
+
+
 def main() -> None:
     mode = PARAMS.get("mode", "still")
     lighting = PARAMS.get("lighting", "studio")
@@ -1328,6 +1334,11 @@ def main() -> None:
             return
         if PARAMS.get("requireCreator"):
             raise ValueError("指定源不是 MetaHumanCharacter")
+    # Grooms can activate their Niagara solver while loading the character.
+    if mode in ("video", "contact_sheet") and not PARAMS.get("reviewCapture"):
+        u.SystemLibrary.execute_console_command(
+            world, "fx.Niagara.ForceWaitForCompilationOnActivate 1"
+        )
     world, resolved_lighting = _prepare_world(level_ed, lighting, source_ext, package_path)
     STATE["world"] = world
     STATE["ed_world"] = world
@@ -1456,6 +1467,10 @@ def main() -> None:
                 STATE["pie_ready"] = True
                 return
             if STATE["warm"] < warm_target:
+                if STATE["use_pie"] and STATE["warm"] == warm_target // 2:
+                    _finish_pie_bindings(
+                        STATE["world"], STATE["telemetry_extra"].get("activeGrooms")
+                    )
                 STATE["warm"] += 1
                 return
             if STATE["use_pie"] and not STATE["pie_rebound"]:
