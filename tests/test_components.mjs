@@ -14,7 +14,10 @@ function element(tag) {
     style: {},
     dataset: {},
     value: '',
+    clientWidth: 720,
+    clientHeight: 600,
     append(n) {
+      if (n && typeof n === 'object') n.parentElement = this;
       this.children.push(n);
     },
     replaceChildren() {
@@ -229,7 +232,14 @@ if (process.argv.includes('--bundle')) {
     }));
     const db = {
       pipeline: 'fixture',
-      assetTypes:[{assetTypeId:'story',title:'Story'}],
+      assetTypes: [{
+        assetTypeId: 'story', title: 'Story', components: [], contract: { components: [] },
+        goals: [{ goalId: 'story_ready', title: 'Story Ready', checkIds: ['c1'], inputIds: [], prerequisiteCheckpointIds: [] }],
+        checkpoints: [{ checkpointId: 'story_ready', goal: 'Story Ready', prerequisiteCheckpointIds: [], skills: [], views: [] }],
+        checks: [{ checkId: 'c1', criteria: 'Story Ready', facts: [] }], inputs: [],
+      }],
+      progress: [{ assetTypeId: 'story', goalStatuses: { story_ready: { status: 'unknown' } }, checkResults: { c1: { status: 'unknown' } }, published: {} }],
+      deliverables: [{ assetTypeId: 'story', deliverableId: 'write', title: 'Write', prerequisiteCheckpointIds: ['story_ready'], exportIds: [] }],
       directory: 'demo',
       inputs: [{}],
       tasks,
@@ -273,6 +283,7 @@ if (process.argv.includes('--bundle')) {
       parent,
       document: {
         createElement: element,
+        createElementNS: (_, tag) => Object.assign(element(tag), { classList: { toggle() {} } }),
         getElementById: (id) => (id === 'body' ? body : status),
         body,
       },
@@ -291,7 +302,9 @@ if (process.argv.includes('--bundle')) {
     assert.equal(status.textContent || '', '');
     const nav = all(body).find((n) => n['aria-label'] === '项目导航');
     assert.deepEqual(nav.children.map((n) => n.textContent), ['参考','进度','任务','产物']);
-    assert.equal(byLabel(nav, '任务')['aria-current'], 'page');
+    assert.equal(byLabel(nav, '进度')['aria-current'], 'page');
+    await byLabel(nav, '任务').onclick();
+    assert.equal(byLabel(all(body).find((n) => n['aria-label'] === '项目导航'), '任务')['aria-current'], 'page');
     const openTask = id => all(body).find((n) => n['aria-label'] === '打开任务：' + id).onclick();
     await openTask('first');
     assert.ok(byLabel(body, 'Output/doc/first.txt'));
