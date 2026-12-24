@@ -3,7 +3,7 @@
 **Human-AI Collaborative AI Orchestration Framework for Real Production**
 **面向真实生产的人机协作 AI 调度框架**
 
-[Live Showcase (EN)](https://xstudiolab.top/en/#head-loop) · [效果展示（中文）](https://xstudiolab.top/#head-loop) · [Architecture](docs/studio-design.md) · [Protocol Spec](docs/protocol-design.md) · [Pipeline V7](docs/pipeline.md)
+[Live Showcase (EN)](https://xstudiolab.top/en/nano-studio/) · [项目介绍页（中文）](https://xstudiolab.top/nano-studio/) · [Architecture](docs/studio-design.md) · [Protocol Spec](docs/protocol-design.md) · [Pipeline V7](docs/pipeline.md)
 
 ---
 
@@ -111,4 +111,4 @@ Credentials entered via Workbench (`studio_workbench_open`) are encrypted client
 
 ## Showcase
 
-Live interactive outputs and architecture notes: **https://xstudiolab.top/en/#head-loop** (EN) · **https://xstudiolab.top/#head-loop** (ZH)
+Live interactive outputs and architecture notes: **https://xstudiolab.top/en/nano-studio/** (EN) · **https://xstudiolab.top/nano-studio/** (ZH)

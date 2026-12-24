@@ -147,7 +147,7 @@ function glbFixture(){
 const initialMain = async()=>{
   const nav=app.getByRole("navigation",{name:"项目导航"});
   assert.deepEqual(await nav.getByRole("button").allTextContents(),["参考","进度","任务","产物"]);
-  assert.equal(await nav.locator("[aria-current='page']").textContent(),"任务");
+  assert.equal(await nav.locator("[aria-current='page']").textContent(),"进度");
   assert.equal(await app.locator("aside").count(),0);
 };
 const folderFor=async(p,issue)=>{
@@ -258,6 +258,7 @@ try {
     await rename(join(refFolder,"missing.png"),join(refFolder,"moved.png"));
     await open("Film");
     await initialMain();
+    await click("任务");
     assert.equal(await app.getByLabel("任务目标",{exact:true}).locator("option").count(),30);
     slowThumbnails = 5000;
     const galleryStart=performance.now();
@@ -393,6 +394,7 @@ try {
     assert.equal(await readFile(join(downstream,"Inputs",folder.split(/[\\/]/).pop(),"markdown_doc","outline.md"),"utf8"),manuscript);
     await click("切换项目"); await open("Demo");
     await initialMain();
+    await click("任务");
     const people=join(root,"people","Demo");
     await newTask(1,"Isolated turnaround sheet");
     const sheetDir = await folderFor(people,"Isolated turnaround sheet");
@@ -481,6 +483,7 @@ try {
     assert(content<=width+1,"horizontal overflow: "+content+" in "+width);
     const tableWidths=await app.locator('[data-collection="task"]').evaluate(el=>[el.clientWidth,el.scrollWidth]);
     assert(tableWidths[1]>tableWidths[0],"table, not page, holds the horizontal overflow");
+    await click("进度");
     await initialMain();
     assert.deepEqual(errors,[]);
     console.log("PASS 390px official Host and project isolation in Chrome", browser.version());

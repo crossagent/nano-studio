@@ -1,7 +1,7 @@
 const B = document.getElementById('body'),
   S = document.getElementById('status');
 let db = null, busy = false, navigation = 0;
-let project = '', page = 'tasks', detail = null;
+let project = '', page = 'progress', detail = null;
 let progressKey = '';
 const editableTypes = () => db?.types?.editableTypes || {};
 const artifactTypes = () => db?.types?.artifactTypes || {};
@@ -10,7 +10,7 @@ const previewTypes = () => db?.types?.previewTypes || {};
 function selectProject(name) {
   project = name;
   progressKey = '';
-  page = 'tasks';
+  page = 'progress';
   detail = null;
   return load();
 }
