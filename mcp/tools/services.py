@@ -95,6 +95,9 @@ def register(app):
         preflight 带 videos、images 与 params，授权绑定后原参改为 submit。status 只用前四项，
         断线只查原请求，禁止自动补发。原片在 Work/<request_id>/original.mp4。
         candidate 明确传 start_frame（从 0 开始）和 frame_count，另存 candidate.mp4。
+        Blender 用 key=blender。传 task_id、code 和可选 source 单次执行。连续编辑传 task_id 和 action。
+        begin 可选 source，status 查状态。用返回的 session、revision 反复 execute（code、可选 data）、
+        inspect、capture，save 指定 candidate 后可继续。release 关闭干净会话，discard 放弃修改。
         Creator 精修用 key=engine_action，inputs 含 task_id 和 action。status 查询就绪状态，
         begin 启动或复用同一工作副本。capture 传 session 和 revision 读取当前原生视口，
         支持未保存修改。save 另存候选或 discard 放弃并关闭。

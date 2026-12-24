@@ -125,6 +125,13 @@ class PipelineTest(unittest.TestCase):
         _stage_valid_outputs(d, nodes[step - 1], p.type_registry(nodes), payload="mesh")
         if step == 1:
             self.preview_sheet(d)
+        if nodes[step - 1]["assetTypeId"] == "aligned_model":
+            for checkpoint in nodes[step - 1]["checkpoints"]:
+                for view in checkpoint["views"]:
+                    saved = view.get("artifactPreview") or {}
+                    if saved.get("requiredOnPass") and saved.get("layout") == "file":
+                        for name in saved["params"].values():
+                            (d / "Evidence" / name).write_bytes(PNG_BYTES)
         (d / "Evidence" / "proof.png").write_bytes(PNG_BYTES)
         return task["id"], d
 
@@ -134,25 +141,20 @@ class PipelineTest(unittest.TestCase):
         from application.tasks import checks
         original = next((d / "Output" / "turnaround_sheet").glob("*"), None)
         (d / "Source/Turnaround.png").write_bytes(original.read_bytes() if original else PNG_BYTES)
-        (d / "Source/Bald.png").write_bytes(PNG_BYTES + b"bald")
-        evidence = ["Evidence/Turnaround.png", "Evidence/Bald.png"]
+        evidence = ["Evidence/Turnaround.png"]
         for path in evidence:
             shutil.copyfile(d / "Source" / Path(path).name, d / path)
         config = {"previewProviders":{"images":{"renderer":"image","slots":["preview_image_source"]}}}
         with patch("infrastructure.renderers.providers.config_file", return_value=config):
             bind("甲", "preview_image_source", "images")
             frame = editable_view("甲", d.name, "likeness", "turnaround_overlay")
-            editable_view("甲", d.name, "likeness", "bald_sheet")
         rule = checks.get("甲", d.name)["results"]["likeness_pair"]["criterion"]
         checks.record_human("甲", d.name, rule, True, "fixture", evidence)
         return frame
 
     def test_sheet_preview_tracks_original_and_delivery(self):
         tid, d = self.candidate()
-        (d / "Work/EditView/bald_sheet.json").unlink()
-        with self.assertRaisesRegex(ValueError, "EditView"):
-            self._validation("甲", 1, tid)
-        self.preview_sheet(d)
+        self.assertFalse((d / "Source/Bald.png").exists())
         record = d / "Work/EditView/turnaround_overlay.json"
         record.unlink()
         with self.assertRaisesRegex(ValueError, "EditView"):
@@ -168,14 +170,61 @@ class PipelineTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "EditView"):
             self._validation("甲", 1, tid)
 
-    def test_replacing_bald_sheet_requires_fresh_human_decision(self):
+    def test_direct_fit_requires_locked_spatial_calibration_before_shape_and_texture(self):
+        raw = templates.template_source("metahuman")
+        model = next(a for a in raw["assetTypes"] if a["assetTypeId"] == "aligned_model")
+        goals = {cp["checkpointId"]: cp for c in model["components"] for cp in c["checkpoints"]}
+        for child, parent in [("spatial_calibration", "hairless"), ("shape", "spatial_calibration"),
+                              ("texture_quality", "shape")]:
+            self.assertIn(parent, goals[child]["prerequisiteCheckpointIds"])
+        review = goals["spatial_calibration"]["checklist"]
+        self.assertTrue(any(c.get("reviewer") == "human" and c.get("severity") == "blocking" for c in review))
+        views = {v["viewId"]: v for v in raw["views"]}
+        for phase, prefix in [("calibration_pair", "Review"), ("clay_views", "Model"), ("light_pair", "Light"),
+                              ("uv_texture", "Texture"), ("head_alignment", "Alignment"),
+                              ("shared_light", "Common")]:
+            evidence = views[phase]["artifactPreview"]
+            self.assertTrue(evidence["requiredOnPass"])
+            self.assertEqual(evidence["params"], dict(filename=prefix+"-Front.png", compareFilename=prefix+"-Side.png"))
+        for side in ("Front", "Side"):
+            pair = views["matched_" + side.lower()]["artifactPreview"]
+            self.assertEqual(pair["params"], dict(filename=f"Reference-{side}.png",
+                                                   compareFilename=f"Texture-{side}.png"))
+            self.assertTrue(pair["requiredOnPass"])
+
+    def test_registered_turnaround_uses_bound_source_and_checks_its_receipt(self):
+        from application.editable_sources import register
+        from application.previews.views import editable_view
+        from application.services import bind
+        from application.tasks import checks
+        root = p.root("甲")
+        path = "Source/Turnaround.png"
+        (root / "Source").mkdir(exist_ok=True)
+        (root / path).write_bytes(PNG_BYTES)
+        register("甲", "turnaround", "sheet", path)
+        tid = p.change("甲", "views", "create", "同版三视图", file_id="sheet")["id"]
+        d = root / "Tasks" / tid
+        evidence = "Evidence/Turnaround.png"
+        (d / evidence).write_bytes(PNG_BYTES)
+        config = {"previewProviders": {"images": {"renderer": "image", "slots": ["preview_image_source"]}}}
+        with patch("infrastructure.renderers.providers.config_file", return_value=config):
+            bind("甲", "preview_image_source", "images")
+            frame = editable_view("甲", tid, "likeness", "turnaround_overlay")
+        self.assertEqual(frame["source"], "native:" + path)
+        rule = checks.get("甲", tid)["results"]["likeness_pair"]["criterion"]
+        checks.record_human("甲", tid, rule, True, "fixture", [evidence])
+        (root / path).write_bytes(PNG_BYTES + b"changed")
+        with self.assertRaisesRegex(ValueError, "EditView"):
+            checks.record_human("甲", tid, rule, True, "fixture", [evidence])
+
+    def test_replacing_identity_sheet_requires_fresh_human_decision(self):
         from application.previews.views import editable_view
         tid, d = self.candidate()
         for folder in ("Source", "Evidence"):
-            (d / folder / "Bald.png").write_bytes(PNG_BYTES + b"replacement")
+            (d / folder / "Turnaround.png").write_bytes(PNG_BYTES + b"replacement")
         config = {"previewProviders":{"images":{"renderer":"image","slots":["preview_image_source"]}}}
         with patch("infrastructure.renderers.providers.config_file", return_value=config):
-            editable_view("甲", tid, "likeness", "bald_sheet")
+            editable_view("甲", tid, "likeness", "turnaround_overlay")
         with self.assertRaisesRegex(ValueError, "重新人工确认"):
             self._validation("甲", 1, tid)
 
@@ -534,7 +583,7 @@ class PipelineTest(unittest.TestCase):
             (directory / "Evidence" / name).write_bytes(PNG_BYTES)
         row = p.view("甲")["tasks"][0]
         self.assertEqual(row["working_files"]["Evidence"], [
-            "Evidence/a.png", "Evidence/Bald.png", "Evidence/proof.png", "Evidence/Turnaround.png", "Evidence/z.png",
+            "Evidence/a.png", "Evidence/proof.png", "Evidence/Turnaround.png", "Evidence/z.png",
         ])
         self.assertTrue(row["working_files"]["Output"])
         for action in ("validate", "approve", "publish"):
@@ -1354,6 +1403,8 @@ class PipelineTest(unittest.TestCase):
         trace_task = p.change("甲", "type:character", "create", "单测特征标定", target_goal_ids=["facial_trace"], input_task_ids=[model_id])
         p.change("甲", None, "prepare", task_id=trace_task["id"])
         (p.root("甲") / "Tasks" / trace_task["id"] / "Evidence" / "trace.txt").write_text("ok")
+        for name in ("TraceSource.png", "TraceFace.png"):
+            (p.root("甲") / "Tasks" / trace_task["id"] / "Evidence" / name).write_bytes(PNG_BYTES)
         trace_sub = self._validation("甲", None, trace_task["id"])
 
         # Create character_bundle delivery with extra_goal_ids=["outfit_fit"].
@@ -1383,6 +1434,12 @@ class PipelineTest(unittest.TestCase):
         def draft(asset, *ids):
             task = p.change("甲", "type:" + asset, "create", "核验", target_goal_ids=list(ids))
             (self.base / "甲" / "Tasks" / task["id"] / "Evidence" / "proof.txt").write_text("test")
+            if "alignment" in ids:
+                for side in ("Front", "Side"):
+                    (self.base / "甲" / "Tasks" / task["id"] / "Evidence" / f"Alignment-{side}.png").write_bytes(PNG_BYTES)
+            if "facial_trace" in ids:
+                for name in ("TraceSource.png", "TraceFace.png"):
+                    (self.base / "甲" / "Tasks" / task["id"] / "Evidence" / name).write_bytes(PNG_BYTES)
             return task["id"]
 
         def assess(task_id, outcome="pass"):
@@ -1597,7 +1654,7 @@ class PipelineTest(unittest.TestCase):
             self.assertIn("film", catalog["projects"])
             self.assertEqual(p.view("film")["tasks"][0]["id"], task["id"])
 
-    def test_turnaround_reviews_both_sheets_and_exports_only_full_look(self):
+    def test_turnaround_uses_one_sheet_and_model_includes_calibration(self):
         spec = templates.specification("metahuman")
         views, model = spec["targets"][:2]
         self.assertEqual(views["exports"], ["turnaround_sheet"])
@@ -1605,7 +1662,8 @@ class PipelineTest(unittest.TestCase):
         self.assertIn("hairless", model["includedGoalIds"])
         self.assertEqual(spec["assetTypes"][1]["components"][0]["checkpoints"][0]["prerequisiteCheckpointIds"], ["likeness"])
         self.assertEqual({v["editablePreview"]["turnaround"] for v in spec["views"]
-                          if v.get("editablePreview", {}).get("turnaround")}, {"sheet", "blender"})
+                          if v.get("editablePreview", {}).get("turnaround")}, {"sheet"})
+        self.assertIn("spatial_calibration", model["includedGoalIds"])
         task_id, folder = self.candidate()
         frozen = self._validation("甲", 1, task_id)
         item, = [a for a in frozen["files"] if a["kind"] == "turnaround_sheet"]

@@ -88,17 +88,46 @@ Agent 可以提出配置、打开表单、查询配置状态。用户在工作�
 
 Studio 将普通保存目标切换到任务内独立的 `working.blend`。只有显式保存的修改才在进程退出后保留。脚本只应来自可信操作者，工作目录和引用校验不能代替操作系统隔离。UE Creator 则由任务绑定角色，使用 `begin` 或 `begin + from_candidate` 继续，再按 `session` 和 `revision` 调用。
 
+## Blender 常驻编辑
+
+一次拟合使用一个任务。每次调用 `studio_service_dispatch` 都传相同的 `project`、`key="blender"` 和 `inputs.task_id`。省略 `action` 仍启动独立进程，不读取当前会话。所有动作同步返回。工作进程只监听回环，社区 MCP 启用安全模式。授权客户端仍须可信，脚本可通过 Blender 原生操作读写本机文件。
+
+| inputs.action | 其余输入和行为 |
+|---|---|
+| begin | 可选 `source`。新会话返回 `session`、`revision`、`worker_id`、进程启动计数 `worker_starts` 和工作副本。相同任务与源重连返回原会话。切换源前先关闭。 |
+| status | 查询本任务的活动状态、版本、脏标记和上次保存的候选。断线先查询，避免重复提交。 |
+| execute | 带 `session`、`revision` 和 `code`。每次使用新的脚本命名空间，显式 `import bpy`。场景留在内存中。可传 JSON 对象或数组 `data`（最多 1 MiB），作为 `STUDIO_INPUT` 使用。 |
+| inspect | 带 `session`，可附 `revision`。返回当前场景、前 256 个对象和材质、相机及渲染设置。传网格对象名 `mesh` 时按顶点索引返回局部坐标，`offset` 默认 0，`limit` 默认 256，最多 1024。按 `nextOffset` 续读，分页时固定 revision。 |
+| read | 若 execute 打印超过 16000 字符，用 `session`、`result_id` 和从 0 开始的字节 `offset` 读取完整输出。逐块解码 `dataBase64`，拼接后按 UTF-8 读取，`nextOffset` 为空表示结束。引用仅在原会话内有效。 |
+| capture | 带 `session`、`revision`，可传整数 `yaw`（−180 至 180）。要求预览槽和编辑器使用同一 Blender。原生 Workbench 渲染当前场景的临时副本，返回工作帧 `image` 和 `capturePath="working"`。不保存场景、不登记验收。 |
+| save | 带 `session`、`revision` 和未使用的 `candidate` 名称。另存单独的 .blend，固定 Git 提交并更新任务候选索引。会话保持打开。 |
+| release / discard | 均带 `session` 和 `revision`。release 仅关闭干净会话。discard 明确放弃未保存修改，已有候选保留。 |
+
+例如在已有 Head 网格的会话中同步一个控制点，以下为一次调用的 inputs。用 begin 返回的真实标识与版本替换示例值。
+
+```json
+{"task_id":"T-0123456789abcdef","action":"execute","session":"0123456789abcdef0123456789abcdef","revision":0,"data":{"index":0,"co":[0.1,0,0]},"code":"import bpy\np = STUDIO_INPUT\nbpy.data.objects['Head'].data.vertices[p['index']].co = p['co']"}
+```
+
+每次写入都使用上一次响应的 revision。execute 即使只打印也按可写操作处理。脚本中途失败可能已经改动场景，版本会前进。安全模式在执行前拒绝时版本保持不变。冲突后用 status 和 inspect 核对，再决定下一步。保存后从 `studio_task_get.candidatesByType.blender_scene` 查找名称，用 `studio_editable_preview` 指定 `source_type="blender_scene"` 和 `source="candidate:名称"` 预览该版本。
+
+每个 Studio 服务进程最多保留一个 Blender 会话。先释放再切换任务。新任务获得新的工作目录、会话和版本。只有同一工程、执行配置一致且清场校验通过，才复用进程和 MCP 连接。导入其他 Python 模块或触及进程级状态时保守重启，查看 `restartReason`。热进程不会传递候选。跨任务共享仍需显式选择已保存的登记源或已发布输入。
+
+干净会话和空闲进程 10 分钟后回收。脏会话保留到显式处理，请在核验、解绑服务或重启 Studio 前先保存并释放，或明确放弃。进程退出或命令超时后查询 status，检查 `reason` 和 `unsaved`。重新 begin 时显式传入已保存的源或候选，内存修改无法从崩溃中恢复。
+
+可运行 `.venv/Scripts/python.exe -B tests/benchmark_blender.py [mean.obj 路径]` 在 local 下创建独立测试工程，执行真实 Blender 会话和单次派发对照。脚本输出统计和 report.json 所在目录。默认模型为本机 UE 5.9 标准头。
+
 ## 本机工作副本的回收与恢复
 
 任务只指定可编辑源。Adapter 直接取该文件的任务版本，外链文件和其他资源沿用原生工具的处理方式。没有逐任务的复制清单。
 
-本机 UE Creator 在新会话开始时、Blender 在每次执行时准备独立的 Git Worktree。相同输入可使用同一基线提交，未给 Task 创建分支。远端服务按自己的契约准备环境，无需调用本机副本接口。
+本机 UE Creator 在新会话开始时、Blender 在新会话或单次执行时准备独立的 Git Worktree。相同输入可使用同一基线提交，未给 Task 创建分支。远端服务按自己的契约准备环境，无需调用本机副本接口。
 
 1. 调用 `studio_service_worktrees(project, task_id)` 查看服务为本任务创建的副本。返回的 `worktree_id` 用于管理，`commit` 是可恢复的提交，`present` 和 `locked` 表示目录是否存在、Git 是否锁定。
 2. 关闭会话或等待脚本结束。确认重要内容已保留，再调用 `studio_service_worktree(project, task_id, worktree_id, action="remove")`。只释放该副本的磁盘空间，不清理 Git 对象。接口拒绝其他任务的 ID、锁定的副本、手动切换的分支和没有对应 Git 内容的已登记候选。
 3. 需要重新检出时，调用同一接口并传 `action="restore"`。只重建整个缺失的目录，不覆盖已有目录。读取已登记候选时，若对应副本已回收，服务也会按需恢复。单纯查询候选清单不触发检出。
 
-**回收会丢弃没有写入提交的中间文件。** Creator 保存时固定角色包及附属文件，返回 `gitCommit`。Blender 保留执行前的场景文件或空基线，脚本结果、后续修改及外部资源不会自动入库。重要输出应先移交到副本外的任务目录。备份或迁移工程时，需同时保留工程 Git 对象和 `refs/studio/` 下的基线、修订和工作副本引用，只备份当前分支无法保证恢复。
+**回收会丢弃没有写入提交的中间文件。** Creator 保存时固定角色包及附属文件，返回 `gitCommit`。Blender 保留初始场景或空基线，以及通过会话 save 固定的各个候选。其余脚本结果、未保存修改及外部资源不会自动入库。重要输出应先移交到副本外的任务目录。备份或迁移工程时，需同时保留工程 Git 对象和 `refs/studio/` 下的基线、修订和工作副本引用，只备份当前分支无法保证恢复。
 
 ## 用户直接填写 API Key
 

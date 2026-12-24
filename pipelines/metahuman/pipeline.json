@@ -1,31 +1,53 @@
 {
   "pipelineId": "metahuman",
   "version": 7,
+  "validators": [
+    {
+      "validatorId": "mesh_transform",
+      "title": "世界变换",
+      "version": 1
+    },
+    {
+      "validatorId": "mesh_uv",
+      "title": "目标 UV",
+      "version": 1
+    },
+    {
+      "validatorId": "image_spec",
+      "title": "贴图规格",
+      "version": 1
+    },
+    {
+      "validatorId": "projection_coverage",
+      "title": "投射采样",
+      "version": 1
+    }
+  ],
   "skills": [
     {
       "skillId": "lock_identity",
-      "title": "完整造型三视图定稿",
-      "instructions": "先准备全发 Turnaround.png 和光头 Bald.png。两张均为全妆正侧背等宽单排，露出肩颈，画面无服装。分别查看 EditView，留存同名原图至 Evidence，取得用户联合确认后才可建模。仅交付全发 PNG，光头随同版验收冻结。两图固定头部尺度、正交机位和中立表情，标明推定区域。"
+      "title": "确认带妆正交三视图",
+      "instructions": "使用同一人物、同一造型、同尺度和中立表情的正面、左侧、背面全发原画 Turnaround.png。优先采纳同一视频的实际正侧参考，标明侧转误差和遮挡推测。用 EditView 核对原图并保留同版证据。只需这一张原画，直接交给 Blender 空间校准。换图后回查相机、标线和受影响的下游结果。"
     },
     {
       "skillId": "model_parts",
-      "title": "三维头模与验证发型分开制作",
-      "instructions": "按同一已发布任务的 validation_id 回读 bald_sheet 留证。光头建模只用联合确认的光头原图等分正侧背，发型参考同版全发图。换图必须重新联合审核。分别制作保留眉毛、睫毛和全妆的光头三维模型、独立三维发型。记录实际服务能力、档位、输入版本和输出。不得假定单次请求能自动拆件。若工具无法定向生成，保留原件并在 Blender 副本分离三维部件、补齐头皮后复核，无法满足时明确记录阻塞，不要求二维拆图。验收只在 Blender 进行。原始三视图按原版本放 Work/Views/Original.png；Source/Turnaround.blend 设 Studio_Pivot、正面正交相机和 Studio_Hair 集合。固定头模，独立配准验证发型并记录变换。独立头发只用于相似度对照，不进入拟合或交付。"
+      "title": "在一个 Blender 场景内建立三组对象",
+      "instructions": "同一 .blend 的同一场景中放入三组对象。第一组是正交相机和对应的原画面片，第二组是共用世界坐标的编号红点与原生 Hook 曲线，第三组是 UE 标准无发灰模副本及原生修改器。统一单位、原点、姿态及比例。用同名相机切换审图和建模的可见性，保存后重开。保留模板原件及 UV，不需要重新生光头图、图生三维头或验证发型。"
     },
     {
       "skillId": "bake_alignment",
-      "title": "空间对齐与变换烘焙",
-      "instructions": "只移动外部头模匹配默认参考头，将变换写入顶点，归零原点，独立重导检查。 使用同版 UE LOD0 参考网格作为只读输入，检查在 Blender 完成。锁定原头与导出副本的统一变换，拟合导出清单排除验证头发、衣物和附件。"
+      "title": "核实 UE 标准头空间与导出变换",
+      "instructions": "保留已确认的空间校准、原点和未应用的修改器。先核实拟合模板的单位、轴向与拓扑，再从同版 UE 新建未调体型的默认角色取得 LOD0。导入头部前按同一地面重新量取头顶高度差，在独立求值副本上烘焙一次竖直配准。记录来源、原高、目标高、变换和逆变换。默认不缩放，不移动主模或参考。只导出头颈皮肤，复读高度、眼线、鼻尖、耳位、颈部、轴心、面序与 UV。后续贴图转移沿用配准矩阵。"
     },
     {
       "skillId": "clean_mesh",
-      "title": "头模清理",
-      "instructions": "清除衣领与肩部并保留裸颈，局部修整眼尾和眉弓，复查 UV 与轮廓。 保留完整头皮、眉睫和眼睑开合缘。只分离独立发型、衣领与干扰件。眉毛凸起和睫毛几何先作灰模、纹理对照，不凭推测削平眉骨或删除妆容。"
+      "title": "Agent 用原生修改器拟合标准灰模",
+      "instructions": "在正在编辑的同一个 Blender 场景中关闭原画，保持真实灰模、全体空间点及本机位红线可见。每次调整前后均读取正面、侧面原生视图，再结合分区投影误差决定下一步。先调头颈大形，再调五官。用 Blender 原生 B 样条晶格等可逆工具，只移动控制笼。禁止逐顶点写网格、改原点、拓扑、UV 或 DNA。对比模板检查翻面、面积和邻域变化、局部凹坑及新增自交，异常即回退。斜侧检查苹果肌、眼窝和下颌过渡。重开后核实投影及停用修改器的还原情况。保留工程、同机位对照和偏差说明。"
     },
     {
       "skillId": "inspect_uv",
-      "title": "检查 UV 与源贴图",
-      "instructions": "在 Blender 复核贴图重载、UV 和无光照颜色。保留妆容、眉毛和睫毛信息，区分眼线、睫毛根部、双眼皮褶皱与开合缘。分离头皮残发时保护眉睫。检查眉区凸起压到目标表面时可能产生的错位、重影和遮挡。"
+      "title": "在拟合完成的头模上检验贴图",
+      "instructions": "先在同一 Blender 场景用统一基础肤色与固定粗糙度对光，避开重妆、反光与遮挡区，用可见皮肤估算主光、补光和曝光。按参考记录并锁定机位、灯光、色彩管理、基础材质及比较区域。固定通过形体验证的灰模、原 UV、相机和中立姿态。使用已确认的原画和空间点线做离线底色与妆容对位，区分眼线与睑缘、口缝与唇缘。避免把头发、眼球、背景或固定光影烘入皮肤。遮挡与推测区单独记录。贴回同一模型，在 Blender 重开检查无光照底色、正侧与斜侧受光效果，重点复核额头分界、眉眼鼻唇、耳前、颈部和 UV 接缝。遇到形体问题返回 shape。在同曝光和色彩空间对齐后，对有效皮肤和妆容区域分别报告像素差、有效覆盖和局部残差。高光与阴影另查。用无光照底色和换灯图识别固定反光与阴影，按确认的相似度标准验收。没有约定阈值时提供测量与样图供判断，禁止自行编造通过线。 在线性空间用均匀底色和黑底反光估计光照，按可见性融合，遮挡区平滑延拓。上下唇分别取色，沿模板唇缘羽化，粗糙度控制光泽。无妆和含妆底色用 sRGB，粗糙度用 Non-Color，各 4096²。预览眼睫在无光和导出时排除。"
     },
     {
       "skillId": "split_accessories",
@@ -126,73 +148,88 @@
       "skillId": "attach_head",
       "title": "头部附件绑定",
       "instructions": "校准位绑骨前备份网格和骨架，核对权重与还原差值。独立附件使用 Socket 时检查刚性跟随。"
+    },
+    {
+      "skillId": "calibrate_space",
+      "title": "头模的空间校准",
+      "instructions": "先在 Blender 创建有语义和稳定编号的世界空间点，再从同一场景读取正面和侧面投影。人审时只显示正交原画及红点辅助线，隐藏灰模和编号。按机位记录可见性，外轮廓按视角单独定义。逐一校准头颅与颈部、下颌至耳、耳廓、完整眉形、眼睑开合缘及褶线、瞳孔、鼻梁鼻翼鼻孔、人中、唇缘与唇缝、苹果肌。眼睑避开睫毛，眉妆、瞳孔不直接约束皮肤。遮挡处和欠缺深度之处记录推测，可补点。原画不一致时以双视图自然为准，严重冲突退回原画。人审通过后冻结参考图、相机、点线、用途和版本。补点单独记录审核状态，未确认的点只作观察，不能跟随待拟合网格移动或用作评分目标。"
     }
   ],
   "views": [
     {
       "viewId": "turnaround_overlay",
       "title": "全妆带发三视图",
-      "instructions": "查看全发三视图，核对同版光头的五官与神态，检查发际线、眉睫和颈肩。",
+      "instructions": "查看正面、左侧和背面同版带妆原画，确认身份、眉眼鼻唇、耳位、头颈、发型和侧面可信度。",
       "editablePreview": {
+        "caption": "原始全发三视图｜从左到右为正面、左侧、背面。用它确定角色长相、发型和妆容。",
         "sourceType": "image_source",
-        "source": "Source/Turnaround.png",
         "turnaround": "sheet",
-        "caption": "原始全发三视图｜从左到右为正面、左侧、背面。用它确定角色长相、发型和妆容。"
+        "source": "Source/Turnaround.png"
       },
       "artifactPreview": {
-        "layout": "file",
+        "caption": "原始全发三视图｜从左到右为正面、左侧、背面。用它确定角色长相、发型和妆容。",
         "params": {
           "filename": "Turnaround.png"
         },
-        "requiredOnPass": true,
-        "caption": "原始全发三视图｜从左到右为正面、左侧、背面。用它确定角色长相、发型和妆容。"
-      }
-    },
-    {
-      "viewId": "bald_sheet",
-      "title": "全妆光头三视图 · Hi3D 输入",
-      "instructions": "核对正侧背、眉睫、妆容、头型与肩颈，和全发版共同确认。",
-      "editablePreview": {
-        "sourceType": "image_source",
-        "source": "Source/Bald.png",
-        "turnaround": "sheet",
-        "reviewOnlySheet": true,
-        "caption": "AI 去发后的建模输入图｜正面、左侧、背面。和全发原图对照眉眼、鼻唇、下颌与神态，确认去发没有改变身份。"
-      },
-      "artifactPreview": {
         "layout": "file",
-        "params": {
-          "filename": "Bald.png"
-        },
-        "requiredOnPass": true,
-        "caption": "AI 去发后的建模输入图｜正面、左侧、背面。和全发原图对照眉眼、鼻唇、下颌与神态，确认去发没有改变身份。"
+        "requiredOnPass": true
       }
     },
     {
       "viewId": "head_alignment",
-      "title": "同原点正交叠图",
-      "instructions": "使用 Blender head_alignment 模板，外部头橙色，默认 LOD0 蓝色。保持共同坐标，展示双 Pivot、缩放和截面测量。"
+      "title": "导入前身高对齐 · 默认头与导出头",
+      "instructions": "同尺度正侧对照。橙色为导出复读头，蓝色为新建默认 UE LOD0。显示双轴心和截面，分开记录身高配准量与导出误差。禁止目测平移补偿。",
+      "artifactPreview": {
+        "caption": "导入前身高对齐 · 默认头与导出头",
+        "params": {
+          "filename": "Alignment-Front.png",
+          "compareFilename": "Alignment-Side.png"
+        },
+        "layout": "file",
+        "requiredOnPass": true
+      }
     },
     {
       "viewId": "blender_likeness",
-      "title": "Blender 三视图相似度",
-      "instructions": "统一 Preview 调用 Blender 原生渲染。第一排是锁版的全妆带发原图，第二排是带眉睫的全妆光头，第三排是同一头模显示 Studio_Hair 的拼合效果。每排正侧背同尺度、同机位，后两排同灯光，不需纯头发视图。检查发际线、头围、后脑、神态与耳位。更换头模、贴图或验证发型后重新查看。",
-      "editablePreview": {
-        "sourceType": "blender_scene",
-        "source": "Source/Turnaround.blend",
-        "allowCandidates": true,
-        "turnaround": "blender"
+      "title": "Blender 三组对象与正交机位",
+      "instructions": "同场景同一正交机位，比较原画叠线和灰模叠线。回读三组对象、可见点、尺度和五层或等效可逆修改器。",
+      "artifactPreview": {
+        "caption": "Blender 三组对象与正交机位",
+        "params": {
+          "filename": "Review-Front.png",
+          "compareFilename": "Model-Front.png"
+        },
+        "layout": "file",
+        "requiredOnPass": true
       }
     },
     {
       "viewId": "clay_views",
-      "title": "灰模轮廓与眼尾特写",
-      "instructions": "以统一比例展示正侧背灰模和眼尾斜侧白模。"
+      "title": "建模 · 灰模与常驻红线",
+      "instructions": "Blender 同一场景读取编辑中的正面和侧面，逐区比较投影偏差。",
+      "artifactPreview": {
+        "caption": "建模 · 灰模与常驻红线",
+        "params": {
+          "filename": "Model-Front.png",
+          "compareFilename": "Model-Side.png"
+        },
+        "layout": "file",
+        "requiredOnPass": true
+      }
     },
     {
       "viewId": "uv_texture",
-      "title": "UV 与贴图对照",
-      "instructions": "并列显示 UV、无光照底色及接缝局部。"
+      "title": "贴图回贴 · 正面与侧面",
+      "instructions": "在同一头模与机位查看妆容位置、投影污染和接缝。",
+      "artifactPreview": {
+        "caption": "贴图回贴 · 正面与侧面",
+        "params": {
+          "filename": "Texture-Front.png",
+          "compareFilename": "Texture-Side.png"
+        },
+        "layout": "file",
+        "requiredOnPass": true
+      }
     },
     {
       "viewId": "accessory_mesh",
@@ -219,7 +256,6 @@
       "title": "UE MetaHuman Creator 面部贴图验收",
       "instructions": "在正式 MHC 上启用 Face Base Color 覆写与原生眼球。使用 Creator Face 带材质视图，正面及左右 45° 对照原妆，复核眼球、眼线、鼻孔、唇缝与边缘。Blender 仅用于烘焙诊断。",
       "editablePreview": {
-        "sourceType": "ue_project",
         "params": {
           "mode": "still",
           "cameraFrame": "face",
@@ -231,7 +267,8 @@
           -45,
           0,
           45
-        ]
+        ],
+        "sourceType": "ue_project"
       }
     },
     {
@@ -242,15 +279,22 @@
     {
       "viewId": "facial_trace",
       "title": "绿色描线叠图",
-      "instructions": "同机位显示真实追踪点和曲线，可放大眼睑与嘴部并对照无标记底图。"
+      "instructions": "同机位显示真实追踪点和曲线，可放大眼睑与嘴部并对照无标记底图。",
+      "artifactPreview": {
+        "layout": "file",
+        "caption": "描线机位 · 原片与实际求解曲线",
+        "params": {
+          "filename": "TraceSource.png",
+          "compareFilename": "TraceFace.png"
+        },
+        "requiredOnPass": true
+      }
     },
     {
       "viewId": "neutral_compare",
       "title": "初始拟合 · 双色叠图",
-      "instructions": "UE 原生正交 28 cm，橙色外部头模与蓝色初始拟合 LOD0 在原坐标叠加。检查正面、双侧斜面及侧面。另保留冷重开后的同尺度局部对照。",
+      "instructions": "UE 原生正交 28 cm，橙色外部头模与蓝色初始拟合 LOD0 在原坐标叠加。检查正面、双侧斜面及侧面。另保留冷重开后的同尺度局部对照。对照双侧耳廓及颈肩交界，分侧记录耳廓高度与外扩，禁止以全脸平均误差替代。",
       "editablePreview": {
-        "sourceType": "ue_project",
-        "referenceFileId": "head_target",
         "params": {
           "mode": "still",
           "poseView": "initial",
@@ -266,18 +310,11 @@
           0,
           45,
           90
-        ]
+        ],
+        "sourceType": "ue_project",
+        "referenceFileId": "head_target"
       },
       "artifactPreview": {
-        "layout": "fit_pair",
-        "evidenceFolder": "SolveUE",
-        "angles": [
-          -90,
-          -45,
-          0,
-          45,
-          90
-        ],
         "params": {
           "mode": "still",
           "poseView": "initial",
@@ -286,7 +323,16 @@
           "cameraFrame": "face",
           "lighting": "studio",
           "quality": "epic"
-        }
+        },
+        "angles": [
+          -90,
+          -45,
+          0,
+          45,
+          90
+        ],
+        "layout": "fit_pair",
+        "evidenceFolder": "SolveUE"
       }
     },
     {
@@ -294,9 +340,6 @@
       "title": "Creator 面部精修",
       "instructions": "在当前任务的 Creator 常驻视口检查中立脸、眼睑、嘴角、唇缘、鼻尖、脸颊及下颌。保存后可切换登记源和候选。复核时另附同尺度局部对照与截面测量记录。",
       "editablePreview": {
-        "sourceType": "ue_project",
-        "sessionFrames": ["face"],
-        "allowCandidates": true,
         "params": {
           "mode": "still",
           "cameraFrame": "face",
@@ -305,10 +348,25 @@
           "quality": "epic",
           "requireCreator": true
         },
-        "angles": [0, 45, 90, -45, -90],
+        "angles": [
+          0,
+          45,
+          90,
+          -45,
+          -90
+        ],
+        "sourceType": "ue_project",
+        "allowCandidates": true,
         "options": {
-          "skinMode": ["clay", "editable", "topology"]
-        }
+          "skinMode": [
+            "clay",
+            "editable",
+            "topology"
+          ]
+        },
+        "sessionFrames": [
+          "face"
+        ]
       }
     },
     {
@@ -316,8 +374,11 @@
       "title": "校准网格叠图",
       "instructions": "显示时间戳及生成网格与外部头模的世界坐标对照。",
       "artifactPreview": {
-        "layout": "fit_pair",
-        "evidenceFolder": "AnchorUE",
+        "params": {
+          "poseView": "baseline",
+          "fitStyle": "comparison",
+          "fitLayer": "both"
+        },
         "angles": [
           -90,
           -45,
@@ -325,21 +386,15 @@
           45,
           90
         ],
-        "params": {
-          "poseView": "baseline",
-          "fitStyle": "comparison",
-          "fitLayer": "both"
-        }
+        "layout": "fit_pair",
+        "evidenceFolder": "AnchorUE"
       }
     },
     {
       "viewId": "body_compare",
       "title": "身体比例检查",
-      "instructions": "通过 Creator Body 正侧背全身图对照候选、参考及参数回读。检查登记源时切换几何、灰模和材质，补看正面与斜侧肩颈、双手和双脚。仅以对应版本的留证验收。",
+      "instructions": "用同体型的独立验收副本，贴身上装和短裤，束发露出双耳、下颌和肩颈。核对服装及发型切换前后 Body Constraints 不变。通过 Creator Body 同尺度正面、左右侧和背面看肩线、腰胯、腿长与颈肩衔接。宽松服装和披发另做造型检查。",
       "editablePreview": {
-        "sourceType": "ue_project",
-        "sessionFrames": ["body", "neck"],
-        "allowCandidates": true,
         "caption": "在当前任务的 Creator 常驻视口检查全身和肩颈。查看手脚特写或切换材质时，选择登记源或已保存候选。",
         "params": {
           "mode": "still",
@@ -355,8 +410,11 @@
           0,
           90,
           180,
+          -90,
           45
         ],
+        "sourceType": "ue_project",
+        "allowCandidates": true,
         "bodyReview": {
           "frames": [
             "body",
@@ -369,16 +427,13 @@
             "topology",
             "editable"
           ]
-        }
+        },
+        "sessionFrames": [
+          "body",
+          "neck"
+        ]
       },
       "artifactPreview": {
-        "layout": "body_compare",
-        "evidenceFolder": "BodyCompare",
-        "angles": [
-          0,
-          90,
-          180
-        ],
         "params": {
           "mode": "still",
           "cameraFrame": "body",
@@ -387,7 +442,14 @@
           "quality": "epic",
           "pitch": 0,
           "preset": "none"
-        }
+        },
+        "angles": [
+          0,
+          90,
+          180
+        ],
+        "layout": "body_compare",
+        "evidenceFolder": "BodyCompare"
       }
     },
     {
@@ -414,6 +476,130 @@
       "viewId": "attachment_review",
       "title": "附件跟随",
       "instructions": "正侧动画抽帧，配合权重及骨架还原数据。"
+    },
+    {
+      "viewId": "calibration_pair",
+      "title": "空间校准 · 正面与侧面",
+      "instructions": "Blender 原生机位，仅原画与红点辅助线。人审通过后锁定三维坐标和同版投影。",
+      "artifactPreview": {
+        "caption": "空间校准 · 正面与侧面",
+        "params": {
+          "filename": "Review-Front.png",
+          "compareFilename": "Review-Side.png"
+        },
+        "layout": "file",
+        "requiredOnPass": true
+      }
+    },
+    {
+      "viewId": "shape_oblique",
+      "title": "灰模斜侧回验",
+      "instructions": "检查未被正侧轮廓直接约束的面部起伏和曲面流畅性。",
+      "artifactPreview": {
+        "caption": "灰模斜侧回验",
+        "params": {
+          "filename": "Clay-45.png"
+        },
+        "layout": "file",
+        "requiredOnPass": true
+      }
+    },
+    {
+      "viewId": "texture_oblique",
+      "title": "受光斜侧与无光照底色",
+      "instructions": "斜侧受光观察起伏，正面无光检查底色污染。机位和光照不同，不做像素差分。",
+      "artifactPreview": {
+        "caption": "受光斜侧与无光照底色",
+        "params": {
+          "filename": "Texture-45.png",
+          "compareFilename": "Texture-Unlit.png"
+        },
+        "layout": "file",
+        "requiredOnPass": true
+      }
+    },
+    {
+      "viewId": "light_pair",
+      "title": "无妆均匀底色 · 正侧对光",
+      "instructions": "在原场景使用固定材质对光，在补入妆容前记录方向、软硬、亮度、色调与机位。",
+      "artifactPreview": {
+        "params": {
+          "filename": "Light-Front.png",
+          "compareFilename": "Light-Side.png"
+        },
+        "layout": "file",
+        "requiredOnPass": true
+      }
+    },
+    {
+      "viewId": "matched_front",
+      "title": "正面 · 原画与回贴",
+      "instructions": "同机位同裁切，核对眉眼、唇红、额头和下颌。",
+      "artifactPreview": {
+        "caption": "正面 · 原画与回贴",
+        "params": {
+          "filename": "Reference-Front.png",
+          "compareFilename": "Texture-Front.png"
+        },
+        "layout": "file",
+        "requiredOnPass": true
+      }
+    },
+    {
+      "viewId": "matched_side",
+      "title": "侧面 · 原画与回贴",
+      "instructions": "检查侧眉、唇线、鼻影及发际遮挡范围。",
+      "artifactPreview": {
+        "caption": "侧面 · 原画与回贴",
+        "params": {
+          "filename": "Reference-Side.png",
+          "compareFilename": "Texture-Side.png"
+        },
+        "layout": "file",
+        "requiredOnPass": true
+      }
+    },
+    {
+      "viewId": "shared_light",
+      "title": "共灯 · 正面与侧面",
+      "instructions": "固定同组灯光，分别记录可见皮肤和额头的误差与覆盖。",
+      "artifactPreview": {
+        "caption": "共灯 · 正面与侧面",
+        "params": {
+          "filename": "Common-Front.png",
+          "compareFilename": "Common-Side.png"
+        },
+        "layout": "file",
+        "requiredOnPass": true
+      }
+    },
+    {
+      "viewId": "relight",
+      "title": "换灯 · 正面与斜侧",
+      "instructions": "检查固定高光、鼻侧、耳前、额头和颈部接缝。",
+      "artifactPreview": {
+        "caption": "换灯 · 正面与斜侧",
+        "params": {
+          "filename": "Relight-F.png",
+          "compareFilename": "Relight-A.png"
+        },
+        "layout": "file",
+        "requiredOnPass": true
+      }
+    },
+    {
+      "viewId": "bare_skin",
+      "title": "关妆 · 正面与侧面",
+      "instructions": "同一贴图关闭妆容。均匀材质配光另见 light_pair。",
+      "artifactPreview": {
+        "caption": "关妆 · 正面与侧面",
+        "params": {
+          "filename": "Bare-F.png",
+          "compareFilename": "Bare-S.png"
+        },
+        "layout": "file",
+        "requiredOnPass": true
+      }
     }
   ],
   "assetTypes": [
@@ -422,7 +608,7 @@
       "checkpoints": [
         {
           "checkpointId": "likeness",
-          "goal": "全发与光头正侧背联合确认",
+          "goal": "带妆正侧背原画与角色身份确认",
           "skills": [
             {
               "skillId": "lock_identity",
@@ -452,14 +638,13 @@
             },
             {
               "checkId": "likeness_pair",
+              "criteria": "用户确认本版全发三视图的身份与造型。核对正侧面来自同一人物，记录侧面角度、不可见区域和可接受差异。换图须复核。",
+              "facts": [
+                "同版 Turnaround.png 原图、EditView 记录与用户确认"
+              ],
               "mode": "subjective",
               "severity": "blocking",
-              "reviewer": "human",
-              "criteria": "用户已查看并确认同版全发和带妆光头两张三视图。对照身份、眉眼间距、眼睑、鼻唇、下颌、耳位与肩颈。光头无残发，保留眉睫全妆。任一图变化后重新对照确认。",
-              "facts": [
-                "两张图各自的 EditView 记录和原尺寸留证",
-                "用户对当前两图的确认记录"
-              ]
+              "reviewer": "human"
             }
           ],
           "views": [
@@ -467,13 +652,6 @@
               "viewId": "turnaround_overlay",
               "checkIds": [
                 "likeness_1",
-                "likeness_2",
-                "likeness_pair"
-              ]
-            },
-            {
-              "viewId": "bald_sheet",
-              "checkIds": [
                 "likeness_2",
                 "likeness_pair"
               ]
@@ -503,14 +681,14 @@
           "checklist": [
             {
               "checkId": "alignment_1",
-              "criteria": "脚本回读默认 UE MetaHuman 参考头部的网格名称和顶点数，核实仅使用 LOD0，与外部头模同原点正交叠图，标注头顶、下巴、眼线、鼻尖、耳位偏差并确认头部尺度与朝向一致",
+              "criteria": "回读模板及 LOD、网格名称、顶点数和同原点正交图。核对间距、头顶、下巴、眼线、鼻尖、耳位和轴向。",
               "facts": [
                 "LOD0 网格回读、同尺度叠图和测量记录"
               ]
             },
             {
               "checkId": "alignment_2",
-              "criteria": "底层参数回读硬断言：外部模型为单一合并网格（Combine All = True）、已执行 Bake Transform（关卡缩放与旋转已拓入顶点，Actor Scale == (1,1,1)）、局部 Pivot == (0,0,0)；若为带骨骼偏移资产已完成位置归零与比例修正",
+              "criteria": "确认可编辑工程保留原点及可逆修改器。检查独立导出副本的单位、朝向、零偏移、比例、网格和 UV 一致，排除辅助对象及附件。",
               "facts": [
                 "回读参数记录"
               ]
@@ -536,11 +714,11 @@
           "checkpoints": [
             {
               "checkpointId": "hairless",
-              "goal": "带妆光头模型与独立验证发型在 Blender 中可分开复核",
+              "goal": "UE 标准无发灰模与正交原画同场景就绪",
               "skills": [
                 {
                   "skillId": "model_parts",
-                  "when": "接收建模结果、重新生成或调整任一三维部件时",
+                  "when": "准备模板、导入或重建修改场景时",
                   "checkIds": [
                     "model_parts_3d",
                     "model_join_3d"
@@ -550,19 +728,23 @@
               "checklist": [
                 {
                   "checkId": "model_parts_3d",
-                  "criteria": "追溯到同一次联合确认的全发与光头三视图。Blender 中有两个独立三维结果，光头保留眉毛、睫毛、妆容及眼睑结构，独立头发能单独显隐。核查发际线、耳后、后脑和颈部，排除残留头发、衣领和缺面。",
+                  "criteria": "同一个 Blender 场景包含原画与正交机位、红点辅助线、UE 标准灰模及其独立副本或只读基准。模型无发，原始拓扑、UV、原点与模板可追溯。",
                   "facts": [
-                    "完整三视图版本及两份建模来源记录",
-                    "Blender 光头三视图和眼周细节"
-                  ]
+                    "同场景对象和模板版本记录"
+                  ],
+                  "mode": "subjective",
+                  "severity": "blocking",
+                  "reviewer": "agent"
                 },
                 {
                   "checkId": "model_join_3d",
-                  "criteria": "同一机位并排核对原版、光头、拼合版正侧背。核实头发缩放、朝向、发际线、耳位、后脑包覆和穿插。切换头发时五官、头型和表情不漂移。拟合输入只含光头和原妆，验证发型单独归档。",
+                  "criteria": "正侧背机位按原画注册。人审只看原画和红线，建模只看灰模和红线。两种状态相机、尺度、空间点与投影一致，重开仍可切换。",
                   "facts": [
-                    "Blender 原生三排三视图",
-                    "头发配准与拟合导出清单"
-                  ]
+                    "机位、原点、可见性与投影回读"
+                  ],
+                  "mode": "subjective",
+                  "severity": "blocking",
+                  "reviewer": "agent"
                 }
               ],
               "views": [
@@ -579,12 +761,62 @@
               ]
             },
             {
+              "checkpointId": "spatial_calibration",
+              "goal": "头模的空间校准 · 原画与红点辅助线确认",
+              "skills": [
+                {
+                  "skillId": "calibrate_space",
+                  "when": "创建、修订点线或更新原画时",
+                  "checkIds": [
+                    "spatial_projection",
+                    "spatial_approval"
+                  ]
+                }
+              ],
+              "checklist": [
+                {
+                  "checkId": "spatial_projection",
+                  "criteria": "编号三维点在 Blender 中常驻，原生曲线由点驱动。机位显隐、推测段、形体与妆容用途可查，正侧回投无未解释的冲突。",
+                  "facts": [
+                    "点线坐标、语义、可见性及版本",
+                    "正侧回投和遮挡区记录"
+                  ],
+                  "mode": "subjective",
+                  "severity": "blocking",
+                  "reviewer": "agent"
+                },
+                {
+                  "checkId": "spatial_approval",
+                  "criteria": "用户在隐藏灰模的状态下确认同版原画、头颈和关键五官红线的语义及比例。冻结认可的目标范围，后补点单独标明状态。",
+                  "facts": [
+                    "正侧原画与红线的原生截图",
+                    "用户确认记录及校准版本"
+                  ],
+                  "mode": "subjective",
+                  "severity": "blocking",
+                  "reviewer": "human"
+                }
+              ],
+              "views": [
+                {
+                  "viewId": "calibration_pair",
+                  "checkIds": [
+                    "spatial_projection",
+                    "spatial_approval"
+                  ]
+                }
+              ],
+              "prerequisiteCheckpointIds": [
+                "hairless"
+              ]
+            },
+            {
               "checkpointId": "shape",
-              "goal": "头部形体与眼眶过渡准确",
+              "goal": "Agent 依据已确认的空间点线可逆拟合 UE 灰模",
               "skills": [
                 {
                   "skillId": "clean_mesh",
-                  "when": "出现衣领、肩部、碎片或眼眶异常时",
+                  "when": "自动调整控制笼及形体回验时",
                   "checkIds": [
                     "shape_1",
                     "shape_2"
@@ -594,28 +826,36 @@
               "checklist": [
                 {
                   "checkId": "shape_1",
-                  "criteria": "外部模型灰模正侧背与参考轮廓吻合，眼口开合缘与上下睑缘清楚；外部模型只保留头部与干净颈段，不含肩身、衣物或高领，颈部无衣领残片",
+                  "criteria": "编辑期间灰模和参考点线同时可见。每步依据同一场景正面和侧面的实际投影与分区偏差调整。检查头型、眼鼻唇、苹果肌、耳位及颈部。说明未覆盖区与残差。",
                   "facts": [
-                    "正侧背灰模对照"
-                  ]
+                    "调整前后的正侧投影、分区偏差及参考版本"
+                  ],
+                  "mode": "subjective",
+                  "severity": "blocking",
+                  "reviewer": "agent"
                 },
                 {
                   "checkId": "shape_2",
-                  "criteria": "斜侧白模特写确认眼尾无凸边、眉尾与眼眶过渡无压平",
+                  "criteria": "使用原生可逆修改器。检查斜侧过渡、凹坑、翻面和新增自交，保护原点、顶点、面序与 UV。重开核对关掉修改器能恢复原模。",
                   "facts": [
-                    "修形前后眼尾斜侧白模特写"
-                  ]
+                    "斜侧灰模与修改器记录",
+                    "网格安全与重开回读"
+                  ],
+                  "mode": "subjective",
+                  "severity": "blocking",
+                  "reviewer": "agent"
                 }
               ],
               "views": [
                 {
-                  "viewId": "blender_likeness",
+                  "viewId": "clay_views",
                   "checkIds": [
-                    "shape_1"
+                    "shape_1",
+                    "shape_2"
                   ]
                 },
                 {
-                  "viewId": "clay_views",
+                  "viewId": "shape_oblique",
                   "checkIds": [
                     "shape_1",
                     "shape_2"
@@ -623,7 +863,7 @@
                 }
               ],
               "prerequisiteCheckpointIds": [
-                "hairless"
+                "spatial_calibration"
               ]
             }
           ]
@@ -633,36 +873,105 @@
           "checkpoints": [
             {
               "checkpointId": "texture_quality",
-              "goal": "源贴图与 UV 完整干净",
+              "goal": "灰模锁定后校验 UV、肤色与妆容的上模效果",
               "skills": [
                 {
                   "skillId": "inspect_uv",
-                  "when": "模型导入或贴图出现缺失、接缝时",
+                  "when": "制作或修订底色和妆容时",
                   "checkIds": [
-                    "texture_quality_1"
+                    "light_baseline",
+                    "texture_quality_1",
+                    "texture_on_head"
                   ]
                 }
               ],
               "checklist": [
                 {
-                  "checkId": "texture_quality_1",
-                  "criteria": "源贴图及 UV 无异常重叠、撕裂、漏色和残留头皮发丝，保留完整眉睫与原妆。眼线、睑缘、嘴角、发际线及颈部无投射干扰。",
+                  "checkId": "light_baseline",
+                  "criteria": "在贴图调色前先用同一 Blender 灰模和均匀基础材质匹配原画光照。锁定已匹配的灯光、相机、曝光及色彩管理，保留正侧面依据。",
                   "facts": [
-                    "无光照 UV 与底色图",
-                    "眼周及颈部特写"
-                  ]
+                    "对光基准图与灯光、机位、色彩配置"
+                  ],
+                  "mode": "subjective",
+                  "severity": "blocking",
+                  "reviewer": "agent"
+                },
+                {
+                  "checkId": "texture_quality_1",
+                  "criteria": "原 UV 和已确认的几何保持不变。检查 UV 覆盖、漏色、发丝干扰、固定阴影、眼球污染及未观测区的处理。",
+                  "facts": [
+                    "UV 与无光照底色、来源及推测范围"
+                  ],
+                  "mode": "subjective",
+                  "severity": "blocking",
+                  "reviewer": "agent"
+                },
+                {
+                  "checkId": "texture_on_head",
+                  "criteria": "在同一拟合模型上重载贴图，正侧、斜侧与原画对照。额头无明显分界，眉睑、鼻翼、唇角位置自然，耳前、脸侧和颈部无明显接缝。在锁定打光下按有效区域复核像素相似度，保留分区差异和换灯结果。",
+                  "facts": [
+                    "实际模型的受光正侧、斜侧及局部检查记录",
+                    "有效区域、相似度依据、误差图和换灯复核"
+                  ],
+                  "mode": "subjective",
+                  "severity": "blocking",
+                  "reviewer": "agent"
                 }
               ],
               "views": [
                 {
+                  "viewId": "light_pair",
+                  "checkIds": [
+                    "light_baseline"
+                  ]
+                },
+                {
                   "viewId": "uv_texture",
                   "checkIds": [
-                    "texture_quality_1"
+                    "texture_quality_1",
+                    "texture_on_head"
+                  ]
+                },
+                {
+                  "viewId": "texture_oblique",
+                  "checkIds": [
+                    "texture_quality_1",
+                    "texture_on_head"
+                  ]
+                },
+                {
+                  "viewId": "matched_front",
+                  "checkIds": [
+                    "texture_on_head"
+                  ]
+                },
+                {
+                  "viewId": "matched_side",
+                  "checkIds": [
+                    "texture_on_head"
+                  ]
+                },
+                {
+                  "viewId": "shared_light",
+                  "checkIds": [
+                    "texture_on_head"
+                  ]
+                },
+                {
+                  "viewId": "relight",
+                  "checkIds": [
+                    "texture_on_head"
+                  ]
+                },
+                {
+                  "viewId": "bare_skin",
+                  "checkIds": [
+                    "texture_on_head"
                   ]
                 }
               ],
               "prerequisiteCheckpointIds": [
-                "hairless"
+                "shape"
               ]
             }
           ]
@@ -909,12 +1218,12 @@
               "checklist": [
                 {
                   "checkId": "bake_mesh_transform",
-                  "mode": "automatic",
-                  "severity": "blocking",
                   "criteria": "原头与 Save Pose 基准头的世界变换一致，矩阵元素最大绝对差不超过 0.000001。",
                   "facts": [
                     "世界变换检查报告"
                   ],
+                  "mode": "automatic",
+                  "severity": "blocking",
                   "validator": {
                     "validatorId": "mesh_transform",
                     "version": 1,
@@ -929,12 +1238,12 @@
                 },
                 {
                   "checkId": "bake_mesh_uv",
-                  "mode": "automatic",
-                  "severity": "blocking",
                   "criteria": "目标皮肤的面、顶点顺序与独立基准副本一致，活动 UV 逐面角最大偏差不超过 0.000001。",
                   "facts": [
                     "目标 UV检查报告"
                   ],
+                  "mode": "automatic",
+                  "severity": "blocking",
                   "validator": {
                     "validatorId": "mesh_uv",
                     "version": 1,
@@ -954,12 +1263,12 @@
                 },
                 {
                   "checkId": "bake_image_spec",
-                  "mode": "automatic",
-                  "severity": "blocking",
                   "criteria": "Base Color 为 4096 × 4096 的 RGB 或 RGBA 图像。",
                   "facts": [
                     "贴图规格检查报告"
                   ],
+                  "mode": "automatic",
+                  "severity": "blocking",
                   "validator": {
                     "validatorId": "image_spec",
                     "version": 1,
@@ -984,12 +1293,12 @@
                 },
                 {
                   "checkId": "bake_projection_coverage",
-                  "mode": "automatic",
-                  "severity": "warning",
                   "criteria": "按皮肤三角面中心沿法线反向采样，命中率低于 99.9% 时提示复核未命中位置。该数值不代表实际像素覆盖率。",
                   "facts": [
                     "投射采样检查报告"
                   ],
+                  "mode": "automatic",
+                  "severity": "warning",
                   "validator": {
                     "validatorId": "projection_coverage",
                     "version": 1,
@@ -1004,43 +1313,43 @@
                 },
                 {
                   "checkId": "bake_export",
-                  "mode": "subjective",
-                  "severity": "blocking",
-                  "reviewer": "agent",
                   "criteria": "核对外部头与 Save Pose DNA 基准头的两份导出记录，均为 Export LOD = False、Export Collision = False。仅使用面部皮肤，确认未手动补偿位置。",
                   "facts": [
                     "导出设置与 Blender 同原点叠合图"
-                  ]
+                  ],
+                  "mode": "subjective",
+                  "severity": "blocking",
+                  "reviewer": "agent"
                 },
                 {
                   "checkId": "bake_settings",
-                  "mode": "subjective",
-                  "severity": "blocking",
-                  "reviewer": "agent",
                   "criteria": "核对实际 Cycles Diffuse 烘焙记录。仅 Color，Direct 与 Indirect 关闭，Selected to Active 开启，Extrusion 在 0.1–0.5 之间并记录单位。",
                   "facts": [
                     "烘焙执行记录与 4096 × 4096 原图"
-                  ]
+                  ],
+                  "mode": "subjective",
+                  "severity": "blocking",
+                  "reviewer": "agent"
                 },
                 {
                   "checkId": "bake_makeup",
-                  "mode": "subjective",
-                  "severity": "blocking",
-                  "reviewer": "agent",
                   "criteria": "在 UE MetaHuman Creator 核实 Face Base Color 覆写和原生眼球，参照原妆复核虹膜、眼睑、眼线、唇线与嘴角。",
                   "facts": [
                     "原妆参考与 UE Creator 带材质面部正面近景、覆写设置"
-                  ]
+                  ],
+                  "mode": "subjective",
+                  "severity": "blocking",
+                  "reviewer": "agent"
                 },
                 {
                   "checkId": "bake_surface",
-                  "mode": "subjective",
-                  "severity": "blocking",
-                  "reviewer": "agent",
                   "criteria": "检查侧面、边缘与采样异常位置，无大面积拉丝、黑洞、重影或新增光照阴影。",
                   "facts": [
                     "UE Creator 左右 45° 面部、鼻孔、唇缝与边缘对照图"
-                  ]
+                  ],
+                  "mode": "subjective",
+                  "severity": "blocking",
+                  "reviewer": "agent"
                 }
               ],
               "views": [
@@ -1224,7 +1533,7 @@
               "checklist": [
                 {
                   "checkId": "identity_1",
-                  "criteria": "Auto Solve 后重开角色复验，中立脸无穿模、坍塌或左右严重不对称",
+                  "criteria": "Auto Solve 后重开角色复验，中立脸无穿模、坍塌或左右严重不对称。Save Pose 前隐藏毛发，分别复核双耳的耳轮、耳甲、耳垂及耳根与头侧连接，任一侧压扁或内陷均退回拟合",
                   "facts": [
                     "重开与中立脸记录"
                   ]
@@ -1646,28 +1955,6 @@
       "prerequisiteCheckpointIds": [
         "standalone"
       ]
-    }
-  ],
-  "validators": [
-    {
-      "validatorId": "mesh_transform",
-      "title": "世界变换",
-      "version": 1
-    },
-    {
-      "validatorId": "mesh_uv",
-      "title": "目标 UV",
-      "version": 1
-    },
-    {
-      "validatorId": "image_spec",
-      "title": "贴图规格",
-      "version": 1
-    },
-    {
-      "validatorId": "projection_coverage",
-      "title": "投射采样",
-      "version": 1
     }
   ]
 }

@@ -96,12 +96,7 @@ class RemoteImageTest(unittest.IsolatedAsyncioTestCase):
                     frame = await session.call_tool("studio_editable_preview",{
                         "project":"smoke", **ident, "checkpoint_id":"likeness", "view_id":"turnaround_overlay"})
                     self.assertFalse(frame.isError, frame.content)
-                    await rpc("register_source",**{**args,"target_name":"Bald.png"})
-                    for name in ("Turnaround.png","Bald.png"):
-                        await rpc("attach_evidence",**{**args,"target_name":name})
-                    bald = await session.call_tool("studio_editable_preview",{
-                        "project":"smoke", **ident, "checkpoint_id":"likeness", "view_id":"bald_sheet"})
-                    self.assertFalse(bald.isError, bald.content)
+                    await rpc("attach_evidence", **{**args, "target_name":"Turnaround.png"})
                     subprocess.run([sys.executable, Path(__file__).with_name("review_fixture.py"), "smoke", ident["task_id"]],
                                    env={**os.environ,"STUDIO_CONFIG":str(cfg)},check=True)
                     await rpc("validate", **ident, decision="pass", note="checked", results={

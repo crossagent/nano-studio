@@ -91,8 +91,10 @@ class Checkout:
                 or Path(os.fsdecode(safe(admin / "gitdir").read_bytes().strip())) != path / ".git"):
             raise ValueError("Git 工作副本登记与任务不匹配")
         head = state[b"HEAD"].decode()
-        if head != self.commit and head not in _git(self.project, "rev-list", "-1", "--parents",
-                                                    self.commit).decode().split()[1:]:
+        # A resident editor can pin multiple successive saves while HEAD stays
+        # detached at the original checkout.
+        if head != self.commit and head not in _git(self.project, "rev-list", "--first-parent",
+                                                    self.commit).decode().splitlines():
             raise ValueError("工作副本包含另行提交的版本，拒绝删除")
 
     def checkout(self, *, locked=False):

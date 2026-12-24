@@ -143,7 +143,7 @@ flowchart LR
 
 本机 [Creator](../mcp/infrastructure/services/adapters/creator.py) 和 [Blender](../mcp/infrastructure/services/adapters/blender.py) 通过 [Git 存储](../mcp/infrastructure/storage/worktrees.py) 为每次新会话或执行检出独立副本。Adapter 直接将固定的入口文件放入副本，不要求逐任务配置文件列表或自动扫描依赖图。Blender 仍按原生方式解析相对引用。Creator 沿用现有 UE 工程准备规则，用任务指定版本替换所选角色包。其他资源可能随环境变化。相同的输入树对应同一个副本基线提交。副本没有任务分支，不做 Git 合并。远端服务可自行创建目录、使用已有环境或直接处理输入。
 
-Creator 保存时记录所选角色包和附属文件的提交，候选索引保留在副本外。Blender 只固定初始场景文件，脚本产物须另行保存。回收只删除已停用的本机副本，保留 Git 引用，详见[操作与恢复范围](service-configuration.md#本机工作副本的回收与恢复)。
+Creator 保存时记录所选角色包和附属文件的提交，候选索引保留在副本外。Blender 固定初始场景和会话显式保存的候选，单次脚本产物须另行保存。回收只删除已停用的本机副本，保留 Git 引用，详见[操作与恢复范围](service-configuration.md#本机工作副本的回收与恢复)。
 
 [角色精修](../pipelines/metahuman/asset-types/character.json)的独立核验通过即可结束。需要交付时，制作方将选定结果导出到交付任务的 `Output/`，再按[交付流程](#4-一次修改怎样成为交付)核验、终审和发布。保存副本不会覆盖共享源或触发交付。见[架构决策 0003](../architecture/decisions/0003-editable-source.md)。
 
@@ -223,7 +223,7 @@ graph TD
 
 [工程锁](../mcp/infrastructure/storage/locks.py)按工程根路径区分。修改记录时还要持有该工程的跨进程文件锁。建项单独串行检查各根目录之间的重名冲突。服务目录、外部执行器等共享资源各自负责并发控制。
 
-Studio 进程内的同步 API 并发名额按 Endpoint 共享，调用开始前原子占用，成功和异常都释放。Blender 建模使用两个独立后台进程名额。Creator 默认一个会话，可在 CLI 接入点配置两个。每个会话独立进程和任务副本，操作按会话互斥。第一份会话占用 UE 原生预览名额，最后一份结束后释放。会话数和预览数分别管理，不能把两个会话理解成另有两份预览额度。
+Studio 进程内的同步 API 并发名额按 Endpoint 共享，调用开始前原子占用，成功和异常都释放。Blender 建模共享两个后台进程名额，最多一个常驻进程。常驻进程一次只服务一个任务，独立脚本和探测使用剩余名额。Creator 默认一个会话，可在 CLI 接入点配置两个。每个会话独立进程和任务副本，操作按会话互斥。第一份会话占用 UE 原生预览名额，最后一份结束后释放。会话数和预览数分别管理，不能把两个会话理解成另有两份预览额度。
 
 [自动检查](../mcp/application/tasks/checks.py)读取任务和标准后释放工程锁，再运行测量。写入证据前重新取得锁，复核任务、标准、交付契约与输入版本。交付文件比较 Git 对象 ID，其他输入比较文件标识、大小和修改时间。期间发生变化时丢弃本次结果，调用方应重新检查。
 
@@ -365,11 +365,11 @@ Codex、Muse 等 Agent 可在全局设置中注册，能力可填工具 ID 列�
 
 ### 本机 Blender MCP
 
-适配器使用 [社区 MCP](https://github.com/ahujasid/mcp-for-blender/tree/4cae3ff6fd797c89a04a954a27f837d7dbcebc78) 2.6.7。将该版本检出到本机，`studio.local.json` 的 `blenderMcp.source` 指向检出目录，`blenderMcp.executable` 指向 Blender 可执行文件。全局注册 `blender-mcp`，使用内置 Blender MCP 接入点，能力 `blender`，操作 `execute_blender_code`，必填输入为 `task_id` 和 `code` 两个字符串，继续编辑时另传 `source`。探测会实际启动一个临时 Blender 进程检查版本。
+适配器使用 [社区 MCP](https://github.com/ahujasid/mcp-for-blender/tree/4cae3ff6fd797c89a04a954a27f837d7dbcebc78) 2.6.7。将该版本检出到本机，`studio.local.json` 的 `blenderMcp.source` 指向检出目录，`blenderMcp.executable` 指向 Blender 可执行文件。全局注册 `blender-mcp`，使用内置 Blender MCP 接入点，能力 `blender`，操作 `execute_blender_code`，单次脚本传 `task_id` 和 `code`，继续编辑时另传 `source`。连续操作按[常驻编辑协议](service-configuration.md#blender-常驻编辑)传 `action`。探测会实际启动一个临时 Blender 进程检查版本。
 
 省略 `source` 时使用任务绑定的 `.blend`，没有绑定场景时从初始场景开始。继续编辑时从 `editableSources[].ref` 选择 `.blend`，或使用该任务已登记的 `candidate:名称`。适配器关闭自动执行，在原路径打开文档，通过原生另存将普通保存目标切换到 `Work/<调用ID>/working.blend`，保留相对引用关系。修改后脚本须显式保存。工作副本不自动登记为候选，不复制外部资源，也不承诺其他机器已具备全部依赖。
 
-每次脚本在独立后台进程中运行，需自行 `import bpy`。将结果保存到注入的 `STUDIO_WORK` 目录，再通过返回的文件路径登记。脚本和结果保留在任务的 `Work/<调用ID>/` 中，不自动验收。后台模式由适配器轮询社区插件的主线程队列，插件端口只监听回环。社区安全模式已开启，仍应只向可信执行者授权。Blender 执行沿用 Nano Studio 的网络入口校验。允许本机回环和 studioListeners 中各监听地址对应的可信来源网段，包括物理局域网和 Tailscale。获准设备可在所有已绑定 Blender 的项目中执行脚本，无需额外令牌。请在网络层隔离访客设备。项目绑定、任务状态和工具能力检查仍然生效。
+单次脚本在独立后台进程中运行，需自行 `import bpy`。将结果保存到注入的 `STUDIO_WORK` 目录，再通过返回的文件路径登记。脚本和结果保留在任务的 `Work/<调用ID>/` 中，不自动验收。后台模式由适配器轮询社区插件的主线程队列，插件端口只监听回环。社区安全模式已开启，仍应只向可信执行者授权。Blender 执行沿用 Nano Studio 的网络入口校验。允许本机回环和 studioListeners 中各监听地址对应的可信来源网段，包括物理局域网和 Tailscale。获准设备可在所有已绑定 Blender 的项目中执行脚本，无需额外令牌。请在网络层隔离访客设备。项目绑定、任务状态和工具能力检查仍然生效。
 
 **已定义、已绑定、已接入、当前在线分别判断。** 保存服务定义不会安装执行器。连通性检查成功只说明检查操作可用。派发前应验证服务启用状态、操作兼容性、输入 Schema 和目标会话。停用、解绑或离线时保留人工路径，不应静默切换到其他服务。
 

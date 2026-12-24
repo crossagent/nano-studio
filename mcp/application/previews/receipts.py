@@ -7,6 +7,8 @@ from infrastructure.storage.files import contained_file, jread, jwrite, safe
 
 def inputs_for(directory, source, mode, *, resolved_scene=None):
     if mode == "sheet":
+        if source.startswith("native:"):
+            return {"original": resolved_scene or contained_file(directory.parent.parent, source[7:], "Source")}
         return {"original": contained_file(directory, source, "Source")}
     if mode == "blender" and resolved_scene is not None:
         return dict(original=contained_file(directory, "Work/Views/Original.png", "Work"),
@@ -30,6 +32,11 @@ def remember(directory, view, payload):
                       source=payload["source"], provider=payload["provider"], viewedAt=utc_now()))
 
 
+def sheet_source(row, binding):
+    source = binding["source"]
+    return "native:" + source if row.get("source") == "native:" + source else source
+
+
 def reviewed_sheets(directory, checkpoints, check_id):
     """Bind a human decision to the exact sheets the operator could inspect."""
     sheets = {}
@@ -39,8 +46,9 @@ def reviewed_sheets(directory, checkpoints, check_id):
             if check_id not in view["checkIds"] or binding.get("turnaround") != "sheet":
                 continue
             path = receipt(directory, view["viewId"])
-            blobs = fingerprints(directory.parent.parent, inputs_for(directory, binding["source"], "sheet"))
-            if not path.is_file() or jread(path).get("layers") != blobs:
+            row = jread(path) if path.is_file() else {}
+            blobs = fingerprints(directory.parent.parent, inputs_for(directory, sheet_source(row, binding), "sheet"))
+            if row.get("layers") != blobs:
                 raise ValueError("请先在 EditView 查看当前三视图")
             sheets[binding["source"]] = blobs["original"]
     return sheets
@@ -56,7 +64,7 @@ def require_previews(directory, checkpoints, files, verified, recorded=None):
             if not path.is_file():
                 raise ValueError("请先在 EditView 查看完整三视图 · " + view["viewId"])
             row = jread(path)
-            layers = inputs_for(directory, binding["source"], "sheet")
+            layers = inputs_for(directory, sheet_source(row, binding), "sheet")
             blobs = fingerprints(directory.parent.parent, layers)
             if (row.get("taskId") != directory.name or row.get("viewId") != view["viewId"]
                     or row.get("layers") != blobs):

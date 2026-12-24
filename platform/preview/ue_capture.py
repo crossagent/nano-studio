@@ -610,6 +610,10 @@ def _compute_framing(face, body, frame_mode: str) -> tuple[u.Vector, float]:
         center = u.Vector(f_orig.x, f_orig.y, f_orig.z + f_ext.z * 0.15)
         radius = max(float(max(f_ext.x, f_ext.y, f_ext.z)) * 0.92, 16.0)
         return center, radius
+    if frame_mode == "portrait" and PARAMS.get("requireSequence"):
+        # Keep the camera fixed through speech, including the shoulders and hair.
+        extent = max(10., .4 * math.sqrt(sum(v*v for v in _xyz(f_ext))))
+        return f_orig + u.Vector(0, 0, .58*f_ext.z - .56*extent), 1.98*extent
     if frame_mode == "neck":
         if not body or not body.does_socket_exist("neck_01"):
             raise RuntimeError("Creator Body requires neck_01")
@@ -961,6 +965,14 @@ def _build_jobs(mode: str, seq_asset, anim_asset) -> list[dict]:
             ]
         if PARAMS.get("requireSequence") and any(not start_f <= f < end_f for f in frames):
             raise ValueError("审核帧超出序列范围")
+        if PARAMS.get("groomComparison"):
+            if not PARAMS.get("requireSequence") or mode != "contact_sheet" or len(frames) != 1:
+                raise ValueError("毛发对照需要一个明确的 PIE 序列帧")
+            return [
+                dict(kind="seq_frame", frame=int(frames[0]), yaw=a, pitch=pitch,
+                     show_hair=visible, label=f"f{frames[0]} yaw {a} hair {int(visible)}")
+                for visible in (True, False) for a in (0, 90, 180, -90)
+            ]
         return [
             {
                 "kind": "seq_frame",
@@ -1001,6 +1013,13 @@ def _build_jobs(mode: str, seq_asset, anim_asset) -> list[dict]:
 
 
 def _apply_job(job: dict) -> None:
+    if "show_hair" in job:
+        hair = [g for g in STATE["actor"].get_components_by_class(u.GroomComponent)
+                if g.get_name().lower() == "hair" and g.get_editor_property("groom_asset")]
+        if len(hair) != 1:
+            raise ValueError("需要唯一的头发 Groom，眉毛和睫毛保持原状")
+        hair[0].set_visibility(job["show_hair"], False)
+        STATE["telemetry_extra"]["groomComparison"] = hair[0].get_path_name()
     _place_camera(
         STATE["cap_actor"],
         STATE["center"],

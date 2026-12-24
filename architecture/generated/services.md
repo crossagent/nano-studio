@@ -32,6 +32,7 @@ flowchart TD
 
 | 导入方 | 直接依赖 |
 | --- | --- |
+| `adapters.blender` | `sessions.blender` |
 | `adapters.blender` | `store` |
 | `adapters.cloud_video` | `runs.ledger` |
 | `adapters.cloud_video` | `runs.queued` |

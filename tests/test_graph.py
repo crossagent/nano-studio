@@ -220,15 +220,20 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
 
             if node["id"] == "views":
                 pair = dict(project=key, task_id=task["id"], source_path=str(src_file))
-                await self.call("studio_task_register_source", **pair, target_name="Bald.png")
-                for name in ("Turnaround.png", "Bald.png"):
-                    await self.call("studio_task_attach_evidence", **pair, target_name=name)
-                bald = await self.session.call_tool("studio_editable_preview",dict(
-                    project=key,task_id=task["id"],checkpoint_id="likeness",view_id="bald_sheet"))
-                self.assertFalse(bald.isError,bald.content)
+                await self.call("studio_task_attach_evidence", **pair, target_name="Turnaround.png")
                 frame = await self.session.call_tool("studio_editable_preview",dict(
                     project=key,task_id=task["id"],checkpoint_id="likeness",view_id="turnaround_overlay"))
                 self.assertFalse(frame.isError,frame.content)
+            if node["id"] == "model":
+                proof = scratch / "native-fixture.png"
+                proof.write_bytes(PNG_BYTES)
+                for cp in node["checkpoints"]:
+                    for view in cp["views"]:
+                        binding = view.get("artifactPreview") or {}
+                        if binding.get("requiredOnPass") and binding["layout"] == "file":
+                            for name in binding["params"].values():
+                                await self.call("studio_task_attach_evidence", project=key, task_id=task["id"],
+                                                source_path=str(proof), target_name=name)
             measurements = {}
             for art_id in node['exports']:
                 art_cfg = artifact_types[art_id]

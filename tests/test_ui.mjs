@@ -399,7 +399,7 @@ try {
     await newTask(1,"Isolated turnaround sheet");
     const sheetDir = await folderFor(people,"Isolated turnaround sheet");
     await buildOutput(sheetDir,"turnaround_sheet",{"Turnaround.png":img},img);
-    for (const [name,view_id] of [["Turnaround.png","turnaround_overlay"],["Bald.png","bald_sheet"]]) {
+    for (const [name,view_id] of [["Turnaround.png","turnaround_overlay"]]) {
       for (const dir of ["Source","Evidence"]) await writeFile(join(sheetDir,dir,name),img);
       await produce("studio_editable_preview",{project:currentProject,task_id:currentTask,
         checkpoint_id:"likeness",view_id});

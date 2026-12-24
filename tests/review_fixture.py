@@ -11,4 +11,4 @@ if __name__ == "__main__":
     from application.tasks.checks import get, record_human
     project, task = sys.argv[1:]
     rule = get(project, task)["results"]["likeness_pair"]["criterion"]
-    record_human(project, task, rule, True, "fixture", ["Evidence/Turnaround.png", "Evidence/Bald.png"])
+    record_human(project, task, rule, True, "fixture", ["Evidence/Turnaround.png"])

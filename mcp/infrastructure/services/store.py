@@ -5,19 +5,11 @@ import re
 import sqlite3
 from urllib.parse import urlsplit
 
+from Schema.blender import BLENDER_SCHEMA
 from infrastructure.storage.config import config_file, config_path
 
 
 BLENDER_KEY = "blender-mcp"
-BLENDER_SCHEMA = {
-    "type": "object", "additionalProperties": False, "required": ["task_id", "code"],
-    "properties": {
-        "task_id": {"type": "string", "pattern": "^T-[0-9a-f]{16}$"},
-        "code": {"type": "string", "minLength": 1, "maxLength": 200000},
-        "source": {"type": "string", "minLength": 1,
-                   "description": "选择 editableSources[] 的 .blend 源 ref 或 candidate:名称。省略时使用任务已绑定的 .blend，无绑定场景时新建。"},
-    },
-}
 
 
 def initial():

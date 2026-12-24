@@ -103,9 +103,9 @@ def editable_view(project, task_id, checkpoint_id=None, view_id=None, *, params=
     elif local:
         source = local
     elif binding.get("source"):
-        if paths:
+        if paths and not (binding.get("turnaround") == "sheet" and paths == [binding["source"]]):
             raise ValueError("View 的任务源与已登记主资产冲突")
-        source = binding["source"]
+        source = ("native:" if paths else "") + binding["source"]
     elif len(paths) == 1:
         source = "native:" + paths[0]
     else:
