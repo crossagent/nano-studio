@@ -86,13 +86,17 @@ def _material_index(doc):
     }
 
 
-def _validate(doc):
+def validate(doc):
     index = _material_index(doc)
     for track in doc["tracks"]:
         for seg in track["segments"]:
             kind, mat = index.get(seg["material_id"], (None, None))
             if not kind or kind != track["type"]:
                 raise ValueError("轨道与素材类型不符")
+            if kind == "audio":
+                audio = mat.get("path")
+                if not audio or not Path(audio).is_file():
+                    raise ValueError("音频源文件已丢失")
             span = seg["target_timerange"]
             if span["start"] < 0 or span["duration"] <= 0:
                 raise ValueError("剪辑时间越界")
@@ -107,6 +111,21 @@ def _validate(doc):
                 )
             ):
                 raise ValueError("超出源素材时长")
+
+
+def _audio_templates(doc):
+    """In the private transport copy, expose local music materials as audio to harvest()."""
+    types = {}
+    index = _material_index(doc)
+    for track in doc["tracks"]:
+        if track["type"] != "audio":
+            continue
+        for seg in track["segments"]:
+            kind, mat = index.get(seg["material_id"], (None, None))
+            if kind == "audio" and mat.get("type") in {"audio", "music"}:
+                types.setdefault(mat["id"], mat["type"])
+                mat["type"] = "audio"
+    return types
 
 
 def _prepare(task, data, edits):
@@ -130,6 +149,14 @@ def _prepare(task, data, edits):
             kind = "video" if op == "add_image" else op[4:]
             if kind not in templates:
                 raise ValueError(f"缺少原生 {kind} 轨道模板，未执行")
+            if op == "add_text" and (
+                not isinstance(args.get("text"), str) or not args["text"].strip()
+            ):
+                raise ValueError("字幕不能为空")
+            if "durSec" in args and (
+                type(args["durSec"]) not in (int, float) or args["durSec"] <= 0
+            ):
+                raise ValueError("片段时长必须为正数")
         if op not in MEDIA:
             continue
         rel = args.get("file")
@@ -180,8 +207,21 @@ async def _batch(session, task, data, edits, root):
     if not set(EDITS + ("validate", "save", "read_timeline")).issubset(names):
         raise ValueError("CapCut MCP 工具集不完整")
     if task is None:
-        return {"connected": True, "tools": sorted(names), "nativeExport": False}
+        export_tools = sorted(n for n in names if "export" in n or "render" in n)
+        return {
+            "connected": True,
+            "tools": sorted(names),
+            "nativeExport": False,
+            "exportTools": export_tools,
+            "exportStatus": "unverified" if export_tools else "not_advertised",
+        }
     edits = copy.deepcopy(edits)
+    data = copy.deepcopy(data)
+    old_audio = _audio_templates(data["draft"])
+    template_audio = _audio_templates(data["template"])
+    default_type = next(
+        iter(old_audio.values()), next(iter(template_audio.values()), "audio")
+    )
     files = _prepare(task, data, edits)
     for name, doc in (("cut", data["draft"]), ("template", data["template"])):
         (root / name).mkdir()
@@ -195,10 +235,19 @@ async def _batch(session, task, data, edits, root):
     # The upstream process guard covers unrelated desktop drafts too.
     await _call(session, "save", force=True)
     doc = jread(root / "cut" / "draft_content.json")
+    for mat in doc["materials"].get("audios", []):
+        if mat["id"] in old_audio:
+            mat["type"] = old_audio[mat["id"]]
+        elif mat.get("path") in files and mat.get("type") == "audio":
+            mat["type"] = default_type
+            mat["name"] = Path(mat["path"]).name
+            for k in ("music_id", "resource_id", "local_material_id", "wave_points"):
+                if k in mat:
+                    mat[k] = [] if k == "wave_points" else ""
     for _, mat in _material_index(doc).values():
         if mat.get("path") in files:
             mat.update(files[mat["path"]])
-    _validate(doc)
+    validate(doc)
     return doc
 
 

@@ -5,6 +5,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+import wave
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp"))
@@ -84,6 +85,74 @@ class CapCutSession(unittest.TestCase):
             capcut._prepare(
                 self.task, data, [{"tool": "add_text", "args": {"draft": "other"}}]
             )
+
+    def test_reject_empty_captions(self):
+        data = capcut.begin(json.loads(self.original), [], True)
+        for args in ({"text": "   "}, {"text": "字幕", "durSec": 0}):
+            with self.assertRaises(ValueError):
+                capcut._prepare(self.task, data, [{"tool": "add_text", "args": args}])
+
+    @unittest.skipUnless(
+        adapter.SERVER.is_file()
+        and (adapter.SERVER.parents[1] / "node_modules").is_dir()
+        and shutil.which("node"),
+        "optional CapCut checkout",
+    )
+    def test_audio_subtype_and_captions(self):
+        # Local audio on CapCut's audio track can carry a music material type.
+        template = json.loads(self.original)
+        template["tracks"].append(
+            {
+                "type": "audio",
+                "segments": [
+                    {"id": "clip", "material_id": "wav", "extra_material_refs": []}
+                ],
+            }
+        )
+        template["materials"]["audios"] = [
+            {"id": "wav", "type": "music", "name": "old", "music_id": "old", "path": ""}
+        ]
+        self.src.write_text(json.dumps(template))
+        audio = self.task / "Work/Media/fixture.wav"
+        audio.parent.mkdir(parents=True)
+        with wave.open(str(audio), "wb") as silence:
+            silence.setparams((1, 2, 16000, 16000, "NONE", ""))
+            silence.writeframes(bytes(32000))
+        self.sid = self.call("begin", source="Source/base.draft", empty=True)["session"]
+        caption = "检查后颈轮廓。"
+        edits = [
+            {
+                "tool": "add_audio",
+                "args": {"file": "Work/Media/fixture.wav", "atSec": 0},
+            },
+            {"tool": "add_text", "args": {"text": caption, "atSec": 0, "durSec": 1}},
+        ]
+        a = self.call("edit", revision=0, edits=edits)
+        self.assertEqual([tr["type"] for tr in a["tracks"]], ["audio", "text"])
+        self.assertEqual(a["durationUs"], 1000000)
+        before = self.call("snapshot", revision=1)
+        draft = json.loads((self.task / before["snapshot"]).read_bytes())
+        mat = draft["materials"]["audios"][0]
+        self.assertEqual(
+            (mat["type"], mat["name"], mat["music_id"]), ("music", "fixture.wav", "")
+        )
+        self.assertEqual(
+            json.loads(draft["materials"]["texts"][0]["content"])["text"], caption
+        )
+        bad = {
+            "tool": "add_audio",
+            "args": {"file": "Work/Media/fixture.wav", "atSec": 1, "trackIndex": 1},
+        }
+        with self.assertRaisesRegex(ValueError, "轨道与素材"):
+            self.call("edit", revision=2, edits=[bad])
+        self.assertEqual(self.call("inspect"), before)
+        audio.rename(audio.with_suffix(".missing"))
+        with self.assertRaisesRegex(ValueError, "音频源文件"):
+            self.call("snapshot", revision=2)
+        self.assertEqual(self.call("inspect"), before)
+        self.assertFalse(
+            (self.task / before["snapshot"]).with_name("cut-2.draft").exists()
+        )
 
     @unittest.skipUnless(
         adapter.SERVER.is_file()

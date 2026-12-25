@@ -25,4 +25,6 @@
 
 会话状态存于任务 Work/CapCut/<session>/session.json。Studio 保留版本和工作草稿，每个 edit 批次独立启动 CapCut stdio MCP 子进程，在一条 MCP 连接内顺序编辑、验证和保存。子进程只写全新临时目录，退出后清理。回写时复查版本，冲突或失败不会推进会话。素材仍由任务管理。快照不包含媒体文件。
 
-此适配器不启动前台应用。当前 MCP 工具集没有原生视频导出，返回 nativeExport 为 false。工作快照不能替代原生预览、成片和验收证据。
+音轨与素材的类型分别验证。本地 WAV 素材可以沿用 audio 轨道中的 music 子类型。适配器只在临时传输副本中为 MCP 映射类型，落盘时还原子类型并更新本地文件名和时长。保存快照时再次检查音频文件是否存在。
+
+此适配器不启动前台应用。探测结果中 exportTools 列出 MCP 实际声明的 export 或 render 类工具。exportStatus 为 not_advertised 表示未声明，unverified 表示有候选工具但尚未验证。当前 nativeExport 为 false。工作快照不能替代原生预览、成片和验收证据。

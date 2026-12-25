@@ -130,6 +130,7 @@ def invoke(key, unit, ep, args, probe, project_path):
         if jread(state)["revision"] != rev:
             raise ValueError("并发修改，revision 过期")
         if action == "snapshot":
+            capcut.validate(data["draft"])
             out = folder / f"cut-{rev}.draft"
             jwrite(out, data["draft"])
             data.update(snapshot=out.relative_to(task).as_posix(), dirty=False)
