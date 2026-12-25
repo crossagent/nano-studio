@@ -3,9 +3,11 @@
 
 # Keep discovery cheap. Loading a broken provider must not affect unrelated services.
 ADAPTERS = {"blender": "blender", "comfy-h3": "h3", "http": "http", "manager": "manager",
+            "capcut": "capcut",
             "ue-creator": "creator", "cloud-video": "cloud_video"}
 
 _ROUTES = {
+    "capcut": lambda key, ep, unit: ep.get("kind") == "mcp_stdio" and unit.get("operation") == "capcut.session",
     "blender": lambda key, ep, unit: False,  # Explicit endpoint adapter only.
     "manager": lambda key, ep, unit: False,
     "ue-creator": lambda key, ep, unit: ep.get("kind") == "cli" and unit.get("operation") == "creator.refine",

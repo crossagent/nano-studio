@@ -101,6 +101,9 @@ def register(app):
         Creator 精修用 key=engine_action，inputs 含 task_id 和 action。status 查询就绪状态，
         begin 启动或复用同一工作副本。capture 传 session 和 revision 读取当前原生视口，
         支持未保存修改。save 另存候选或 discard 放弃并关闭。
+        后台剪辑用 key=edit_timeline。begin 传 task_id、登记的 .draft source，可用 empty 清空副本。
+        edit 传 task_id、session、revision 和 edits（每项 tool、args）。inspect 查会话，
+        snapshot 保存工作草稿，release 关闭干净会话，discard 放弃未保存更改。无桌面操作或视频导出。
         H3 用 key=generate_video。inputs 仅传 task_id 列出运行，加 run_id 续查并取回。
         带 video、first_frame 和 preflight=true 仅预检。正式生成加 prompt，建议自定
         request_id（32 位小写十六进制），断线后用该值作 run_id 查询，勿另起请求。"""

@@ -24,4 +24,6 @@
 
 ## CapCut 桌面版
 
+时间线服务可走[后台剪辑会话](capcut-session/README.md)。Studio 保存任务会话和版本号，每个编辑批次通过本地 stdio MCP 处理独立副本。此路径不操作桌面。
+
 本机通过 `capcut_local` stdio MCP 操作 CapCut 草稿。接入代码在 `platform/capcut-local/` 单独检出，当前使用 `JmsLdrn/capcut-mcp` 的 `50beafd` 提交。本机草稿目录和操作约定见[项目 README](../README.md#capcut-桌面剪辑)，单次剪辑的路径和验收记录见[任务索引](../tasks/README.md#capcut-capcut)。
