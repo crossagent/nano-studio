@@ -30,6 +30,9 @@ class Store:
     def __init__(self, path: Path):
         self.path = path
         with self.transaction() as db:
+            # WorkRequirement / WorkRequest retain the 122ecc6 and d5bac66 JSON
+            # shape. Existing plan specs, task bodies and frozen signed payloads
+            # need no rewrite. Never bump or replace historical plan revisions.
             db.execute("CREATE TABLE IF NOT EXISTS pipelines(id TEXT PRIMARY KEY, spec TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY, body TEXT NOT NULL)")
             db.execute("""CREATE TABLE IF NOT EXISTS plans(

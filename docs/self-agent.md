@@ -1,41 +1,33 @@
-# Self / Agent：谁在工作
+# 谁在执行？Working Agent 与当前会话
 
-调用方从规划 MCP 取 `task_request(mode="work")`，查看一个或多个 Service 的 `service_describe(ability)`，自行选定提供者和工作方式。**Service 不找人、不拆任务、不分派子任务。** Task、Plan 历史及验收模型未变。Self / Agent 不是 `ServiceRequest.mode`：后者仍区分工作和独立验收。
+**Working Agent 是承接工作的角色；Self 仅表示发起请求和继续推理的是同一个 Agent。** 规划端不区分「自己做／交给别人」，不选择账号、品牌、计费方案、机器或工具。一个程序的 CLI、MCP、Blender 或 UE 编辑器都不是另一位 Agent。
 
-| | Self | Agent |
+| 场景 | 谁决定下一步？ | 工作现场和返回值 |
 |---|---|---|
-| 谁推理、谁承担模型使用 | 原调用 Agent；仅借用工具，不启动模型 | 外部 Harness 在自己的运行环境和账户下工作 |
-| 入场 | `service_open(request, execution={"kind":"Self","agent":"dot","session":"opaque-session-id"})` | `service_open(request, execution={"kind":"Agent","summary":"可选的必要摘要"})` |
-| 入场后 | 当前调用方持临时租约，按 revision 调用 service_call、save、export、release | 调用方得到 job 标识，不得到对方的工具租约。以同一 request 调用 service_agent_status 或 service_agent_cancel |
-| 交付 | 提供者的真实 Save/Export | Harness 自己读版本、写 Git、以自身身份签交付，Service 转交已有证明，不替它签字 |
+| Dot 从当前对话自己编辑 | 仍是发起请求的 Dot 会话；Studio 不调用模型 | 工作端将同一请求及调用者引用关联到临时 workspace lease；Dot 调用语义工具并提交真实导出 |
+| Dot 把同一需求交给另一个 Agent | 接收方在自己的 Harness / 会话里判断和执行；包括有权限的 Codex 会话 | 远端保存 job 与**自己原生会话**的对应关系，持有工作目录、工具、额度与签名身份；Dot 查询同一次尝试 |
+| Dot 只借 Codex 环境的文件 / 工具 | 仍是 Dot；使用 Codex 的工具不等于唤起 Codex 推理 | 不能据此称「借用了 Codex 模型额度」，也没有转移对话 |
 
-Self 的两个 ID 只是调用方在已认证连接上声明的引用，不是鉴权、可解引用的聊天地址或计费凭据。不会复制对话或迁移模型账户。不能把借到 Codex 类工具环境解释为使用 Codex 的推理额度。一个端口仍只服务一个受信调用方。同一活跃租约上，相同请求和两个相同引用重试返回同一 instance/current revision；释放后再次打开得到新租约。动作由 revision 防止重复修改；不保证每条动作的应答都可重放。独立验收继续使用 `service_open(validationRequest)`，不能选择工作模式。
+Studio 的 `caller={agent,session}` 是不透明的相关标识，不是认证、计费凭据、会话恢复令牌或完整上下文。重复接受**仍然活跃**的同一调用者/请求可取回同一 lease 和最新 revision。工具调用不启动第二个推理客户端；这不是平台计费数据，也不意味着当前对话后续推理免费。新对话不能靠填同一个字符串恢复模型上下文。不要传原生 token、API key、聊天记录或付款信息。
 
-`workModes` 是工作公告：只在本地工具确实可用或配置了外部 Harness 时列出相应模式；不含第三种 Cloud。Self 的 available 是此刻的资源状态，Agent 的远端容量只能在入场时确认。未配置 Harness 不提供 Agent 状态/取消工具。只读服务不公告任何工作模式。保留 abilities/validation 供验收发现；Agent 专用服务允许本地 abilities 为空。
+## 三个要分开的问题
 
-## 外部 Harness 最小协议 v1
+1. **谁在做（executor）？** 若由当前 Dot 自己判断下一步，实际执行者是 Dot，不是提供工具的端点签名身份；若交给某个 Codex 会话承接，执行者才是该独立 Agent。没有提交自己身份的只读检查不虚构推理者。
+2. **在哪做（environment）？** 工作环境是获准的逻辑现场：哪台机器上的工具／仓库／工作区由操作员配置。环境可独立命名，不把文件系统绝对路径放进需求；远端没有声明时就是未知。使用 Home 的 Codex 工具或 Blender 不会自动换推理者，同一个工具也不代表同一原生会话。
+3. **带什么上下文（context）？** Self 默认沿用**原会话里用户的原文和已有上下文**，不是先让另一个模型总结再转发。工作工具只收任务所需的请求、动作和不透明引用，不记录私人对话。给其他 Agent 时，调用方可选择必要原文或重新组织交接摘要；固定的 WorkRequest（目标、每项标准、输入/输出、版本）完整传递，不由摘要替换。独立 Agent 不会因此读到原 Dot 聊天，也不继承其账单。平台截断、权限和持久原生会话恢复由各自 Host 决定。
 
-Service 配置可选 `harness`，例如 `{"provider":"worker-a","port":19441,"publicKey":"<worker Ed25519 public key in base64>","abilities":{"writing":2}}`。Service 的 repositories 是该端口允许的仓库别名；Harness 需要自己配置对应仓库、交付同步及工作区。规划端须单独信任 worker-a 公钥用于 work，并信任另一个身份用于 validation。配置独立的 32+ 字符字母数字 `STUDIO_HARNESS_TOKEN` 与对端匹配。不要使用模型密钥、用户会话、签名私钥或 MCP 令牌作为桥接令牌。生产 bridge/worker 必须是受信提供者，并分别管理密钥、访问范围、输入校验、资源释放。端口只由操作员配置，请求不能改地址、路由或启动命令。
+## 调用示例（同一个规划需求）
 
-传输：`POST http://127.0.0.1:<port>/studio-harness/v1`，Bearer 桥接令牌，JSON，无代理和重定向。这是与本地适配器的协议；实际 Harness 可在本地或云端。此候选不自带 Muse 连接器。即使某个 CLI 的模型请求走 cloud provider，也不能据此判断其命令、Blender 或工作区运行在云端。外部 Harness 无须引入 Nano Studio Python 包。仅有以下消息：
+1. 向规划端 `task_request(..., mode="work")` 取冻结的 WorkRequest；查询各 Working Agent 的 `agent_describe`。由调用方比较 ability、等级、仓库权限、用途和可用性。
+2. 只向所选端点发 `agent_accept(request, caller={agent:"dot", session:"opaque-ref"})`；没有 `execution.kind` 或 Self/Agent 路由。工具型端点返回临时 instance / revision，调用者操作；独立会话端点返回 job 状态，不让调用者控制它的编辑器。
+3. 工具型现场以 `agent_call → agent_save → agent_export → agent_deliver` 取得不可变源、导出及证明；任何写操作必须给最新 revision。独立执行者以 `agent_status / agent_deliver` 查询同一请求，不因响应断线而新建工作。`agent_cancel` 向相同所有者取消；未确认不等于已停费。
+4. 调用方以 `task_submit` 登记证明；独立验证者按冻结输出检查，调用方再交 `task_review`。签名不是审核通过。验收通过也不是上下文或账单证明。
 
-- start：`{protocol:1, op:"start", job, requestDigest, request, summary}`；request 是原封不动的 ServiceRequest（仅固定版本引用，不内嵌文件），summary 是调用者选定的短文本或 null。不要把敏感数据写入目标或摘要。不会发送 Self 引用、完整会话、模型凭据或 Service 的私钥。
-- status / cancel：`{protocol:1, op:"status"|"cancel", job, requestDigest}`。job = SHA-256([Harness provider ID, task, planVersion, attempt])；requestDigest = SHA-256(request)。哈希的输入编码是 UTF-8 的规范 JSON，键升序、无空格、非 ASCII 按 JSON ASCII escapes 编码，对应 Python json.dumps(sort_keys=True,separators=(",",":"),ensure_ascii=True)。没有跨提供者自动重试或改派。
-- 对端必须持久地按 job 去重，同 job 更改 request 或 summary 必须返回 409。相同 start 永远返回已有状态/结果，不能重复计费或启动；忙且未接受也可返回 409。首次 admission 须在开始外部工作前持久化；如调用另一个提供方 SDK，适配器应保存 job 到其原始 session/job ID 的映射，后续只查询该会话。start 丢应答或收到 5xx 时，Service 返回同一个 job 以及本地观察状态 `acceptance_unknown`，不自动重发；调用者先查同一请求的 status，不能据此改派或重开付费任务。若第三方 job 无可靠去重/查询，适配器不能宣称满足本协议。收到取消不等于已经撤回计费、提交或文件。
-- 成功的 HTTP 响应：`{job,requestDigest,status,proofs:[]}`，状态为 queued、running、succeeded、failed 或 cancelled。失败、取消和超时由 Harness 清理其资源；连接超时意味着**未知**，不能擅自宣告失败。终态须可重查。Git 输入、源和导出的 version 均为完整的 40 或 64 位小写十六进制提交 ID。succeeded 必须按声明顺序返回真实的 ExportProof，共用同一源版本，签名须匹配配置的 Harness。桥接答复上限 4 MiB。
-- Service 校验 scope、版本关联、证明和身份；签名并非成功验收。调用 Agent 自行提交 task_submit；另一提供者从 Git/LFS 读取冻结版本、签 inspection，调用方再按 criteria 提交独立判断。原有人工门槛不变。已写出的 Git 历史不会因取消而擦除。
+## 外部 Harness 的线协议 v1
 
-## 可复现检查（独立临时测试库）
+每个端点只配置一个执行身份；若使用 Harness，配置桥接端口、公钥、能力和仓库授权。HTTPS 跨机路由、模型接入和原生会话 `resume` 均不是 Studio 的自动功能。此版本的操作员桥接仅连接固定 loopback `POST /studio-harness/v1`，使用单独的 32+ 位字母数字 bearer，不转发调用者会话引用或模型凭据。
 
-在仓库根用已安装 requirements 的 Python 3.12：
-
-```powershell
-python -B -m architecture
-python -B -m unittest discover -s tests -p test_split_mcp.py -v
-python -B -m unittest discover -s tests -p test_agent_mcp.py -v
-python -B -m unittest discover -s tests -p test_spatial_provider.py -v
-```
-
-若要保留证据，请将环境变量 `STUDIO_TEST_EVIDENCE` 指向新的目录；每项测试输出 `self/` 或 `agent/`，含签名证明、独立 inspection、公钥、任务状态、冻结导出字节及可复核的 Git bundle。不含私钥和租约令牌。Self 用 LFS 的测试库还需使用同目录导出字节核对 LFS 对象，bundle 本身只含 LFS pointer。可用 `python -B tests/verify_work_evidence.py <证据目录>` 离线核对两套签名、提交可达性、Git 导出/指针和独立复读结果。测试公钥只在这份测试证据内可信，不是生产身份。
-
-第一个 MCP 测试用真实规划端 / 工具端 / 独立验收端，创建文本工作，保存、导出和复读 Git/LFS。第二个启动另一个确定性的**无模型测试 Harness 进程**：它有自己的私钥、SQLite、Git 副本和工作区，处理一条文本任务并通过独立验收；覆盖变更重试、忙、失败、运行中取消、挂掉/重启和终态读取。故意在接收后断开应答，仅一次 start 即经轮询取回原交付；另一个 CLI 确实以 0 退出但无发布证明，桥接和规划端均拒绝当成交付。测试均使用临时端口与目录。未验证真实 Dot 客户端挂载、平台账单、Muse Code、Muse Cloud 或生产权限配置；本地离线作业不能证明这些能力。
+* start: `{protocol:1, op:"start", job, requestDigest, request, summary}`；status/cancel 只发 op、protocol、job、requestDigest。summary 是调用方挑选的必要文本；request 只引用仓库版本，不含文件字节。
+* job 取 [执行身份,task,planVersion,attempt] 的规范 JSON SHA-256，requestDigest 取整个请求的规范 JSON SHA-256（键排序、无空格、ASCII escape）。Harness 自行按 job 持久去重，先登记再开始推理；内容或摘要冲突返回 409。真正的 Codex 对接应由已授权的 Host 存储 job→原生会话 ID，并对同一 job 查询／取消同一会话；本仓库没有假装实现该客户端。
+* 回复 `{job,requestDigest,status,proofs}`，状态 queued/running/succeeded/failed/cancelled。succeeded 带按顺序签名的全部 ExportProof；起始响应丢失为 acceptance_unknown，不自动重放。退出码 0 或自然语言自报成功都不是证明。
+* 测试用确定性离线 Harness 有独立 Git、签名和 job 状态；该 fixture 不是原生 Codex、云账单或真实 Dot 工具挂载的实测。

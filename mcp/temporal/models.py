@@ -1,14 +1,15 @@
 """Time-domain definitions. A plan revision is shared by all its attempts."""
 from pydantic import Field, model_validator
-from exchange import Contract, Destination, FileRef, Id, ServiceRequirement, Text
+from exchange import Contract, Destination, FileRef, Id, WorkRequirement, Text
 
 
 class Checkpoint(Contract):
+    """Demand and delivery only: the caller independently chooses an agent."""
     id: Id
     goal: Text
     criteria: list[Text] = Field(min_length=1, max_length=128)
-    executionRequirement: ServiceRequirement
-    validationRequirement: ServiceRequirement
+    executionRequirement: WorkRequirement
+    validationRequirement: WorkRequirement
     outputs: list[Destination] = Field(min_length=1, max_length=32)
     human: bool
     blockedReason: Text | None = None

@@ -15,7 +15,7 @@ import base64
 import os
 import sys
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from server import bootstrap, Planning, Service
+from server import bootstrap, Planning, LocalAgent
 
 role, folder = sys.argv[1:]
 root = Path(folder)
@@ -26,9 +26,9 @@ if role == "planning":
 else:
     os.environ["STUDIO_SIGNING_KEY"] = base64.b64encode(
         Ed25519PrivateKey.generate().private_bytes_raw()).decode()
-    config = Service(role=role, root=str(root/"slot"), repositories={}, provider="A",
+    config = LocalAgent(role=role, root=str(root/"slot"), repositories={}, agent="A",
                      abilities={"writing": 1}, readOnly=True)
-    forbidden.update({"temporal", "infrastructure.storage", "infrastructure.services.registry",
+    forbidden.update({"temporal", "infrastructure", "infrastructure.storage", "infrastructure.services.registry",
                       "infrastructure.services.store", "infrastructure.services.dispatch"})
 bootstrap(config, 19451)
 assert not forbidden.intersection(sys.modules), forbidden.intersection(sys.modules)
@@ -36,7 +36,7 @@ assert "STUDIO_SIGNING_KEY" not in os.environ
 assert ("temporal" if role == "planning" else "spatial") in sys.modules
 """
         with tempfile.TemporaryDirectory() as tmp:
-            for role in ("planning", "service"):
+            for role in ("planning", "working_agent"):
                 env = {k: v for k, v in os.environ.items()
                        if k not in {"STUDIO_SIGNING_KEY", "STUDIO_MCP_TOKEN", "STUDIO_CONFIG"}}
                 with self.subTest(role=role):

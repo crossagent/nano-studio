@@ -60,7 +60,7 @@ def register(mcp, store, repositories, providers):
 
     @mcp.tool()
     def task_request(project: Id, task: Id, mode: Literal["work", "validation"]) -> dict[str, Any]:
-        """Project the selected requirement into a service-neutral request."""
+        """Project a demand and delivery into a WorkRequest. The caller chooses the working agent; planning neither assigns nor launches work."""
         scoped(project)
         return lifecycle.request(project, task, mode).model_dump()
 

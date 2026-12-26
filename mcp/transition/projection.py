@@ -3,7 +3,7 @@
 import hashlib
 import re
 
-from exchange import Contract, Destination, FileRef, Id, ServiceRequirement, Text
+from exchange import Contract, Destination, FileRef, Id, WorkRequirement, Text
 from infrastructure.storage.versions import task_path
 from spatial.repository import GitRepository, validate_file_id
 from temporal.models import Checkpoint, Plan
@@ -33,8 +33,8 @@ def rule(text):
 
 
 class Binding(Contract):
-    executionRequirement: ServiceRequirement
-    validationRequirement: ServiceRequirement
+    executionRequirement: WorkRequirement
+    validationRequirement: WorkRequirement
     outputs: list[Destination]
 
 

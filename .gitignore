@@ -108,3 +108,8 @@ __pycache__/
 /.codex-attachments/
 /.venv/
 /studio/
+
+# Local synthetic test/evidence artifacts; never publish fixture repositories or credentials.
+/.entry-evidence/
+/.planner-suite-evidence/
+/.release-rehearsal/

@@ -22,8 +22,12 @@ def register(mcp, project_get):
         tasks = []
         for task in info["tasks"]:
             summary = {k: task[k] for k in ("id", "goal", "state", "checkpoints")}
+            summary["historical"] = bool(task.get("imported"))
+            summary["workVersion"] = task.get("workVersion")
             summary["history"] = [
                 dict(planVersion=attempt.get("planVersion"), outcome=attempt.get("outcome"),
+                     workers=list(dict.fromkeys(e["provider"] for e in attempt.get("exports", []) if "provider" in e)),
+                     reviewer=attempt.get("reviewer"),
                      reviews=[r["action"] for r in attempt.get("reviews", []) if "action" in r],
                      outputs=[{k: f[k] for k in ("repository", "file", "version")}
                               for f in attempt.get("outputs", [])
@@ -85,6 +89,7 @@ function render(info){
   add(line,"small",info.status);
   add(header,"p",info.goal);
   add(header,"small","仓库 · "+info.repositories.join(" / "));
+  add(header,"p","规划只提出需求与交付。调用方选择匹配的 Working Agent；Self 表示调用方自己。规划不指派、启动智能体，也不跟踪外部执行进度。","meta");
   const plan=add(root,"section");
   add(plan,"h2","检查点 · "+info.plan.checkpoints.length);
   for(const cp of info.plan.checkpoints){
@@ -107,6 +112,8 @@ function render(info){
   for(const task of info.tasks){
     const box=add(tasks,"article");
     row(box,task.id,task.state);
+    if(task.historical)add(box,"p","Historical record (read-only)","meta");
+    if(task.workVersion!=null)add(box,"small","Work Plan v"+task.workVersion);
     add(box,"p",task.goal);
     add(box,"small","检查点 · "+task.checkpoints.join(" / "));
     if(!task.history.length){add(box,"small","尚无验收记录");continue;}
@@ -116,6 +123,8 @@ function render(info){
     for(const entry of task.history){
       const version=entry.planVersion==null?"计划版本未记录":"Plan v"+entry.planVersion;
       const item=add(list,"li",version+" · "+(entry.outcome??"等待结论"));
+      for(const worker of entry.workers??[])add(item,"p","Work evidence signer: "+worker,"meta");
+      if(entry.reviewer)add(item,"p","Validation evidence signer: "+entry.reviewer,"meta");
       for(const action of entry.reviews)add(item,"p","人工复核 · "+action,"meta");
       for(const ref of entry.outputs)add(item,"p",ref.repository+" / "+ref.file+" @ "+ref.version,"meta");
     }

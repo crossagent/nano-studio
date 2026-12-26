@@ -13,7 +13,7 @@ import threading
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp"))
-from exchange import ServiceRequest
+from exchange import WorkRequest
 from spatial.actions import WriteText
 from spatial.provider import Provider
 from spatial.repository import GitRepository
@@ -85,7 +85,7 @@ class Jobs:
             if row and (row[0] != rd or (op == "start" and row[1] != data["summary"])):
                 raise ValueError("changed retry")
             if op == "start" and not row:
-                req = ServiceRequest.model_validate(data["request"])
+                req = WorkRequest.model_validate(data["request"])
                 if self.db.execute("SELECT 1 FROM jobs WHERE state IN ('queued','running')").fetchone():
                     raise ValueError("busy")
                 self.db.execute("INSERT INTO jobs VALUES(?,?,?,'queued','[]')",(job,rd,data["summary"]))

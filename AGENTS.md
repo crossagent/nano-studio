@@ -1,3 +1,5 @@
+当前运行时为独立规划 MCP 与 Working Agent MCP。开发和部署以 docs/protocol-design.md、docs/studio-design.md、docs/working-agent-release.md 为准。只读工作台入口是规划端 studio_workbench_open；不得将 V8 归档的 Service 工具或路由挂回生产。以下旧项目结构仅约束相应档案与迁移。
+
 # 项目 Agent 指南
 
 设计或修改生产协议、流程模板、资产类型、检查点及工具操作范围时，在 README.md 后阅读 [协议设计总纲](docs/protocol-design.md)。

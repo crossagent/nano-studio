@@ -32,15 +32,22 @@ class Planning(Contract):
     providers: dict[Id, Trust]
 
 
-class Service(Contract):
-    role: Literal["service"]
-    provider: Id
-    root: str
+class WorkingAgent(Contract):
+    role: Literal["working_agent"]
+    agent: Id
+    environment: Id | None = None
     repositories: dict[Id, str]
+
+
+class LocalAgent(WorkingAgent):
+    root: str
     readOnly: bool
     abilities: dict[Id, Level]
     blender: str | None = None
-    harness: HarnessConfig | None = None
+
+
+class HarnessAgent(WorkingAgent):
+    harness: HarnessConfig
 
 
 class StudioMCP(FastMCP):
@@ -105,24 +112,27 @@ def bootstrap(config, port):
             base64.b64decode(spec.publicKey, validate=True)), spec.modes)
             for provider, spec in config.providers.items()}
         register(server, Store(local(config.database)), config.repositories, trust)
-    else:
-        from spatial.harness import Harness
+    elif isinstance(config, LocalAgent):
         from spatial.provider import Provider
         from spatial.repository import GitRepository
-        from spatial.tools import register
+        from spatial.tools import register, register_toolbox
         key = Ed25519PrivateKey.from_private_bytes(base64.b64decode(
             os.environ.pop("STUDIO_SIGNING_KEY"), validate=True))
         root = local(config.root)
         repos = {name: local(path) for name, path in config.repositories.items()}
         if any(root == repo or root in repo.parents or repo in root.parents for repo in repos.values()):
             raise ValueError("workspace and repository roots must be disjoint")
-        if config.readOnly and config.harness:
-            raise ValueError("Independent validation cannot advertise an Agent Harness")
-        harness = Harness(config.harness, repos, os.environ.pop("STUDIO_HARNESS_TOKEN", "")) if config.harness else None
-        provider = Provider(config.provider, root, {name: GitRepository(path) for name, path in repos.items()},
-                            local(config.blender) if config.blender else None, key, config.abilities,
-                            config.readOnly, allow_empty=bool(harness))
-        register(server, provider, harness)
+        agent = Provider(config.agent, root, {name: GitRepository(path) for name, path in repos.items()},
+                         local(config.blender) if config.blender else None, key, config.abilities,
+                         config.readOnly, environment=config.environment)
+        register(server, agent)
+        register_toolbox(server, agent)
+    else:
+        from spatial.harness import Harness
+        from spatial.tools import register
+        harness = Harness(config.agent, config.harness, config.repositories,
+                          os.environ.pop("STUDIO_HARNESS_TOKEN", ""), environment=config.environment)
+        register(server, harness)
     return server
 
 
@@ -134,7 +144,7 @@ def main():
     token = os.environ.pop("STUDIO_MCP_TOKEN", "")
     if not 1024 <= args.port <= 65535 or not re.fullmatch(r"[a-zA-Z0-9_=-]{32,}", token):
         parser.error("require a high port and a private 32+ character STUDIO_MCP_TOKEN")
-    config = TypeAdapter(Planning | Service).validate_json(args.config.read_bytes())
+    config = TypeAdapter(Planning | LocalAgent | HarnessAgent).validate_json(args.config.read_bytes())
     app = bootstrap(config, args.port)
     uvicorn.run(authorize(app.streamable_http_app(), args.port, token),
                 host="127.0.0.1", port=args.port, proxy_headers=False, access_log=False,

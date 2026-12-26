@@ -10,8 +10,8 @@
 
 1. 暂停旧工程与目标规划数据库的写入。核对受信任工程中 `project.json`、Git 的 `refs/heads/studio-versions`、`refs/studio/sources/*`、`refs/studio/edits/*`、所需 Git LFS 对象及本地原稿。克隆默认分支可能遗漏私有引用。另行保留完整工程备份。
 2. 审查业务描述、规则、任务和验收备注。迁移器会删去历史备注中部分常见的本机路径和凭证标记，不能识别所有自由文本中的隐私信息。在向服务商授权前检查整个 Repository 的内容。
-3. 选择该工程对应的逻辑 Repository ID。下例把一个 V8 工程导入一个新 Project。多个 Project 可以指向同一个 Repository。操作员须单独为 Service MCP 配置仓库访问权限。
-4. 为当前和各历史 Plan 内出现过的每个 Checkpoint 填写映射。核对文件 ID、语义能力与服务能力等级。可通过 `service_describe` 确认实际服务能力。验收标准来自 V8 自身。
+3. 选择该工程对应的逻辑 Repository ID。下例把一个 V8 工程导入一个新 Project。多个 Project 可以指向同一个 Repository。操作员须单独为 Working Agent MCP 配置仓库访问权限。
+4. 为当前和各历史 Plan 内出现过的每个 Checkpoint 填写映射。核对文件 ID、语义能力与服务能力等级。可通过 `agent_describe` 确认实际服务能力。验收标准来自 V8 自身。
 
 示例 `mapping.json` 中的 `draft` 表示一个检查点。首个输入只指定了文件名，创建新任务时还须提供该文件的确切版本。也可以在映射中加入 `version` 固定输入。
 

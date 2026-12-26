@@ -4,7 +4,7 @@
 server = ["exchange", "temporal", "spatial", "mcp"]
 exchange = []
 temporal = ["exchange", "mcp"]
-spatial = ["exchange", "infrastructure", "mcp"]
+spatial = ["exchange", "mcp"]
 transition = ["exchange", "temporal", "spatial", "infrastructure", "Schema"]
 tools = ["Schema", "application", "mcp"]
 ui = []
@@ -76,7 +76,7 @@ validators = ["storage"]
 
 # 只允许精确来源与精确目标，避免向 V8 应用层公开资源仲裁或 SDK 客户端。
 [grants]
-"spatial.provider" = ["infrastructure.services.resources"]
+
 "infrastructure.services.sessions.capcut" = ["mcp", "mcp.client.stdio"]
 
 [internal."infrastructure.services"]
@@ -98,8 +98,6 @@ infrastructure = ["infrastructure.storage"]
 [only."application.tasks"]
 "application.previews" = ["application.previews.evidence", "application.previews.receipts"]
 
-[only.spatial]
-infrastructure = ["infrastructure.services.resources"]
 [only.transition]
 spatial = ["spatial.repository"]
 temporal = ["temporal.models", "temporal.store"]

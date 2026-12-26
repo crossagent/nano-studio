@@ -37,31 +37,24 @@ class FileRef(Destination):
     version: Id
 
 
-class Self(Contract):
-    kind: Literal["Self"]
+class Caller(Contract):
     agent: Id
     session: Id
 
 
-class Agent(Contract):
-    kind: Literal["Agent"]
-    summary: Text | None = None
-
-
 class HarnessConfig(Contract):
-    provider: Id
     port: int = Field(ge=1024, le=65535)
     publicKey: str
     abilities: dict[Id, Level] = Field(min_length=1)
 
 
-class ServiceRequirement(Contract):
+class WorkRequirement(Contract):
     file: list[FileRef | Destination] = Field(max_length=32)
     ability: Id
     abilityLevel: Level
 
 
-class ServiceRequest(Contract):
+class WorkRequest(Contract):
     task: Id
     planVersion: int = Field(ge=1)
     attempt: Id
@@ -95,7 +88,7 @@ class Observation(Contract):
 
 class Inspection(Contract):
     provider: Id
-    request: ServiceRequest
+    request: WorkRequest
     files: list[Observation] = Field(min_length=1, max_length=32)
     signature: str = Field(max_length=128)
 
@@ -103,7 +96,7 @@ class Inspection(Contract):
         return json.dumps(self.model_dump(exclude={"signature"}), sort_keys=True,
                           separators=(",", ":")).encode()
 
-    def verify(self, key: Ed25519PublicKey, expected: ServiceRequest):
+    def verify(self, key: Ed25519PublicKey, expected: WorkRequest):
         if self.request != expected or expected.mode != "validation" or [
             item.ref for item in self.files
         ] != expected.file:
@@ -126,7 +119,7 @@ def sign_inspection(signing_key, provider_id, request, files):
 
 class ExportProof(Contract):
     provider: Id
-    request: ServiceRequest
+    request: WorkRequest
     source: FileRef
     output: Observation
     signature: str = Field(max_length=128)

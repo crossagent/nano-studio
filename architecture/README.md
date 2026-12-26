@@ -1,8 +1,8 @@
 # Nano Studio 架构检查
 
-[架构设计](../docs/studio-design.md#运行时依赖方向)解释模块职责。[依赖规则](dependencies.toml)声明允许的直接导入。[顶层依赖图](generated/layers.md)、[一级模块图](generated/modules.md)和[Service 二级模块图](generated/services.md)展示代码实际使用的依赖。规则变更需要评审，生成器不会根据已有导入自动放宽规则。
+[架构设计](../docs/studio-design.md#运行时依赖方向)解释模块职责。[依赖规则](dependencies.toml)声明允许的直接导入。[顶层依赖图](generated/layers.md)、[一级模块图](generated/modules.md)和[V8 历史回归：Service 二级模块图](generated/services.md)展示代码实际使用的依赖。规则变更需要评审，生成器不会根据已有导入自动放宽规则。
 
-[部署和交付](../docs/studio-design.md#部署和交付)说明规划、服务商和 Repository 的交互。图中 `Runtime` 展示运行时依赖，`Processes` 展示两个角色如何独立部署，`StoredContracts` 与 `Workspace` 区分时间线和服务现场。代码模块索引包含 V8 回归库与离线迁移代码，不作为第三个进程部署。
+[部署和交付](../docs/studio-design.md#部署和交付)说明规划、Working Agent和 Repository 的交互。图中 `Runtime` 展示运行时依赖，`Processes` 展示两个角色如何独立部署，`StoredContracts` 与 `Workspace` 区分时间线和执行者的工作现场。代码模块索引包含 V8 回归库与离线迁移代码，不作为第三个进程部署。
 
 ## 在仓库根目录运行
 
@@ -22,7 +22,7 @@ python -B -m unittest discover -s tests -p 'test_business*.py' -v
 
 ## 如何修改依赖
 
-1. 先确定模块职责。新增顶层包或脚本时登记到 `layers`。在 `temporal`、`spatial`、`application`、`domain` 或 `infrastructure` 下新增一级模块时，在对应的 `siblings` 表中声明允许直接导入的同层模块。在受约束的包内增加二级模块时，更新 `internal` 表。`public` 列出外部可直接导入的入口。`grants` 只授权明确的导入边。例如仅 `spatial.provider` 可直接使用原有 Service 的内部资源仲裁，V8 应用层仍无此权限。
+1. 先确定模块职责。新增顶层包或脚本时登记到 `layers`。在 `temporal`、`spatial`、`application`、`domain` 或 `infrastructure` 下新增一级模块时，在对应的 `siblings` 表中声明允许直接导入的同层模块。在受约束的包内增加二级模块时，更新 `internal` 表。`public` 列出外部可直接导入的入口。`grants` 只授权明确的导入边。Working Agent 只使用自己的工作槽与操作系统文件锁；新运行时不导入 V8 服务注册表。
 2. 检查权限范围。例如 `domain.pipelines` 可以依赖 `domain.acceptance`，但 `only` 限定它只能使用 `capabilities`。如果入口只需要读取历史证据，应复用 `application.previews.evidence`，避免加载实时渲染和服务。需要完全禁止的依赖在 `forbidden` 中声明。
 3. 检查输出中的文件、行号和导入路径。先解决越界或循环依赖，再用 `--write` 刷新图表。提交前查看 `git diff -- architecture`。若职责边界有变化，同步更新架构设计并记录[架构决策](decisions/0001-dependency-checks.md)。
 
@@ -46,7 +46,7 @@ docker run --rm --network none -v "${PWD}/architecture:/work:ro" structurizr/str
 |---|---|---|
 | 规划 | `temporal.models`、`store`、`lifecycle` | 即使已修订 Plan，历史提交继续按原版验收。降低人工门槛需要本机操作员 |
 | 共享协议 | `exchange` | 请求拒绝未知属性，版本引用不能携带本机绝对路径 |
-| 服务 | `spatial.provider`、`editor` | 不得调用任务审批。只能复用已重置的现场。旧租约失效 |
+| Working Agent | `spatial.provider`、`editor` | 不得调用任务审批。只能复用已重置的现场。旧租约失效 |
 | 仓库 | `spatial.repository` | 不能用新版本或指针替代缺失的 Git LFS 对象 |
 | 迁移 | `transition` | 未定级的旧资源阻断导入。旧判定不授权新任务 |
 

@@ -1,7 +1,7 @@
 """Only a matching export plus an independently observed version can reach review."""
 from uuid import uuid4
 
-from exchange import FileRef, ServiceRequest
+from exchange import FileRef, WorkRequest
 from .store import encode, now
 
 
@@ -45,7 +45,7 @@ def request_for(task, checkpoint, version, attempt=None):
         seen = {f.key() for f in resumed}
         bound = resumed + [f for f in bound[1:] if f.key() not in seen]
         outputs = checkpoint.executable()
-    return ServiceRequest(
+    return WorkRequest(
         task=task["id"], planVersion=version, attempt=attempt["id"] if reading else task["work"],
         goal=task["goal"], criteria=checkpoint.criteria, mode="validation" if reading else "work",
         file=bound,

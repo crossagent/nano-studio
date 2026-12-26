@@ -170,7 +170,7 @@ flowchart TD
 | `server` | `exchange`、`spatial.harness`、`spatial.provider`、`spatial.repository`、`spatial.tools`、`temporal.store`、`temporal.tools` |
 | `spatial.actions` | `exchange` |
 | `spatial.harness` | `exchange` |
-| `spatial.provider` | `exchange`、`infrastructure.services` |
+| `spatial.provider` | `exchange` |
 | `spatial.tools` | `exchange` |
 | `temporal.lifecycle` | `exchange` |
 | `temporal.models` | `exchange` |

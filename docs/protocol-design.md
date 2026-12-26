@@ -1,103 +1,48 @@
-# Nano Studio 双 MCP 协议
+# Working Agent 双 MCP 协议
 
-[架构图](studio-design.md) · [共享消息](../mcp/exchange.py) · [Plan](../mcp/temporal/models.py) · [执行能力与限制](../mcp/spatial/README.md) · [历史迁移](../mcp/transition/README.md)
+[架构](studio-design.md) · [共享契约](../mcp/exchange.py) · [相同会话与独立会话](self-agent.md) · [发布与迁移](working-agent-release.md)
 
 ## 启动与信任边界
 
-每个进程只运行一个角色。Python 3.12 安装仓库 requirements 后，在不同终端运行以下命令。这里的路径只由本机操作员使用，不能经 MCP 工具调用设置。
+每个进程仅一个角色、独立令牌与操作员配置。安装 requirements 后，`python -B mcp/server.py --config <absolute-private-config> --port <port>`。Windows 发行目录用 `control/Start-Studio.ps1`。Streamable HTTP 路径为 `http://127.0.0.1:<port>/mcp`，需要专属 32+ 位 bearer，禁止浏览器 Origin 与非预期 Host。一个令牌可使用该端点获准的全部仓库，隔离权限请独立部署。远程操作需单独认证通道；不提供自动跨机复制或认证隧道。
 
-```powershell
-python -B mcp/server.py --config D:/private/plan.json --port 19251
-python -B mcp/server.py --config D:/private/modeling.json --port 19252
-python -B mcp/server.py --config D:/private/inspection.json --port 19253
-```
-
-分别由私有进程管理器向各进程注入不同的 `STUDIO_MCP_TOKEN`（至少 32 个字符，推荐 32 个随机字节转十六进制）。Service 还需各自的 `STUDIO_SIGNING_KEY`（Ed25519 原始 32 字节私钥的标准 Base64）。使用 cryptography 的 Ed25519PrivateKey.generate 生成并由操作员的秘密存储保管。只把对应公钥的原始 32 字节 Base64 交给规划进程。不要把令牌、私钥、API Key 交给模型、写进配置或提交到 Git。
-
-规划端示例，两个 publicKey 占位符必须替换。数据库父目录预先创建，限制为本机操作员可访问。
+规划端（例如 19251；publicKey 为占位，请换为已验证公钥）：
 
 ```json
-{
-  "role": "planning",
-  "database": "D:/private/timeline.sqlite",
-  "repositories": ["art"],
-  "providers": {
-    "maker": {"publicKey": "<maker public key>", "modes": ["work"]},
-    "check": {"publicKey": "<check public key>", "modes": ["validation"]}
-  }
-}
+{"role":"planning","database":"D:/private/timeline.sqlite","repositories":["art"],"providers":{"maker":{"publicKey":"<Ed25519 public key>","modes":["work"]},"check":{"publicKey":"<independent key>","modes":["validation"]}}}
 ```
 
-执行与验收进程各有独立现场。目标路径指向已授权的本机 Git 仓库。开发测试中两台服务的仓库目录不同，逻辑 ID 相同。
+`providers` 是证据签名信任关系，不是注册表、重试路由或匹配器。维护旧签名身份和旧公钥以保证历史证明仍有效。制作与独立验收使用不同身份/私钥；若工作端也有 validation 能力，并不自动获得独立验收授权。操作员单独提供必要的 `STUDIO_MCP_TOKEN`、本机签名用 `STUDIO_SIGNING_KEY`（Ed25519 原始 32 字节的 Base64），或 Harness 桥接用 `STUDIO_HARNESS_TOKEN`；不通过模型入参传送。
+
+工具型 Working Agent（例如 19252）：
 
 ```json
-{
-  "role": "service", "provider": "maker", "readOnly": false, "abilities": {"modeling": 3},
-  "root": "D:/private/maker-work", "repositories": {"art": "D:/content/author"},
-  "blender": "C:/Program Files/Blender Foundation/Blender 5.2/blender.exe"
-}
+{"role":"working_agent","agent":"maker","environment":"home-editing","repositories":{"art":"D:/content/maker"},"root":"D:/private/slot","readOnly":false,"abilities":{"writing":2,"modeling":3},"blender":"C:/Program Files/Blender Foundation/Blender 5.2/blender.exe"}
 ```
+
+独立会话型 Working Agent（独立部署，可选；并非多加一个生产端口的必要条件）：
 
 ```json
-{
-  "role": "service", "provider": "check", "readOnly": true, "abilities": {"modeling": 2},
-  "root": "D:/private/check-work", "repositories": {"art": "D:/content/inspection"}
-}
+{"role":"working_agent","agent":"worker-a","environment":"worker-session-host","repositories":{"art":"D:/content/worker"},"harness":{"port":19441,"publicKey":"<worker public key>","abilities":{"writing":2}}}
 ```
 
-使用 Streamable HTTP，客户端在 `http://127.0.0.1:<port>/mcp` 发送 Bearer 头。仅接受本机回环和精确的 Host，拒绝来自浏览器的 Origin。由可信 Host 在服务端管理连接，不把密钥放入 iframe。令牌授权范围是该进程配置的项目集或整个仓库集，不能把一个进程的令牌发给不同信任域。授权服务调用者可直接请求该进程支持的操作。请求本身不是访问令牌。只读进程应配只读仓库权限，公钥只信任 validation。工作与验收可以要求同种能力，确需独立验收时分别授权不同密钥。
+工作端点的 agent 是授权身份／签名者；executor 区分真正的调用方或独立执行者，environment 描述非机密的逻辑工作环境，两者不应互相推断。Self 原会话默认沿用原文，独立交接只发送完整任务需求和可选的调用方摘要。没有独立模型执行证据时不能把工具端点说成另一个在推理的 Agent。本机目录只由操作员配置。Harness 桥接只交付获准仓库名与固定版本，不把映射的本机路径发给工作者；实际工作者须自行配置相同逻辑仓库、取回必要 Git/LFS 实体、保存原生会话／job 映射并独立签名。仅配置端点不意味着接通付费提供商。只读验收端用独立工具型配置，`readOnly:true`，由操作系统进一步限制仓库写入。
 
-没有远程监听或自动复制进程。跨机部署前需由操作员建立认证加密通道、逐端隔离身份和访问控制，配置版本同步与密钥轮换。Git 复制须包括 `refs/heads/studio-deliveries`、所需 V8 引用及 LFS 实体。同步到另一工作副本时，可在受信任副本使用 `git fetch <来源> refs/heads/studio-deliveries:refs/heads/studio-deliveries`。新副本须另外取回相关 LFS 对象，缺失、截断或摘要不符时读取失败。原生 Blender 仅限操作员核准的独立场景，当前未提供不可信输入的 OS 沙箱。
+## 规划和执行契约
 
-## 服务注册和缺少能力
+| 请求 | 返回/约束 |
+|---|---|
+| `pipeline_create`, `project_start`, `task_create` | Plan 的 Checkpoint 有 goal、criteria、executionRequirement 和 validationRequirement；需求只有 file、ability、abilityLevel。Task 显式绑定版本和已满足的前置条件 |
+| `task_request(project,task,mode)` | WorkRequest，包括 task/planVersion/attempt/work 或 validation、获准文件/输出、能力等级和目标；没有执行者类型、品牌或账户 |
+| `agent_describe(ability?)` | agent、仓库、能力与等级、支持的用途/格式/可用性。外部 Agent 或人负责匹配；未知不承诺可用 |
+| `agent_accept(request,caller?,summary?)` | 本机制作需 `caller={agent,session}`；返回活动租约及 revision 或独立 job 的状态。不转移原对话、模型 key 或账单 |
+| `agent_status / agent_cancel / agent_deliver` | 同一请求；操作本机租约还需 instance，取消或交付需最新 revision。独立 job 使用原 request，不接收本机租约。终态工作交付完整签名的 ExportProof；独立验收交付 Inspection |
+| 本机可用的 `agent_call / agent_save / agent_export / agent_release` | inspect/add_cube/write_text；Save 固化源，Export 固化交付并签名；仅通过显式 discard 才能丢弃未保存工作。release 不代替正式交付 |
+| `task_submit`, `task_review` | 比对原请求、完整输出顺序、共同不可变源、签名、授权和逐项判断。提交固定当时 Plan，之后修订不改变旧审核标准或历史审核 |
+| `project_get`, `studio_workbench_open` | 查看计划或任务状态及已有历史；无人工门槛批准权限 |
 
-每个 Service 从本机操作员提供的新配置启动。只有该实例的 abilities、可用适配器、读写模式和仓库白名单决定可承接的请求。规划端单独登记身份公钥和用途。两端均不从旧目录推断工具、地址、密钥或能力等级。
+无输入时第一个 output 是新源，其余才是导出目标；有输入时第一个 input 是可编辑的精确源，outputs 是导出目标。覆盖已有导出须将旧版本列入 request 并给出匹配的 base。交付引用使用 repository/file/version，不使用工作目录；传输须同步 Git delivery refs 和 LFS 实体。验收只读冻结提交。人工门槛用可信本机 `python mcp/review_local.py <db> <project> --task <id>`，不向模型挂可跳过门槛的工具。
 
-`service_describe(ability="video_editing")` 可单独询问剪辑能力。当前提供方返回 `available=false`、`abilities=[]` 和 `reason="ability_not_provided"`，`service_open` 会拒绝请求。已提供但暂时占用的能力仍列出等级和支持的格式。只读服务的 work 和 export 为空，调度者须核对相应模式。后续可由独立剪辑提供者实现契约并登记，无需重建历史任务或沿用旧服务 ID。
+## 异常与重试
 
-## 静态需求
-
-每个 Checkpoint 独立定义业务目标 goal 和逐项产物标准 criteria。executionRequirement 与 validationRequirement 都使用 ServiceRequirement。file 是有序文件列表，对象使用 repository、file 和可选 version。ability 描述服务能做什么，abilityLevel 表示提供方须达到的专业等级。协议接受 1 至 5，示例中制作方声明 3 级，验收方声明 2 级。级别不决定产物通过与否。下面的 Plan 由 pipeline_create 注册。
-
-```json
-{
-  "checkpoints": [{
-    "id": "cube",
-    "goal": "制作单个立方体",
-    "criteria": ["OBJ 仅有一个对象和八个顶点"],
-    "executionRequirement": {"file": [], "ability": "modeling", "abilityLevel": 2},
-    "validationRequirement": {
-      "file": [{"repository":"art","file":"Exports/Cube.obj"}],
-      "ability": "modeling", "abilityLevel": 1
-    },
-    "outputs": [
-      {"repository":"art","file":"Source/Cube.blend"},
-      {"repository":"art","file":"Exports/Cube.obj"}
-    ],
-    "human": true,
-    "dependsOn": []
-  }]
-}
-```
-
-- 空制作输入表示新建。outputs 第一项指定 Save 的目标，后续项才是导出目标。已有源时 executionRequirement.file 第一项是可编辑源，outputs 全部为独立导出目标。未填版本的制作输入必须由 task_create.inputs 明确补齐。再次制作时，task_create.inputs 可以显式指定首次 Save 目标的已有版本，或为各导出目标提供已有版本作为基线。只有已声明的文件可作为输入，覆盖已有导出时必须在 service_export 给出与请求相同的 base。
-- 验收需求中的未固定条目须与全部导出目标一一对应。允许附加明确固定版本的对照文件。提交后才将导出的精确版本填入请求。决策者可以按实际需要选择有权读取同一仓库的服务，不能以本机路径、工具名或编辑器句柄替换版本。
-- Project 的仓库授权在 project_start 明确，Plan 可在该集合中修订。单个 Task 承接一个 Checkpoint。依赖要求明确指定同项目同 Plan 的已通过 Task，不能自动从别的项目推断资格。
-
-## 请求与流转
-
-1. 规划端调用 `pipeline_create(pipeline,plan)` → `project_start(pipeline,project,goal,repositories)` → `task_create(project,checkpoint,version,inputs,prerequisites)`。返回 Task ID。初始版本为 1。用 `project_get(project,version?)` 查看选择的计划和任务历史，用 `studio_workbench_open(project)` 打开只读工作台。
-2. 调用 `task_request(project,task,mode="work")`。外部调度者查看 `service_describe()` 的能力、等级、文件类型和可用状态，选择服务商。工作请求使用统一 `service_open(request, execution)`；Self 显式携带 agent / session 引用，返回临时租约 instance、revision、workspace。Agent 交由已配置的独立 Harness 工作，状态与结果按同一 request 查询，详见 [Self / Agent](self-agent.md)。后续每步传最新 revision。无资源时明确拒绝。
-3. 示例通过 `service_call(instance,revision,action={"kind":"add_cube","name":"Cube","size":2.0})` 编辑。用 `service_save` 生成可继续修改的 saved 引用。以 `service_export` 指定 output，生成独立交付 exported 与 proof。用 `service_release` 释放，retire 可显式回收。后续任务只能以版本引用续作。
-4. `task_submit(project,task,proofs)` 验证签名、请求、同一源版本和完整导出顺序。提交固定当时的 Plan。提交前遇到计划变化，应基于新计划明确创建后续任务。提交后计划即使修改，原审核继续使用原标准。
-5. 用 `task_request` 取得 validation 请求。只读 Service 执行 open、inspect、release，返回含测量值的签名 receipt。外部审核者把 receipt 与逐条 `{criterion,passed,reason}` 一起交给 `task_review`。验收侧核验授权公钥、提交标识、测量范围和交付摘要。签名证明服务观察了哪些文件，主观判断仍由外部完成。
-6. 未通过会退回，下一请求绑定上一次保存的源和导出基线。人工门槛只能由操作员在本机交互终端运行 `python mcp/review_local.py <数据库> <项目ID> --task <任务ID>`。核对事实、填写理由并确认提交 ID。终端交互需要可信本机和独立数据库权限，不提供操作系统账号隔离。
-7. `plan_replace(project,expected,plan)` 按版本更新，`plan_promote(project,version,pipeline)` 保存为新模板。受保护门槛的调整需操作员通过 `review_local.py <数据库> <项目ID> --replace-plan <计划JSON>` 确认。某些旧自动规则不能直接在当前服务执行，必须由操作者完成新的验收设计后才能解除阻断。关闭 Project 用 `project_close(project,expected)`，只结束业务活动。
-
-## 异常恢复
-
-调度者若在提交时断线，先读取 `project_get` 核对 Task 当前状态、提交 ID 和输出版本，避免重复执行。若 Save 或 Export 后丢失了响应，在受信任的副本上用 `git log refs/heads/studio-deliveries -- <仓库相对文件名>` 核实精确版本与内容。不要把当前分支顶端当成原交付。签名凭据丢失时，显式选择已保存版本作为新任务的源，已有导出作为基线，按受保护的流程重新导出并送验。没有保存的编辑无法通过重启恢复。
-
-## 验证
-
-[跨进程样例](../tests/test_split_mcp.py)包含完整可运行调用顺序、临时密钥、独立仓库复制和拒绝用例。设置 STUDIO_TEST_BLENDER 为本机可执行文件路径可增加原生验收。测试目录、令牌和端口均为临时值。迁移仅通过[离线命令](../mcp/transition/README.md)，不在运行中解释旧协议。
+断线先用同一 request 和状态/证据查询，不擅自派新任务或发起模型请求。活动租约受 revision 防止重复写。工具端短期保留最近 16 个已完成交付供同句柄重读，重启不保留缓存；不可把它当永久任务存储。若响应不在缓存，从 planning 的 Task 历史和仓库的固定版本核实，而非拿当前分支顶端冒充交付。新任务以已有持久版本为起点。独立 Harness 必须自己按 job 持久去重；起始响应未收到不证明未执行或未计费。审批、付费授权及平台能力不随这份协议转移。
