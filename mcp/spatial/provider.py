@@ -47,6 +47,7 @@ class Lease:
     token: str
     locks: ExitStack
     source: FileRef | None
+    caller: tuple[str, str] | None = None
     text: bytes = b""
     dirty: bool = False
     revision: int = 0
@@ -87,8 +88,8 @@ class Provider:
 
     def __init__(self, provider_id: str, root: Path, repositories: dict[str, Repository],
                  blender: Path | None, signing_key: Ed25519PrivateKey,
-                 abilities: dict[str, int], read_only: bool = False):
-        if not abilities or not abilities.keys() <= _SOURCE.keys() or any(
+                 abilities: dict[str, int], read_only: bool = False, *, allow_empty: bool = False):
+        if (not abilities and not allow_empty) or not abilities.keys() <= _SOURCE.keys() or any(
                 type(level) is not int or not 1 <= level <= 5 for level in abilities.values()):
             raise ValueError("Declare supported local abilities and levels")
         self.abilities = dict(abilities)
@@ -137,6 +138,8 @@ class Provider:
 
     def _state(self, lease):
         return dict(instance=lease.token, workspace=self.workspace, task=lease.request.task,
+                    **({"workMode": "Self", "caller": dict(agent=lease.caller[0], session=lease.caller[1])}
+                       if lease.caller else {}),
                     revision=lease.revision, dirty=lease.dirty,
                     source=lease.source.model_dump() if lease.source else None)
 
@@ -204,10 +207,13 @@ class Provider:
                     self.active = None
                     self.lease_timer = None
 
-    def open(self, request: ServiceRequest):
+    def open(self, request: ServiceRequest, caller: tuple[str, str] | None = None):
         with self._exclusive():
             self._check(request)
             if self.active:
+                if caller and self.active.caller == caller and self.active.request == request:
+                    self._renew()
+                    return dict(self._state(self.active), reused=True, leaseSeconds=self.lease_seconds)
                 raise ValueError("Provider busy")
             claim = resources.acquire(self.resource, 1, owner=request.task, mode="dedicated")
             if not claim:
@@ -222,7 +228,7 @@ class Provider:
                     self.workspace = uuid.uuid4().hex
                     self.mode = mode
                 source = request.file[0] if request.file and request.mode == "work" else None
-                lease = Lease(request.model_copy(deep=True), secrets.token_hex(24), locks, source)
+                lease = Lease(request.model_copy(deep=True), secrets.token_hex(24), locks, source, caller)
                 if request.mode == "work":
                     data = self._read(source) if source else None
                     if request.ability == "modeling":

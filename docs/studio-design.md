@@ -1,5 +1,7 @@
 # Nano Studio 架构
 
+[Self / Agent 入场、外部 Harness 契约及实测边界](self-agent.md)
+
 ## 从单进程到两个 MCP
 
 | 主题 | V8 | 当前候选 |
@@ -28,12 +30,15 @@ flowchart LR
   end
   Agent -->|明确选择服务商| Service
   subgraph S[Service MCP · 每个提供方独立进程]
-    Service[spatial.tools] --> Provider[spatial.provider]
+    Service[spatial.tools] -->|Self：调用者及会话引用| Provider[spatial.provider]
+    Service -->|Agent：任务与必要摘要| Bridge[spatial.harness]
     Provider --> WI[Workspace Instance + 租约]
     WI --> Editor[spatial.editor / Blender CPU]
     Provider --> Port[Repository 接口]
     Port --> Git[GitRepository]
   end
+  Bridge -->|start / status / cancel| Harness[外部 Harness：自己的推理、工作区和签名]
+  Harness -->|导出不可变版本| Repo
   Git --> Repo[(版本化 Repository)]
   Planner -.-> Wire[exchange 纯协议]
   Service -.-> Wire

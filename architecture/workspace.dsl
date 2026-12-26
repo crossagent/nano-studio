@@ -3,6 +3,7 @@ workspace "Nano Studio" "项目时间线与服务现场分开部署" {
         operator = person "制作与验收人员"
         scheduler = softwareSystem "外部调度者" "选择任务、服务商、复核人和交付时机"
         native = softwareSystem "本机原生编辑器"
+        harness = softwareSystem "外部 Agent Harness" "独立推理、工作环境、额度和签名交付；云是其部署细节"
         studio = softwareSystem "Nano Studio" {
             client = container "工作台" "只读项目、验收和交付版本" "MCP App"
             planning = container "规划与验收 MCP" "Pipeline 实例化 Plan，Checkpoint 产生 Task" "Python / Streamable HTTP" {
@@ -27,7 +28,9 @@ workspace "Nano Studio" "项目时间线与服务现场分开部署" {
         scheduler -> service "选择提供者并调用语义能力" "MCP"
         client -> planning "请求项目快照"
         planning -> storage "事务保存"
-        service -> native "租用本机能力"
+        service -> native "Self：当前调用者租用工作环境"
+        service -> harness "Agent：提交需求和必要摘要；查询、取消与收取导出证明"
+        harness -> repository "发布自己的源和导出版本"
         service -> repository "版本引用"
         plan -> requirements "定义"
         tasks -> plan "引用提交时版本"

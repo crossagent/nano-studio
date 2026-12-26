@@ -17,7 +17,7 @@ from mcp.server.fastmcp import FastMCP
 from pydantic import Field, TypeAdapter
 from starlette.responses import Response
 
-from exchange import Contract, Id, Level
+from exchange import Contract, HarnessConfig, Id, Level
 
 
 class Trust(Contract):
@@ -38,8 +38,9 @@ class Service(Contract):
     root: str
     repositories: dict[Id, str]
     readOnly: bool
-    abilities: dict[Id, Level] = Field(min_length=1)
+    abilities: dict[Id, Level]
     blender: str | None = None
+    harness: HarnessConfig | None = None
 
 
 class StudioMCP(FastMCP):
@@ -105,6 +106,7 @@ def bootstrap(config, port):
             for provider, spec in config.providers.items()}
         register(server, Store(local(config.database)), config.repositories, trust)
     else:
+        from spatial.harness import Harness
         from spatial.provider import Provider
         from spatial.repository import GitRepository
         from spatial.tools import register
@@ -114,9 +116,13 @@ def bootstrap(config, port):
         repos = {name: local(path) for name, path in config.repositories.items()}
         if any(root == repo or root in repo.parents or repo in root.parents for repo in repos.values()):
             raise ValueError("workspace and repository roots must be disjoint")
-        register(server, Provider(config.provider, root,
-                                  {name: GitRepository(path) for name, path in repos.items()},
-                                  local(config.blender) if config.blender else None, key, config.abilities, config.readOnly))
+        if config.readOnly and config.harness:
+            raise ValueError("Independent validation cannot advertise an Agent Harness")
+        harness = Harness(config.harness, repos, os.environ.pop("STUDIO_HARNESS_TOKEN", "")) if config.harness else None
+        provider = Provider(config.provider, root, {name: GitRepository(path) for name, path in repos.items()},
+                            local(config.blender) if config.blender else None, key, config.abilities,
+                            config.readOnly, allow_empty=bool(harness))
+        register(server, provider, harness)
     return server
 
 

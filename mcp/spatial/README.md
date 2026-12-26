@@ -5,7 +5,7 @@ Service 进程由本机操作员配置独立的私有工作目录、仓库白名
 ## 可执行请求
 
 1. 调度方读取 `service_describe`，按能力、等级、格式和即时可用性选择服务。当前 `writing` 支持 UTF-8 文本文件，`modeling` 可编辑独立的 Blender 场景并导出 OBJ。必须以 `abilities` 明确列出授权能力及各自能提供的最高等级（1 到 5）。未声明的能力拒绝请求，等级由操作员配置，不能根据工具类型推断。等级只表示本服务能承接的需求，验收结论由外部按目标和标准给出。
-2. `service_open(request)` 获得临时的 `instance` 租约及 `revision`。工作请求的第一个输入是可编辑版本。没有输入时，首个输出指定首次 Save 的目标。其余输出是独立的 Export 目标。已有导出要写下一版时，把前一版引用列在可编辑输入之后。
+2. Self 以 `service_open(request, execution={kind:"Self",agent,session})` 获得临时的 `instance` 租约及 `revision`。工作请求的第一个输入是可编辑版本。没有输入时，首个输出指定首次 Save 的目标。其余输出是独立的 Export 目标。已有导出要写下一版时，把前一版引用列在可编辑输入之后。
 3. `service_call(instance, action, revision)` 接受 `inspect`、`add_cube` 或 `write_text`。每个编辑动作、Save 和 Export 都推进 revision。工作区内可执行的动作受能力限制，不接受任意路径或执行脚本。编辑失败可能留下部分修改，此时应检查当前 revision，必要时明确放弃。
 4. `service_save(instance, revision)` 产生可编辑文件的持久版本。`service_export(instance, revision, output, base)` 从已保存节点导出，目标已存在时必须指定与请求一致的前一版 base。两者都检查写竞争。导出签名绑定本次请求、源版本和导出文件事实。外部持久引用只使用 Repository、File、Version。
 5. 验收请求只接受冻结的导出版本。inspect 逐个读取仓库内容，签名覆盖版本、摘要、长度和测量值。文本只报告行数与字符数，OBJ 测量对象与顶点记录数，不打开外部材质，不做完整网格质量判断。只读服务拒绝工作请求，所有验收租约都拒绝编辑、保存和导出。

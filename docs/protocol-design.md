@@ -87,7 +87,7 @@ python -B mcp/server.py --config D:/private/inspection.json --port 19253
 ## 请求与流转
 
 1. 规划端调用 `pipeline_create(pipeline,plan)` → `project_start(pipeline,project,goal,repositories)` → `task_create(project,checkpoint,version,inputs,prerequisites)`。返回 Task ID。初始版本为 1。用 `project_get(project,version?)` 查看选择的计划和任务历史，用 `studio_workbench_open(project)` 打开只读工作台。
-2. 调用 `task_request(project,task,mode="work")`。外部调度者查看 `service_describe()` 的能力、等级、文件类型和可用状态，选择服务商。服务端 `service_open(request)` 返回临时租约 instance、revision、workspace。后续每步传最新 revision。无资源时明确拒绝。
+2. 调用 `task_request(project,task,mode="work")`。外部调度者查看 `service_describe()` 的能力、等级、文件类型和可用状态，选择服务商。工作请求使用统一 `service_open(request, execution)`；Self 显式携带 agent / session 引用，返回临时租约 instance、revision、workspace。Agent 交由已配置的独立 Harness 工作，状态与结果按同一 request 查询，详见 [Self / Agent](self-agent.md)。后续每步传最新 revision。无资源时明确拒绝。
 3. 示例通过 `service_call(instance,revision,action={"kind":"add_cube","name":"Cube","size":2.0})` 编辑。用 `service_save` 生成可继续修改的 saved 引用。以 `service_export` 指定 output，生成独立交付 exported 与 proof。用 `service_release` 释放，retire 可显式回收。后续任务只能以版本引用续作。
 4. `task_submit(project,task,proofs)` 验证签名、请求、同一源版本和完整导出顺序。提交固定当时的 Plan。提交前遇到计划变化，应基于新计划明确创建后续任务。提交后计划即使修改，原审核继续使用原标准。
 5. 用 `task_request` 取得 validation 请求。只读 Service 执行 open、inspect、release，返回含测量值的签名 receipt。外部审核者把 receipt 与逐条 `{criterion,passed,reason}` 一起交给 `task_review`。验收侧核验授权公钥、提交标识、测量范围和交付摘要。签名证明服务观察了哪些文件，主观判断仍由外部完成。

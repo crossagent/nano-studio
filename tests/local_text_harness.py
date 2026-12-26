@@ -1,0 +1,152 @@
+"""Test-only independent text worker: no model, no Muse, no network beyond loopback."""
+from contextlib import closing
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import hmac
+import json
+import os
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import threading
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp"))
+from exchange import ServiceRequest
+from spatial.actions import WriteText
+from spatial.provider import Provider
+from spatial.repository import GitRepository
+
+
+class Jobs:
+    def __init__(self, root):
+        self.root = root
+        self.lock = threading.Lock()
+        self.cancel = threading.Event()
+        self.db = sqlite3.connect(root/"jobs.db", check_same_thread=False)
+        self.db.execute("CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, digest TEXT, summary TEXT, state TEXT, proofs TEXT)")
+        self.db.execute("UPDATE jobs SET state='failed' WHERE state IN ('queued','running')")
+        self.db.commit()
+        self.editor = Provider("fixture-worker", root/"private-workspace", {"assets": GitRepository(root/"repo")},
+                               None, Ed25519PrivateKey.from_private_bytes((root/"worker.key").read_bytes()), {"writing":2})
+
+    def run(self, job, req, summary):
+        with self.lock:
+            if self.db.execute("SELECT state FROM jobs WHERE id=?", (job,)).fetchone()[0] != "queued":
+                return
+            state, proofs = "failed", []
+            lease = None
+            try:
+                lease = self.editor.open(req)
+                if req.goal == "fixture:fail":
+                    raise ValueError("requested test failure")
+                if req.goal == "fixture:exit-zero":
+                    subprocess.run([sys._base_executable, "-I", "-B", "-c", "pass"], check=True, timeout=10,
+                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                    state = "succeeded"  # Broken integration: command exit is NOT delivery.
+                    return
+                text = req.goal + "\n" + (summary or "") + "\n"
+                lease = self.editor.call(lease["instance"], WriteText(kind="write_text", text=text), lease["revision"])
+                lease = self.editor.save(lease["instance"], lease["revision"])
+                for dest in req.outputs if req.file else req.outputs[1:]:
+                    base = next((r for r in req.file if r.key() == dest.key()), None)
+                    lease = self.editor.export(lease["instance"], lease["revision"], dest, base)
+                    proofs.append(lease["proof"])
+                state = "succeeded"
+            except Exception:
+                proofs = []
+            finally:
+                if lease:
+                    self.editor.release(lease["instance"], lease["revision"], discard=True, retire=True)
+                self.db.execute("UPDATE jobs SET state=?, proofs=? WHERE id=?", (state,json.dumps(proofs),job))
+                self.db.commit()
+
+    def hold(self, job, req):
+        with self.lock:
+            if self.db.execute("SELECT state FROM jobs WHERE id=?", (job,)).fetchone()[0] != "queued":
+                return
+            lease = self.editor.open(req)
+            self.cancel.clear()
+            self.db.execute("UPDATE jobs SET state='running' WHERE id=?", (job,))
+            self.db.commit()
+        cancelled = self.cancel.wait(timeout=30)
+        with self.lock:
+            self.editor.release(lease["instance"], lease["revision"], discard=True, retire=True)
+            self.db.execute("UPDATE jobs SET state=? WHERE id=?", ("cancelled" if cancelled else "failed",job))
+            self.db.commit()
+
+    def invoke(self, data):
+        op,job,rd = (data[k] for k in ("op","job","requestDigest"))
+        assert data["protocol"] == 1
+        assert set(data) == ({"protocol","op","job","requestDigest"} | ({"request","summary"} if op=="start" else set()))
+        with self.lock:
+            row = self.db.execute("SELECT digest,summary,state,proofs FROM jobs WHERE id=?", (job,)).fetchone()
+            if row and (row[0] != rd or (op == "start" and row[1] != data["summary"])):
+                raise ValueError("changed retry")
+            if op == "start" and not row:
+                req = ServiceRequest.model_validate(data["request"])
+                if self.db.execute("SELECT 1 FROM jobs WHERE state IN ('queued','running')").fetchone():
+                    raise ValueError("busy")
+                self.db.execute("INSERT INTO jobs VALUES(?,?,?,'queued','[]')",(job,rd,data["summary"]))
+                self.db.commit()
+                row = (rd,data["summary"],"queued","[]")
+                if req.goal == "fixture:hold":
+                    threading.Thread(target=self.hold,args=(job,req),daemon=True).start()
+                else:
+                    threading.Thread(target=self.run,args=(job,req,data["summary"]),daemon=True).start()
+            if not row:
+                raise ValueError("unknown")
+            status,proofs = row[2],json.loads(row[3])
+            if op == "cancel" and status == "queued":
+                status = "cancelled"
+                self.db.execute("UPDATE jobs SET state='cancelled' WHERE id=?", (job,))
+                self.db.commit()
+            elif op == "cancel" and status == "running":
+                self.cancel.set()
+            return dict(job=job,requestDigest=rd,status=status,proofs=proofs)
+
+
+def main():
+    root = Path(sys.argv[1])
+    jobs = Jobs(root)
+    token = os.environ.pop("FIXTURE_BRIDGE_TOKEN")
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            if self.path != "/studio-harness/v1" or not hmac.compare_digest(
+                    self.headers.get("Authorization",""), "Bearer "+token):
+                self.send_error(403)
+                return
+            size = int(self.headers["Content-Length"])
+            if not 0 < size <= 4_194_304:
+                self.send_error(400)
+                return
+            try:
+                data = json.loads(self.rfile.read(size))
+                result = jobs.invoke(data)
+                if data["op"] == "start" and data["request"]["goal"] == "Write a field note":
+                    # Test-only packet-loss injection and dispatch counter, after durable acceptance.
+                    count_file = root/"test-start-count"
+                    count = int(count_file.read_text()) + 1 if count_file.exists() else 1
+                    count_file.write_text(str(count))
+                    if count == 1:
+                        self.close_connection = True
+                        return
+            except (AssertionError, KeyError, ValueError):
+                self.send_error(409)
+                return
+            raw = json.dumps(result).encode()
+            self.send_response(200)
+            self.send_header("Content-Length",str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+    with closing(HTTPServer(("127.0.0.1", int(sys.argv[2])), Handler)) as server:
+        (root/"port").write_text(str(server.server_port), encoding="ascii")
+        server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

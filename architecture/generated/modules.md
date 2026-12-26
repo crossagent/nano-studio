@@ -27,14 +27,17 @@ flowchart TD
   n0["spatial.actions"]
   n1["spatial.blender_worker"]
   n2["spatial.editor"]
-  n3["spatial.provider"]
-  n4["spatial.repository"]
-  n5["spatial.tools"]
-  n3 --> n0
-  n3 --> n2
-  n3 --> n4
-  n5 --> n0
-  n5 --> n3
+  n3["spatial.harness"]
+  n4["spatial.provider"]
+  n5["spatial.repository"]
+  n6["spatial.tools"]
+  n3 --> n5
+  n4 --> n0
+  n4 --> n2
+  n4 --> n5
+  n6 --> n0
+  n6 --> n3
+  n6 --> n4
 ```
 
 ## application 层内依赖
@@ -164,8 +167,9 @@ flowchart TD
 | `migrate_validation` | `migrate_editable_sources` |
 | `network` | `infrastructure.storage` |
 | `review_local` | `temporal.lifecycle`、`temporal.models`、`temporal.store` |
-| `server` | `exchange`、`spatial.provider`、`spatial.repository`、`spatial.tools`、`temporal.store`、`temporal.tools` |
+| `server` | `exchange`、`spatial.harness`、`spatial.provider`、`spatial.repository`、`spatial.tools`、`temporal.store`、`temporal.tools` |
 | `spatial.actions` | `exchange` |
+| `spatial.harness` | `exchange` |
 | `spatial.provider` | `exchange`、`infrastructure.services` |
 | `spatial.tools` | `exchange` |
 | `temporal.lifecycle` | `exchange` |

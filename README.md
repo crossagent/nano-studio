@@ -1,5 +1,7 @@
 # Nano Studio
 
+[Self / Agent 工作入口与复现验证](docs/self-agent.md)
+
 **规划与验收 MCP** 管理目标、计划、提交和外部决定。**Service MCP** 在提供方的机器上租用资源、操作原生编辑器并保存版本。两者运行在不同进程，外部调度者按需求选择提供方。
 
 [架构与模块图](docs/studio-design.md) · [协议与启动](docs/protocol-design.md) · [V8 迁移](mcp/transition/README.md) · [能力边界](mcp/spatial/README.md) · [架构检查](architecture/README.md)

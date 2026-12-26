@@ -17,6 +17,7 @@ import unittest
 
 import httpx
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from work_evidence import keep
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
@@ -53,6 +54,8 @@ class Remote:
         self.url = f"http://127.0.0.1:{port}/mcp"
         env = dict(os.environ, STUDIO_MCP_TOKEN=self.token, CUDA_VISIBLE_DEVICES="-1",
                    TEMP=str(self.path), TMP=str(self.path), TMPDIR=str(self.path))
+        if hasattr(self, "harness_token"):
+            env["STUDIO_HARNESS_TOKEN"] = self.harness_token
         if self.key:
             env["STUDIO_SIGNING_KEY"] = b64(self.key.private_bytes_raw())
         executable = sys.executable
@@ -89,6 +92,8 @@ class Remote:
         return {t.name for t in (await self.client.list_tools()).tools}
 
     async def call(self, name, deny=False, **args):
+        if name == "service_open" and args["request"].get("mode") == "work":
+            args.setdefault("execution", dict(kind="Self", agent="sdk-test-driver", session="test-conversation"))
         result = await self.client.call_tool(name, args)
         if bool(result.isError) != deny:
             raise AssertionError((name, str(result.content)[:480]))
@@ -171,6 +176,11 @@ class Split(unittest.IsolatedAsyncioTestCase):
             await a.call("service_open",request=dict(work, quality=2),deny=True)
             await c.call("service_open",request=work,deny=True)
             lease = await a.call("service_open",request=work)
+            self.assertEqual(lease["caller"], {"agent":"sdk-test-driver", "session":"test-conversation"})
+            self.assertEqual(lease["workMode"], "Self")
+            again = await a.call("service_open",request=work)
+            self.assertEqual(again["instance"], lease["instance"])
+            await a.call("service_open", request=work, execution=dict(kind="Self", agent="sdk-test-driver", session="another"), deny=True)
             busy = await a.call("service_describe", ability=capability)
             self.assertFalse(busy["available"])
             self.assertEqual(busy["abilities"][0]["ability"], capability)
@@ -254,6 +264,9 @@ class Split(unittest.IsolatedAsyncioTestCase):
             await planner.call("task_review",**target,receipt=dict(receipt, provider="A"),decisions=decisions,deny=True)
             approved = await planner.call("task_review",**target,receipt=receipt,decisions=decisions)
             self.assertEqual(approved["state"],"approved")
+            if not native:
+                keep("self",root/"repoA",b"a"*1000,work,export["proof"],receipt,
+                     dict(task=approved,publicKeys={n:cfg["publicKey"] for n,cfg in config["providers"].items()}))
             self.assertEqual(approved["history"][0]["planVersion"],1)
             await planner.call("project_close",project="demo",expected=2)
             await planner.call("plan_promote",project="demo",version=1,pipeline="copy")

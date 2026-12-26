@@ -37,6 +37,24 @@ class FileRef(Destination):
     version: Id
 
 
+class Self(Contract):
+    kind: Literal["Self"]
+    agent: Id
+    session: Id
+
+
+class Agent(Contract):
+    kind: Literal["Agent"]
+    summary: Text | None = None
+
+
+class HarnessConfig(Contract):
+    provider: Id
+    port: int = Field(ge=1024, le=65535)
+    publicKey: str
+    abilities: dict[Id, Level] = Field(min_length=1)
+
+
 class ServiceRequirement(Contract):
     file: list[FileRef | Destination] = Field(max_length=32)
     ability: Id
@@ -124,6 +142,13 @@ class ExportProof(Contract):
             key.verify(base64.b64decode(self.signature, validate=True), self.message())
         except (InvalidSignature, ValueError):
             raise ValueError("untrusted export") from None
+
+
+class HarnessReply(Contract):
+    job: Id
+    requestDigest: Id
+    status: Literal["queued", "running", "succeeded", "failed", "cancelled"]
+    proofs: list[ExportProof] = Field(default_factory=list, max_length=32)
 
 
 def sign_export(signing_key, provider_id, request, exported: FileRef, data: bytes, *, source: FileRef):
