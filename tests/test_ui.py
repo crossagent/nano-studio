@@ -19,7 +19,7 @@ import tempfile
 import time
 
 
-def start_server(server, config, port, host_port, catalog_root):
+def start_server(server, config, port, host_port, catalog_root=None):
     os.environ.update(STUDIO_CONFIG=str(config), STUDIO_MCP_PORT=str(port), MH_HOST_PORT=str(host_port))
     sys.path.insert(0, str(server.parent))
     if catalog_root is not None:

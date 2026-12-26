@@ -299,7 +299,17 @@ try {
     await click("进度");
     await see("工程进度");
     await see("尚未开始 · 0 个任务");
-    assert.equal(await app.locator(".flow-node").count(),25);
+    // Compare the entire visible graph to the authoritative selected Plan:
+    // a new checkpoint must appear; omissions, duplicates and extra nodes fail.
+    const optionalPlan = await produce("studio_project_get", {project:"Optional"});
+    const expectedGraphKeys = [
+      ...optionalPlan.assetTypes.flatMap(asset => [asset,...asset.components].flatMap(group =>
+        group.checkpoints.map(cp => asset.assetTypeId + ":" + cp.checkpointId))),
+      ...optionalPlan.deliverables.map(d => "delivery:" + d.deliverableId)
+    ].sort();
+    const actualGraphKeys = await app.locator(".flow-node").evaluateAll(nodes =>
+      nodes.map(node => node.dataset.key).sort());
+    assert.deepEqual(actualGraphKeys, expectedGraphKeys, "Every selected Plan checkpoint and delivery must have exactly one graph node");
     await app.locator('button[data-key="character:facial_trace"]').press("Enter");
     const links = app.locator('.flow-info .flow-links:visible');
     await links.getByRole("button",{name:/空间对齐与变换烘焙达标/}).click();
@@ -523,7 +533,26 @@ try {
     await newTask(2,"Isolated static GLB",{input_task_ids:[(await folderFor(people,"Isolated turnaround sheet")).split(/[\\/]/).pop()]});
     const bytes=glbFixture();
     await action("pull_inputs");
-    await buildOutput(await folderFor(people,"Isolated static GLB"),"mesh_bundle",{"head.glb":bytes,"manifest.obj":"v 0 0 0"},img);
+    const staticFolder = await folderFor(people,"Isolated static GLB");
+    await buildOutput(staticFolder,"mesh_bundle",{"head.glb":bytes,"manifest.obj":"v 0 0 0"},img);
+    // Current MetaHuman rules require real readable retained image bytes for
+    // each declared artifact view. Populate the synthetic fixture explicitly;
+    // do not skip the real validation gate.
+    const staticTask = await action("get");
+    const requiredImages = new Set();
+    for (const cp of staticTask.checkpoints) for (const view of cp.views) {
+      const binding = view.artifactPreview;
+      if (!binding?.requiredOnPass) continue;
+      assert.equal(binding.layout,"file","Static GLB fixture only supports required file image views");
+      for (const name of [binding.params.filename,binding.params.compareFilename].filter(Boolean)) {
+        assert.match(name,/\.png$/i,"Required fixture must be a PNG image");
+        const path = join(staticFolder,"Evidence",binding.evidenceFolder||"",name);
+        await mkdir(join(staticFolder,"Evidence",binding.evidenceFolder||""),{recursive:true});
+        await writeFile(path,img);
+        requiredImages.add(path);
+      }
+    }
+    assert(requiredImages.size >= 2,"Alignment fixture must retain front/side evidence");
     await validateAndApprove();
     await click("产物");
     assert.equal(await card("3D 网格与贴图包").count(),0);
