@@ -5,3 +5,4 @@ cryptography==51.0.1
 pydantic==2.14.4
 av==17.1.0
 websockets==15.0.1
+psycopg[binary]==3.2.10

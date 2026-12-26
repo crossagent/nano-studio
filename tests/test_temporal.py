@@ -1,4 +1,4 @@
-"""Temporal invariants across real SQLite connections and provider attestations."""
+"""Temporal invariants across real PostgreSQL connections and provider attestations."""
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 from pathlib import Path
@@ -10,10 +10,27 @@ import unittest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp"))
-from exchange import Destination, ExportProof, FileRef, Inspection, sign_export, sign_inspection
-from temporal.lifecycle import Lifecycle, request_for
-from temporal.models import Checkpoint, Decision, Plan
+from exchange import Actor, SessionRef, Destination, ExportProof, FileRef, Inspection, sign_export, sign_inspection
+from temporal.lifecycle import Lifecycle as ProductionLifecycle, request_for
+from temporal.models import AgentRouting, Checkpoint, Decision, Plan
+from pg_fixture import isolated_dsn
 from temporal.store import Store, encode
+
+ROUTING = AgentRouting(scheduler=SessionRef(harness="test-harness", scope="test", session="main"),
+                       work={"selection": "self"}, validation={"selection": "self"})
+ACTOR = Actor(selection="self", context=ROUTING.scheduler)
+
+
+class Lifecycle(ProductionLifecycle):
+    def create(self, project, checkpoint, version, inputs, prerequisites, activity=None):
+        return super().create(project, checkpoint, version, inputs, prerequisites, ROUTING, activity=activity)
+
+    def submit(self, project, task, proofs):
+        return super().submit(project, task, proofs, ACTOR)
+
+    def review(self, project, task, receipt, decisions):
+        return super().review(project, task, receipt, decisions, ACTOR)
+
 
 SOURCE = Destination(repository="sources", file="copy.md")
 DELIVERY = Destination(repository="out", file="draft.md")
@@ -43,9 +60,7 @@ def decisions(*criteria, passed=True):
 
 class TemporalTests(unittest.TestCase):
     def setUp(self):
-        tmp = TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.path = Path(tmp.name) / "temporal.sqlite"
+        self.path = self.enterContext(isolated_dsn())
         self.store = Store(self.path)
         self.worker = Ed25519PrivateKey.generate()
         self.reader = Ed25519PrivateKey.generate()
@@ -60,9 +75,9 @@ class TemporalTests(unittest.TestCase):
         self.store.register("pipeline", self.plan)
         return self.store.instantiate("pipeline", "p", "Goal", ROSTER)
 
-    def create(self, checkpoint_id="draft", version=1, source=SOURCE, **prerequisites):
+    def create(self, checkpoint_id="draft", version=1, source=SOURCE, activity=None, **prerequisites):
         files = [ref(source, "v1")] if source else []
-        return self.flow.create("p", checkpoint_id, version, files, prerequisites)["id"]
+        return self.flow.create("p", checkpoint_id, version, files, prerequisites, activity=activity)["id"]
 
     def proof(self, request, *, provider="worker", signing_key=None, destination=DELIVERY,
               output_version="v1", source_version="save1", data=DATA):
@@ -87,6 +102,151 @@ class TemporalTests(unittest.TestCase):
         inspection = self.receipt(task)
         return self.flow.review("p", task, inspection,
                                 decisions(*inspection.request.criteria, passed=passed))
+
+    def test_activities_and_discussion_threads_are_metadata_only_and_idempotent(self):
+        self.assertEqual(self.start(checkpoint())["activities"], [])
+        task = self.create()
+        self.submit(task)
+        before = self.store.get("p")
+        self.assertEqual(before["activities"], [])
+        context = SessionRef(harness="discussion", scope="project", session="thread")
+        other = SessionRef(harness="discussion", scope="project", session="other")
+        with self.store.transaction() as db:
+            original = tuple(db.execute("SELECT body FROM projects ORDER BY ordinal"))
+            original_plans = tuple(db.execute("SELECT spec FROM plans ORDER BY ordinal"))
+            original_tasks = tuple(db.execute("SELECT body FROM tasks ORDER BY ordinal"))
+        info = self.store.create_activity("p", "draft", "Draft discussion")
+        self.assertEqual(self.store.create_activity("p", "draft", "Draft discussion"), info)
+        with self.assertRaisesRegex(ValueError, "purpose differs"):
+            self.store.create_activity("p", "draft", "Conflicting purpose")
+        self.store.create_activity("p", "review", "Review discussion")
+        with self.assertRaisesRegex(ValueError, "unknown project activity"):
+            self.store.add_discussion_thread("p", "unknown", context)
+        info = self.store.add_discussion_thread("p", "draft", context)
+        self.assertEqual(self.store.add_discussion_thread("p", "draft", context), info)
+        self.store.add_discussion_thread("p", "draft", other)
+        self.store.add_discussion_thread("p", "review", context)
+        expected = [dict(context=x.model_dump(), roles=["discussion"]) for x in (other, context)]
+        after = self.store.get("p")
+        self.assertEqual(after["activities"], [
+            dict(id="draft", purpose="Draft discussion", threads=expected),
+            dict(id="review", purpose="Review discussion", threads=[expected[1]]),
+        ])
+        self.assertEqual(dict(before, activities=after["activities"]), after)
+        with self.store.transaction() as db:
+            self.assertEqual(tuple(db.execute("SELECT body FROM projects ORDER BY ordinal")), original)
+            self.assertEqual(tuple(db.execute("SELECT spec FROM plans ORDER BY ordinal")), original_plans)
+            self.assertEqual(tuple(db.execute("SELECT body FROM tasks ORDER BY ordinal")), original_tasks)
+            self.assertEqual(db.execute("SELECT count(*) FROM threads").fetchone(), (2,))
+            self.assertEqual(db.execute("SELECT count(*) FROM activity_threads").fetchone(), (3,))
+            # Synthetic repository metadata changes cannot create a new thread.
+            raw = self.store.one(db, "SELECT body FROM projects WHERE id=%s", "p")
+            raw["repositories"].append("extra")
+            db.execute("UPDATE projects SET body=%s WHERE id=%s", (encode(raw), "p"))
+        self.assertEqual(self.store.add_discussion_thread("p", "draft", context)["activities"],
+                         after["activities"])
+        self.review(task)
+        self.store.revise("p", 1)
+        with self.assertRaisesRegex(ValueError, "closed"):
+            self.store.add_discussion_thread("p", "draft", context)
+        with self.assertRaisesRegex(ValueError, "closed"):
+            self.store.create_activity("p", "next", "Closed project")
+        self.assertEqual(self.store.instantiate("pipeline", "empty", "Goal", ROSTER)["activities"], [])
+
+    def test_task_role_membership_is_explicit_and_only_observed_in_its_activity(self):
+        self.start(checkpoint())
+        self.store.create_activity("p", "a", "Explicit activity")
+        self.store.create_activity("p", "b", "Unrelated activity")
+        with self.assertRaisesRegex(ValueError, "unknown project activity"):
+            self.create(activity="missing")
+        self.assertEqual(self.store.get("p")["tasks"], [])
+        # An unassigned task must not guess which of the two activities to use.
+        unassigned = self.create()
+        self.submit(unassigned)
+        self.review(unassigned)
+        self.assertEqual([item["threads"] for item in self.store.get("p")["activities"]], [[], []])
+        task = self.create(activity="a")
+        expected = dict(context=ROUTING.scheduler.model_dump(), roles=["scheduler"])
+        self.assertEqual(self.store.get("p")["activities"][0]["threads"], [expected])
+        self.submit(task)
+        expected["roles"].append("work")
+        self.assertEqual(self.store.get("p")["activities"][0]["threads"], [expected])
+        self.review(task)
+        expected["roles"].append("validation")
+        self.assertEqual(self.store.get("p")["activities"][0]["threads"], [expected])
+        self.assertEqual(self.store.get("p")["activities"][1]["threads"], [])
+
+    def test_concurrent_thread_roles_and_exact_native_identity(self):
+        self.start(checkpoint())
+        self.store.create_activity("p", "a", "First activity")
+        self.store.create_activity("p", "b", "Second activity")
+        other = Store(self.path)
+        ctx = SessionRef(harness="harness", scope="tenant", session="Thread")
+        lower = SessionRef(harness="harness", scope="tenant", session="thread")
+        scoped = SessionRef(harness="harness", scope="Tenant", session="Thread")
+        start = Barrier(4)
+
+        def write(store, activity, role):
+            start.wait(timeout=10)
+            with store.transaction() as db:
+                store.add_thread(db, "p", activity, ctx, role)
+                store.add_thread(db, "p", activity, ctx, role)
+
+        with ThreadPoolExecutor(4) as pool:
+            futures = [pool.submit(write, store, activity, role) for store, activity, role in
+                       [(self.store, "a", "discussion"), (other, "a", "discussion"),
+                        (other, "a", "scheduler"), (self.store, "b", "work")]]
+            for future in futures:
+                future.result(timeout=15)
+        self.store.add_discussion_thread("p", "a", lower)
+        self.store.add_discussion_thread("p", "a", scoped)
+        expected = [
+            dict(id="a", purpose="First activity", threads=[
+                dict(context=scoped.model_dump(), roles=["discussion"]),
+                dict(context=ctx.model_dump(), roles=["discussion", "scheduler"]),
+                dict(context=lower.model_dump(), roles=["discussion"]),
+            ]),
+            dict(id="b", purpose="Second activity", threads=[
+                dict(context=ctx.model_dump(), roles=["work"]),
+            ]),
+        ]
+        self.assertEqual(other.get("p")["activities"], expected)
+        self.store.instantiate("pipeline", "q", "Another project", ROSTER)
+        self.store.create_activity("q", "a", "Another activity")
+        self.store.add_discussion_thread("q", "a", ctx)
+        self.assertEqual(other.get("p")["activities"], expected)
+        with self.store.transaction() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM threads").fetchone(), (3,))
+            self.assertEqual(db.execute("SELECT count(*) FROM activity_threads").fetchone(), (5,))
+            self.assertEqual(db.execute("SELECT count(*) FROM activity_thread_roles").fetchone(), (6,))
+            # Storage identity is exact (no accent, case, or normalization
+            # folding), even for Unicode supplied outside the ASCII wire model.
+            for name in ("é", "e\u0301"):
+                values = ("harness", "tenant", name)
+                db.execute("INSERT INTO threads VALUES (%s,%s,%s)", values)
+                db.execute("INSERT INTO activity_threads VALUES (%s,%s,%s,%s,%s)", ("p", "a", *values))
+                db.execute("INSERT INTO activity_thread_roles VALUES (%s,%s,%s,%s,%s,%s)",
+                           ("p", "a", *values, "discussion"))
+            self.assertEqual(db.execute("SELECT count(*) FROM threads").fetchone(), (5,))
+            self.assertEqual(db.execute("SELECT count(*) FROM activity_thread_roles").fetchone(), (8,))
+
+    def test_singleton_candidate_metadata_is_not_a_runtime_compatibility_path(self):
+        self.start(checkpoint())
+        with self.store.transaction() as db:
+            body = self.store.one(db, "SELECT body FROM projects WHERE id=%s", "p")
+            db.execute("DROP TABLE activity_thread_roles, activity_threads, threads, activities")
+            body["activityFeed"] = None
+            db.execute("UPDATE projects SET body=%s WHERE id=%s", (encode(body), "p"))
+        with self.assertRaisesRegex(ValueError, "offline migration preflight"):
+            Store(self.path)
+
+    def test_candidate_group_schema_is_not_a_runtime_compatibility_path(self):
+        self.start(checkpoint())
+        with self.store.transaction() as db:
+            db.execute("DROP TABLE activity_thread_roles, activity_threads, threads, activities")
+            db.execute("CREATE TABLE conversation_threads(project TEXT)")
+        with self.assertRaisesRegex(ValueError, "offline migration preflight"):
+            Store(self.path)
 
     def test_concurrent_stale_plan_writer_loses_and_promotion_is_immutable(self):
         self.start(checkpoint())
@@ -327,7 +487,7 @@ class TemporalTests(unittest.TestCase):
                    work="attempt", workVersion=1, history=[], inputs=[ref(legacy, "v1").model_dump()],
                    prerequisites={}, human=True)
         with self.store.transaction() as db:
-            db.execute("INSERT INTO tasks VALUES (?,?,?)", ("p", row["id"], encode(row)))
+            db.execute("INSERT INTO tasks(project,id,body) VALUES (%s,%s,%s)", ("p", row["id"], encode(row)))
         with self.assertRaisesRegex(ValueError, error):
             self.flow.request("p", "T-old", "work")
         self.assertEqual(self.store.get("p")["tasks"], [row])

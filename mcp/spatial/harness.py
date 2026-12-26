@@ -7,7 +7,7 @@ import re
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from exchange import HarnessConfig, HarnessReply, WorkRequest, editable_layout
+from exchange import HandoffContext, HarnessConfig, HarnessReply, WorkRequest, editable_layout, reject_legacy_draft
 from spatial.repository import validate_file_id
 
 
@@ -24,19 +24,30 @@ class Harness:
         self.environment = environment
         self.config, self.repositories, self.token = config, set(repositories), token
         self.key = Ed25519PublicKey.from_public_bytes(base64.b64decode(config.publicKey, validate=True))
+        self.evidence_keys = {name: Ed25519PublicKey.from_public_bytes(base64.b64decode(value, validate=True))
+                              for name, value in config.evidencePublicKeys.items()}
+        if agent in self.evidence_keys and self.evidence_keys[agent].public_bytes_raw() != self.key.public_bytes_raw():
+            raise ValueError("A signer identity cannot bind two public keys")
+        self.evidence_keys.setdefault(agent, self.key)
+
+    def evidence_key(self, provider):
+        try:
+            return self.evidence_keys[provider]
+        except KeyError:
+            raise ValueError("Unexpected Harness evidence signer") from None
 
     def describe(self, ability):
         levels = {a: n for a, n in self.config.abilities.items() if ability in (None, a)}
-        info = dict(agent=self.agent, executor=self.agent, environment=self.environment, repositories=sorted(self.repositories), readOnly=False,
-                    abilities=[dict(ability=a, abilityLevel=n, purposes=["work"], work=None,
-                                    export=None, validation=[]) for a,n in levels.items()],
+        info = dict(agent=self.agent, executor=None, environment=self.environment, repositories=sorted(self.repositories), readOnly="work" not in self.config.modes,
+                    abilities=[dict(ability=a, abilityLevel=n, purposes=list(self.config.modes), work=None if "work" in self.config.modes else [],
+                                    export=None if "work" in self.config.modes else [], validation=None if "validation" in self.config.modes else []) for a,n in levels.items()],
                     available=None if levels else False)
         if not levels:
             return dict(info, requestedAbility=ability, reason="ability_not_provided")
         return info
 
-    def accept(self, request, caller=None, summary=None):
-        return self.invoke("start", request, summary)
+    def accept(self, request, handoff: HandoffContext):
+        return self.invoke("start", request, HandoffContext.model_validate(handoff))
 
     def status(self, request, instance=None):
         if instance is not None:
@@ -53,12 +64,16 @@ class Harness:
             raise ValueError("This endpoint tracks attempts by request")
         return self.invoke("status", request)
 
-    def invoke(self, op: str, req: WorkRequest, summary=None):
-        if req.mode != "work" or self.config.abilities.get(req.ability, 0) < req.abilityLevel:
-            raise ValueError("External Harness does not advertise this work ability/level")
-        source, outputs, _ = editable_layout(req.ability, req.file, req.outputs)
-        if not outputs or any(out.key() == source.key() for out in outputs):
-            raise ValueError("Agent work needs one source and distinct declared exports")
+    def invoke(self, op: str, req: WorkRequest, handoff=None):
+        if req.mode not in self.config.modes or self.config.abilities.get(req.ability, 0) < req.abilityLevel:
+            raise ValueError("External Harness does not advertise this purpose/ability/level")
+        if req.mode == "work":
+            reject_legacy_draft(req.ability, req.file, req.outputs)
+            source, outputs, _ = editable_layout(req.ability, req.file, req.outputs)
+            if not outputs or any(out.key() == source.key() for out in outputs):
+                raise ValueError("Agent work needs one source and distinct declared exports")
+        elif req.outputs or not req.file:
+            raise ValueError("Validation requires frozen inputs and criteria; no outputs")
         for item in [*req.file, *req.outputs]:
             validate_file_id(item.file)
             if item.repository not in self.repositories:
@@ -66,17 +81,19 @@ class Harness:
         if any(not re.fullmatch(r"(?:[a-f0-9]{40}|[a-f0-9]{64})", ref.version) for ref in req.file):
             raise ValueError("Harness inputs require pinned Git commit IDs")
         job = digest([self.agent, req.task, req.planVersion, req.attempt])
-        payload = dict(protocol=1, op=op, job=job, requestDigest=digest(req.model_dump()))
+        payload = dict(protocol=2, op=op, job=job, requestDigest=digest(req.model_dump()))
         if op == "start":
-            payload.update(request=req.model_dump(), summary=summary)
-        # No ambient proxy, redirects, model credentials, session or filesystem paths.
-        unknown = dict(agent=self.agent, executor=self.agent, environment=self.environment, job=job,
+            payload.update(request=req.model_dump(), handoff=HandoffContext.model_validate(handoff).model_dump())
+        # No ambient proxy, redirects, model credentials, conversation contents or filesystem paths.
+        unknown = dict(agent=self.agent, executor=None, environment=self.environment, job=job,
                        requestDigest=payload["requestDigest"], status="acceptance_unknown", proofs=[])
         peer = HTTPConnection("127.0.0.1", self.config.port, timeout=10)
         try:
-            peer.request("POST", "/studio-harness/v1", json.dumps(payload).encode(),
+            peer.request("POST", "/studio-harness/v2", json.dumps(payload).encode(),
                          {"Authorization": "Bearer "+self.token, "Content-Type": "application/json"})
             reply = peer.getresponse()
+            if reply.status == 422:
+                raise ValueError("Harness could not resolve every required thread; attempt was not admitted")
             if reply.status == 409:
                 raise ValueError("Harness admission conflict")
             if reply.status >= 500 and op == "start":
@@ -99,16 +116,27 @@ class Harness:
         if (result.job, result.requestDigest) != (job, payload["requestDigest"]):
             raise ValueError("Harness reply does not match this request")
         if result.status == "succeeded":
-            if [p.output.ref.key() for p in result.proofs] != [o.key() for o in outputs]:
-                raise ValueError("Harness must return exactly the declared exports in order")
-            for proof in result.proofs:
-                if (proof.provider != self.agent or proof.source != result.proofs[0].source
-                        or proof.source.key() != source.key()):
-                    raise ValueError("Unexpected Harness signer or source")
-                if any(not re.fullmatch(r"(?:[a-f0-9]{40}|[a-f0-9]{64})", ref.version)
-                       for ref in (proof.source, proof.output.ref)):
-                    raise ValueError("Harness delivery requires pinned Git commit IDs")
-                proof.verify(self.key, req)
-        elif result.proofs:
-            raise ValueError("Only completed work can deliver exports")
-        return dict(agent=self.agent, executor=self.agent, environment=self.environment, **result.model_dump())
+            if req.mode == "work":
+                if result.receipt is not None or [p.output.ref.key() for p in result.proofs] != [o.key() for o in outputs]:
+                    raise ValueError("Harness must return exactly the declared exports in order")
+                for proof in result.proofs:
+                    if (proof.source != result.proofs[0].source or proof.source.key() != source.key()):
+                        raise ValueError("Unexpected Harness editable source")
+                    if any(not re.fullmatch(r"(?:[a-f0-9]{40}|[a-f0-9]{64})", ref.version)
+                           for ref in (proof.source, proof.output.ref)):
+                        raise ValueError("Harness delivery requires pinned Git commit IDs")
+                    proof.verify(self.evidence_key(proof.provider), req)
+            else:
+                if result.proofs or result.receipt is None:
+                    raise ValueError("Harness validation must return only frozen inspection evidence")
+                result.receipt.verify(self.evidence_key(result.receipt.provider), req)
+            attestation = result.attestation
+            if (attestation is None or attestation.provider != self.agent
+                    or attestation.proofs != result.proofs or attestation.receipt != result.receipt):
+                raise ValueError("Completed Harness attempt requires matching signed actor attestation")
+            attestation.verify(self.key, req)
+            if op == "start" and attestation.handoff != handoff:
+                raise ValueError("Harness attested a different required thread selection")
+        elif result.proofs or result.receipt is not None or result.attestation is not None:
+            raise ValueError("Only completed attempts can deliver evidence")
+        return dict(agent=self.agent, executor=None, environment=self.environment, **result.model_dump())

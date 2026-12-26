@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 Id = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$")]
 Text = Annotated[str, StringConstraints(min_length=1, max_length=4096, pattern=r"\S")]
@@ -37,15 +37,60 @@ class FileRef(Destination):
     version: Id
 
 
+def _opaque_id(value):
+    if "://" in value or value.startswith("/") or re.match(r"^[a-zA-Z]:/", value):
+        raise ValueError("use a native identifier, not a URL or file path")
+    return value
+
+
+# Native IM / Harness IDs may include tenant or thread delimiters. Never dereference them.
+NativeId = Annotated[str, StringConstraints(min_length=1, max_length=512,
+                     pattern=r"^[a-zA-Z0-9@!#._:~+=/-]+$"), AfterValidator(_opaque_id)]
+
+
 class Caller(Contract):
     agent: Id
-    session: Id
+    session: NativeId
+    scope: NativeId | None = None
+
+
+class SessionRef(Contract):
+    """Opaque caller/session identity, scoped to its Harness."""
+    harness: Id
+    scope: NativeId
+    session: NativeId
+
+
+class HandoffContext(Contract):
+    """Exact native thread refs authorized for receiving Harness resolution."""
+    threads: list[SessionRef] = Field(min_length=1, max_length=32)
+
+    @field_validator("threads")
+    @classmethod
+    def distinct_threads(cls, threads):
+        if len({(t.harness,t.scope,t.session) for t in threads}) != len(threads):
+            raise ValueError("handoff requires distinct native thread references")
+        return threads
+
+
+class Actor(Contract):
+    selection: Literal["self", "external"]
+    context: SessionRef
 
 
 class HarnessConfig(Contract):
     port: int = Field(ge=1024, le=65535)
     publicKey: str
     abilities: dict[Id, Level] = Field(min_length=1)
+    modes: list[Literal["work", "validation"]] = Field(default_factory=lambda: ["work"], min_length=1, max_length=2)
+    evidencePublicKeys: dict[Id, str] = Field(default_factory=dict)
+
+    @field_validator("modes")
+    @classmethod
+    def unique_modes(cls, modes):
+        if len(modes) != len(set(modes)):
+            raise ValueError("Duplicate Harness purpose")
+        return modes
 
 
 class WorkRequirement(Contract):
@@ -167,11 +212,58 @@ class ExportProof(Contract):
             raise ValueError("untrusted export") from None
 
 
+class Decision(Contract):
+    criterion: Text
+    passed: bool
+    reason: Text
+
+
+class AgentAttestation(Contract):
+    """An authorized provider attests actual external session activity and its evidence."""
+    provider: Id
+    request: WorkRequest
+    actor: Actor
+    handoff: HandoffContext  # Signing attests successful resolution of every exact reference.
+    proofs: list[ExportProof] = Field(default_factory=list, max_length=32)
+    receipt: Inspection | None = None
+    decisions: list[Decision] = Field(default_factory=list, max_length=128)
+    signature: str = Field(max_length=128)
+
+    def message(self):
+        return json.dumps(self.model_dump(exclude={"signature"}), sort_keys=True,
+                          separators=(",", ":")).encode()
+
+    def verify(self, key, expected):
+        if self.request != expected or self.actor.selection != "external":
+            raise ValueError("attestation does not match request or external session")
+        if expected.mode == "validation":
+            if (self.proofs or not self.receipt or self.receipt.request != expected
+                    or [o.ref for o in self.receipt.files] != expected.file
+                    or [d.criterion for d in self.decisions] != expected.criteria):
+                raise ValueError("attestation requires exact frozen observations and ordered decisions")
+        elif (not self.proofs or self.receipt is not None or self.decisions
+              or any(p.request != expected for p in self.proofs)):
+            raise ValueError("attestation requires work evidence only")
+        try:
+            key.verify(base64.b64decode(self.signature, validate=True), self.message())
+        except (InvalidSignature, ValueError):
+            raise ValueError("untrusted agent attestation") from None
+
+
+def sign_attestation(signing_key, provider, request, actor, *, handoff, proofs=(), receipt=None, decisions=()):
+    attestation = AgentAttestation(provider=provider, request=request, actor=actor, handoff=handoff,
+                                   proofs=list(proofs), receipt=receipt, decisions=list(decisions), signature="")
+    return {**attestation.model_dump(), "signature": base64.b64encode(
+        signing_key.sign(attestation.message())).decode()}
+
+
 class HarnessReply(Contract):
     job: Id
     requestDigest: Id
     status: Literal["queued", "running", "succeeded", "failed", "cancelled"]
     proofs: list[ExportProof] = Field(default_factory=list, max_length=32)
+    receipt: Inspection | None = None
+    attestation: AgentAttestation | None = None
 
 
 def sign_export(signing_key, provider_id, request, exported: FileRef, data: bytes, *, source: FileRef):

@@ -17,6 +17,7 @@ import unittest
 
 import httpx
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from pg_fixture import isolated_dsn
 from work_evidence import keep
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
@@ -39,6 +40,35 @@ def b64(data):
     return base64.b64encode(data).decode()
 
 
+# Explicit synthetic identity for transport tests. Not evidence about a real conversation.
+TEST_SESSION = dict(harness="sdk-test-driver", scope="fixture", session="test-conversation")
+SELF_ACTOR = dict(selection="self", context=TEST_SESSION)
+SELF_ROUTING = dict(scheduler=TEST_SESSION, work=dict(selection="self"), validation=dict(selection="self"))
+
+
+def assert_threads(test, snapshot, expected, *, activity="production", other=None):
+    """Exact Activity membership and roles; duplicates and guessed enrollments fail."""
+    for obsolete in ("activityFeed", "conversationGroup"):
+        test.assertNotIn(obsolete, snapshot)
+    activities = snapshot["activities"]
+    expected_activities = {} if activity is None else {activity: expected}
+    expected_activities.update(other or {})
+    test.assertEqual(len(activities), len(expected_activities))
+    test.assertEqual({a["id"] for a in activities}, set(expected_activities))
+    for record in activities:
+        test.assertEqual(set(record), {"id","purpose","threads"})
+        test.assertEqual(record["purpose"], record["id"]+" purpose")
+        threads = record["threads"]
+        members = expected_activities[record["id"]]
+        test.assertEqual(len(threads), len(members))
+        for thread, (context, roles) in zip(
+                sorted(threads, key=lambda t: json.dumps(t["context"], sort_keys=True)),
+                sorted(members, key=lambda t: json.dumps(t[0], sort_keys=True))):
+            test.assertEqual(set(thread), {"context", "roles"})
+            test.assertEqual(thread["context"], context)
+            test.assertEqual(sorted(thread["roles"]), sorted(roles))
+
+
 class Remote:
     def __init__(self, path, config, key=None):
         self.path, self.config, self.key = path, config, key
@@ -54,6 +84,10 @@ class Remote:
         self.url = f"http://127.0.0.1:{port}/mcp"
         env = dict(os.environ, STUDIO_MCP_TOKEN=self.token, CUDA_VISIBLE_DEVICES="-1",
                    TEMP=str(self.path), TMP=str(self.path), TMPDIR=str(self.path))
+        for k in ("STUDIO_POSTGRES_DSN", "STUDIO_TEST_POSTGRES_DSN"):
+            env.pop(k, None)
+        if self.config["role"] == "planning":
+            env["STUDIO_POSTGRES_DSN"] = self.dsn
         if hasattr(self, "harness_token"):
             env["STUDIO_HARNESS_TOKEN"] = self.harness_token
         if self.key:
@@ -92,8 +126,12 @@ class Remote:
         return {t.name for t in (await self.client.list_tools()).tools}
 
     async def call(self, name, deny=False, **args):
+        if name == "task_create":
+            args.setdefault("routing", SELF_ROUTING)
+        if name in ("task_submit", "task_review"):
+            args.setdefault("actor", SELF_ACTOR)
         if name == "agent_accept" and "harness" not in self.config and args["request"].get("mode") == "work":
-            args.setdefault("caller", dict(agent="sdk-test-driver", session="test-conversation"))
+            args.setdefault("caller", dict(agent=TEST_SESSION["harness"], session=TEST_SESSION["session"], scope=TEST_SESSION["scope"]))
         result = await self.client.call_tool(name, args)
         if bool(result.isError) != deny:
             raise AssertionError((name, str(result.content)[:480]))
@@ -128,10 +166,11 @@ class Split(unittest.IsolatedAsyncioTestCase):
                 abilities={capability: 2 if name == "C" else 3},
                 blender=os.getenv("STUDIO_TEST_BLENDER") if native and name != "C" else None,
                 repositories={"assets": str(repo)}), keys[name])
-        config = dict(role="planning", database=str(root/"plan.db"), repositories=["assets","other"],
+        config = dict(role="planning", databaseBackend="postgres", repositories=["assets","other"],
                       providers={n: dict(publicKey=b64(k.public_key().public_bytes_raw()),
                                          modes=["validation" if n=="C" else "work"]) for n,k in keys.items()})
         planner = Remote(root/"planner", config)
+        planner.dsn = self.enterContext(isolated_dsn())
         a,b,c = remotes.values()
         for remote in (planner,a,b,c):
             self.addCleanup(remote.stop)
@@ -170,15 +209,48 @@ class Split(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(spatial, {"agent_"+n for n in ("describe","accept","status","cancel","deliver","call","save","export","release")})
             await planner.call("pipeline_create", pipeline="base", plan=plan)
             await planner.call("project_start", project="demo", pipeline="base", goal="test",repositories=["assets","other"])
-            task = await planner.call("task_create",project="demo",checkpoint="first",version=1,inputs=[],prerequisites={})
+            # Discussion threads are metadata, not production. Identical raw session IDs
+            # across Harnesses are independent, and repeated or concurrent adds deduplicate.
+            before = await planner.call("project_get", project="demo")
+            assert_threads(self, before, [], activity=None)
+            self.assertNotIn("project_bind_feed", planning)
+            self.assertNotIn("project_add_discussion_thread", planning)
+            self.assertTrue({"activity_create","activity_add_thread"} <= planning)
+            for activity in ("production","research"):
+                await planner.call("activity_create", project="demo",activity=activity,purpose=activity+" purpose")
+            await planner.call("activity_add_thread", project="demo",activity="research",thread=TEST_SESSION)
+            parallel = {"research": [(TEST_SESSION, ["discussion"])]}
+            other_thread = dict(TEST_SESSION, harness="fixture-im")
+            other_scope = dict(TEST_SESSION, scope="other-fixture")
+            await asyncio.gather(*(planner.call("activity_add_thread", project="demo",activity="production",
+                                                 thread=TEST_SESSION) for _ in range(3)))
+            for thread in (other_thread, other_scope, TEST_SESSION):
+                await planner.call("activity_add_thread", project="demo",activity="production", thread=thread)
+            await planner.call("activity_add_thread", project="demo",activity="production",
+                               thread=dict(TEST_SESSION,conversation="private"),deny=True)
+            after = await planner.call("project_get", project="demo")
+            discussions = [(t, ["discussion"]) for t in (other_thread, other_scope)]
+            assert_threads(self, after, [(TEST_SESSION, ["discussion"]), *discussions],other=parallel)
+            self.assertEqual({k:v for k,v in before.items() if k != "activities"},
+                             {k:v for k,v in after.items() if k != "activities"})
+            self.assertEqual((after["tasks"],after["planVersion"]),([],1))
+            await planner.call("task_create",project="demo",checkpoint="first",version=1,
+                               inputs=[],prerequisites={},activity="unknown-activity",deny=True)
+            task = await planner.call("task_create",project="demo",checkpoint="first",version=1,inputs=[],prerequisites={},activity="production")
+            self.assertEqual(task["activity"],"production")
             target = dict(project="demo", task=task["id"])
+            await planner.call("task_select_agents", **target, routing=SELF_ROUTING, activity="research", deny=True)
+            await planner.call("task_select_agents", **target, routing=SELF_ROUTING, activity="production")
+            assert_threads(self, await planner.call("project_get",project="demo"),
+                           [(TEST_SESSION, ["discussion", "scheduler"]), *discussions],other=parallel)
             work = await planner.call("task_request", **target,mode="work")
             await a.call("agent_accept",request=dict(work, ability="video_editing"),deny=True)
             await a.call("agent_accept",request=dict(work, abilityLevel=5),deny=True)
             await a.call("agent_accept",request=dict(work, quality=2),deny=True)
             await c.call("agent_accept",request=work,deny=True)
             lease = await a.call("agent_accept",request=work)
-            self.assertEqual(lease["caller"], {"agent":"sdk-test-driver", "session":"test-conversation"})
+            self.assertEqual(lease["caller"], {"agent":TEST_SESSION["harness"], "scope":TEST_SESSION["scope"],
+                                             "session":TEST_SESSION["session"]})
             self.assertNotIn("workMode", lease)
             again = await a.call("agent_accept",request=work)
             self.assertEqual(again["instance"], lease["instance"])
@@ -215,7 +287,17 @@ class Split(unittest.IsolatedAsyncioTestCase):
             forged = deepcopy(export["proof"])
             forged["output"]["ref"]["version"]="0"*40
             await planner.call("task_submit",**target,proofs=[forged],deny=True)
-            await planner.call("task_submit",**target,proofs=completed["proofs"])
+            await planner.call("task_submit",**target,proofs=completed["proofs"],
+                               actor=dict(SELF_ACTOR, context=dict(TEST_SESSION, session="different")), deny=True)
+            assert_threads(self, await planner.call("project_get",project="demo"),
+                           [(TEST_SESSION, ["discussion", "scheduler"]), *discussions],other=parallel)
+            # Concurrent network retries converge on one durable attempt.
+            concurrent = await asyncio.gather(*(planner.call("task_submit",**target,proofs=completed["proofs"])
+                                                for _ in range(4)))
+            self.assertTrue(all(x == concurrent[0] for x in concurrent))
+            self.assertEqual(len(concurrent[0]["history"]), 1)
+            assert_threads(self, await planner.call("project_get",project="demo"),
+                           [(TEST_SESSION, ["discussion", "scheduler", "work"]), *discussions],other=parallel)
             revised = deepcopy(plan)
             revised["checkpoints"][0]["criteria"]=["Different goal"]
             await planner.call("plan_replace",project="demo",expected=1,plan=revised)
@@ -235,6 +317,8 @@ class Split(unittest.IsolatedAsyncioTestCase):
             for remote in (planner,b,c):
                 await remote.connect(stack)
             self.assertEqual(await planner.call("task_request",**target,mode="validation"),validation)
+            assert_threads(self, await planner.call("project_get",project="demo"),
+                           [(TEST_SESSION, ["discussion", "scheduler", "work"]), *discussions],other=parallel)
             if not native:
                 def cache(letter, content):
                     digest = hashlib.sha256(content).hexdigest()
@@ -273,8 +357,20 @@ class Split(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(receipt["files"][0]["vertices" if native else "lines"],8 if native else 1)
             decisions = [dict(criterion=cp["criteria"][0],passed=True,reason="Measured")]
             await planner.call("task_review",**target,receipt=dict(receipt, provider="A"),decisions=decisions,deny=True)
+            assert_threads(self, await planner.call("project_get",project="demo"),
+                           [(TEST_SESSION, ["discussion", "scheduler", "work"]), *discussions],other=parallel)
             approved = await planner.call("task_review",**target,receipt=receipt,decisions=decisions)
+            self.assertEqual(await planner.call("task_review",**target,receipt=receipt,decisions=decisions), approved)
             self.assertEqual(approved["state"],"approved")
+            fact = approved["history"][0]
+            self.assertEqual((fact["workingAgent"],fact["validationAgent"]), (SELF_ACTOR,SELF_ACTOR))
+            self.assertEqual(fact["evidenceProvider"], "C")
+            self.assertEqual(fact["inspection"],receipt)
+            bench = await planner.call("studio_workbench_open",project="demo")
+            all_roles = [(TEST_SESSION, ["discussion", "scheduler", "work", "validation"]), *discussions]
+            assert_threads(self, bench, all_roles,other=parallel)
+            assert_threads(self, await planner.call("project_get", project="demo"), all_roles,other=parallel)
+            self.assertEqual(bench["tasks"][0]["history"][0]["validationAgent"], SELF_ACTOR)
             if not native:
                 keep("local",root/"repoA",b"a"*1000,work,export["proof"],receipt,
                      dict(task=approved,publicKeys={n:cfg["publicKey"] for n,cfg in config["providers"].items()}))
@@ -282,11 +378,15 @@ class Split(unittest.IsolatedAsyncioTestCase):
             await planner.call("project_close",project="demo",expected=2)
             await planner.call("plan_promote",project="demo",version=1,pipeline="copy")
             await planner.call("project_start",project="next",pipeline="copy",goal="continue",repositories=["assets"])
+            await planner.call("activity_create",project="next",activity="production",purpose="production purpose")
+            await planner.call("activity_add_thread",project="next",activity="production",thread=TEST_SESSION)
             follow = dict(cp, human=True)
             await planner.call("plan_replace",project="next",expected=1,plan=dict(checkpoints=[follow]))
             next_task = await planner.call("task_create",project="next",checkpoint="first",version=2,
                                            inputs=[saved,export["exported"]],prerequisites={})
+            self.assertIsNone(next_task.get("activity"))
             follow_target = dict(project="next",task=next_task["id"])
+            assert_threads(self,await planner.call("project_get",project="next"),[(TEST_SESSION,["discussion"])])
             resume = await planner.call("task_request",**follow_target,mode="work")
             second = await b.call("agent_accept",request=resume)
             current = dict(instance=second["instance"],revision=0)
@@ -312,8 +412,10 @@ class Split(unittest.IsolatedAsyncioTestCase):
             else:
                 self.assertIn("conflict", output)
             await b.call("agent_release",instance=resumed["instance"],revision=int(native),retire=True)
+            assert_threads(self,await planner.call("project_get",project="next"),[(TEST_SESSION,["discussion"])])
             snapshot = await planner.call("project_get",project="demo")
             self.assertNotIn(lease["workspace"], json.dumps(snapshot))
+            assert_threads(self, snapshot, all_roles,other=parallel)
             print("restart",planner.proc.pid,b.proc.pid,c.proc.pid,"verified",proof["files"],
                   receipt["files"],"clean reuse",third["reused"], flush=True)
 

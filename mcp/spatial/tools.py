@@ -2,7 +2,7 @@
 from typing import Any
 from pydantic import StrictBool
 
-from exchange import Caller, Destination, FileRef, Id, Text, WorkRequest
+from exchange import Caller, Destination, FileRef, Id, HandoffContext, WorkRequest
 from spatial.actions import Action, Revision
 from spatial.provider import Provider
 from spatial.harness import Harness
@@ -14,10 +14,16 @@ def register(mcp, agent: Provider | Harness):
         """Describe this agent's abilities and current availability."""
         return agent.describe(ability)
 
-    @mcp.tool()
-    def agent_accept(request: WorkRequest, caller: Caller | None = None, summary: Text | None = None) -> dict[str, Any]:
-        """Accept the exact attempt using this endpoint's declared capabilities."""
-        return agent.accept(request, caller, summary)
+    if isinstance(agent, Harness):
+        @mcp.tool()
+        def agent_accept(request: WorkRequest, handoff: HandoffContext) -> dict[str, Any]:
+            """Resolve every selected native thread before starting the exact frozen attempt."""
+            return agent.accept(request, handoff)
+    else:
+        @mcp.tool()
+        def agent_accept(request: WorkRequest, caller: Caller | None = None) -> dict[str, Any]:
+            """Accept the exact attempt using this toolbox's declared capabilities."""
+            return agent.accept(request, caller)
 
     @mcp.tool()
     def agent_status(request: WorkRequest, instance: str | None = None) -> dict[str, Any]:

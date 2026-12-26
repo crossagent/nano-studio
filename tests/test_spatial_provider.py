@@ -270,11 +270,13 @@ class ProviderTests(unittest.TestCase):
                          ("maker", None, "desktop-a"))
         self.assertNotIn("caller", board)
         req = request()
-        actor = Caller(agent="dot", session="own-context")
+        actor = Caller(agent="dot", scope="tenant-A", session="19:test@thread.fixture")
         live = agent.accept(req, actor)
         identity = lambda row: (row["agent"], row["executor"], row["environment"])
         self.assertEqual(identity(live), ("maker", "dot", "desktop-a"))
         self.assertEqual(live["caller"], actor.model_dump())
+        with self.assertRaisesRegex(ValueError, "busy"):
+            agent.accept(req, actor.model_copy(update={"scope": "tenant-B"}))
         token = live["instance"]
         self.assertEqual(identity(agent.status(req, token)), identity(live))
         agent.call(token, edit("artifact"), 0)

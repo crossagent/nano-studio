@@ -21,14 +21,16 @@ foreach ($r in $roles) {
   $cfg=Join-Path $private "$r.json"
   $prefix=Join-Path $root "logs\$r-$time"
   $save=@{}
-  foreach ($n in 'STUDIO_MCP_TOKEN','STUDIO_SIGNING_KEY','STUDIO_HARNESS_TOKEN','TEMP','TMP','PYTHONPATH','PYTHONHOME','STUDIO_CONFIG') {
+  foreach ($n in 'STUDIO_MCP_TOKEN','STUDIO_SIGNING_KEY','STUDIO_HARNESS_TOKEN','STUDIO_POSTGRES_DSN','STUDIO_CLOUD_HOST','PORT','TEMP','TMP','PYTHONPATH','PYTHONHOME','STUDIO_CONFIG') {
     $save[$n]=[Environment]::GetEnvironmentVariable($n,'Process')
     [Environment]::SetEnvironmentVariable($n,$null,'Process')
   }
   try {
     $env:TEMP=$env:TMP=Join-Path $private "$r-tmp"
     $env:STUDIO_MCP_TOKEN=Get-StudioPrivateValue $r
-    if ($r -eq 'working_agent') {
+    if ($r -eq 'planning') {
+      $env:STUDIO_POSTGRES_DSN=Get-StudioPrivateValue 'postgres'
+    } elseif ($r -eq 'working_agent') {
       $cfgBody=Get-Content -Raw -LiteralPath $cfg | ConvertFrom-Json
       if ($cfgBody.harness) { $env:STUDIO_HARNESS_TOKEN=Get-StudioPrivateValue 'harness' }
       else { $env:STUDIO_SIGNING_KEY=Get-StudioPrivateValue 'signing' }

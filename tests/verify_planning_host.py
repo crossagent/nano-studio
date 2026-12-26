@@ -17,10 +17,11 @@ MCP = Path(__file__).resolve().parents[1] / "mcp"
 sys.path.insert(0, str(MCP))
 from temporal.models import Plan
 from temporal.store import Store
+from pg_fixture import isolated_dsn
 
 
-def fixture(path):
-    store = Store(path)
+def fixture(dsn):
+    store = Store(dsn)
     output = dict(repository="demo", file="Exports/Cube.obj")
     source = dict(repository="demo", file="Source/Cube.blend", version="a" * 40)
 
@@ -44,12 +45,11 @@ def fixture(path):
 
 def main():
     host = Path(os.environ["STUDIO_HOST_DIST"]).resolve(strict=True)
-    with tempfile.TemporaryDirectory(prefix="planning-host-") as td:
+    with isolated_dsn() as db, tempfile.TemporaryDirectory(prefix="planning-host-") as td:
         home = Path(td).resolve()
-        db = home / "demo.sqlite"
         before = fixture(db)
         config = home / "config.json"
-        config.write_text(json.dumps(dict(role="planning", database=str(db), repositories=["demo"],
+        config.write_text(json.dumps(dict(role="planning", databaseBackend="postgres", repositories=["demo"],
                                           providers={})), encoding="utf8")
         env = {k: v for k, v in os.environ.items() if k.upper() in {
             "SYSTEMROOT", "PATH", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "PATHEXT", "PROGRAMFILES",
@@ -63,7 +63,7 @@ def main():
             env.update(HOMEDRIVE=home.drive, HOMEPATH=str(home)[2:])
         if "CHROME_PATH" in env:
             env["CHROME_PATH"] = str(Path(env["CHROME_PATH"]).resolve(strict=True))
-        env.update(STUDIO_MCP_TOKEN=secrets.token_hex(32), PYTHONNOUSERSITE="1",
+        env.update(STUDIO_POSTGRES_DSN=db, STUDIO_MCP_TOKEN=secrets.token_hex(32), PYTHONNOUSERSITE="1",
                    NO_PROXY="127.0.0.1,localhost,::1", DO_NOT_TRACK="1")
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
@@ -93,6 +93,7 @@ def main():
             if os.name == "nt":
                 for key in ("HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA"):
                     env.pop(key, None)
+            env.pop("STUDIO_POSTGRES_DSN", None)
             subprocess.run(["node", Path(__file__).with_suffix(".mjs"), str(port), host],
                            cwd=MCP.parent, env=env, timeout=180, check=True, stdin=subprocess.DEVNULL,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))

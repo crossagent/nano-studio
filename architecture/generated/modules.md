@@ -9,15 +9,18 @@
 ```mermaid
 flowchart TD
   n0["temporal.lifecycle"]
-  n1["temporal.models"]
-  n2["temporal.store"]
-  n3["temporal.tools"]
-  n4["temporal.workbench"]
+  n1["temporal.migrate_sqlite"]
+  n2["temporal.models"]
+  n3["temporal.store"]
+  n4["temporal.tools"]
+  n5["temporal.workbench"]
   n0 --> n2
-  n2 --> n1
-  n3 --> n0
-  n3 --> n1
-  n3 --> n4
+  n0 --> n3
+  n1 --> n3
+  n3 --> n2
+  n4 --> n0
+  n4 --> n2
+  n4 --> n5
 ```
 
 ## spatial 层内依赖

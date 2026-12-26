@@ -16,12 +16,14 @@ import os
 import sys
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from server import bootstrap, Planning, LocalAgent
+from unittest.mock import patch
 
 role, folder = sys.argv[1:]
 root = Path(folder)
 forbidden = {"application", "tools", "ui", "domain", "transition", "v8_fixture"}
 if role == "planning":
-    config = Planning(role=role, database=str(root/"timeline.sqlite"), repositories=[], providers={})
+    config = Planning(role=role, databaseBackend="postgres", repositories=[], providers={})
+    os.environ["STUDIO_POSTGRES_DSN"] = "postgresql://fixture.invalid/test"
     forbidden.update({"spatial", "infrastructure"})
 else:
     os.environ["STUDIO_SIGNING_KEY"] = base64.b64encode(
@@ -30,15 +32,21 @@ else:
                      abilities={"writing": 1}, readOnly=True)
     forbidden.update({"temporal", "infrastructure", "infrastructure.storage", "infrastructure.services.registry",
                       "infrastructure.services.store", "infrastructure.services.dispatch"})
-bootstrap(config, 19451)
+if role == "planning":
+    with patch("temporal.store.Store") as store:
+        bootstrap(config, 19451)
+        store.assert_called_once_with("postgresql://fixture.invalid/test")
+else:
+    bootstrap(config, 19451)
 assert not forbidden.intersection(sys.modules), forbidden.intersection(sys.modules)
 assert "STUDIO_SIGNING_KEY" not in os.environ
+assert "STUDIO_POSTGRES_DSN" not in os.environ
 assert ("temporal" if role == "planning" else "spatial") in sys.modules
 """
         with tempfile.TemporaryDirectory() as tmp:
             for role in ("planning", "working_agent"):
                 env = {k: v for k, v in os.environ.items()
-                       if k not in {"STUDIO_SIGNING_KEY", "STUDIO_MCP_TOKEN", "STUDIO_CONFIG"}}
+                       if k not in {"STUDIO_SIGNING_KEY", "STUDIO_MCP_TOKEN", "STUDIO_CONFIG", "STUDIO_POSTGRES_DSN"}}
                 with self.subTest(role=role):
                     subprocess.run([sys.executable, "-B", "-c", probe, role, tmp],
                                    cwd=Path(__file__).resolve().parents[1]/"mcp",

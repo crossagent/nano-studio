@@ -5,7 +5,7 @@ import re
 import subprocess
 import tempfile
 from contextlib import contextmanager
-from pathlib import Path
+from pathlib import PureWindowsPath, Path
 
 from infrastructure.storage.config import config_file
 from infrastructure.storage.files import BASE, TOOL_DIR_NAMES, safe
@@ -68,7 +68,7 @@ def root(name):
 
 @contextmanager
 def new_folder(name, root_key):
-    if not re.fullmatch(r"[\w-]{1,48}", name) or Path(name).is_reserved():
+    if not re.fullmatch(r"[\w-]{1,48}", name) or PureWindowsPath(name).is_reserved():
         raise ValueError("名称限 1–48 个文字、数字、下划线或短横线")
     if root_key not in ROOTS:
         raise ValueError("请选择项目列表提供的根目录")

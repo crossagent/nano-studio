@@ -3,7 +3,7 @@
 import json
 import os
 import uuid
-from pathlib import Path, PurePosixPath
+from pathlib import PureWindowsPath, Path, PurePosixPath
 
 BASE = Path(__file__).resolve().parents[3]
 TOOL_DIR_NAMES = (
@@ -40,7 +40,7 @@ def contained_file(project, relative, folder, *, require=True):
 def safe_filename(name):
     if not isinstance(name, str) or not name.strip():
         raise ValueError("文件名不能为空")
-    if "/" in name or "\\" in name or name in (".", "..") or Path(name).is_reserved():
+    if "/" in name or "\\" in name or name in (".", "..") or PureWindowsPath(name).is_reserved():
         raise ValueError("文件名包含非法路径字符或保留名")
     return name.strip()
 

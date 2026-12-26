@@ -1,0 +1,250 @@
+"""Offline planner HTTP transport tests; optional isolated real PostgreSQL smoke."""
+import os
+import base64
+from contextlib import contextmanager
+import json
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from starlette.testclient import TestClient
+from pydantic import ValidationError
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp"))
+from server import Planning, LocalAgent, authorize, bootstrap
+
+HOST = "nano-fixture-123.us-central1.run.app"
+TOKEN = "x" * 48
+DSN = "postgresql://example:invalid@db.example.invalid/nano?sslmode=verify-full"
+
+
+class FakeStore:
+    def __init__(self, dsn):
+        assert dsn == DSN
+        self.dsn = dsn
+
+    @contextmanager
+    def transaction(self):
+        yield None
+
+    def project(self, db, project):
+        return self.get(project)
+
+    def get(self, project, version=None):
+        return dict(project=project, goal="Fixture", repositories=["art"], status="active",
+                    planVersion=1, plan={"checkpoints": []}, tasks=[], activities=[])
+
+
+class CloudTransport(unittest.TestCase):
+    def test_restrictions_and_workbench(self):
+        config = Planning(role="planning", databaseBackend="postgres", repositories=["art"], providers={})
+        with patch.dict(os.environ, {"STUDIO_POSTGRES_DSN": DSN}), patch("temporal.store.Store", FakeStore):
+            planner = bootstrap(config, 8080, cloud_host=HOST)
+        app = authorize(planner.streamable_http_app(), 8080, TOKEN, cloud_host=HOST)
+        headers = {"Authorization": "Bearer "+TOKEN,
+                   "Accept": "application/json, text/event-stream"}
+        with TestClient(app, base_url="https://"+HOST) as client:
+            req = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+            self.assertEqual(client.post("/mcp", json=req).status_code, 401)
+            self.assertEqual(client.post("/mcp", json=req, headers={**headers, "Authorization": "Bearer wrong"}).status_code, 401)
+            self.assertEqual(client.post("/mcp", json=req, headers={**headers, "Host": "wrong.run.app"}).status_code, 403)
+            self.assertEqual(client.post("/mcp", json=req, headers={**headers, "Origin": "https://"+HOST}).status_code, 403)
+            self.assertEqual(client.post("/mcp", json=req, headers=[
+                ("Authorization", "Bearer "+TOKEN), ("Authorization", "Bearer "+TOKEN),
+                ("Accept", headers["Accept"])]).status_code, 401)
+            self.assertEqual(client.post("/mcp", json=req, headers=[
+                *headers.items(), ("Host", HOST), ("Host", HOST)]).status_code, 403)
+            self.assertEqual(client.get("/workbench", headers=headers).status_code, 404)
+            init = client.post("/mcp", headers=headers, json={"jsonrpc": "2.0", "id": 0,
+                "method": "initialize", "params": {"protocolVersion": "2025-11-25",
+                "capabilities": {}, "clientInfo": {"name": "fixture", "version": "1"}}})
+            self.assertIn("serverInfo", init.json()["result"])
+            res = client.post("/mcp", json=req, headers=headers)
+            self.assertEqual(res.status_code, 200, res.text)
+            tools = {tool["name"] for tool in res.json()["result"]["tools"]}
+            self.assertTrue({"studio_workbench_open", "project_get", "activity_create", "activity_add_thread"} <= tools)
+            self.assertFalse(any(name.startswith(("agent_", "service_", "produce_")) for name in tools))
+            self.assertNotIn("task_approve", tools)
+            self.assertNotIn("task_review_local", tools)
+            self.assertNotIn("project_add_discussion_thread", tools)
+            self.assertNotIn("project_bind_feed", tools)
+            res = client.post("/mcp", headers=headers, json={"jsonrpc": "2.0", "id": 2,
+                "method": "tools/call", "params": {"name": "studio_workbench_open",
+                "arguments": {"project": "fixture"}}})
+            self.assertEqual(res.status_code, 200, res.text)
+            result = res.json()["result"]
+            self.assertFalse(result.get("isError"), result)
+            self.assertEqual((result.get("structuredContent") or json.loads(result["content"][0]["text"]))["project"], "fixture")
+            res = client.post("/mcp", headers=headers, json={"jsonrpc": "2.0", "id": 3,
+                "method": "resources/read", "params": {"uri":"ui://studio/workbench.html"}})
+            self.assertIn("window.addEventListener", res.json()["result"]["contents"][0]["text"])
+            self.assertNotIn(TOKEN, res.text)
+            self.assertNotIn(DSN, res.text)
+
+    def test_postgres_round_trip(self):
+        # Real, isolated PG persistence and actual planner transport. The local
+        # PostgreSQL fixture is not a hosted TLS server; bypass only the
+        # cloud DSN policy check here, retaining the actual Store startup.
+        # TLS enforcement is separately tested; this does not claim TLS QA.
+        from pg_fixture import isolated_dsn
+        public = base64.b64encode(Ed25519PrivateKey.generate().public_key().public_bytes_raw()).decode("ascii")
+        config = Planning(role="planning", databaseBackend="postgres", repositories=["art"], providers={},
+                          attestors={"external": dict(publicKey=public, modes=["work"],
+                                                      harness="native-host", scope="tenant:one")})
+        session = {"harness": "test", "scope": "fixture:tenant", "session": "original-thread"}
+        extra = dict(session, session="second-thread")
+        source = {"repository": "art", "file": "source.txt"}
+        export = {"repository": "art", "file": "export.txt"}
+        req = {"ability": "writing", "abilityLevel": 1, "file": []}
+        plan = {"checkpoints": [{"id": "first", "goal": "Fixture", "criteria": ["Line"],
+               "outputs": [source, export], "executionRequirement": req,
+               "validationRequirement": {**req, "file": [export]}, "human": False}]}
+        routing = {"scheduler": session, "work": {"selection": "self"},
+                   "validation": {"selection": "self"}}
+        with isolated_dsn() as pg:
+            def build():
+                with patch.dict(os.environ, {"STUDIO_POSTGRES_DSN": pg}), patch("server.validate_cloud_dsn") as validate:
+                    planner = bootstrap(config, 8080, cloud_host=HOST)
+                    validate.assert_called_once_with(pg)
+                app = authorize(planner.streamable_http_app(), 8080, TOKEN, cloud_host=HOST)
+                return TestClient(app, base_url="https://"+HOST, headers={
+                    "Authorization": "Bearer "+TOKEN, "Accept": "application/json, text/event-stream"})
+
+            def call(client, name, *, error=False, **args):
+                res = client.post("/mcp", json={"jsonrpc": "2.0", "id": 42,
+                    "method": "tools/call", "params": {"name": name, "arguments": args}})
+                self.assertEqual(res.status_code, 200)
+                result = res.json()["result"]
+                self.assertEqual(bool(result.get("isError")), error, result)
+                if error:
+                    return result
+                return result.get("structuredContent") or json.loads(result["content"][0]["text"])
+
+            with build() as client:
+                call(client, "pipeline_create", pipeline="base", plan=plan)
+                call(client, "project_start", pipeline="base", project="fixture", goal="Fixture",
+                     repositories=["art"])
+                original = call(client, "project_get", project="fixture")
+                self.assertEqual(original["activities"], [])
+                call(client, "activity_create", project="fixture", activity="align", purpose="Align requirements")
+                call(client, "activity_create", project="fixture", activity="review", purpose="Review options")
+                call(client, "activity_create", project="fixture", activity="align", purpose="Align requirements")
+                call(client, "activity_create", error=True, project="fixture", activity="align", purpose="Different purpose")
+                call(client, "activity_add_thread", error=True, project="fixture", activity="unknown", thread=extra)
+                call(client, "activity_add_thread", project="fixture", activity="align", thread=session)
+                call(client, "activity_add_thread", project="fixture", activity="align", thread=session)
+                before_task = call(client, "project_get", project="fixture")
+                self.assertEqual(before_task["plan"], original["plan"])
+                self.assertEqual(before_task["planVersion"], original["planVersion"])
+                self.assertEqual(before_task["tasks"], original["tasks"])
+                self.assertEqual({a["id"]: a for a in before_task["activities"]}, {
+                    "align": {"id": "align", "purpose": "Align requirements", "threads": [
+                        {"context": session, "roles": ["discussion"]}]},
+                    "review": {"id": "review", "purpose": "Review options", "threads": []}})
+                false_route = dict(routing, work=dict(selection="external", provider="external",
+                                                       harness="native-host", scope="tenant:other"))
+                rejected = call(client, "task_create", error=True, project="fixture",
+                                checkpoint="first", version=1, inputs=[], prerequisites={}, routing=false_route,
+                                activity="align")
+                self.assertIn("not trusted", str(rejected))
+                unassigned = call(client, "task_create", project="fixture", checkpoint="first", version=1,
+                                  inputs=[], prerequisites={}, routing=routing)
+                self.assertIsNone(unassigned.get("activity"))
+                self.assertEqual(call(client, "project_get", project="fixture")["activities"],
+                                 before_task["activities"])
+                task = call(client, "task_create", project="fixture", checkpoint="first", version=1,
+                            inputs=[], prerequisites={}, routing=routing, activity="align")
+                self.assertEqual(task["activity"], "align")
+                work = call(client, "task_request", project="fixture", task=task["id"], mode="work")
+                self.assertEqual(work["goal"], "Fixture")
+                before_metadata = call(client, "project_get", project="fixture")
+                call(client, "activity_add_thread", project="fixture", activity="review", thread=extra)
+                call(client, "activity_add_thread", project="fixture", activity="review", thread=extra)
+                snapshot = call(client, "project_get", project="fixture")
+                self.assertEqual(snapshot["plan"], before_metadata["plan"])
+                self.assertEqual(snapshot["planVersion"], before_metadata["planVersion"])
+                self.assertEqual(snapshot["tasks"], before_metadata["tasks"])
+                self.assertEqual({a["id"]: a for a in snapshot["activities"]}, {
+                    "align": {"id": "align", "purpose": "Align requirements", "threads": [
+                        {"context": session, "roles": ["discussion", "scheduler"]}]},
+                    "review": {"id": "review", "purpose": "Review options", "threads": [
+                        {"context": extra, "roles": ["discussion"]}]}})
+                self.assertEqual([row["id"] for row in snapshot["tasks"]], [unassigned["id"], task["id"]])
+                self.assertNotIn("activityFeed", snapshot)
+                self.assertNotIn("conversationGroup", snapshot)
+            # Restart the application (mimics no process-local timeline state).
+            with build() as client:
+                self.assertEqual(call(client, "project_get", project="fixture"), snapshot)
+                self.assertEqual(call(client, "task_request", project="fixture", task=task["id"], mode="work"), work)
+                view = call(client, "studio_workbench_open", project="fixture")
+                self.assertEqual([row["id"] for row in view["tasks"]], [unassigned["id"], task["id"]])
+                self.assertEqual(view["activities"], snapshot["activities"])
+
+    def test_driver_errors_do_not_disclose_dsn(self):
+        import psycopg
+
+        class BrokenStore(FakeStore):
+            def get(self, project, version=None):
+                raise psycopg.OperationalError(DSN)
+
+        config = Planning(role="planning", databaseBackend="postgres", repositories=["art"], providers={})
+        with patch.dict(os.environ, {"STUDIO_POSTGRES_DSN": DSN}), patch("temporal.store.Store", BrokenStore):
+            planner = bootstrap(config, 8080, cloud_host=HOST)
+        app = authorize(planner.streamable_http_app(), 8080, TOKEN, cloud_host=HOST)
+        with TestClient(app, base_url="https://"+HOST, headers={
+            "Authorization": "Bearer "+TOKEN, "Accept": "application/json, text/event-stream"}) as client:
+            res = client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": {"name": "project_get", "arguments": {"project": "fixture"}}})
+            self.assertTrue(res.json()["result"]["isError"])
+            self.assertNotIn(DSN, res.text)
+            self.assertNotIn("invalid@", res.text)
+            self.assertIn("planning database operation failed", res.text)
+
+    def test_attestor_identity_is_configured_separately_from_evidence(self):
+        raw = Ed25519PrivateKey.generate().public_key().public_bytes_raw()
+        public = base64.b64encode(raw).decode("ascii")
+        key = dict(publicKey=public, modes=["work"])
+        identity = dict(key, harness="native-host", scope="tenant:workspace/one")
+        config = Planning(role="planning", databaseBackend="postgres", repositories=["art"],
+                          providers={"evidence": key}, attestors={"external": identity})
+        with patch.dict(os.environ, {"STUDIO_POSTGRES_DSN": DSN}), \
+                patch("temporal.store.Store", FakeStore), patch("temporal.tools.register") as register:
+            bootstrap(config, 8080, cloud_host=HOST)
+        _, _, _, providers, attestors = register.call_args.args
+        self.assertEqual(set(providers), {"evidence"})
+        self.assertEqual(set(attestors), {"external"})
+        self.assertEqual(providers["evidence"][0].public_bytes_raw(), raw)
+        self.assertEqual(providers["evidence"][1:], (["work"],))
+        self.assertEqual(attestors["external"][0].public_bytes_raw(), raw)
+        self.assertEqual(attestors["external"][1:], (["work"], "native-host", "tenant:workspace/one"))
+
+        for bad in (key, dict(key, harness="native-host"),
+                    dict(key, scope="tenant"),
+                    dict(identity, scope="https://example.com/location"),
+                    dict(identity, scope="/local/path")):
+            with self.subTest(attestor=bad), self.assertRaises(ValidationError):
+                Planning(role="planning", databaseBackend="postgres", repositories=["art"],
+                         providers={}, attestors={"external": bad})
+        with self.assertRaises(ValidationError):
+            Planning(role="planning", databaseBackend="postgres", repositories=["art"],
+                     providers={"evidence": identity})
+
+    def test_strict_cloud_configuration(self):
+        with self.assertRaises(ValidationError):
+            Planning(role="planning", databaseBackend="postgres", database=DSN,
+                     repositories=["art"], providers={})
+        worker = LocalAgent(role="working_agent", agent="worker", repositories={"art": "/repo"},
+                            root="/work", readOnly=False, abilities={"writing": 2})
+        with self.assertRaisesRegex(ValueError, "planning-only"):
+            bootstrap(worker, 8080, cloud_host=HOST)
+        config = Planning(role="planning", databaseBackend="postgres", repositories=["art"], providers={})
+        with patch.dict(os.environ, {"STUDIO_POSTGRES_DSN": DSN.replace("verify-full", "require")}), patch("temporal.store.Store") as store:
+            with self.assertRaisesRegex(ValueError, "verify-full"):
+                bootstrap(config, 8080, cloud_host=HOST)
+            store.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

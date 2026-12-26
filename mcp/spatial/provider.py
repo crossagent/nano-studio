@@ -51,7 +51,7 @@ class Lease:
     token: str
     locks: ExitStack
     source: FileRef | None
-    caller: tuple[str, str] | None = None
+    caller: tuple[str, ...] | None = None
     text: bytes = b""
     dirty: bool = False
     revision: int = 0
@@ -164,7 +164,7 @@ class Provider:
 
     def _state(self, lease):
         return dict(**self._identity(lease), instance=lease.token, workspace=self.workspace, task=lease.request.task,
-                    **({"caller": dict(agent=lease.caller[0], session=lease.caller[1])}
+                    **({"caller": dict(agent=lease.caller[0], session=lease.caller[1], **({"scope": lease.caller[2]} if len(lease.caller) == 3 else {}))}
                        if lease.caller else {}),
                     revision=lease.revision, dirty=lease.dirty,
                     source=lease.source.model_dump() if lease.source else None)
@@ -243,13 +243,16 @@ class Provider:
     def _attempt_key(request):
         return request.task, request.planVersion, request.attempt, request.mode
 
-    def accept(self, request, caller=None, summary=None):
+    def accept(self, request, caller=None):
         if request.mode == "work" and caller is None:
             raise ValueError("Work requires caller agent and session references")
-        result = self.open(request, (caller.agent, caller.session) if caller else None)
+        owner = (caller.agent, caller.session) if caller else None
+        if owner and caller.scope:
+            owner += (caller.scope,)
+        result = self.open(request, owner)
         return dict(agent=self.id, status="running", **result) if "status" not in result else result
 
-    def open(self, request: WorkRequest, caller: tuple[str, str] | None = None):
+    def open(self, request: WorkRequest, caller: tuple[str, ...] | None = None):
         with self._exclusive():
             self._check(request)
             finished = self.completed.get(self._attempt_key(request))

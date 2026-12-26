@@ -1,6 +1,7 @@
 """Time-domain definitions. A plan revision is shared by all its attempts."""
+from typing import Literal
 from pydantic import Field, model_validator
-from exchange import Contract, Destination, FileRef, Id, WorkRequirement, Text, editable_layout
+from exchange import Contract, Decision, NativeId, SessionRef, Destination, FileRef, Id, WorkRequirement, Text, editable_layout
 
 
 class Checkpoint(Contract):
@@ -136,7 +137,32 @@ class Plan(Contract):
                 raise ValueError("unbound repository")
 
 
-class Decision(Contract):
-    criterion: Text
-    passed: bool
-    reason: Text
+class SelfTarget(Contract):
+    selection: Literal["self"]
+
+
+class ExternalTarget(Contract):
+    selection: Literal["external"]
+    # Pinned before handoff. The actual native session can be learned at completion.
+    provider: Id
+    harness: Id
+    scope: NativeId
+
+
+class AgentRouting(Contract):
+    scheduler: SessionRef
+    work: SelfTarget | ExternalTarget
+    validation: SelfTarget | ExternalTarget
+
+
+class ActivityThread(Contract):
+    """A native thread reference and its observed participation in one Activity."""
+    context: SessionRef
+    roles: list[Literal["discussion", "scheduler", "work", "validation"]] = Field(min_length=1, max_length=4)
+
+
+class Activity(Contract):
+    """An explicit communication purpose, independent of repository bindings and plans."""
+    id: Id
+    purpose: Text
+    threads: list[ActivityThread]

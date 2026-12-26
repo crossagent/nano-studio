@@ -35,3 +35,35 @@ jobs:
           python -m pip install -r requirements.txt
           python -B -m unittest discover -s tests -p 'test_boundaries.py' -v
           python -B -m unittest discover -s tests -p 'test_business*.py' -v
+
+  planner-postgres:
+    # Disposable synthetic test database only. Deployment uses a separate durable service.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: nano_test
+          POSTGRES_PASSWORD: disposable_ci_only
+          POSTGRES_DB: nano_test
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      STUDIO_TEST_POSTGRES_DSN: host=127.0.0.1 port=5432 dbname=nano_test user=nano_test password=disposable_ci_only
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -r requirements.txt
+      - name: Run temporal and authenticated agent contracts on real PostgreSQL
+        env:
+          PYTHONPATH: tests
+        run: >-
+          python -B -m unittest -v test_temporal test_working_agent_planner_upgrade
+          test_split_mcp.Split.test_text test_agent_mcp test_harness_wire test_handoff_planner test_cloud_transport

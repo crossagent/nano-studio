@@ -1,18 +1,20 @@
 """Planning endpoints expose no native operations, local operator action or path inputs."""
 from typing import Literal
 from typing import Any
-from exchange import ExportProof, FileRef, Id, Inspection, Text
-from .models import Decision, Plan
+from exchange import Actor, AgentAttestation, SessionRef, ExportProof, FileRef, Id, Inspection, Text
+from .models import AgentRouting, Decision, Plan
 from .lifecycle import Lifecycle
 from .workbench import register as workbench
 
 
-def register(mcp, store, repositories, providers):
-    lifecycle = Lifecycle(store, providers)
+def register(mcp, store, repositories, providers, attestors=None):
+    lifecycle = Lifecycle(store, providers, attestors)
     allowed = set(repositories)
 
     def scoped(project):
-        if not set(store.get(project)["repositories"]) <= allowed:
+        with store.transaction() as db:
+            repositories = store.project(db, project)["repositories"]
+        if not set(repositories) <= allowed:
             raise ValueError("repository unavailable")
 
     @mcp.tool()
@@ -26,6 +28,18 @@ def register(mcp, store, repositories, providers):
         if not set(repositories) <= allowed:
             raise ValueError("unknown repository")
         return store.instantiate(pipeline, project, goal, repositories)
+
+    @mcp.tool()
+    def activity_create(project: Id, activity: Id, purpose: Text) -> dict[str, Any]:
+        """Open a purposeful discussion without modifying the Plan or creating a Task."""
+        scoped(project)
+        return store.create_activity(project, activity, purpose)
+
+    @mcp.tool()
+    def activity_add_thread(project: Id, activity: Id, thread: SessionRef) -> dict[str, Any]:
+        """Link a native discussion Thread to an explicit Activity. No production role, plan or task is granted."""
+        scoped(project)
+        return store.add_discussion_thread(project, activity, thread)
 
     @mcp.tool()
     def project_get(project: Id, version: int | None = None) -> dict[str, Any]:
@@ -53,27 +67,42 @@ def register(mcp, store, repositories, providers):
 
     @mcp.tool()
     def task_create(project: Id, checkpoint: Id, version: int, inputs: list[FileRef],
-                    prerequisites: dict[Id, Id]) -> dict[str, Any]:
+                    prerequisites: dict[Id, Id], routing: AgentRouting, activity: Id | None = None) -> dict[str, Any]:
         """Bind explicit input versions and upstream approvals for one checkpoint."""
         scoped(project)
-        return lifecycle.create(project, checkpoint, version, inputs, prerequisites)
+        return lifecycle.create(project, checkpoint, version, inputs, prerequisites, routing, activity)
+
+    @mcp.tool()
+    def task_select_agents(project: Id, task: Id, routing: AgentRouting, activity: Id | None = None) -> dict[str, Any]:
+        """Enroll an unfinished legacy task; never change existing selections or past facts."""
+        scoped(project)
+        return lifecycle.select(project, task, routing, activity)
 
     @mcp.tool()
     def task_request(project: Id, task: Id, mode: Literal["work", "validation"]) -> dict[str, Any]:
-        """Project a demand and delivery into a WorkRequest. The caller chooses the working agent; planning neither assigns nor launches work."""
+        """Project a demand and delivery into a WorkRequest. The caller selects each role; planning neither dispatches nor launches a model."""
         scoped(project)
         return lifecycle.request(project, task, mode).model_dump()
 
     @mcp.tool()
-    def task_submit(project: Id, task: Id, proofs: list[ExportProof]) -> dict[str, Any]:
-        """Pin a complete set of signed exports against the submitting plan version."""
+    def task_prepare_handoff(project: Id, task: Id, mode: Literal["work", "validation"],
+                             activity: Id, threads: list[SessionRef]) -> dict[str, Any]:
+        """Pin source Threads from the named Activity for one external attempt. Never reads chats."""
         scoped(project)
-        return lifecycle.submit(project, task, proofs)
+        return lifecycle.prepare_handoff(project, task, mode, activity, threads)
 
     @mcp.tool()
-    def task_review(project: Id, task: Id, receipt: Inspection, decisions: list[Decision]) -> dict[str, Any]:
-        """Record external decisions for observed files. Does not grant human approval."""
+    def task_submit(project: Id, task: Id, proofs: list[ExportProof], actor: Actor,
+                    attestation: AgentAttestation | None = None) -> dict[str, Any]:
+        """Pin a complete set of signed exports against the submitting plan version."""
         scoped(project)
-        return lifecycle.review(project, task, receipt, decisions)
+        return lifecycle.submit(project, task, proofs, actor, attestation)
+
+    @mcp.tool()
+    def task_review(project: Id, task: Id, receipt: Inspection, decisions: list[Decision],
+                    actor: Actor, attestation: AgentAttestation | None = None) -> dict[str, Any]:
+        """Record the selected Validation Agent’s decisions for frozen observed files. Does not grant human approval."""
+        scoped(project)
+        return lifecycle.review(project, task, receipt, decisions, actor, attestation)
 
     workbench(mcp, project_get)

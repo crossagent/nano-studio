@@ -28,6 +28,7 @@ from spatial.cutlass_editor import Cutlass, verify, prepare_edits
 from spatial.cutlass_bundle import NATIVE, pack, unpack, measure_mp4
 from spatial.provider import Provider
 from spatial.repository import GitRepository
+from pg_fixture import isolated_dsn
 from test_split_mcp import git, sync, Remote, b64
 from contextlib import AsyncExitStack
 import asyncio
@@ -204,7 +205,7 @@ class CutlassCPU(unittest.TestCase):
     def test_legacy_draft_cannot_enter_local_or_external_video_work(self):
         import base64
         from unittest.mock import patch
-        from exchange import HarnessConfig, WorkRequest
+        from exchange import HandoffContext, HarnessConfig, WorkRequest
         from spatial.harness import Harness
         key = Ed25519PrivateKey.generate()
         source = FileRef(repository="assets", file="Source/old.DRAFT", version="a"*40)
@@ -225,7 +226,8 @@ class CutlassCPU(unittest.TestCase):
                         provider.open(req, caller=("caller", "session"))
                     with patch("spatial.harness.HTTPConnection") as connection:
                         with self.assertRaisesRegex(ValueError, "new plan revision"):
-                            harness.accept(req)
+                            harness.accept(req, HandoffContext(threads=[dict(
+                                harness="fixture", scope="cutlass-test", session="source-discussion")]))
                         connection.assert_not_called()
                     self.assertIsNone(provider.active)
             finally:
@@ -350,9 +352,10 @@ class NativeMCP(unittest.IsolatedAsyncioTestCase):
         out=dict(repository="assets",file="Exports/cut.mp4")
         xml=dict(repository="assets",file="Exports/cut.fcpxml")
         keys={n:Ed25519PrivateKey.generate() for n in ("maker","reviewer")}
-        planner=Remote(root/"planning",dict(role="planning",database=str(root/"plan.db"),
+        planner=Remote(root/"planning",dict(role="planning",databaseBackend="postgres",
             repositories=["assets"],providers={n:dict(publicKey=b64(k.public_key().public_bytes_raw()),
                 modes=["work" if n=="maker" else "validation"]) for n,k in keys.items()}))
+        planner.dsn = self.enterContext(isolated_dsn())
         maker=Remote(root/"maker",dict(role="working_agent",agent="maker",root=str(root/"makerSlot"),
             readOnly=False,abilities={"video_editing":2},repositories={"assets":str(work)},cutlass=EXE),keys["maker"])
         reader=Remote(root/"reader",dict(role="working_agent",agent="reviewer",root=str(root/"reviewSlot"),
@@ -445,9 +448,10 @@ class NativeInterchangeMCP(unittest.IsolatedAsyncioTestCase):
         source = FileRef(repository="assets", file=source_name, version=repo.write(source_name, archive, None))
         out = dict(repository="assets", file="Exports/cut.fcpxml")
         keys = {n: Ed25519PrivateKey.generate() for n in ("maker","reviewer")}
-        planner = Remote(root/"planning",dict(role="planning", database=str(root/"plan.db"),
+        planner = Remote(root/"planning",dict(role="planning", databaseBackend="postgres",
             repositories=["assets"], providers={n:dict(publicKey=b64(k.public_key().public_bytes_raw()),
                 modes=["work" if n=="maker" else "validation"]) for n,k in keys.items()}))
+        planner.dsn = self.enterContext(isolated_dsn())
         maker = Remote(root/"maker", dict(role="working_agent", agent="maker", root=str(root/"makerSlot"),
             readOnly=False, abilities={"video_editing":2}, repositories={"assets":str(work)}, cutlass=EXE),keys["maker"])
         reader = Remote(root/"reader", dict(role="working_agent", agent="reviewer", root=str(root/"reviewSlot"),

@@ -1,4 +1,4 @@
-"""Migration against real V8 Git refs and SQLite. No workstation project or provider."""
+"""Migration against real V8 Git refs and PostgreSQL. No workstation project or provider."""
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -7,11 +7,13 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp"))
 from infrastructure.storage import source_versions, versions
 from temporal.store import Store
 from transition import migrate
+from pg_fixture import isolated_dsn
 
 TASK = "T-abcdef1234567890"
 
@@ -94,7 +96,8 @@ class TransitionTests(unittest.TestCase):
         self.project = deepcopy(self.data)
         self.task = self.project["tasks"][0]
         self.mapping = directory / "mapping.json"
-        self.database = directory / "planner.sqlite"
+        self.database = self.enterContext(isolated_dsn())
+        Store(self.database)
         self.backup = directory / "backup"
         self.args = self.source, self.mapping, self.database, self.backup
         export = dict(repository="r", file="Output/shape.txt")
@@ -109,6 +112,11 @@ class TransitionTests(unittest.TestCase):
         save(self.manifest, self.project)
         save(self.mapping, self.config)
 
+    def assert_empty(self):
+        with Store(self.database, initialize=False).transaction() as db:
+            for table in ("projects", "plans", "tasks"):
+                self.assertEqual(db.execute(f"SELECT count(*) FROM {table}").fetchone()[0], 0)
+
     def test_dry_run_atomic_import_frozen_attempts_and_backup(self):
         old = self.manifest.read_bytes()
         before = versions.git(self.source, "show-ref")
@@ -116,7 +124,8 @@ class TransitionTests(unittest.TestCase):
         self.assertFalse(report["applied"])
         self.assertEqual(report["blocked"], ["shape"])
         self.assertEqual(report["plans"], 2)
-        self.assertFalse(self.backup.exists() or self.database.exists())
+        self.assertFalse(self.backup.exists())
+        self.assert_empty()
         store = Store(self.database)
         report = migrate(*self.args, apply=True)
         self.assertTrue(report["applied"])
@@ -124,7 +133,11 @@ class TransitionTests(unittest.TestCase):
         self.assertEqual(versions.git(self.source, "show-ref"), before)
         self.assertEqual((self.backup / "project.json").read_bytes(), old)
         self.assertEqual(len(list(self.backup.glob("Plan-*.json"))), 2)
-        self.assertTrue((self.backup / "before.sqlite").is_file())
+        self.assertTrue((self.backup / "before.dump").is_file())
+        contents = subprocess.check_output(["pg_restore", "--list", str(self.backup / "before.dump")],
+                                           text=True)
+        self.assertIn("TABLE DATA", contents)
+        self.assertIn("projects", contents)
         migrated = store.get("project")
         self.assertNotIn("private", json.dumps(migrated).lower())
         row, = migrated["tasks"]
@@ -149,6 +162,15 @@ class TransitionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             migrate(*self.args[:3], self.backup.with_name("duplicate"), apply=True)
         self.assertEqual(store.get("project"), migrated)
+
+    def test_backup_failure_leaves_source_and_planner_unchanged(self):
+        old = self.manifest.read_bytes()
+        with patch("transition._dump_database", side_effect=ValueError("backup failed")):
+            with self.assertRaisesRegex(ValueError, "backup failed"):
+                migrate(*self.args, apply=True)
+        self.assertEqual(old, self.manifest.read_bytes())
+        self.assertFalse(self.backup.exists())
+        self.assert_empty()
 
     def test_unpinned_history_never_gets_the_current_plan(self):
         attempt = self.task["validation_history"][0]
@@ -219,7 +241,7 @@ class TransitionTests(unittest.TestCase):
         self.assertEqual([repo.read(x["file"], x["version"]) for x in row["revisions"]],
                          [b"draft", b"draft", b"final"])
 
-    def test_sqlite_failure_after_plan_and_task_insert_rolls_back_every_table(self):
+    def test_postgres_failure_after_plan_and_task_insert_rolls_back_every_table(self):
         from transition.projection import Mapping, Projection
         from transition.source import Snapshot
         record = Projection(Snapshot(self.source), Mapping.model_validate(self.config)).prepare()
@@ -241,16 +263,18 @@ class TransitionTests(unittest.TestCase):
         save(self.mapping, self.config)
         with self.assertRaisesRegex(ValueError, "Missing explicit"):
             migrate(*self.args, apply=True)
-        self.assertFalse(self.database.exists() or self.backup.exists())
+        self.assertFalse(self.backup.exists())
+        self.assert_empty()
 
     def test_missing_blob_or_unsafe_destination_rejected(self):
         with self.assertRaisesRegex(ValueError, "separate storage"):
-            migrate(self.source, self.mapping, self.source / "planner.sqlite", self.backup, apply=True)
+            migrate(self.source, self.mapping, self.database, self.source / "backup", apply=True)
         self.task["validation"]["results"]["fit"]["evidence"][0]["path"] = "Evidence/missing"
         save(self.manifest, self.project)
         with self.assertRaises(ValueError):
             migrate(*self.args, apply=True)
-        self.assertFalse(self.database.exists() or self.backup.exists())
+        self.assertFalse(self.backup.exists())
+        self.assert_empty()
 
     def test_current_v8_templates_and_manual_edit_without_any_pins(self):
         # Templates provide types only. An operator has to bind every concrete file.
@@ -278,7 +302,8 @@ class TransitionTests(unittest.TestCase):
                 info = migrate(workspace, self.mapping, self.database, self.backup)
                 self.assertEqual(info["plans"], 1)
                 self.assertFalse(info["tasks"])
-        self.assertFalse(self.database.exists() or self.backup.exists())
+        self.assertFalse(self.backup.exists())
+        self.assert_empty()
 
     def test_uncommitted_plan_does_not_impersonate_the_pinned_version(self):
         self.project["pipeline"]["assetTypes"][0]["components"][0]["checkpoints"][0]["goal"][

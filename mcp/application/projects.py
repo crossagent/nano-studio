@@ -256,7 +256,8 @@ def _existing_sources(p, files):
 
 
 def _task_files(directory, folder):
-    paths = sorted(safe(directory / folder).rglob("*"))
+    # Match the historical Windows display order on Linux without touching any file.
+    paths = sorted(safe(directory / folder).rglob("*"), key=lambda p: (p.as_posix().casefold(), p.as_posix()))
     return [
         safe(f).relative_to(directory).as_posix()
         for f in paths

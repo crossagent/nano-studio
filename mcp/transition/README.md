@@ -40,17 +40,17 @@
 
 ## 预检、写入与恢复
 
-在仓库根目录运行。源工程之外的目标数据库及操作员私有备份目录需要已有的父目录。备份目录本身必须尚不存在。
+在仓库根目录运行。目标 PostgreSQL 数据库和专用规划 schema 必须已经建立并初始化（先启动规划端，然后停止全部写入）。从操作员的私有环境设置 `STUDIO_POSTGRES_DSN`，不要将 DSN 放入命令参数、日志或 Git。安装与 PostgreSQL 版本兼容的 `pg_dump` / `pg_restore`，并确保它们在 PATH 中。源工程之外的操作员私有备份目录需要已有的父目录，备份目录本身必须尚不存在。
 
 ```powershell
 $env:PYTHONPATH = 'mcp'
-.venv/Scripts/python.exe -X utf8 -B -m transition D:/V8/Manual D:/Private/mapping.json D:/Planning/plan.sqlite D:/Private/before-manual --dry-run
-.venv/Scripts/python.exe -X utf8 -B -m transition D:/V8/Manual D:/Private/mapping.json D:/Planning/plan.sqlite D:/Private/before-manual --apply
+.venv/Scripts/python.exe -X utf8 -B -m transition D:/V8/Manual D:/Private/mapping.json D:/Private/before-manual --dry-run
+.venv/Scripts/python.exe -X utf8 -B -m transition D:/V8/Manual D:/Private/mapping.json D:/Private/before-manual --apply
 ```
 
-默认只预检。在临时数据库中运行完整导入事务，检查所有映射、引用和目标 Project ID 冲突。`--apply` 再次预检，保留原始 `project.json`、逐版本的 Plan JSON、Git 引用清单和操作员映射。如果已有规划数据库，也保留 `before.sqlite`。随后使用单个事务写入规划数据库。原工程、工作目录、Git 分支和索引保持原样，文件内容继续由 Repository 管理。
+默认只预检。在 PostgreSQL 目标 schema 中运行并回滚完整导入事务，检查所有映射、引用和目标 Project ID 冲突。预检不提交业务记录（身份序列可能推进）。`--apply` 再次预检，保留原始 `project.json`、逐版本的 Plan JSON、Git 引用清单和操作员映射。使用 `pg_dump` 保存当前目标 schema 的自定义格式备份 `before.dump`。仅在备份成功后继续。随后使用单个事务写入规划数据库。原工程、工作目录、Git 分支和索引保持原样，文件内容继续由 Repository 管理。
 
-操作员应在恢复其他写入前，用 `project_get` 核对计划版本和历史任务。若需撤销本次导入，先关闭规划进程，并保留新数据库。已有目标库可使用 SQLite 备份接口从 `before.sqlite` 恢复。若导入到了全新库，移开该新库即可。恢复整个库会撤销备份后的所有其他修改。
+操作员应在恢复其他写入前，用 `project_get` 核对计划版本和历史任务。若需撤销本次导入，先关闭规划进程，并保留新数据库。由数据库管理员在隔离环境中使用 `pg_restore` 验证 `before.dump`，再依照部署的 PostgreSQL 恢复流程恢复原 schema。不得覆盖其他 schema 或共享数据。恢复整个 schema 会撤销备份后的所有其他修改。
 
 ## 结果解释
 

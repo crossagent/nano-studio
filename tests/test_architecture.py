@@ -1,5 +1,6 @@
 """Negative cases for the architecture checks. No Studio configuration required."""
 
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -90,6 +91,14 @@ class ArchitectureTests(unittest.TestCase):
         self.assertIn("层循环", errors[0])
         self.assertTrue(list(checks.cycles([("tools.a", "tools.b", 1),
                                             ("tools.b", "tools.a", 2)], self.rules)))
+
+    def test_runtime_diagram_uses_postgres_for_planning_storage(self):
+        workspace = Path(__file__).resolve().parents[1] / "architecture/workspace.dsl"
+        dsl = workspace.read_text(encoding="utf8")
+        # Inspect the live storage container, not comments or offline migration modules.
+        tech = re.findall(r'^\s*storage\s*=\s*container\s+"[^"\n]+"\s+"[^"\n]+"\s+"([^"\n]+)"', dsl, re.M)
+        self.assertEqual(tech, ["PostgreSQL"])
+        self.assertRegex(dsl, r"(?m)^\s*planning\s+->\s+storage\b")
 
     def test_stale_diagram_fails_read_only_check(self):
         with tempfile.TemporaryDirectory() as folder:

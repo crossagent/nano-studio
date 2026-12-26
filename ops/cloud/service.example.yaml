@@ -1,0 +1,62 @@
+# Template only. Replace all uppercase placeholders, pin an image digest and
+# Secret Manager version numbers, and verify the exact generated service URL.
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: NANO_PLANNER_SERVICE
+  annotations:
+    run.googleapis.com/ingress: all
+    run.googleapis.com/maxScale: "1"
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: "0"
+        autoscaling.knative.dev/maxScale: "1"
+        run.googleapis.com/cpu-throttling: "true"
+    spec:
+      serviceAccountName: PLANNER_SERVICE_ACCOUNT_EMAIL
+      containerConcurrency: 4
+      timeoutSeconds: 60
+      containers:
+        - image: IMAGE_AT_SHA256_DIGEST
+          ports:
+            - containerPort: 8080
+          # Readiness is transport only; the process binds PORT after PG schema startup.
+          # Application health is checked through authorized /mcp initialize/read.
+          startupProbe:
+            tcpSocket:
+              port: 8080
+            timeoutSeconds: 2
+            periodSeconds: 5
+            failureThreshold: 20
+          resources:
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          env:
+            - name: STUDIO_CLOUD_HOST
+              value: EXACT_SERVICE_HOST.run.app
+            - name: STUDIO_MCP_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: PLANNER_BEARER_SECRET_NAME
+                  key: SECRET_VERSION
+            - name: STUDIO_POSTGRES_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: PLANNER_DSN_SECRET_NAME
+                  key: SECRET_VERSION
+          volumeMounts:
+            - name: planner-config
+              mountPath: /run/studio
+      volumes:
+        - name: planner-config
+          secret:
+            secretName: PLANNER_CONFIG_SECRET_NAME
+            items:
+              - key: SECRET_VERSION
+                path: planning.json
+  traffic:
+    - latestRevision: true
+      percent: 100

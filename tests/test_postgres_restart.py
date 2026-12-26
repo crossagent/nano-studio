@@ -1,0 +1,58 @@
+"""Opt-in crash recovery against a NEW scratch cluster. No existing PGDATA or DSN accepted."""
+import os
+from pathlib import Path
+import secrets
+import shutil
+import socket
+import subprocess
+import tempfile
+import unittest
+
+import psycopg
+
+from test_temporal import Plan, Store, checkpoint, ROSTER
+
+
+@unittest.skipUnless(os.getenv("STUDIO_TEST_CRASH_PG") == "1", "opt in to a fresh scratch PG crash test")
+class PostgreSQLRecovery(unittest.TestCase):
+    def test_immediate_stop_uncommitted_write_rolled_back(self):
+        initdb, ctl = (shutil.which(x) for x in ("initdb", "pg_ctl"))
+        if not initdb or not ctl:
+            self.skipTest("initdb and pg_ctl required")
+        with tempfile.TemporaryDirectory(prefix="nano-crash-") as folder:
+            root = Path(folder)
+            data = root / "data"
+            password = secrets.token_urlsafe(32)
+            pwfile = root / "pw"
+            pwfile.write_text(password, encoding="ascii")
+            pwfile.chmod(0o600)
+            subprocess.run([initdb, "-D", data, "--no-locale", "-E", "UTF8", "-U", "scratch",
+                            "-A", "scram-sha-256", f"--pwfile={pwfile}"], check=True, capture_output=True)
+            pwfile.unlink()
+            with socket.socket() as sock:
+                sock.bind(("127.0.0.1", 0))
+                port = sock.getsockname()[1]
+            opts = f"-k '' -h 127.0.0.1 -p {port}"
+            def control(*args):
+                subprocess.run([ctl, "-w", "-D", data, "-l", root/"pg.log", *args], check=True,
+                               capture_output=True, timeout=90)
+            dsn = psycopg.conninfo.make_conninfo(host="127.0.0.1", port=port, dbname="postgres",
+                                                user="scratch", password=password)
+            control("-o", opts, "start")
+            try:
+                store = Store(dsn)
+                store.register("baseline", Plan(checkpoints=[checkpoint()]))
+                store.instantiate("baseline", "committed", "synthetic", ROSTER)
+                before = store.get("committed")
+                interrupted = psycopg.connect(dsn)
+                try:
+                    interrupted.execute("UPDATE projects SET body='{}' WHERE id='committed'")
+                    control("-m", "immediate", "stop")  # crash recovery, not graceful shutdown
+                finally:
+                    interrupted.close()
+                control("-o", opts, "start")
+                self.assertEqual(Store(dsn).get("committed"), before)
+                self.assertEqual(store.revise("committed", 1)["status"], "closed")
+            finally:
+                if (data / "postmaster.pid").exists():
+                    control("-m", "fast", "stop")
