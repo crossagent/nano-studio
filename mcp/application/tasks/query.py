@@ -63,6 +63,7 @@ def get(project, task_id):
             assetTypeId=task["assetTypeId"],
             deliverableId=task["deliverableId"],
             targetGoalIds=task["targetGoalIds"],
+            **({"planOrphaned": True} if task.get("planOrphaned") else {}),
             checkpoints=checkpoints,
             **available,
             **view_data,
@@ -85,12 +86,14 @@ def get(project, task_id):
             criteria=node["checks"],
             validationHistory=[
                 {"id": v["id"], "paths": [item["path"] for item in policy.reviewed_files(task, v)],
-                 "viewSnapshot": v.get("viewSnapshot"), "outcome": v["outcome"]}
+                 "viewSnapshot": v.get("viewSnapshot"), "outcome": v["outcome"],
+                 **({k: v[k] for k in ("planCommit", "checkpointIds")} if v.get("planCommit") else {})}
                 for v in history
             ],
             validation=(
                 dict(
                     {key: validation[key] for key in ("id", "criteria", "results", "outcome", "utc", "note")},
+                    **({k: validation[k] for k in ("planCommit", "checkpointIds")} if validation.get("planCommit") else {}),
                     paths=[item["path"] for item in task["files"]],
                     hasViewSnapshot="viewSnapshot" in validation,
                 )

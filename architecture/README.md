@@ -42,3 +42,5 @@ docker run --rm --network none -v "${PWD}/architecture:/work:ro" structurizr/str
 
 
 Project Plan 与跨 Project Review 都通过现有 application.projects 模块实现；Plan 复用 Pipeline Schema 和编译器，Review 投影复用领域层 Task 转移、CheckResult 及依赖解析。未新增调度器、资源注册表或审计层，原有依赖方向不变。
+
+Plan 定义使用既有 infrastructure.storage.versions 的隔离索引和版本引用保存 virtual Plan.json；project_manifest 负责 Plan 归档与当前清单关联，Task 的 Validation 仅记录历史 commit 与 Checkpoint IDs，不增加运行环境或审计账本。

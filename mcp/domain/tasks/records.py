@@ -25,7 +25,8 @@ def read_task(record, spec, nodes, files=()):
         ),
         -1,
     )
-    if step < 0 and task.get("state") in ("已完成", "已发布") and task.get("validation"):
+    if step < 0:
+        task["planOrphaned"] = True
         # The current asset type is a stable navigation/resource anchor,
         # not a replacement delivery or a new executable historical node.
         step = next((i for i, n in enumerate(nodes) if
@@ -37,9 +38,19 @@ def read_task(record, spec, nodes, files=()):
     ):
         raise ValueError("流程与历史任务不匹配，请检查目录和节点")
     task["step"] = step + 1
+    selected = nodes[step]
+    goals = next(a["goalOrder"] for a in spec["assetTypes"]
+                 if a["assetTypeId"] == task["assetTypeId"])
+    terminal = (task["state"] in ("已完成", "已发布") or
+                (task["state"] in ("待终审", "已通过") and bool((task.get("validation") or {}).get("planCommit"))))
+    if (terminal or task["deliverableId"] is None) and not set(task["targetGoalIds"]) <= set(goals):
+        task["planOrphaned"] = True
+    extra = task.get("extraGoalIds", [])
+    if extra and not set(extra) <= set(selected["includedGoalIds"]) - set(selected["targetGoalIds"]):
+        task["planOrphaned"] = True
     projection = task_target(spec, nodes, task)
     # Draft tasks follow current Plan. Historical task goals remain recorded.
-    if task["state"] in ("制作中", "已退回"):
+    if task["state"] in ("制作中", "已退回") and not task.get("planOrphaned"):
         task["targetGoalIds"] = projection["targetGoalIds"]
     if "fileId" in task:
         entry = next((f for f in files if f["fileId"] == task["fileId"]), None)

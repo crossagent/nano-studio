@@ -72,6 +72,90 @@ def copy_business(directory, name, source=None):
 
 
 class PipelineTest(unittest.TestCase):
+    def test_plan_git_bound_review_survives_deleted_checkpoint(self):
+        from application import projects, editable_sources
+        from infrastructure.storage import versions
+        from application.tasks import query
+        self.create_project("PlanGit", "video")
+        project_path = p.root("PlanGit")
+        original = projects.plan("PlanGit")
+        self.assertEqual(json.loads(versions.git(project_path, "show", original["planCommit"] + ":Plan.json"))["definition"],
+                         original["definition"])
+        self.assertFalse((project_path / "Plan.json").exists())
+        source = project_path / "Source" / "outline.md"
+        source.parent.mkdir()
+        source.write_text("Base A", encoding="utf8")
+        editable_sources.register("PlanGit", "outline", "story", "Source/outline.md")
+        marker = project_path / "staged.txt"
+        marker.write_text("staged user bytes", encoding="utf8")
+        versions.git(project_path, "add", "staged.txt")
+        index_before = versions.git(project_path, "ls-files", "--stage")
+        head_before = versions.git(project_path, "symbolic-ref", "HEAD")
+        draft = p.change("PlanGit", "outline", "create", "Plan-bound review", file_id="story")
+        self.assertNotIn("planCommit", draft)
+        base = draft["gitCommit"]
+        self.assertEqual(versions.git(project_path, "show", base + ":Source/outline.md"), b"Base A")
+        source.write_text("different current source", encoding="utf8")
+        raw = original["definition"]
+        raw["assetTypes"][0]["checkpoints"][0]["checklist"][0]["criteria"] = "P2 exact criterion"
+        second = projects.revise_plan("PlanGit", 1, raw, [])
+        self.assertNotEqual(second["planCommit"], original["planCommit"])
+        folder = project_path / "Tasks" / draft["id"]
+        (folder / "Output" / "markdown_doc").mkdir()
+        (folder / "Output" / "markdown_doc" / "outline.md").write_text("output from Base A", encoding="utf8")
+        (folder / "Evidence" / "outline.md").write_text("P2 evidence", encoding="utf8")
+        submitted = self._validation("PlanGit", 1, draft["id"])
+        bound = submitted["validation"]
+        self.assertEqual(bound["planCommit"], second["planCommit"])
+        self.assertEqual(bound["checkpointIds"], ["outline_ready"])
+        self.assertEqual(submitted["gitCommit"], base)
+        self.assertTrue(any(c["text"] == "P2 exact criterion" for c in bound["criteria"]))
+        retired = json.loads(json.dumps(raw).replace('"outline_ready"', '"outline_p3"'))
+        retired["deliverables"] = [d for d in retired["deliverables"] if d["deliverableId"] != "outline"]
+        third = projects.revise_plan("PlanGit", 2, retired, [])
+        self.assertNotEqual(third["planCommit"], bound["planCommit"])
+        historical = projects.plan("PlanGit", bound["planCommit"])
+        self.assertEqual(historical["definition"], second["definition"])
+        self.assertEqual(historical["definition"]["assetTypes"][0]["checkpoints"][0]["checkpointId"], "outline_ready")
+        current = query.get("PlanGit", draft["id"])
+        self.assertTrue(current["planOrphaned"])
+        self.assertEqual(current["validation"]["planCommit"], second["planCommit"])
+        self.assertEqual(current["criteria"], bound["criteria"])
+        self.assertIn("approve", {a["id"] for a in current["stateActions"]})
+        self.assertIn("agent_validation", next(row for row in projects.review_queue()["tasks"]
+                                               if row["id"] == draft["id"])["categories"])
+        approved = self._transition("PlanGit", None, "approve", task_id=draft["id"])
+        self.assertEqual(approved["validation"], bound)
+        done = self._transition("PlanGit", None, "publish", task_id=draft["id"])
+        self.assertEqual(done["validation"], bound)
+        self.assertEqual(done["gitCommit"], base)
+        self.assertEqual(p.preview("PlanGit", draft["id"], "Evidence/outline.md")["text"], "P2 evidence")
+        self.assertEqual(versions.git(project_path, "ls-files", "--stage"), index_before)
+        self.assertEqual(versions.git(project_path, "symbolic-ref", "HEAD"), head_before)
+        self.assertEqual(versions.git(project_path, "show", base + ":Source/outline.md"), b"Base A")
+
+    def test_plan_git_failed_attempt_and_multi_checkpoint_retry(self):
+        from application import projects
+        from application.tasks import query
+        draft = p.change("甲", "type:aligned_model", "create", "multi checkpoints",
+                         target_goal_ids=["alignment", "shape"])
+        folder = p.root("甲") / "Tasks" / draft["id"]
+        (folder / "Evidence" / "proof.txt").write_text("failure fixture", encoding="utf8")
+        first = self._validation("甲", None, draft["id"], "fail")["validation"]
+        self.assertEqual(set(first["checkpointIds"]), {"alignment", "shape"})
+        plan = projects.plan("甲")
+        raw = plan["definition"]
+        asset = next(a for a in raw["assetTypes"] if a["assetTypeId"] == "aligned_model")
+        asset["checkpoints"][0]["checklist"][0]["criteria"] = "Revised validation criterion"
+        new = projects.revise_plan("甲", plan["revision"], raw, plan["enabled"])
+        retry = self._validation("甲", None, draft["id"], "fail")
+        self.assertEqual(retry["validation"]["planCommit"], new["planCommit"])
+        self.assertEqual(retry["validation_history"], [first])
+        self.assertNotEqual(first["planCommit"], retry["validation"]["planCommit"])
+        history = query.get("甲", draft["id"])["validationHistory"]
+        self.assertEqual([v["planCommit"] for v in history], [first["planCommit"], new["planCommit"]])
+        self.assertEqual(projects.plan("甲", first["planCommit"])["revision"], plan["revision"])
+
     def test_plan_revision_review_queue_and_template_extraction(self):
         from application import projects
         from application.tasks import query
@@ -614,6 +698,10 @@ class PipelineTest(unittest.TestCase):
         i, folder = self.candidate()
         validated = self._validation("甲", 1, i)
         old_criteria = validated["validation"]["criteria"]
+        # Legacy validation records have no historical Plan reference.
+        validated["validation"].pop("planCommit", None)
+        validated["validation"].pop("checkpointIds", None)
+        replace_task(folder, validated)
         instance = self.base / "甲"
         raw = manifest(instance)["pipeline"]
         raw["assetTypes"][0]["checkpoints"][0]["checklist"][0]["criteria"] = "new criterion"

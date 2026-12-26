@@ -29,8 +29,8 @@ function renderTaskCollection() {
     if (archived.length) {
       const group = add(cp,'optgroup');
       group.label = '历史交付';
-      for(const id of new Set(archived.map(t=>t.deliverableId)))
-        add(group,'option',id+' · 历史交付').value='archive:'+id;
+      for(const id of new Set(archived.map(t=>t.taskTarget.id)))
+        add(group,'option',id+' · 无当前目标关联').value='archive:'+id;
     }
   }
   stages();
@@ -46,7 +46,7 @@ function renderTaskCollection() {
     grid.replaceChildren();
     const rows = db.tasks.filter(t => (!asset.value || t.assetTypeId === asset.value) &&
       (!cp.value || (t.taskTarget?.archivedTarget
-        ? cp.value === 'archive:'+t.deliverableId
+        ? cp.value === 'archive:'+t.taskTarget.id
         : String(t.step) === cp.value)));
     if (mode === 'list') {
       return renderCollectionTable(grid,'任务列表',[
@@ -210,6 +210,7 @@ function renderTaskRecord(container,t) {
 }
 
 function renderReviewReport(card, task) {
+  if (task.planOrphaned) add(card,'p',task.validation?.planCommit && ['待终审','已通过'].includes(task.state) ? '旧检查点已移出当前 Plan，按提交时的 Plan 终审。' : '当前 Plan 已无此任务的目标关联；保留任务与实际验收、产物。','muted');
   if (task.planChangedSinceValidation && !task.published && task.state!=='已完成')
     add(card,'p','当前 Plan 标准已调整，历史核验仍保留；继续交付前须复验。','muted');
   if (task.staleCheckIds?.length)
@@ -227,6 +228,23 @@ function renderReviewReport(card, task) {
   if (task.validation) {
     add(card,'p','本次 Validation：' + (task.validation.outcome === 'pass' ? '已通过' : '未通过'));
     add(card,'p',task.validation.note,'muted');
+  }
+  for (const v of [...(task.validation_history || []), ...(task.validation ? [task.validation] : [])]) {
+    if (!v.planCommit) continue;
+    const history=add(card,'details');
+    add(history,'summary','验收 Plan · '+v.planCommit.slice(0,12)+' · '+v.id);
+    add(history,'code',v.planCommit);
+    const body=add(history,'div');
+    history.ontoggle=async()=>{
+      if (!history.open || body.dataset.loaded) return;
+      body.dataset.loaded='1';
+      try {
+        const plan=await tool('studio_plan_get',{project,plan_commit:v.planCommit});
+        for(const asset of plan.definition.assetTypes) for(const group of [asset,...asset.components])
+          for(const cp of group.checkpoints) if(v.checkpointIds.includes(cp.checkpointId))
+            add(body,'p',cp.checkpointId+' · '+cp.goal);
+      } catch(error) { add(body,'p','历史 Plan 不可用：'+error.message,'muted'); }
+    };
   }
   for (const review of task.reviews || [])
     add(card,'p',[review.utc,review.action,review.note].filter(Boolean).join(' · '),'muted');

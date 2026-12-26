@@ -167,7 +167,7 @@ def validate(task, validation, action, note, results, *, verified):
     if passed != (action == "validate_pass"):
         raise ValueError("核验总结论与逐条结果不一致")
     if task.get("validation"):
-        task.setdefault("validation_history", []).append(task["validation"])
+        task["validation_history"] = [*task.get("validation_history", []), task["validation"]]
     task["validation"] = dict(
         validation,
         outcome="pass" if passed else "fail",

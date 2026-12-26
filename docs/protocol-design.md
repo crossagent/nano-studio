@@ -162,8 +162,10 @@ Task 可以多次调用 Service。Service 声明能力，Endpoint 提供接入�
 
 ## Project Plan 与全局 Review
 
-Pipeline 是可复用的业务定义，Project 建立时将其实例化为 Plan；也可以由外部 Agent 直接提供通过同一 Pipeline Schema 与引用校验的 Plan，不必先选择模板。既有工程的 `project.json.pipeline` 是 Plan 定义的唯一存储字段（保留字段名兼容现有数据），`enabled` 是工程选择，`planRevision` 是当前修订号，旧文件读取为修订 1 而不写入伪造历史。
+Pipeline 是可复用的业务定义，Project 建立时将其实例化为 Plan；也可以由外部 Agent 直接提供通过同一 Pipeline Schema 与引用校验的 Plan，不必先选择模板。既有工程的 `project.json.pipeline` 是 Plan 定义的唯一存储字段（保留字段名兼容现有数据），`enabled` 是工程选择，`planRevision` 是当前修订号，旧文件读取为修订 1 而不写入伪造历史。 新建、修订 Plan 时将规范化后的 definition、enabled、revision 写入工程已有 Git 的 studio-versions 引用中的 Plan.json（虚拟历史路径），不提交整个 project.json，也不改变用户 checkout/index。当前清单的 planCommit 指向对应版本；旧清单可在下一次明确修订或提交验收时归档当时实际 Plan，不补造旧任务历史。
 
-- `studio_plan_get` 获取当前 Plan，`studio_plan_revise` 携带期望修订号主动修改；保留已有 Task 的标识、输入引用与已记录的 Validation、发布记录，不新增 Task 级 Plan 审计账本。保留当前未终结 Task 的目标标识及被 Task 引用的资产类型标识，未执行任务采用当前标准；已完成/已发布交付可从当前 Plan 移除，Task 和 Artifact 列表仍以现存 Validation 与 Task 绑定浏览历史，不把旧交付重新加入生产目标；Plan 修改不篡改历史结果。待终审的结果若与当前准则不同，应退回复验而非隐式批准。
+- `studio_plan_get` 获取当前 Plan，`studio_plan_revise` 携带期望修订号主动修改；保留已有 Task 的标识、输入引用与已记录的 Validation、发布记录，不新增 Task 级 Plan 审计账本。保留当前未终结 Task 的目标标识及被 Task 引用的资产类型标识，未执行任务采用当前标准；已完成/已发布交付可从当前 Plan 移除，Task 和 Artifact 列表仍以现存 Validation 与 Task 绑定浏览历史，不把旧交付重新加入生产目标；Plan 修改不篡改历史结果。每一次通过或失败的 Validation 提交均记录当时实际 Plan commit 和实际 Checkpoint IDs（可以多个），创作中不预先锁 Plan。已有绑定的待终审或已通过的 Validation 按提交时实际标准、终审者和导出契约继续审批和发布，即使当前 Plan 已删去相关 Checkpoint；主动退回再提交时重新绑定当前 Plan。无 Plan 引用的历史验收维持原行为，不补造引用。失去当前目标的任务独立可查询，未提交任务不自动映射到新检查点。
 - `studio_plan_extract_pipeline` 提炼经过现有 Schema 和资源引用校验的可复用 Pipeline 提案，不携带 Project 的任务、运行、证据或源登记数据，不自动覆盖全局模板。需明确调用已有模板管理接口才能更新共享模板。实际两步：先 `studio_plan_extract_pipeline(project, expected_revision)` 获得并检查提案，再由授权 Agent 明确调用 `studio_pipeline_update(pipeline=<业务命名空间>, template=<提案的 pipeline>)` 固化为该业务已有的共享模板，之后 `studio_project_init(template=<该命名空间>, ...)` 使用新模板。此操作只影响之后新建工程，不自动覆盖模板，也不增设模板变体注册表。
 - Review 全局工作台由现有 Task、Validation、CheckResult、availableActions 和人工交接提示投影而来；列表仅返回轻量状态，不读取候选和预览；打开任务后才通过已有 Task 工作台与原生预览加载证据。人工检查、终审仍由本机交互式操作员入口执行，Review 不产生审批记录。
+
+使用 studio_plan_get(project, plan_commit=<Validation 的 planCommit>) 可从现有工程 Git 精确读取历史 Plan 定义及其 Checkpoint 声明。历史查询不编译当前共用资源目录、不重新加入当前 Plan、不要求原生环境或运行快照。Git 历史丢失只影响这一关联查询；现存实际验收与已发布 Artifact 的查询不依赖重建 Plan 环境。Task 顶层 gitCommit 仍是登记源的固定 Base，不用于 Plan。

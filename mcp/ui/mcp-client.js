@@ -33,7 +33,7 @@ window.addEventListener('message', (e) => {
   else p.ok(m.result);
 });
 async function tool(name, args = {}, {timeoutMs} = {}) {
-  const allowed = ['studio_project_list','studio_project_get','studio_reference_preview','studio_review_list',
+  const allowed = ['studio_project_list','studio_project_get','studio_reference_preview','studio_review_list','studio_plan_get',
     'studio_service_list','studio_credential_begin','studio_credential_save',
     'studio_card_preview','studio_artifact_preview','studio_editable_preview',
     'studio_video_candidates','studio_preview_media_read'];

@@ -75,7 +75,8 @@ function renderReviewQueue() {
       for(const category of row.categories) add(tags,'span',labels[category],'badge');
       if(row.humanHandoff) add(card,'p','待人工检查 · '+row.humanHandoff.checkIds.join('、'));
       if(row.inputBlocker) add(card,'p',row.inputBlocker);
-      if(row.planChanged) add(card,'p','Plan 标准已调整，须复验后继续。');
+      if(row.planOrphaned) add(card,'p',row.boundPlanReview ? '旧检查点已移出当前 Plan，继续按提交的 Plan 终审。' : '已失去当前 Plan 检查点关联，历史任务仍可打开。');
+      else if(row.planChanged) add(card,'p','Plan 标准已调整，须复验后继续。');
       if(row.staleCheckIds.length) add(card,'p','证据已失效 · '+row.staleCheckIds.join('、'));
       click(card,'打开任务审核 →',()=>openReviewTask(row),false,'primary');
     }

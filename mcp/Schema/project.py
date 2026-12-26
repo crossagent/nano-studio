@@ -47,12 +47,18 @@ class ValidationResult(Contract):
     checkResults: dict = Field(default_factory=dict)
     acceptance: dict = Field(default_factory=dict)
     provenance: Text | None = None
+    planCommit: str | None = Field(default=None, pattern=r"^(?:[a-f0-9]{40}|[a-f0-9]{64})$")
+    checkpointIds: Ids | None = None
     outcome: Literal["pass", "fail"]
     note: Text
     results: dict[str, CheckResult]
 
     @model_validator(mode="after")
     def match_criteria(self):
+        if (self.planCommit is None) != (self.checkpointIds is None):
+            raise ValueError("Plan 版本和 Checkpoint ID 必须同时提供")
+        if self.checkpointIds and len(set(self.checkpointIds)) != len(self.checkpointIds):
+            raise ValueError("Checkpoint ID 重复")
         rules = {c.checkId: c for c in self.criteria}
         blocking = {key for key, c in rules.items() if c.severity != "warning"}
         if len(rules) != len(self.criteria) or not blocking <= self.results.keys() <= rules.keys():
@@ -167,6 +173,7 @@ class Project(Contract):
     pipeline: Pipeline
     enabled: list[Id] = Field(default_factory=list)
     planRevision: int = Field(default=1, ge=1)
+    planCommit: str | None = Field(default=None, pattern=r"^(?:[a-f0-9]{40}|[a-f0-9]{64})$")
     services: dict[Id, Text] = Field(default_factory=dict)
     tasks: list[TaskBinding]
     sourceFiles: list[SourceFile] = Field(default_factory=list)

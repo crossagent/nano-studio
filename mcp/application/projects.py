@@ -4,7 +4,6 @@ from collections import Counter
 from datetime import datetime, timezone
 import re
 
-from Schema.project import Plan
 
 from compat.legacy_assets import adopted
 
@@ -19,8 +18,10 @@ from domain.previews.selection import projected
 from infrastructure.storage.locks import CREATE_LOCK, project_lock, mutation_lock
 from application.task_store import candidates, tasks, editable_data
 from domain.tasks.check_results import current, human_handoff
-from domain.tasks.transitions import APPROVED, PUBLISHED, COMPLETED, REVIEW, RETURNED, available_actions, editable
-from application.project_manifest import definition, manifest, save_manifest
+from domain.tasks.transitions import (APPROVED, PUBLISHED, COMPLETED, REVIEW, RETURNED,
+                                      available_actions, editable, bound_review)
+from application.project_manifest import (definition, manifest, save_manifest, plan_payload,
+                                          read_plan, pin_plan, matching_plan_commit)
 from application.pipelines import compile_definition, specification, template_source
 from domain.pipelines.definition import graph, options
 from domain.pipelines.targets import task_target
@@ -77,6 +78,7 @@ def create_folder(name, root_key, config):
         source = template_source(template) if isinstance(template, str) else template
         graph(compile_definition(source["pipelineId"], source), config.get("enabled", []))
         document = dict(config, pipeline=source, tasks=[], invalidations=[], references=[])
+        pin_plan(folder, document)
         save_manifest(folder, document)
     return {"project": name}
 
@@ -97,14 +99,14 @@ def create(name, template, root_key, enabled=(), description=""):
         )
 
 
-def plan(project):
+def plan(project, plan_commit=None):
     p = root(project)
     with project_lock(p):
+        if plan_commit is not None:
+            return dict(project=project, planCommit=plan_commit, **read_plan(p, plan_commit))
         data = manifest(p)
         definition(p, data)
-        instance = Plan.model_validate(dict(revision=data.get("planRevision", 1),
-                         definition=data["pipeline"], enabled=data.get("enabled", [])))
-        return dict(project=project, **instance.model_dump(exclude_none=True))
+        return dict(project=project, planCommit=matching_plan_commit(p, data), **plan_payload(data))
 
 
 def revise_plan(project, expected_revision, instance, enabled):
@@ -123,7 +125,11 @@ def revise_plan(project, expected_revision, instance, enabled):
         # data is rewritten by a Plan change.
         tasks(p, old_spec, old_nodes, data)
         tasks(p, new_spec, new_nodes, data)
+        # Archive the previous actual definition if this is an old or manually
+        # edited manifest; no backdated Task association is fabricated.
+        pin_plan(p, data)
         data.update(pipeline=instance, enabled=enabled, planRevision=revision+1)
+        pin_plan(p, data)
         save_manifest(p, data)
     return plan(project)
 
@@ -192,7 +198,7 @@ def review_queue():
                         categories.append("human_check")
                     if task["state"] == REVIEW and action_by_id.get("approve", {}).get("localOnly") and not action_by_id["approve"]["disabled"]:
                         categories.append("human_review")
-                    if task["state"] == RETURNED or task.get("input_blocker") or task.get("staleCheckIds") or task.get("planChangedSinceValidation") or any(
+                    if task["state"] == RETURNED or (task.get("planOrphaned") and not bound_review(task)) or task.get("input_blocker") or task.get("staleCheckIds") or task.get("planChangedSinceValidation") or any(
                         r["status"] in ("failed", "error", "stale")
                         and r["criterion"].get("severity") != "warning" for r in result.values()
                     ):
@@ -210,6 +216,8 @@ def review_queue():
                                         staleCheckIds=task.get("staleCheckIds", []),
                                         inputBlocker=task.get("input_blocker"),
                                         planChanged=task.get("planChangedSinceValidation", False),
+                                        planOrphaned=bool(task.get("planOrphaned")),
+                                        boundPlanReview=bound_review(task),
                                         validationId=(task.get("validation") or {}).get("id"),
                                         updated=task.get("record_updated_utc")))
         except FileNotFoundError:
@@ -312,7 +320,7 @@ def view(project):
         # Historical published exports remain visible without reintroducing
         # retired deliveries into the executable Plan target list.
         registry = type_registry([*nodes, *(task_target(spec, nodes, t) for t in rows
-                                            if t["state"] in (PUBLISHED, COMPLETED))])
+                                            if t["state"] in (PUBLISHED, COMPLETED) or t.get("planOrphaned") or bound_review(t))])
         sources = adopted(p, info)
         deliverable_ids = {node["deliverableId"] for node in nodes}
         result = {
@@ -344,7 +352,7 @@ def view(project):
         result["invalidations"] = info["invalidations"]
         for t in rows:
             node = task_target(spec, nodes, t)
-            if node.get("archivedTarget"):
+            if node.get("archivedTarget") or bound_review(t):
                 t["taskTarget"] = node
             _add_task_files(p, spec, t, node, registry["editableTypes"], info.get("sourceFiles", []))
             _add_task_status(t, node, rows, info["invalidations"])

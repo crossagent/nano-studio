@@ -30,7 +30,7 @@ LABELS = {
 
 
 def editable(task):
-    return "validate_pass" in TRANSITIONS.get(task["state"], {})
+    return not task.get("planOrphaned") and "validate_pass" in TRANSITIONS.get(task["state"], {})
 
 
 def target(state, action):
@@ -42,7 +42,14 @@ def target(state, action):
         raise ValueError("任务状态已变化，请刷新") from None
 
 
+def bound_review(task):
+    return (task.get("state") in (REVIEW, APPROVED) and
+            bool((task.get("validation") or {}).get("planCommit")))
+
+
 def available_actions(task, node, *, state_only=False):
+    if task.get("planOrphaned") and not bound_review(task):
+        return []
     actions = []
     for action in TRANSITIONS.get(task["state"], {}):
         label = LABELS[action]

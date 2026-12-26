@@ -13,19 +13,19 @@ from infrastructure.storage.files import contained_file, jread, safe
 from infrastructure.storage.members import candidate_file, members, native_document
 
 
-def save_task(directory, task):
+def save_task(directory, task, *, data=None):
     """Caller holds mutation_lock. Preserve creation order and all unrelated metadata."""
     p = directory.parent.parent
     if directory != p / "Tasks" / task["id"] or not TASK_ID.fullmatch(task["id"]):
         raise ValueError("任务目录与标识不匹配")
-    data = manifest(p)
+    data = manifest(p) if data is None else data
     put_task(data, task)
     save_manifest(p, data)
 
 
 def put_task(data, task):
     existing = records(data).get(task["id"])
-    record = {k: v for k, v in task.items() if k != "step"}
+    record = {k: v for k, v in task.items() if k not in ("step", "planOrphaned")}
     record["record_updated_utc"] = datetime.now(timezone.utc).isoformat()
     if existing is None:
         data["tasks"].insert(0, record)

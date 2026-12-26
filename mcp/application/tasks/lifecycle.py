@@ -19,7 +19,7 @@ from application.previews.evidence import require_artifacts
 from application.pipelines import type_registry
 from infrastructure.storage import source_versions, versions
 from domain.editable_sources.bindings import records as source_records
-from application.project_manifest import definition, manifest
+from application.project_manifest import definition, manifest, pin_plan
 from domain.pipelines.targets import task_target
 from domain.tasks.dependencies import resolve_inputs
 
@@ -98,6 +98,8 @@ def change(
             if not t:
                 raise ValueError("未找到本节点任务")
             d = safe(p / "Tasks" / task_id)
+            if t.get("planOrphaned") and not (transitions.bound_review(t) and action in policy.ACTIONS):
+                raise ValueError("任务已失去当前 Plan 检查点关联，请新建当前目标任务；历史可继续查询")
             next_state = transitions.target(t["state"], action)
             node = task_target(spec, nodes, t)
             if action in policy.VALIDATE:
@@ -138,6 +140,10 @@ def change(
                 )):
                     require_previews(d, node["checkpoints"], files, verified, recorded)
                 policy.validate(t, context, action, note, validation_results, verified=verified)
+                # Attach the current Plan only to the actual recorded attempt;
+                # never move a prior result's reference or lock draft work.
+                t["validation"].update(planCommit=pin_plan(p, data),
+                                       checkpointIds=[cp["checkpointId"] for cp in node["checkpoints"]])
                 t["files"] = files
                 if passing and not t["deliverableId"]:
                     next_state = transitions.COMPLETED
@@ -149,5 +155,5 @@ def change(
                 t["version"] = next_version(t, rows)
             t["state"] = next_state
             policy.record(t, action, note, local_review_note)
-        save_task(d, t)
+        save_task(d, t, data=data if action in policy.VALIDATE else None)
         return {**t, "checkpoints": node["checkpoints"]}

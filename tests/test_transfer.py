@@ -177,6 +177,7 @@ class TransferTest(unittest.TestCase):
         from copy import deepcopy
 
         p = self.reference_project()
+        refs_before = _git(p, "for-each-ref", "refs/heads/")
         path = "Source/故事.md"
         src = p / path
         src.parent.mkdir()
@@ -188,7 +189,7 @@ class TransferTest(unittest.TestCase):
         self.assertNotIn("source_members", a)
         self.assertEqual(_git(p, "show", ":" + path), b"staged")
         self.assertEqual(_git(p, "show", a["gitCommit"] + ":" + path), b"selected\r\n")
-        self.assertEqual(_git(p, "for-each-ref", "refs/heads/"), b"")
+        self.assertEqual(_git(p, "for-each-ref", "refs/heads/"), refs_before)
         src.write_bytes(b"outside")
         tid = a["id"]
         self.assertEqual(link_native_source("film", tid, path)["gitCommit"], a["gitCommit"])

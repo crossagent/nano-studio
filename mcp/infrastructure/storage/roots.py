@@ -79,9 +79,9 @@ def new_folder(name, root_key):
     with tempfile.TemporaryDirectory(dir=path.parent, prefix=".studio-init-") as tmp:
         folder = Path(tmp) / name
         folder.mkdir()
-        yield folder
         # Do not inherit another repository's work tree, index or per-command configuration.
         env = {key: value for key, value in os.environ.items() if not key.upper().startswith("GIT_")}
         subprocess.run(["git", "init", "--quiet", "--initial-branch=main", str(folder)],
                        check=True, env=env)
+        yield folder
         folder.rename(path)

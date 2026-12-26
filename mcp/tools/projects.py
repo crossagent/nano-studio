@@ -106,9 +106,11 @@ def register(app, *, present):
                                root, enabled or [], description)
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
-    def studio_plan_get(project: str) -> dict:
-        """Read the project Plan and its current revision."""
-        return projects.plan(project)
+    def studio_plan_get(project: str, plan_commit: str | None = None) -> dict:
+        """读取当前 Plan；指定 plan_commit 时读取 Project Git 中该历史 Plan 定义，
+        不依赖当前资源配置，不重新挂回当前 Plan，也不重建历史验收环境。
+        """
+        return projects.plan(project, plan_commit)
 
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
     def studio_plan_revise(project: str, expected_revision: int, plan: Pipeline,
