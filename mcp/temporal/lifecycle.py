@@ -1,7 +1,7 @@
 """Only a matching export plus an independently observed version can reach review."""
 from uuid import uuid4
 
-from exchange import FileRef, WorkRequest, editable_layout
+from exchange import FileRef, WorkRequest, editable_layout, reject_legacy_draft
 from .store import encode, now
 
 
@@ -33,6 +33,8 @@ def resolve_files(requirement, inputs, destinations=()):
 
 def request_for(task, checkpoint, version, attempt=None):
     reading = attempt is not None
+    if not reading:
+        checkpoint.executable()
     req = checkpoint.validationRequirement if reading else checkpoint.executionRequirement
     files = attempt["outputs"] if reading else task["inputs"]
     outputs = [] if reading else checkpoint.outputs
@@ -48,6 +50,10 @@ def request_for(task, checkpoint, version, attempt=None):
         auxiliary = bound if req.ability == "video_editing" else bound[1:]
         bound = resumed + [f for f in auxiliary if f.key() not in seen]
         outputs = checkpoint.executable()
+    if not reading:
+        # A returned attempt may itself reference an old Save not present in
+        # the checkpoint's original requirements; do not issue work for it.
+        reject_legacy_draft(req.ability, bound, outputs)
     return WorkRequest(
         task=task["id"], planVersion=version, attempt=attempt["id"] if reading else task["work"],
         goal=task["goal"], criteria=checkpoint.criteria, mode="validation" if reading else "work",

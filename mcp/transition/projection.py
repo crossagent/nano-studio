@@ -116,7 +116,7 @@ class Projection:
                         validate_file_id(target.file)
                         if isinstance(target, FileRef):
                             self.ref(target.file, target.version)
-                    new.executable()
+                    new.deliverables()
                     entries.append(new)
         return Plan(checkpoints=entries)
 

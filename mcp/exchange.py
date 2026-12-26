@@ -76,6 +76,13 @@ class WorkRequest(Contract):
         return self
 
 
+def reject_legacy_draft(ability, files, outputs=()):
+    """Execution admission only; never applied to persisted plans or signed receipts."""
+    if ability == "video_editing" and any(item.file.lower().endswith(".draft")
+                                          for item in (*files, *outputs)):
+        raise ValueError("Legacy .draft is not executable; create a new plan revision using native .cutlass")
+
+
 def editable_layout(ability, files, outputs):
     """Pure request metadata: immutable editable input (or bootstrap Save),
     independent exports, and explicitly pinned auxiliary inputs.
@@ -83,6 +90,7 @@ def editable_layout(ability, files, outputs):
     Existing text/model requests keep their original first-input convention.
     Video may have original media before its first native project exists.
     """
+    reject_legacy_draft(ability, files, outputs)
     if ability == "video_editing":
         native = [item for item in files if item.file.lower().endswith(".cutlass")]
         if len(native) > 1:

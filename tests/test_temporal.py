@@ -11,9 +11,9 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp"))
 from exchange import Destination, ExportProof, FileRef, Inspection, sign_export, sign_inspection
-from temporal.lifecycle import Lifecycle
+from temporal.lifecycle import Lifecycle, request_for
 from temporal.models import Checkpoint, Decision, Plan
-from temporal.store import Store
+from temporal.store import Store, encode
 
 SOURCE = Destination(repository="sources", file="copy.md")
 DELIVERY = Destination(repository="out", file="draft.md")
@@ -287,3 +287,97 @@ class TemporalTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.create()
         self.assertEqual(self.store.get("p")["status"], "closed")
+
+
+    def test_historical_video_plan_read_protection_and_work_admission(self):
+        legacy = Destination(repository="sources", file="Source/old.DRAFT")
+        native = Destination(repository="sources", file="Source/new.cutlass")
+        movie = Destination(repository="out", file="scene.mp4")
+        interchange = Destination(repository="out", file="scene.fcpxml")
+        final = Destination(repository="out", file="final.mp4")
+        def clip(key, inputs, outputs, validation, *, human=False, after=()):
+            return Checkpoint(
+                id=key, goal="Edit " + key, criteria=["Matches timeline"], human=human,
+                dependsOn=list(after),
+                executionRequirement=dict(file=inputs, ability="video_editing", abilityLevel=2),
+                validationRequirement=dict(file=validation, ability="video_editing", abilityLevel=1),
+                outputs=outputs,
+            )
+
+        cp = clip("cut", [legacy], [movie, interchange], [movie, interchange], human=True)
+        downstream = clip("final", [legacy], [final], [final], after=["cut"])
+        self.start(cp, downstream)
+        historical = self.plan.model_dump()
+        self.assertEqual(Store(self.path).get("p", 1)["plan"], historical)
+        self.assertEqual(self.plan.protected_outputs(), {
+            movie.key(): {("cut", True)}, interchange.key(): {("cut", True)},
+            final.key(): {("cut", False)},
+        })
+        self.store.promote("p", 1, "historic")
+        self.store.instantiate("historic", "history-template", "Read old", ROSTER)
+        self.assertEqual(self.store.get("history-template")["plan"], historical)
+        error = r"new plan revision using native \.cutlass"
+        with self.assertRaisesRegex(ValueError, error):
+            self.flow.create("p", "cut", 1, [ref(legacy, "v1")], {})
+        self.assertEqual(self.store.get("p")["tasks"], [])
+
+        # Persist an already-existing, non-imported active attempt as the old
+        # runtime did. Not an imported task, which has a separate immutable gate.
+        row = dict(id="T-old", goal=cp.goal, checkpoints=["cut"], state="active",
+                   work="attempt", workVersion=1, history=[], inputs=[ref(legacy, "v1").model_dump()],
+                   prerequisites={}, human=True)
+        with self.store.transaction() as db:
+            db.execute("INSERT INTO tasks VALUES (?,?,?)", ("p", row["id"], encode(row)))
+        with self.assertRaisesRegex(ValueError, error):
+            self.flow.request("p", "T-old", "work")
+        self.assertEqual(self.store.get("p")["tasks"], [row])
+
+        # Existing pending validation still projects frozen historical output
+        # references. Nothing converts the .draft or re-signs the old receipt.
+        delivered = dict(id="deliver", outputs=[ref(movie, "v1").model_dump(),
+                                               ref(interchange, "v1").model_dump()])
+        self.assertEqual(request_for(row, cp, 1, delivered).file,
+                         [ref(movie, "v1"), ref(interchange, "v1")])
+
+        new_cp = clip("cut", [native], [movie, interchange], [movie, interchange], human=True)
+        ungated = clip("final", [native], [final], [final])
+        with self.assertRaisesRegex(ValueError, "upstream approval"):
+            self.store.revise("p", 1, Plan(checkpoints=[new_cp, ungated]))
+        with self.assertRaisesRegex(ValueError, "protected gates"):
+            self.store.revise("p", 1, Plan(checkpoints=[
+                clip("cut", [native], [movie, interchange], [movie, interchange]), downstream]))
+        new_final = clip("final", [native], [final], [final], after=["cut"])
+        self.store.revise("p", 1, Plan(checkpoints=[new_cp, new_final]))
+        self.assertEqual(self.store.get("p", 1)["plan"], historical)
+        work = self.flow.create("p", "cut", 2, [ref(native, "v2")], {})
+        request = self.flow.request("p", work["id"], "work")
+        self.assertEqual(request.file, [ref(native, "v2")])
+        self.assertEqual(request.outputs, [movie, interchange])
+        self.assertEqual(request.planVersion, 2)
+
+    def test_video_bootstrap_declared_media_and_execution_rejects_legacy_auxiliary(self):
+        media = Destination(repository="sources", file="original.mp4")
+        source = Destination(repository="sources", file="first.cutlass")
+        movie = Destination(repository="out", file="output.mp4")
+        old = Destination(repository="sources", file="old.draft")
+        def cp_for(inputs):
+            return Checkpoint(
+                id="cut", goal="New edit", criteria=["Honest"], human=True,
+                executionRequirement=dict(file=inputs, ability="video_editing", abilityLevel=2),
+                validationRequirement=dict(file=[movie], ability="video_editing", abilityLevel=1),
+                outputs=[source, movie],
+            )
+        cp = cp_for([media])
+        self.start(cp)
+        self.assertEqual(self.plan.protected_outputs(), {movie.key(): {("cut", True)}})
+        task = self.flow.create("p", "cut", 1, [ref(media, "v1")], {})
+        request = self.flow.request("p", task["id"], "work")
+        self.assertEqual(request.file, [ref(media, "v1")])
+        self.assertEqual(request.outputs, [source, movie])
+
+        # Same shape is historically descriptive, but cannot become executable.
+        old_cp = cp_for([media, old])
+        self.store.revise("p", 1, Plan(checkpoints=[old_cp]))
+        self.assertEqual(self.store.get("p")["plan"]["checkpoints"][0], old_cp.model_dump())
+        with self.assertRaisesRegex(ValueError, "new plan revision"):
+            self.flow.create("p", "cut", 2, [ref(media, "v1"), ref(old, "v1")], {})

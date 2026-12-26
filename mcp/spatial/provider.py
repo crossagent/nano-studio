@@ -12,7 +12,7 @@ import threading
 import uuid
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from exchange import Destination, FileRef, WorkRequest, editable_layout, sign_export, sign_inspection
+from exchange import Destination, FileRef, WorkRequest, editable_layout, sign_export, sign_inspection, reject_legacy_draft
 from spatial.actions import (Action, AddCube, Inspect, WriteText, CutlassInspect,
                              CutlassLook, CutlassEdit, CutlassImport, CutlassHistory)
 from spatial.cutlass_editor import Cutlass, MEDIA_EXT, verify as verify_cutlass
@@ -183,6 +183,7 @@ class Provider:
             validate_file_id(item.file)
             if item.repository not in self.repositories:
                 raise ValueError("Repository not bound to this provider")
+        reject_legacy_draft(req.ability, req.file, req.outputs)
         export_types = _EXPORT[req.ability]
         if req.mode == "validation":
             if not all(x.file.lower().endswith(export_types) for x in req.file):

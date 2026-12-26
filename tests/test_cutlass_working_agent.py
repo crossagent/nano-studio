@@ -201,6 +201,36 @@ class CutlassCPU(unittest.TestCase):
         with self.assertRaises(ValueError):
             measure_mp4(b"not MP4")
 
+    def test_legacy_draft_cannot_enter_local_or_external_video_work(self):
+        import base64
+        from unittest.mock import patch
+        from exchange import HarnessConfig, WorkRequest
+        from spatial.harness import Harness
+        key = Ed25519PrivateKey.generate()
+        source = FileRef(repository="assets", file="Source/old.DRAFT", version="a"*40)
+        native = FileRef(repository="assets", file="Source/native.cutlass", version="b"*40)
+        out = Destination(repository="assets", file="Output/video.mp4")
+        draft = Destination(repository="assets", file="Output/new.draft")
+        config = HarnessConfig(port=19451, publicKey=base64.b64encode(
+            key.public_key().public_bytes_raw()).decode(), abilities={"video_editing":2})
+        harness = Harness("external", config, ["assets"], "a"*32)
+        with tempfile.TemporaryDirectory() as tmp:
+            provider = Provider("maker", Path(tmp), {"assets":None}, None, key, {"video_editing":2})
+            try:
+                args = dict(task="task", planVersion=1, attempt="attempt", mode="work",
+                            ability="video_editing", abilityLevel=2, goal="Edit", criteria=["Correct"])
+                for files, outputs in [([source], [out]), ([native, source], [out]), ([native], [draft])]:
+                    req = WorkRequest(**args, file=files, outputs=outputs)
+                    with self.assertRaisesRegex(ValueError, "new plan revision"):
+                        provider.open(req, caller=("caller", "session"))
+                    with patch("spatial.harness.HTTPConnection") as connection:
+                        with self.assertRaisesRegex(ValueError, "new plan revision"):
+                            harness.accept(req)
+                        connection.assert_not_called()
+                    self.assertIsNone(provider.active)
+            finally:
+                provider.close()
+
     def test_cpu_mp4_real_measure_and_independent_signature(self):
         data=synthetic()
         info=measure_mp4(data)

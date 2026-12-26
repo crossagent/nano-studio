@@ -27,10 +27,37 @@ class Checkpoint(Contract):
     def files(self):
         return [*self.executionRequirement.file, *self.validationRequirement.file, *self.outputs]
 
-    def executable(self):
+    def deliverables(self):
+        """Interpret only the declared Save/export/review relation, not editor formats.
+
+        A stored Plan is an account of demands, not an executable provider request.
+        Historical projects retain the first-input convention. New video projects
+        can explicitly exclude the first destination (the initial Save) from review
+        outputs while declaring pinned input media.
+        """
+        inputs = self.executionRequirement.file
         frozen = {x.key() for x in self.validationRequirement.file if not isinstance(x, FileRef)}
+        bootstrap = not inputs or (
+            self.executionRequirement.ability == "video_editing"
+            and frozen == {x.key() for x in self.outputs[1:]}
+        )
+        if bootstrap:
+            return self._validate_layout(self.outputs[0], self.outputs[1:], inputs)
+        # Existing editable project: the source cannot itself be a review output.
+        # Video may declare media before its editable source and existing export
+        # bases. Count all remaining input keys without inferring a native suffix.
+        source = next((x for x in inputs if x.key() not in frozen), inputs[0]) \
+            if self.executionRequirement.ability == "video_editing" else inputs[0]
+        return self._validate_layout(source, self.outputs, [x for x in inputs if x != source])
+
+    def executable(self):
         source, exports, auxiliary = editable_layout(self.executionRequirement.ability,
                                                       self.executionRequirement.file, self.outputs)
+        self._validate_layout(source, exports, auxiliary)
+        return exports
+
+    def _validate_layout(self, source, exports, auxiliary):
+        frozen = {x.key() for x in self.validationRequirement.file if not isinstance(x, FileRef)}
         if not exports or frozen != {x.key() for x in exports}:
             raise ValueError("validation must cover each exported destination, excluding bootstrap Save")
         if any(isinstance(x, FileRef) and x.key() in frozen for x in self.validationRequirement.file):
@@ -48,7 +75,7 @@ class Plan(Contract):
     @model_validator(mode="after")
     def dag(self):
         for c in self.checkpoints:
-            c.executable()
+            c.deliverables()
         edges = {c.id: set(c.dependsOn) for c in self.checkpoints}
         if len(edges) != len(self.checkpoints):
             raise ValueError("duplicate checkpoint")
@@ -79,7 +106,7 @@ class Plan(Contract):
 
         by_file = {}
         for c in self.checkpoints:
-            for file in c.executable():
+            for file in c.deliverables():
                 required = {(key, key == c.id) for key in gates(c.id)}
                 if by_file.setdefault(file.key(), required) != required:
                     raise ValueError("same delivery has inconsistent approval gates")
