@@ -42,6 +42,11 @@ def register(app, *, present):
         return present(projects.catalog(""))
 
     @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
+    def studio_review_list() -> dict:
+        """Cross-project actionable review queue; read-only, no preview payloads."""
+        return projects.review_queue()
+
+    @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
     def studio_project_get(project: str) -> dict:
         """读取单个项目的资产目标与交付要求、上游发布输入、任务及其最新可编辑源、参考目录与正式交付记录。"""
         if not project.strip():
@@ -88,13 +93,33 @@ def register(app, *, present):
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
     def studio_project_init(
         name: str,
-        template: str,
         root: str,
+        template: str | None = None,
         enabled: list[str] | None = None,
         description: str = "",
+        plan: Pipeline | None = None,
     ) -> dict:
         """初始化独立 Git 工程，在 project.json 内实例化当前制作标准，初始目标图不预建任务，项目 ID 等于目录名。"""
-        return projects.create(name, template, root, enabled or [], description)
+        if (plan is None) == (template is None):
+            raise ValueError("Provide exactly one of generated Plan or Pipeline template")
+        return projects.create(name, plan.model_dump(exclude_none=True) if plan else template,
+                               root, enabled or [], description)
+
+    @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
+    def studio_plan_get(project: str) -> dict:
+        """Read the project Plan and its current revision."""
+        return projects.plan(project)
+
+    @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
+    def studio_plan_revise(project: str, expected_revision: int, plan: Pipeline,
+                           enabled: list[str]) -> dict:
+        """Revise project Plan with optimistic revision check; keep all task histories."""
+        return projects.revise_plan(project, expected_revision, plan.model_dump(exclude_none=True), enabled)
+
+    @app.tool(meta=VISIBILITY_MODEL, annotations=RO, structured_output=False)
+    def studio_plan_extract_pipeline(project: str, expected_revision: int) -> dict:
+        """Extract a validated reusable Pipeline proposal. Does not overwrite templates."""
+        return projects.extract_pipeline(project, expected_revision)
 
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)
     def studio_source_register(project: str, asset_type_id: str, file_id: str, path: str) -> dict:

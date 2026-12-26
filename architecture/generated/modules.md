@@ -98,7 +98,7 @@ flowchart TD
 | `application.pipelines` | `Schema`、`domain.contracts`、`domain.pipelines`、`infrastructure.storage` |
 | `application.previews` | `Schema`、`compat`、`domain.acceptance`、`domain.editable_sources`、`domain.pipelines`、`domain.previews`、`domain.tasks`、`infrastructure.renderers`、`infrastructure.storage` |
 | `application.project_manifest` | `domain.pipelines`、`domain.projects`、`infrastructure.storage` |
-| `application.projects` | `compat`、`domain.checkpoints`、`domain.pipelines`、`domain.previews`、`domain.tasks`、`infrastructure.storage` |
+| `application.projects` | `Schema`、`compat`、`domain.checkpoints`、`domain.pipelines`、`domain.previews`、`domain.tasks`、`infrastructure.storage` |
 | `application.reference_registration` | `infrastructure.storage`、`infrastructure.validators` |
 | `application.references` | `infrastructure.storage` |
 | `application.services` | `domain.editable_sources`、`domain.pipelines`、`domain.tasks`、`infrastructure.renderers`、`infrastructure.services`、`infrastructure.storage` |

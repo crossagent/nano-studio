@@ -50,6 +50,15 @@ def target(
 def task_target(spec, nodes, task):
     node = nodes[task["step"] - 1]
     asset = next(a for a in spec["assetTypes"] if a["assetTypeId"] == node["assetTypeId"])
+    if task.get("state") in ("已完成", "已发布") and task.get("validation"):
+        # Completed work can still be browsed when a later Plan removes a
+        # checkpoint. Only reuse recorded Validation facts, never invent a
+        # historical checkpoint or execution contract.
+        if not set(task["targetGoalIds"]) <= set(asset["goalOrder"]):
+            return dict(node, targetGoalIds=task["targetGoalIds"],
+                        checks=task["validation"]["criteria"], checkpoints=[],
+                        exports=task["validation"]["exports"],
+                        finalReviewer=task["validation"]["finalReviewer"])
     if node["deliverableId"]:
         extra = task.get("extraGoalIds")
         if not extra:

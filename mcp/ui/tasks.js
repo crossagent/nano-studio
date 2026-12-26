@@ -71,6 +71,7 @@ let assetFilter = '', taskFilter = '', taskFilterProject = '';
 
 function renderEditorView({ id }) {
   const t = db.tasks.find(row => row.id === id);
+  if(detail?.fromReview) click(B,'← 返回全局审核',showReview);
   if(detail?.fromProgress) click(B,'← 返回进度',()=>showPage('progress'));
   click(B, '← 返回任务', () => showPage('tasks'));
   if (!t) { add(B, 'p', '任务已不在当前项目。', 'muted'); return; }
@@ -95,6 +96,13 @@ function renderEditorView({ id }) {
   add(contract,'p',t.requiredDeliverableIds.join('、') || '无必需的上游交付');
   add(contract,'h3','验收标准与证据方式');
   add(contract,'strong','Validation 标准');
+  if (t.validation && !t.editable) {
+    add(contract,'h4','已记录的验收标准与结果');
+    for(const criterion of t.validation.criteria) {
+      const result=t.validation.results[criterion.id];
+      add(contract,'p',criterion.text+' · '+(result?.outcome||'未记录')+' · '+(result?.reason||''));
+    }
+  }
   for (const mode of ['automatic','subjective',undefined]) {
     const items = t.checks.filter(c => c.mode === mode);
     if (!items.length) continue;
@@ -191,8 +199,20 @@ function renderTaskRecord(container,t) {
 }
 
 function renderReviewReport(card, task) {
+  if (task.planChangedSinceValidation && !task.published && task.state!=='已完成')
+    add(card,'p','当前 Plan 标准已调整，历史核验仍保留；继续交付前须复验。','muted');
   if (task.staleCheckIds?.length)
     add(card,'p','本次验收的证据已失效 · '+task.staleCheckIds.join('、'),'muted');
+  const humanChecks = (task.checks || []).filter(c=>c.reviewer==='human' && c.severity!=='warning' &&
+    task.checkResults?.[c.id]?.status!=='passed');
+  if (task.editable && humanChecks.length) {
+    add(card,'p','待人工检查 · '+humanChecks.map(c=>c.id).join('、'));
+    add(card,'code', '.venv/Scripts/python.exe mcp/review_local.py '+JSON.stringify(project)+' '+task.id+' check');
+  }
+  if (task.availableActions?.some(a=>a.id==='approve' && a.localOnly)) {
+    add(card,'p','最终验收必须由本机操作员确认。');
+    add(card,'code', '.venv/Scripts/python.exe mcp/review_local.py '+JSON.stringify(project)+' '+task.id+' approve');
+  }
   if (task.validation) {
     add(card,'p','本次 Validation：' + (task.validation.outcome === 'pass' ? '已通过' : '未通过'));
     add(card,'p',task.validation.note,'muted');

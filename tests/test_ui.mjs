@@ -41,7 +41,7 @@ page.on("request", req => {
     if (req.postData()?.includes(testValue)) errors.push("plain value in MCP traffic");
     const msg=req.postDataJSON();
     if (msg.params?.name === "studio_credential_save") savedForms.push(Object.keys(msg.params.arguments).sort());
-    if(msg.method==="tools/call" && !/^studio_(workbench_open|service_list|credential_begin|credential_save|project_get|project_list|reference_preview|artifact_preview|card_preview|editable_preview)$/.test(msg.params.name))
+    if(msg.method==="tools/call" && !/^studio_(workbench_open|service_list|credential_begin|credential_save|project_get|project_list|review_list|reference_preview|artifact_preview|card_preview|editable_preview)$/.test(msg.params.name))
       errors.push("unexpected UI tool: "+msg.params.name);
 });
 const thumbnailRequests = [];
@@ -176,6 +176,47 @@ const headings=(kind)=>table(kind).getByRole("columnheader").allTextContents();
 try {
     await page.goto(hostUrl+"/index.html");
     await page.locator("select").nth(1).selectOption("studio_workbench_open");
+    if (process.env.STUDIO_REVIEW_ONLY) {
+        await page.getByRole("button",{name:"Call Tool"}).click();
+        await see("ui-fixture");
+        const template = await produce("studio_pipeline_get",{pipeline:"video",source:true});
+        await produce("studio_project_init",{name:"ReviewFilm",root:join(root,"films").replaceAll("\\","/"),plan:template});
+        const plan = await produce("studio_plan_get",{project:"ReviewFilm"});
+        assert.equal(plan.revision,1);
+        const task = await produce("studio_task_create",{project:"ReviewFilm",target_id:"outline",issue:"Review evidence fixture"});
+        const folder = await folderFor(join(root,"films","ReviewFilm"),"Review evidence fixture");
+        await mkdir(join(folder,"Output","markdown_doc"));
+        await writeFile(join(folder,"Output","markdown_doc","outline.md"),"# Review evidence fixture");
+        await writeFile(join(folder,"Evidence","outline.md"),"Actual frozen review evidence");
+        const summary = await produce("studio_task_get",{project:"ReviewFilm",task_id:task.id});
+        const results=Object.fromEntries(summary.criteria.map(c=>[c.id,{outcome:"pass",reason:"Fixture check "+c.id,evidence:["Evidence/outline.md"]}]));
+        const valid = await produce("studio_task_validate",{project:"ReviewFilm",task_id:task.id,decision:"pass",note:"Fixture review",results});
+        const queue = await produce("studio_review_list",{});
+        assert(queue.tasks.some(t=>t.id===task.id&&t.categories.includes("agent_validation")));
+        await click("全局审核");
+        await see("Review evidence fixture");
+        assert.equal(thumbnailRequests.length,0);
+        await app.getByRole("button",{name:"打开任务审核 →"}).click();
+        await see("Review evidence fixture");
+        await app.getByRole("button",{name:"← 返回全局审核"}).waitFor();
+        const evidence = app.locator("summary").filter({hasText:/^Evidence\/outline\.md$/});
+        await evidence.press("Enter");
+        await app.locator("details[open]").filter({has:evidence}).waitFor();
+        await see("Actual frozen review evidence");
+        await click("← 返回全局审核");
+        await see("Review evidence fixture");
+        plan.definition.assetTypes[0].checkpoints[0].checklist[0].criteria="Updated Plan criterion";
+        const revised=await produce("studio_plan_revise",{project:"ReviewFilm",expected_revision:1,plan:plan.definition,enabled:[]});
+        assert.equal(revised.revision,2);
+        const after=await produce("studio_task_get",{project:"ReviewFilm",task_id:task.id});
+        assert.equal(after.validation.id,valid.validation.id);
+        const proposal=await produce("studio_plan_extract_pipeline",{project:"ReviewFilm",expected_revision:2});
+        assert.equal(proposal.saved,false);
+        await click("刷新审核列表");
+        await see("Plan 标准已调整，须复验后继续。");
+        assert.deepEqual(errors,[]);
+        console.log("PASS real MCP App Review navigation, frozen evidence and Plan APIs");
+    } else {
     if (process.platform === "win32") {
         await produce("studio_service_manage", {action:"credential", key:"form-key", data:{name:"Test key",kind:"dpapi"}});
         await produce("studio_service_manage", {action:"endpoint", key:"form-api",
@@ -208,6 +249,9 @@ try {
     await create("Film","video","films");
     await create("Optional","metahuman","films",true);
     await click("刷新项目列表");
+    await click("全局审核");
+    await see("全局审核");
+    await click("项目列表");
     await open("Optional");
     await initialMain();
     await click("交付标准");
@@ -334,6 +378,14 @@ try {
     await app.locator('[data-collection="reference"]').waitFor();
     await click("任务");
     await newTask(1,"UI review",{reference_ids:["R-brief"]});
+    const thumbsBeforeReview = thumbnailRequests.length;
+    await click("全局审核");
+    const row = app.locator("section").filter({has:app.getByRole("heading",{name:"UI review",exact:true})});
+    await row.getByRole("button",{name:"打开任务审核 →"}).click();
+    await see("UI review");
+    await app.getByRole("button",{name:"← 返回全局审核"}).waitFor();
+    assert.equal(thumbnailRequests.length,thumbsBeforeReview,"Review list and task entry do not fetch cards");
+
     assert.equal(await button("提交验收").count(),0);
     const folder = await folderFor(nano,"UI review");
     assert.equal(await readFile(join(folder,"Inputs","References","R-brief","brief.txt"),"utf8"),"Fixture brief for Nano Studio");
@@ -487,6 +539,7 @@ try {
     await initialMain();
     assert.deepEqual(errors,[]);
     console.log("PASS 390px official Host and project isolation in Chrome", browser.version());
+    }
 } catch(e) {
     console.error(errors);
     for(const frame of page.frames())

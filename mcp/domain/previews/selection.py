@@ -22,16 +22,17 @@ def projected(node, validation):
         return node["checkpoints"]
     checkpoints = frozen(validation)["checkpoints"] if "viewSnapshot" in validation else []
     by_id = {cp["checkpointId"]: cp["views"] for cp in checkpoints}
+    current = {cp["checkpointId"]: cp for cp in node["checkpoints"]}
     return [
         dict(
-            cp,
+            current.get(cid, dict(checkpointId=cid, goal=cid, checklist=[], skills=[])),
             views=[
                 {k: value for k, value in view.items() if k != "editablePreview"}
-                for view in by_id.get(cp["checkpointId"], [])
+                for view in by_id.get(cid, [])
                 if view.get("artifactPreview")
             ],
         )
-        for cp in node["checkpoints"]
+        for cid in (by_id if "viewSnapshot" in validation else current)
     ]
 
 

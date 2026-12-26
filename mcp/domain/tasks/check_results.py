@@ -23,3 +23,16 @@ def current(task, node):
             result = dict(status="stale", criterion=check)
         results[cid] = result
     return results
+
+
+def human_handoff(project, task, node, results):
+    """The same human-only check handoff for task and global review queries."""
+    if not transitions.editable(task):
+        return None
+    pending = [c["id"] for c in node["checks"] if c.get("reviewer") == "human"
+               and c.get("severity") != "warning" and results[c["id"]]["status"] != "passed"]
+    if pending:
+        return dict(checkIds=pending, before="validate",
+                    instructions="请本机操作员查阅标准与 Evidence，逐项记录结果。通过后再验收。",
+                    argv=[".venv/Scripts/python.exe", "mcp/review_local.py", project, task["id"], "check"])
+    return None

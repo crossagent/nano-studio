@@ -7,6 +7,24 @@ const editableTypes = () => db?.types?.editableTypes || {};
 const artifactTypes = () => db?.types?.artifactTypes || {};
 const previewTypes = () => db?.types?.previewTypes || {};
 
+async function openReviewTask(row) {
+  const request = ++navigation;
+  const next = await tool('studio_project_get', {project: row.project});
+  if (request !== navigation) return;
+  project = row.project; progressKey = ''; page = 'tasks'; detail = {id: row.id, fromReview: true};
+  db = next; draw();
+}
+
+async function showReview() {
+  const request = ++navigation;
+  resetCardPreviewQueue();
+  B.replaceChildren();
+  add(B, 'p', '正在加载审核列表…', 'muted');
+  const next = await tool('studio_review_list');
+  if (request !== navigation) return;
+  project = ''; page = 'review'; detail = null; db = next; draw();
+}
+
 function selectProject(name) {
   project = name;
   progressKey = '';
@@ -16,6 +34,7 @@ function selectProject(name) {
 }
 async function load() {
   const request = ++navigation;
+  if (page === "review" && !project) return showReview();
   const selected = project;
   const next = selected
     ? await tool('studio_project_get', { project: selected })
@@ -36,11 +55,15 @@ function draw() {
   const h = add(B, 'header', undefined, 'studio-bar');
   if (!project) {
     add(h, 'strong', 'Nano Studio');
-    return home();
+    click(h, '项目列表', () => selectProject(''));
+    click(h, '全局审核', showReview, page === 'review');
+    return page === 'review' ? renderReviewQueue() : home();
   }
   const left = add(h, 'div', undefined, 'studio-project');
   click(left, '切换项目', () => selectProject(''));
   add(left, 'strong', project);
+  add(left, 'small', 'Plan r'+(db.planRevision||1), 'muted');
+  click(left, '全局审核', showReview);
   const nav = add(h, 'nav', undefined, 'studio-tabs');
   nav.setAttribute('aria-label', '项目导航');
   for (const [id, label] of [['references','参考'], ['progress','进度'], ['tasks','任务'], ['artifacts','产物']]) {

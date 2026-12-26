@@ -2,6 +2,9 @@
 
 from collections import Counter
 from datetime import datetime, timezone
+import re
+
+from Schema.project import Plan
 
 from compat.legacy_assets import adopted
 
@@ -13,10 +16,10 @@ from domain.checkpoints.status import stale_checks
 from infrastructure.storage.files import contained_file, safe
 from infrastructure.storage.roots import ROOTS, new_folder, projects, root
 from domain.previews.selection import projected
-from infrastructure.storage.locks import CREATE_LOCK, project_lock
+from infrastructure.storage.locks import CREATE_LOCK, project_lock, mutation_lock
 from application.task_store import candidates, tasks, editable_data
-from domain.tasks.check_results import current
-from domain.tasks.transitions import PUBLISHED, available_actions, editable
+from domain.tasks.check_results import current, human_handoff
+from domain.tasks.transitions import APPROVED, PUBLISHED, COMPLETED, REVIEW, RETURNED, available_actions, editable
 from application.project_manifest import definition, manifest, save_manifest
 from application.pipelines import compile_definition, specification, template_source
 from domain.pipelines.definition import graph, options
@@ -53,6 +56,7 @@ def catalog(project=""):
                 k: data.get(k, "") for k in ("name", "description")
             }
             entries[key]["pipeline"] = data["pipeline"]["pipelineId"]
+            entries[key]["planRevision"] = data.get("planRevision", 1)
         except (ValueError, KeyError, TypeError, OSError) as exc:
             errors[key] = f"请检查 project.json: {exc}"
     return dict(
@@ -70,8 +74,8 @@ def catalog(project=""):
 def create_folder(name, root_key, config):
     with new_folder(name, root_key) as folder:
         template = config["pipeline"]
-        source = template_source(template)
-        graph(compile_definition(template, source), config.get("enabled", []))
+        source = template_source(template) if isinstance(template, str) else template
+        graph(compile_definition(source["pipelineId"], source), config.get("enabled", []))
         document = dict(config, pipeline=source, tasks=[], invalidations=[], references=[])
         save_manifest(folder, document)
     return {"project": name}
@@ -86,10 +90,131 @@ def create(name, template, root_key, enabled=(), description=""):
                 name=name,
                 description=description,
                 pipeline=template,
+                planRevision=1,
                 enabled=list(enabled),
                 services={},
             ),
         )
+
+
+def plan(project):
+    p = root(project)
+    with project_lock(p):
+        data = manifest(p)
+        definition(p, data)
+        instance = Plan.model_validate(dict(revision=data.get("planRevision", 1),
+                         definition=data["pipeline"], enabled=data.get("enabled", [])))
+        return dict(project=project, **instance.model_dump(exclude_none=True))
+
+
+def revise_plan(project, expected_revision, instance, enabled):
+    p = root(project)
+    with project_lock(p), mutation_lock(p):
+        data = manifest(p)
+        revision = data.get("planRevision", 1)
+        if expected_revision != revision:
+            raise ValueError("Plan revision changed; reload before editing")
+        old_spec, old_nodes = definition(p, data)
+        if instance["pipelineId"] != old_spec["pipelineId"]:
+            raise ValueError("Plan cannot change the resource namespace")
+        new_spec = compile_definition(instance["pipelineId"], instance)
+        new_nodes = graph(new_spec, enabled)
+        # Preserve references and historical tasks; no validation or publication
+        # data is rewritten by a Plan change.
+        tasks(p, old_spec, old_nodes, data)
+        tasks(p, new_spec, new_nodes, data)
+        data.update(pipeline=instance, enabled=enabled, planRevision=revision+1)
+        save_manifest(p, data)
+    return plan(project)
+
+
+def extract_pipeline(project, expected_revision):
+    """Return a validated reusable definition, never overwrite a template."""
+    current = plan(project)
+    if current["revision"] != expected_revision:
+        raise ValueError("Plan revision changed; reload before extraction")
+    try:
+        seed = template_source(current["definition"]["pipelineId"])
+    except (ValueError, OSError):
+        seed = {}
+    def reference_roles(value):
+        if isinstance(value, dict):
+            return ({value["referenceFileId"]} if value.get("referenceFileId") else set()).union(
+                *(reference_roles(v) for v in value.values()))
+        if isinstance(value, list):
+            return set().union(*(reference_roles(v) for v in value))
+        return set()
+    reusable_roles = reference_roles(seed)
+    def reusable(value):
+        if isinstance(value, dict):
+            if value.get("referenceFileId") and value["referenceFileId"] not in reusable_roles:
+                raise ValueError("Remove project-specific referenceFileId before extracting Pipeline")
+            for nested in value.values():
+                reusable(nested)
+        elif isinstance(value, list):
+            for nested in value:
+                reusable(nested)
+        elif isinstance(value, str) and re.search(
+            r"(?:[A-Za-z]:/|(?<!:)//[^/]+/|/(?:Users|home|mnt|tmp)/|T-[a-fA-F0-9]{16}|Tasks/)",
+            value.replace(chr(92), "/")
+        ):
+            raise ValueError("Remove private path or Task ID before extracting Pipeline")
+    reusable(current["definition"])
+    return dict(pipeline=current["definition"], enabled=current["enabled"],
+                sourcePlanRevision=expected_revision, saved=False)
+
+
+def review_queue():
+    """Light cross-project projection. Never inspect media, sources or candidate files."""
+    entries, errors = [], {}
+    discovered = list(projects())
+    counts = Counter(key.casefold() for key, _, _ in discovered)
+    for project, p, _ in discovered:
+        if counts[project.casefold()] != 1:
+            errors[project] = "Duplicate project identity"
+            continue
+        try:
+            with project_lock(p):
+                info = manifest(p)
+                spec, nodes = definition(p, info)
+                rows = tasks(p, spec, nodes, info)
+                for task in rows:
+                    if task["state"] in (PUBLISHED, COMPLETED):
+                        continue
+                    node = task_target(spec, nodes, task)
+                    _add_task_status(task, node, rows, info["invalidations"])
+                    result = task.get("checkResults", {})
+                    handoff = human_handoff(project, task, node, result)
+                    actions = task["availableActions"]
+                    action_by_id = {a["id"]: a for a in actions}
+                    categories = []
+                    if handoff:
+                        categories.append("human_check")
+                    if task["state"] == REVIEW and action_by_id.get("approve", {}).get("localOnly") and not action_by_id["approve"]["disabled"]:
+                        categories.append("human_review")
+                    if task["state"] == RETURNED or task.get("input_blocker") or task.get("staleCheckIds") or task.get("planChangedSinceValidation") or any(
+                        r["status"] in ("failed", "error", "stale")
+                        and r["criterion"].get("severity") != "warning" for r in result.values()
+                    ):
+                        categories.append("blocked")
+                    if any(not action_by_id[key]["disabled"] for key in ("validate_pass", "approve") if
+                           key in action_by_id and not action_by_id[key].get("localOnly")) and not handoff and "blocked" not in categories:
+                        categories.append("agent_validation")
+                    if task["state"] == APPROVED and "publish" in action_by_id and not action_by_id["publish"]["disabled"]:
+                        categories.append("ready_publish")
+                    if not categories:
+                        continue
+                    entries.append(dict(project=project, id=task["id"], issue=task["issue"],
+                                        state=task["state"], target=node["title"], categories=categories,
+                                        humanHandoff=handoff, availableActions=actions,
+                                        staleCheckIds=task.get("staleCheckIds", []),
+                                        inputBlocker=task.get("input_blocker"),
+                                        planChanged=task.get("planChangedSinceValidation", False),
+                                        validationId=(task.get("validation") or {}).get("id"),
+                                        updated=task.get("record_updated_utc")))
+        except (ValueError, KeyError, TypeError, OSError) as exc:
+            errors[project] = str(exc)
+    return dict(tasks=entries, errors=errors)
 
 
 def _published_utc(task):
@@ -164,7 +289,9 @@ def _add_task_status(t, node, rows, invalidations):
         t["staleCheckIds"] = [
             c["id"] for c in validation["criteria"] if c["id"] in stale
         ]
-        if t["staleCheckIds"]:
+        t["planChangedSinceValidation"] = (validation["criteria"] != node["checks"] or
+                                            validation["exports"] != node["exports"])
+        if t["staleCheckIds"] or t["planChangedSinceValidation"]:
             for action in t["availableActions"]:
                 if action["id"] in ("approve", "publish"):
                     action["disabled"] = True
@@ -191,6 +318,7 @@ def view(project):
             "services": info.get("services", {}),
             "pipeline": name,
             "pipelineVersion": spec["version"],
+            "planRevision": info.get("planRevision", 1),
             "targets": nodes,
             "sourceFiles": info.get("sourceFiles", []),
             "deliverables": [

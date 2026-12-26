@@ -200,7 +200,7 @@ body[aria-busy='true'] main {
 
 /* The project shell is flat; gallery and reader use the same viewport. */
 .studio-bar { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:12px; }
-.studio-project { display:flex; align-items:center; gap:10px; min-width:0; }
+.studio-project { display:flex; flex-wrap:wrap; align-items:center; gap:10px; min-width:0; }
 .studio-project strong { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .studio-project button,.studio-controls button { white-space:nowrap; }
 .studio-controls { justify-content:flex-end; }

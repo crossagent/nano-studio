@@ -39,3 +39,6 @@ docker run --rm --network none -v "${PWD}/architecture:/work:ro" structurizr/str
 ```
 
 [GitHub Actions](../.github/workflows/architecture.yml) 在拉取请求及推送到 main 时检查规则、图表、Structurizr 模型和业务隔离。是否强制阻止合并由仓库的分支规则决定。
+
+
+Project Plan 与跨 Project Review 都通过现有 application.projects 模块实现；Plan 复用 Pipeline Schema 和编译器，Review 投影复用领域层 Task 转移、CheckResult 及依赖解析。未新增调度器、资源注册表或审计层，原有依赖方向不变。

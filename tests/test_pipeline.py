@@ -72,6 +72,45 @@ def copy_business(directory, name, source=None):
 
 
 class PipelineTest(unittest.TestCase):
+    def test_plan_revision_review_queue_and_template_extraction(self):
+        from application import projects
+        from application.tasks import query
+        seed = templates.template_source("video")
+        self.create_project("PlanTest", seed)
+        draft = p.change("PlanTest", "outline", "create", "review plan")
+        published = p.change("PlanTest", "outline", "create", "published fixture")
+        folder = p.root("PlanTest") / "Tasks" / published["id"]
+        (folder / "Output" / "markdown_doc").mkdir()
+        (folder / "Output" / "markdown_doc" / "outline.md").write_text("fixture", encoding="utf8")
+        (folder / "Evidence" / "outline.md").write_text("original evidence", encoding="utf8")
+        self._validation("PlanTest", 1, published["id"])
+        self._transition("PlanTest", 1, "approve", task_id=published["id"])
+        self.assertIn("ready_publish", next(t for t in projects.review_queue()["tasks"]
+                                          if t["id"] == published["id"])["categories"])
+        self._transition("PlanTest", 1, "publish", task_id=published["id"])
+        frozen = query.get("PlanTest", published["id"])["validation"]
+        original = projects.plan("PlanTest")
+        self.assertEqual(original["revision"], 1)
+        self.assertTrue(any(t["id"] == draft["id"] for t in projects.review_queue()["tasks"]))
+        raw = original["definition"]
+        raw["assetTypes"][0]["checkpoints"][0]["checklist"][0]["criteria"] = "New Plan criterion"
+        before = manifest(p.root("PlanTest"))["tasks"]
+        projects.revise_plan("PlanTest", 1, raw, [])
+        self.assertEqual(projects.plan("PlanTest")["revision"], 2)
+        self.assertEqual(manifest(p.root("PlanTest"))["tasks"], before)
+        self.assertEqual(query.get("PlanTest", published["id"])["validation"], frozen)
+        self.assertEqual(p.preview("PlanTest", published["id"], "Evidence/outline.md")["text"],
+                         "original evidence")
+        self.assertFalse(any(t["id"] == published["id"] for t in projects.review_queue()["tasks"]))
+
+        self.assertTrue(any(c["text"] == "New Plan criterion" for c in query.get("PlanTest", draft["id"])["criteria"]))
+        with self.assertRaises(ValueError):
+            projects.revise_plan("PlanTest", 1, raw, [])
+        proposal = projects.extract_pipeline("PlanTest", 2)
+        self.assertFalse(proposal["saved"])
+        self.assertEqual(proposal["pipeline"], raw)
+        self.assertEqual(templates.template_source("video"), seed)
+
     def test_update_shared_template_without_project_history(self):
         raw = templates.template_source("metahuman")
         with tempfile.TemporaryDirectory() as td, patch.object(contracts, "ROOT", Path(td)):

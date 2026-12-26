@@ -33,8 +33,9 @@ def read_task(record, spec, nodes, files=()):
         raise ValueError("流程与历史任务不匹配，请检查目录和节点")
     task["step"] = step + 1
     projection = task_target(spec, nodes, task)
-    if set(task["targetGoalIds"]) != set(projection["targetGoalIds"]):
-        raise ValueError(f"{task['id']}: 目标或输入契约已变化，请显式迁移任务")
+    # Draft tasks follow current Plan. Historical task goals remain recorded.
+    if task["state"] in ("制作中", "已退回"):
+        task["targetGoalIds"] = projection["targetGoalIds"]
     if "fileId" in task:
         entry = next((f for f in files if f["fileId"] == task["fileId"]), None)
         if not entry or entry["assetTypeId"] != task["assetTypeId"]:

@@ -152,6 +152,13 @@ class Invalidation(Contract):
     utc: Text
 
 
+class Plan(Contract):
+    """Project instance of the reusable Pipeline grammar."""
+    revision: int = Field(ge=1)
+    definition: Pipeline
+    enabled: list[Id]
+
+
 class Project(Contract):
     # Preserve project-owned metadata. Only the embedded Pipeline defines production rules.
     model_config = ConfigDict(extra="allow")
@@ -159,6 +166,7 @@ class Project(Contract):
     description: str = ""
     pipeline: Pipeline
     enabled: list[Id] = Field(default_factory=list)
+    planRevision: int = Field(default=1, ge=1)
     services: dict[Id, Text] = Field(default_factory=dict)
     tasks: list[TaskBinding]
     sourceFiles: list[SourceFile] = Field(default_factory=list)

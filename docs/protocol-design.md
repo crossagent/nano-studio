@@ -158,3 +158,12 @@ Task 可以多次调用 Service。Service 声明能力，Endpoint 提供接入�
 - 当前可以在 Skill 的 `instructions` 中写明允许修改的对象、禁用操作和返工路径，用 `when` 和 `checkIds` 限定适用情形。此类文字约束需执行者遵守。现有服务绑定和工具槽检查不能保证逐条拦截 Blender 脚本中的越界操作。若需硬性限制，应在执行接口提供受限操作并校验参数与改动范围。
 - 任务的 `inputs`、`prepared_inputs` 与发布快照支持追溯已锁定输入。源登记和正式发布分别遵循 [项目说明](../README.md) 与 [Studio 设计概念与执行边界](studio-design.md)。本总纲不新增接口，也不要求额外重复注册一次已发布产物。
 - 当前协议的权威定义集中在 [mcp/Schema/](../mcp/Schema/)。[Pipeline](../mcp/Schema/pipeline.py) 供共享模板和工程实例共用，[Project](../mcp/Schema/project.py) 定义工程、注册文件及任务的流程绑定。启动与 `studio_project_list` 检查共享模板和工程，后者在 `errors` 中列出异常。旧协议需显式迁移后才能继续生产。
+
+
+## Project Plan 与全局 Review
+
+Pipeline 是可复用的业务定义，Project 建立时将其实例化为 Plan；也可以由外部 Agent 直接提供通过同一 Pipeline Schema 与引用校验的 Plan，不必先选择模板。既有工程的 `project.json.pipeline` 是 Plan 定义的唯一存储字段（保留字段名兼容现有数据），`enabled` 是工程选择，`planRevision` 是当前修订号，旧文件读取为修订 1 而不写入伪造历史。
+
+- `studio_plan_get` 获取当前 Plan，`studio_plan_revise` 携带期望修订号主动修改；保留已有 Task 的标识、输入引用与已记录的 Validation、发布记录，不新增 Task 级 Plan 审计账本。保留被 Task 引用的目标标识，未执行任务采用当前标准；Plan 修改不篡改历史结果。待终审的结果若与当前准则不同，应退回复验而非隐式批准。
+- `studio_plan_extract_pipeline` 提炼经过现有 Schema 和资源引用校验的可复用 Pipeline 提案，不携带 Project 的任务、运行、证据或源登记数据，不自动覆盖全局模板。需明确调用已有模板管理接口才能更新共享模板。
+- Review 全局工作台由现有 Task、Validation、CheckResult、availableActions 和人工交接提示投影而来；列表仅返回轻量状态，不读取候选和预览；打开任务后才通过已有 Task 工作台与原生预览加载证据。人工检查、终审仍由本机交互式操作员入口执行，Review 不产生审批记录。
