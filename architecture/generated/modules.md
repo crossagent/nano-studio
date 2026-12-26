@@ -17,23 +17,24 @@ flowchart TD
   n6["application.reference_registration"]
   n7["application.references"]
   n8["application.services"]
-  n9["application.task_inputs"]
-  n10["application.task_store"]
-  n11["application.tasks"]
+  n9["application.source_saves"]
+  n10["application.task_inputs"]
+  n11["application.task_store"]
+  n12["application.tasks"]
   n0 --> n2
   n0 --> n4
   n1 --> n4
-  n1 --> n10
+  n1 --> n11
   n3 --> n2
   n3 --> n4
   n3 --> n7
   n3 --> n8
-  n3 --> n10
+  n3 --> n11
   n4 --> n2
   n5 --> n2
   n5 --> n4
   n5 --> n7
-  n5 --> n10
+  n5 --> n11
   n6 --> n4
   n6 --> n7
   n7 --> n4
@@ -41,15 +42,19 @@ flowchart TD
   n8 --> n4
   n8 --> n9
   n8 --> n10
-  n9 --> n7
-  n10 --> n4
-  n11 --> n0
-  n11 --> n2
-  n11 --> n3
+  n8 --> n11
+  n9 --> n2
+  n9 --> n4
+  n9 --> n11
+  n10 --> n7
   n11 --> n4
-  n11 --> n7
-  n11 --> n9
-  n11 --> n10
+  n12 --> n0
+  n12 --> n2
+  n12 --> n3
+  n12 --> n4
+  n12 --> n7
+  n12 --> n10
+  n12 --> n11
 ```
 
 ## domain 层内依赖
@@ -94,7 +99,7 @@ flowchart TD
 | 导入方 | 直接依赖 |
 | --- | --- |
 | `application.editable_sources` | `domain.editable_sources`、`infrastructure.storage` |
-| `application.export` | `infrastructure.storage` |
+| `application.export` | `domain.tasks`、`infrastructure.storage` |
 | `application.pipelines` | `Schema`、`domain.contracts`、`domain.pipelines`、`infrastructure.storage` |
 | `application.previews` | `Schema`、`compat`、`domain.acceptance`、`domain.editable_sources`、`domain.pipelines`、`domain.previews`、`domain.tasks`、`infrastructure.renderers`、`infrastructure.storage` |
 | `application.project_manifest` | `Schema`、`domain.pipelines`、`domain.projects`、`infrastructure.storage` |
@@ -102,6 +107,7 @@ flowchart TD
 | `application.reference_registration` | `infrastructure.storage`、`infrastructure.validators` |
 | `application.references` | `infrastructure.storage` |
 | `application.services` | `domain.editable_sources`、`domain.pipelines`、`domain.tasks`、`infrastructure.renderers`、`infrastructure.services`、`infrastructure.storage` |
+| `application.source_saves` | `domain.editable_sources`、`domain.pipelines`、`domain.tasks`、`infrastructure.storage` |
 | `application.task_inputs` | `domain.tasks`、`infrastructure.storage` |
 | `application.task_store` | `Schema`、`domain.editable_sources`、`domain.tasks`、`infrastructure.storage` |
 | `application.tasks` | `Schema`、`domain.acceptance`、`domain.artifacts`、`domain.checkpoints`、`domain.editable_sources`、`domain.pipelines`、`domain.previews`、`domain.tasks`、`infrastructure.storage`、`infrastructure.validators` |

@@ -32,6 +32,8 @@ def resolve(project, task_id, checkpoint_id, view_id, params, field, validation_
         task = at_validation(task, validation_id)
         node = frozen(task.get("validation", {}))
     else:
+        if field == "editablePreview" and not editable(task):
+            raise ValueError("Review must use frozen Artifact evidence, not a live Editor")
         spec, nodes = definition(p, data)
         task = find_task(p, spec, nodes, task_id, data)
         node = task_target(spec, nodes, task)

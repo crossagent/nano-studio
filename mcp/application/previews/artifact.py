@@ -55,11 +55,10 @@ def preview(project, task_id, path, validation_id=None):
             raise ValueError("已采用文件请使用登记路径")
         return preview_adopted(p, manifest(p), task_id, path)
     data = manifest(p)
-    task = (
-        records(data).get(task_id)
-        if validation_id is not None
-        else find_task(p, *definition(p, data), task_id, data)
-    )
+    # Frozen submissions use recorded membership, not current Plan targets.
+    task = records(data).get(task_id)
+    if task and validation_id is None and editable(task):
+        task = find_task(p, *definition(p, data), task_id, data)
     if not task:
         raise ValueError("找不到当前项目的任务")
     if (validation_id is None and task["state"] == REVIEW and path.startswith("Output/")
@@ -93,6 +92,40 @@ def read_file(p, task, path):
     with versions.materialize(p, task_id, item) as file:
         result = preview_model(file) if is_model else preview_object(file, path)
     return dict(result, gitCommit=item["gitCommit"], source=path, origin="frozen")
+
+
+def read_submission(project, task_id, validation_id, path, offset=0, expected_sha256=None):
+    """Read exact frozen Output bytes before or after publication, without an Editor."""
+    import hashlib
+    from Schema.transfer import READ_BYTES
+
+    if not validation_id or not path.startswith("Output/"):
+        raise ValueError("A validation ID and an Output path are required")
+    p = root(project)
+    task = records(manifest(p)).get(task_id)
+    if not task:
+        raise ValueError("Unknown Task")
+    task = at_validation(task, validation_id)
+    item = next((f for f in task["files"] if f["path"] == path), None)
+    if not item or editable(task):
+        raise ValueError("Output does not belong to the frozen submission")
+    with versions.materialize(p, task_id, item) as file:
+        size = file.stat().st_size
+        if type(offset) is not int or not 0 <= offset <= size or (offset and not expected_sha256):
+            raise ValueError("Invalid offset or missing expected_sha256")
+        with file.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            if expected_sha256 is not None and expected_sha256 != digest:
+                raise ValueError("Submission digest mismatch")
+            stream.seek(offset)
+            block = stream.read(READ_BYTES)
+    end = offset + len(block)
+    validation = task["validation"]
+    return dict(path=path, task_id=task_id, validationId=validation_id,
+                gitCommit=item["gitCommit"], sha256=digest, size=size,
+                planCommit=validation.get("planCommit"), checkpointIds=validation.get("checkpointIds"),
+                offset=offset, next_offset=end if end < size else None,
+                content_base64=base64.b64encode(block).decode("ascii"))
 
 
 def preview_model(f):

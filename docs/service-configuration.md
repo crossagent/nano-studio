@@ -56,8 +56,9 @@ Agent 可以提出配置、打开表单、查询配置状态。用户在工作�
 |---|---|
 | `endpoint` | 服务必填的主接入点 |
 | `alternateEndpoints` | 可选的有序备选列表，1–8 个 ID，含主入口在内不得重复。仅限相同协议的同步 HTTPS 服务或本机 Creator 服务 |
-| `maxConcurrent` | API 接入点在本 Studio 进程内可同时处理的请求数，1–64，默认 1。异步任务占用的是当前 HTTP 调用时段 |
-| `maxSessions` | CLI 接入点的 Creator 会话数，1 或 2，默认 1。独立编辑器共用 UE 原生预览名额 |
+| `resource` | 接入点引用已登记的实际执行资源。不同连接可指向同一资源，认证和路由仍各自独立。 |
+| `maxConcurrent` | 旧式 API 配置简写。登记后容量归 Resource；查询中的此值为投影，不能与显式 resource 同时设定。 |
+| `maxSessions` | 旧式本机 CLI 容量配置简写；真实占用按 Resource 计，Studio 原生适配器仍有各自的本机限制。 |
 
 同步 HTTPS 服务若声明多个接入点，各地址必须各自关联凭证，禁止统一覆盖凭证。只向已明确登记并获授权的地址提交。不同供应商、计费方式或权限不能仅因接口相似就当作可互换入口。Creator 只接受符合当前原生预览绑定的可执行文件。备选入口不负责搬运工程或会话。
 
@@ -88,20 +89,36 @@ Agent 可以提出配置、打开表单、查询配置状态。用户在工作�
 
 Studio 将普通保存目标切换到任务内独立的 `working.blend`。只有显式保存的修改才在进程退出后保留。脚本只应来自可信操作者，工作目录和引用校验不能代替操作系统隔离。UE Creator 则由任务绑定角色，使用 `begin` 或 `begin + from_candidate` 继续，再按 `session` 和 `revision` 调用。
 
+## Resource 注册和旧目录迁移
+
+先通过 `studio_service_manage` 注册 `action="resource"`，例如 `key="studio-workstation"`、`data={"name":"工作站","mode":"shared","capacity":2}`；独占使用 `dedicated` 和容量 1。在实际 endpoint 的定义中设置 `resource="studio-workstation"`；不要再为该 endpoint 设置容量。通过 `studio_service_list` 核对每个 provision 的 `endpoint`、`resource`、`resourceMode`、`resourceCapacity` 与 `busy`。查询不是预约。
+
+原有 SQLite 服务目录需要一次显式迁移；正常服务读取不猜测、不自动改旧数据。停止关联的 Studio 进程，按既有规程备份数据库，用副本先演练。候选仓库根目录运行以下命令（`<python>` 为安装了本项目依赖的 Python）：
+
+```powershell
+$env:PYTHONPATH = 'mcp'
+& <python> -B -m infrastructure.services.store --database <catalog-copy.db>
+& <python> -B -m infrastructure.services.store --database <catalog-copy.db> --apply
+& <python> -B -m infrastructure.services.store --database <catalog-copy.db>
+```
+
+第一步只读。最后一步应报告无需再次迁移。迁移只变更 registry；不重配地址、认证引用或 Task，不导出凭证。不同地址背后确实是同一物理资源时，管理员须显式指向同一 Resource；系统不能从 URL 猜测硬件拓扑。正式库仅在部署和回滚方案获确认后切换。
+
 ## Blender 常驻编辑
 
-一次拟合使用一个任务。每次调用 `studio_service_dispatch` 都传相同的 `project`、`key="blender"` 和 `inputs.task_id`。省略 `action` 仍启动独立进程，不读取当前会话。所有动作同步返回。工作进程只监听回环，社区 MCP 启用安全模式。授权客户端仍须可信，脚本可通过 Blender 原生操作读写本机文件。
+一次拟合使用一个任务。每次调用 `studio_service_dispatch` 都传相同的 `project`、`key="blender"` 和 `inputs.task_id`。省略 `action` 仍启动独立进程，不读取当前会话。默认保留单次脚本的文件输出；若只需临时计算，传 `ephemeral=true`，只返回文本，不创建 Git Worktree，结束即清理目录。所有动作同步返回。工作进程只监听回环，社区 MCP 启用安全模式。授权客户端仍须可信，脚本可通过 Blender 原生操作读写本机文件。
 
 | inputs.action | 其余输入和行为 |
 |---|---|
-| begin | 可选 `source`。新会话返回 `session`、`revision`、`worker_id`、进程启动计数 `worker_starts` 和工作副本。相同任务与源重连返回原会话。切换源前先关闭。 |
+| begin | 可选 `source`。返回动态 `workspace_instance_id`、本次 `session` 租约与 `revision`；状态含 `task_id`、`resource_ids`、`sourceVersion`、`dirty`。临时目录在解绑后清理。 |
 | status | 查询本任务的活动状态、版本、脏标记和上次保存的候选。断线先查询，避免重复提交。 |
 | execute | 带 `session`、`revision` 和 `code`。每次使用新的脚本命名空间，显式 `import bpy`。场景留在内存中。可传 JSON 对象或数组 `data`（最多 1 MiB），作为 `STUDIO_INPUT` 使用。 |
 | inspect | 带 `session`，可附 `revision`。返回当前场景、前 256 个对象和材质、相机及渲染设置。传网格对象名 `mesh` 时按顶点索引返回局部坐标，`offset` 默认 0，`limit` 默认 256，最多 1024。按 `nextOffset` 续读，分页时固定 revision。 |
 | read | 若 execute 打印超过 16000 字符，用 `session`、`result_id` 和从 0 开始的字节 `offset` 读取完整输出。逐块解码 `dataBase64`，拼接后按 UTF-8 读取，`nextOffset` 为空表示结束。引用仅在原会话内有效。 |
 | capture | 带 `session`、`revision`，可传整数 `yaw`（−180 至 180）。要求预览槽和编辑器使用同一 Blender。原生 Workbench 渲染当前场景的临时副本，返回工作帧 `image` 和 `capturePath="working"`。不保存场景、不登记验收。 |
-| save | 带 `session`、`revision` 和未使用的 `candidate` 名称。另存单独的 .blend，固定 Git 提交并更新任务候选索引。会话保持打开。 |
-| release / discard | 均带 `session` 和 `revision`。release 仅关闭干净会话。discard 明确放弃未保存修改，已有候选保留。 |
+| save | 带 `session`、`revision` 和未使用的 `candidate` 名称。Save 产生可编辑源版本，工作现场继续；已登记源的 `sourceVersion` 可由另一个 Task 在创建时明确以 `file_id` 和 `source_commit` 打开。既不覆盖既有 Task 的 Base，也不发布交付。 |
+| release / discard | 带 `session` 和 `revision`。release 拒绝脏现场；discard 丢弃未保存修改，已保存的候选保留。清场成功后热实例进入 Idle，原租约失效。 |
+| destroy | 传同项目的 `task_id` 与精确 `workspace_instance_id`，仅能销毁当前资源上已解绑的空闲实例。已复用或其他项目的实例不会被终止。 |
 
 例如在已有 Head 网格的会话中同步一个控制点，以下为一次调用的 inputs。用 begin 返回的真实标识与版本替换示例值。
 
@@ -121,7 +138,7 @@ Studio 将普通保存目标切换到任务内独立的 `working.blend`。只有
 
 任务只指定可编辑源。Adapter 直接取该文件的任务版本，外链文件和其他资源沿用原生工具的处理方式。没有逐任务的复制清单。
 
-本机 UE Creator 在新会话开始时、Blender 在新会话或单次执行时准备独立的 Git Worktree。相同输入可使用同一基线提交，未给 Task 创建分支。远端服务按自己的契约准备环境，无需调用本机副本接口。
+本机 UE Creator 及需保留输出的 Blender 单次执行可使用可回收 Git Worktree。Blender 常驻编辑的临时 Scratch 不是可恢复的 Git 副本；关闭后仅持久化的源与正式交付仍然存在。远端或一次性处理不要求本机工作副本。
 
 1. 调用 `studio_service_worktrees(project, task_id)` 查看服务为本任务创建的副本。返回的 `worktree_id` 用于管理，`commit` 是可恢复的提交，`present` 和 `locked` 表示目录是否存在、Git 是否锁定。
 2. 关闭会话或等待脚本结束。确认重要内容已保留，再调用 `studio_service_worktree(project, task_id, worktree_id, action="remove")`。只释放该副本的磁盘空间，不清理 Git 对象。接口拒绝其他任务的 ID、锁定的副本、手动切换的分支和没有对应 Git 内容的已登记候选。

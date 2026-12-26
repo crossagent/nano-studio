@@ -69,11 +69,39 @@ class Revision:
             self.commit if self.commit != self.base else "0" * len(commit))
         return commit
 
+    def register(self, commit):
+        """Retain the saved revision independent of task and editor lifetimes."""
+        git(self.project, "update-ref", "refs/studio/sources/" + commit, commit)
+
     def rollback(self, commit):
         if self.commit == self.base:
             git(self.project, "update-ref", "-d", self.edit_ref, commit)
         else:
             git(self.project, "update-ref", self.edit_ref, self.commit, commit)
+
+
+def select(p, path, commit):
+    """Select an explicitly saved registered-source version, not an arbitrary Git commit."""
+    if not isinstance(commit, str) or not OID.fullmatch(commit) or not relative(path).startswith("Source/"):
+        raise ValueError("Invalid saved source version")
+    ref = "refs/studio/sources/" + commit
+    actual = git(p, "for-each-ref", "--format=%(objectname)", ref).decode().strip()
+    if actual != commit:
+        # A legacy direct source update was persisted under a task edit ref but
+        # did not publish a separate selectable source ref. Explicit selection is
+        # the opt-in promotion; never infer bytes from a legacy runtime candidate.
+        containing = git(p, "for-each-ref", "--contains", commit,
+                         "--format=%(refname)", "refs/studio/edits").decode().splitlines()
+        if not containing:
+            raise ValueError("Source version is not registered")
+        roots = git(p, "rev-list", "--max-parents=0", commit).decode().split()
+        if len(roots) != 1 or git(p, "for-each-ref", "--format=%(objectname)",
+                                  "refs/studio/sources/" + roots[0]).decode().strip() != roots[0]:
+            raise ValueError("Source version has no registered lineage")
+    inspect(p, "unused", [dict(path=path, project_member=True, gitCommit=commit)])
+    if actual != commit:
+        git(p, "update-ref", ref, commit)
+    return commit
 
 
 def resolve(p, task, path):
@@ -88,8 +116,8 @@ def resolve(p, task, path):
     if refs.get(root) != base:
         raise ValueError("缺少任务固定的 Git 源版本，请恢复工程 Git 引用")
     commit = refs.get(ref, base)
-    if commit != base and git(p, "rev-list", "--max-parents=0", commit).decode().split() != [base]:
-        raise ValueError("当前源修订不属于任务创建版本")
+    if commit != base:
+        git(p, "merge-base", "--is-ancestor", base, commit)
     item = dict(path=path, project_member=True, gitCommit=commit)
     _, oid = inspect(p, tid, [item])[path]
     return Revision(p, path, base, commit, Blob(oid.decode()), ref)

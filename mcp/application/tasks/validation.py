@@ -109,7 +109,7 @@ def register_artifact(p, d, node, task, validation):
         validate_outputs(node, [item for item, _ in outputs], registry)
         files = [*files, *versions.snapshot(p, task["id"], outputs, task["id"] + " artifact")]
     verified = verify_files(p, task["id"], node, files, registry)
-    require_previews(d, validation.get("viewSnapshot", {}).get("checkpoints", []), files, verified)
+    require_previews(d, validation.get("viewSnapshot", {}).get("checkpoints", []), files, verified, frozen_only=True)
     task["files"] = files
 
 

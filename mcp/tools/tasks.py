@@ -51,8 +51,9 @@ def register(app):
         extra_goal_ids: list[str] | None = None,
         file_id: FileId | None = None,
         input_task_ids: list[str] | None = None,
+        source_commit: str | None = None,
     ) -> dict:
-        """target_id 取项目 targets[].id。V7 用 file_id 选择同类型已注册 fileId，自动按当前文件内容固定 gitCommit。用 input_task_ids 按顺序指定本项目发布任务，再 pull_inputs。独立核验用 target_goal_ids 选择检查点。"""
+        """target_id 取项目 targets[].id。V7 用 file_id 选择同类型已注册 fileId，默认按当前文件内容固定 gitCommit；source_commit 可明确选择同一登记文件已保存的版本。用 input_task_ids 按顺序指定本项目发布任务，再 pull_inputs。独立核验用 target_goal_ids 选择检查点。"""
         return lifecycle.change(
             project,
             target_id,
@@ -62,6 +63,7 @@ def register(app):
             target_goal_ids=target_goal_ids,
             extra_goal_ids=extra_goal_ids,
             file_id=file_id,
+            source_commit=source_commit,
             input_task_ids=input_task_ids,
         )
 

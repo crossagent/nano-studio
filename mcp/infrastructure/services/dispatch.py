@@ -1,9 +1,9 @@
 """Resolve each service once. Probe and execution always use that same adapter."""
 
 from importlib import import_module
-import threading
 
 from .adapters import ADAPTERS, eligible
+from . import resources
 
 
 def _load(adapter):
@@ -43,9 +43,17 @@ def attach(key, unit, ep, credentials):
         unit.update(metadata, adapter=name)
 
 
-# Shared by services using the same endpoint. Never keep this lock during I/O.
-_guard = threading.Lock()
-_inflight = {}
+# Native adapters own actual process leases, not one lease per operation.
+_RESIDENT = {"blender", "ue-creator"}
+
+
+def _resource(state, ep):
+    rid = ep.get("resource")
+    if not rid:
+        return {}
+    resource = state["resources"][rid]
+    return dict(resource=rid, resourceCapacity=resource["capacity"], resourceMode=resource["mode"])
+
 
 
 def attach_endpoints(key, unit, state):
@@ -55,6 +63,7 @@ def attach_endpoints(key, unit, state):
     for eid in (unit["endpoint"], *unit.get("alternateEndpoints", [])):
         ep = state["endpoints"][eid]
         candidate = dict(unit, endpoint=eid, effectiveCredential=unit["credential"] or ep["credential"])
+        candidate.update(_resource(state, ep))
         attach(key, candidate, ep, state["credentials"])
         bound = candidate["bound"]
         if bound and unit.get("alternateEndpoints"):
@@ -68,16 +77,22 @@ def attach_endpoints(key, unit, state):
         if not bound and candidate.get("adapterError"):
             unit["adapterError"] = candidate["adapterError"]
         option = dict(endpoint=eid, bound=bound)
-        if "sessionBusy" in candidate:
-            option.update(maxSessions=ep.get("maxSessions", 1), busy=candidate.pop("sessionBusy"))
-        elif ep["kind"] == "api" or "maxConcurrent" in candidate:
-            limit = candidate.pop("maxConcurrent", ep.get("maxConcurrent", 1))
-            with _guard:
-                option.update(maxConcurrent=limit, busy=_inflight.get(eid, 0) >= limit)
+        resource = _resource(state, ep)
+        if resource:
+            option.update(resource)
+            limit = resource["resourceCapacity"]
+            busy = resources.busy(resource["resource"], limit)
+            if "sessionBusy" in candidate:
+                adapter_busy = candidate.pop("sessionBusy")
+                option.update(maxSessions=limit, busy=busy or adapter_busy)
+            else:
+                option.update(maxConcurrent=limit, busy=busy)
+            candidate.pop("maxConcurrent", None)
         choices.append(option)
     if selected:
         unit.pop("adapterError", None)
         selected.pop("supportsAlternates", None)
+        selected.update(_resource(state, state["endpoints"][unit["endpoint"]]))
         selected["endpoint"] = unit["endpoint"]
         selected["effectiveCredential"] = unit["effectiveCredential"]
         unit.update(selected)
@@ -126,19 +141,13 @@ def execute(result, key, args, probe, project_path=None):
         if not probe and accepts and not accepts(ep, args):
             continue
         selected = dict(unit, endpoint=eid, effectiveCredential=unit["credential"] or ep["credential"])
-        if "maxConcurrent" not in choice:
+        selected.update(_resource(result, ep))
+        if not selected.get("resource") or unit.get("adapter") in _RESIDENT:
             return implementation.invoke(key, selected, ep, args, probe, project_path)
-        with _guard:
-            count = _inflight.get(eid, 0)
-            if count >= choice["maxConcurrent"]:
-                continue
-            _inflight[eid] = count + 1
-        try:
+        lease = resources.acquire(selected["resource"], selected["resourceCapacity"], mode=selected["resourceMode"])
+        if lease is None:
+            continue
+        with lease:
             # Once handed off, even a timeout may mean the operation ran. Never replay it.
             return implementation.invoke(key, selected, ep, args, probe, project_path)
-        finally:
-            with _guard:
-                _inflight[eid] -= 1
-                if not _inflight[eid]:
-                    del _inflight[eid]
     raise ValueError("服务接入点繁忙或不满足服务执行环境要求，请检查服务配置和预览版本")

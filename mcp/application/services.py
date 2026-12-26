@@ -1,5 +1,4 @@
 """Resolve a logical tool against exactly one project manifest and one registry."""
-import json
 import threading
 
 from infrastructure.services import credentials, dispatch as execution
@@ -8,7 +7,6 @@ from infrastructure.renderers import providers
 from application.pipelines import type_registry
 from infrastructure.storage.roots import root, projects
 from infrastructure.storage import source_versions, worktrees
-from infrastructure.storage.files import contained_file, jwrite
 from infrastructure.storage.locks import project_lock, mutation_lock
 from application.task_store import candidate_index, find_task, resolve_source, task_members, tasks
 from domain.tasks.operations import access, slot_types
@@ -234,38 +232,15 @@ def _editing_context(p, data, task, key, types, contract, args):
             raise ValueError("当前预览服务不支持该编辑源")
         context.update(preview=cfg, capacity=renderer(cfg["renderer"]).capacity)
 
-    def publish(path):
-        # Native save and Git pinning are complete. Only publish into the same
-        # still-editable task, under the normal project mutation lock.
-        with project_lock(p), mutation_lock(p):
-            current = manifest(p)
-            spec, nodes = definition(p, current)
-            target = find_task(p, spec, nodes, tid, current)
-            if (not target or not editable(target) or current["services"].get(key) != binding
-                    or (target["assetTypeId"], target.get("fileId"), target.get("gitCommit")) != identity[:3]):
-                raise ValueError("任务或服务已改变，未登记候选")
-            node = task_target(spec, nodes, target)
-            types = type_registry([node])["editableTypes"]
-            if [types[r] for r in slot_types(node, types, key)] != [contract]:
-                raise ValueError("可编辑源契约已改变，未登记候选")
-            folder = p / "Tasks" / tid
-            contained_file(folder, path, "Work")
-            records = candidate_index(p, target, contract)
-            name = args["candidate"]
-            if name.casefold() in {k.casefold() for k in records}:
-                raise ValueError("候选名称已存在，请换名保存")
-            records[name] = path
-            if len(json.dumps(records, ensure_ascii=False, indent=2).encode()) > 65536:
-                raise ValueError("候选索引已满")
-            jwrite(contained_file(folder, contract["candidateIndex"]["path"], "Work", require=False), records)
-
     if args["action"] == "save":
         if "candidateIndex" not in contract:
             raise ValueError("当前类型不支持保存候选")
         if isinstance(args.get("candidate"), str) and args["candidate"].casefold() in {
                 name.casefold() for name in candidate_index(p, task, contract)}:
             raise ValueError("候选名称已存在，请换名保存")
-        context.update(publish=publish)
+        from application.source_saves import save_candidate
+        context.update(save_source=lambda path, expected_source_version: save_candidate(
+            p, tid, identity, binding, key, contract, args["candidate"], path, expected_source_version))
     return context
 
 

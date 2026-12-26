@@ -1,17 +1,23 @@
+// Bind to the version displayed, even if another review begins before the click.
+function artifactPreviewArgs(task, item, projectId = project) {
+  return {project: projectId, task_id: task.id, path: item.path,
+    ...(task.viewValidationId ? {validation_id: task.viewValidationId} : {})};
+}
+
 function renderArtifactFile(p, t, a) {
   const d = add(p, 'details');
   add(d, 'summary', a.path);
   add(d, 'code', a.gitCommit ? 'Git · ' + a.gitCommit.slice(0,12) : a.path);
   if (/\.(png|jpe?g|webp)$/i.test(a.path))
     click(d, '查看图片', async () => {
-      const r = await tool('studio_artifact_preview', { project, task_id: t.id, path: a.path });
+      const r = await tool('studio_artifact_preview', artifactPreviewArgs(t, a));
       (d.querySelector('img') || add(d, 'img')).src = r.image;
     });
   else if (/\.(md|txt)$/i.test(a.path))
     d.ontoggle = () => {
       if (!d.open) return;
       d.ontoggle = null;
-      const args = { project, task_id: t.id, path: a.path };
+      const args = artifactPreviewArgs(t, a);
       return loadDocument(d, a.path, () => tool('studio_artifact_preview', args));
     };
 }
@@ -25,7 +31,7 @@ function renderArtifactGroup(container, typeId, task, files) {
     return;
   }
   const preview = (item) =>
-    tool('studio_artifact_preview', { project, task_id: task.id, path: item.path });
+    tool('studio_artifact_preview', artifactPreviewArgs(task, item));
   const { label, shape, viewProps = {} } = typeDef;
   const mount = add(container, 'div');
   try {

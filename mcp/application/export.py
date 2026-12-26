@@ -7,8 +7,10 @@ from infrastructure.storage.roots import root
 from infrastructure.storage.resources import copy_atomic
 from infrastructure.storage import versions
 from infrastructure.storage.locks import project_lock, mutation_lock
-from application.task_store import tasks, utc_now
-from application.project_manifest import definition
+from application.task_store import utc_now
+from application.project_manifest import manifest, read_plan
+from domain.tasks.records import records
+from domain.tasks.transitions import PUBLISHED
 
 
 def export_artifact(project, target_dir, deliverable_id="", task_id="", asset_kind=""):
@@ -28,8 +30,8 @@ def export_artifact(project, target_dir, deliverable_id="", task_id="", asset_ki
         raise ValueError("导出目录不得与工具目录或项目内部 .git/Tasks 重叠")
 
     with project_lock(p), mutation_lock(p):
-        spec, nodes = definition(p)
-        rows = [t for t in tasks(p, spec, nodes) if t["state"] == "已发布"]
+        data = manifest(p)
+        rows = [t for t in records(data).values() if t["state"] == PUBLISHED]
         if task_id and deliverable_id:
             raise ValueError("task_id 与 deliverable_id 只能指定一项")
         if task_id:
@@ -54,7 +56,17 @@ def export_artifact(project, target_dir, deliverable_id="", task_id="", asset_ki
             raise ValueError("当前没有可导出的已发布资产")
 
         exported = []
+        plans = {}
         for t in selected:
+            validation = t.get("validation") or {}
+            plan_commit = validation.get("planCommit")
+            if plan_commit and plan_commit not in plans:
+                try:
+                    plans[plan_commit] = read_plan(p, plan_commit)
+                except ValueError:
+                    # Legacy archives may have lost their Plan ref. Never replace
+                    # historical acceptance with today's definition.
+                    plans[plan_commit] = None
             for item in t["files"]:
                 rel = Path(item["path"])
                 if rel.parts[0] != "Output" or ".." in rel.parts:
@@ -79,6 +91,10 @@ def export_artifact(project, target_dir, deliverable_id="", task_id="", asset_ki
                         kind=item["kind"],
                         source_path=item["path"],
                         exported_path=dest.as_posix(),
+                        gitCommit=item["gitCommit"],
+                        validationId=validation.get("id"),
+                        planCommit=plan_commit,
+                        checkpointIds=validation.get("checkpointIds"),
                         sha256=sha256,
                         size=size,
                     )
@@ -89,7 +105,8 @@ def export_artifact(project, target_dir, deliverable_id="", task_id="", asset_ki
 
         manifest_out = dict(
             project=project,
-            pipeline=spec["pipelineId"],
+            pipeline=data["pipeline"]["pipelineId"],
+            plans=plans,
             exported_at=utc_now(),
             target_dir=target.as_posix(),
             count=len(exported),

@@ -45,7 +45,9 @@ MCP 升级时应主动检查共享模板、工程实例及相关任务和资产�
 
 例如数字人的蓝图是一个 `.uasset`。登记这个包就能指明要继续处理的源，其所属的 `.uproject` 可以作为原生工程线索。工程详情和 `studio_task_get` 的 `editableSources[]` 列出允许使用的源，`ref` 供操作选择，`nativeDocument` 提示原生文档。Task 无需声明运行目录，也无需枚举工具依赖。
 
-**Service 管理 Workspace，Adapter 按工具准备和校验环境。** 本机可检出隔离副本，远端服务可自行建目录或直接处理输入。只保证固定的入口文件版本。外部调度者或人决定是否采用结果。详见[架构决策 0003](../architecture/decisions/0003-editable-source.md)。
+**Workspace 定义环境，Workspace Instance 持有工作现场。** Service 是无状态工具，调用上下文可以知道当前 Task，Task 不保存 Instance ID。实例持有当前 Task 租约、已打开的源、未保存修改和实际 Resource 占用。Endpoint 负责地址、路由与认证；不同地址不代表不同执行名额。退出或重启不会恢复原内存。
+
+**Save、Exporter 和 Review 是三种不同操作。** Save 为可编辑源建立持久版本，不推进验收，不自动替换其他 Task 的 Base。Exporter 输出交付文件；提交验收时冻结独立的文件版本和对应的 Plan / Checkpoint。Review 直接读这些记录，不打开原实例。临时计算可直接释放，不需要 Git 或永久留存运行环境。
 
 ### 进度和版本
 

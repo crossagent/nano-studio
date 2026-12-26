@@ -102,7 +102,7 @@ function renderArtifactView({taskId,kind}) {
     const boundProject = project;
     const fileName = item.path.split('/').pop();
     downloads.replaceChildren();
-    const preview = () => tool('studio_artifact_preview',{project:boundProject,task_id:taskId,path:item.path});
+    const preview = () => tool('studio_artifact_preview', artifactPreviewArgs(t || {id:taskId}, item, boundProject));
     const mount = add(stage,'div',undefined,'artifact-content');
     const path = item.path;
     const isImage = /\.(png|jpe?g|webp)$/i.test(path);
@@ -136,6 +136,11 @@ function renderArtifactView({taskId,kind}) {
     add(info,'summary','交付信息');
     if (t) {
       add(info,'p','来源任务：'+t.id+' · 交付 '+t.deliverableId);
+      if (item.gitCommit) add(info,'p','交付版本 · '+item.gitCommit);
+      if (t.validation?.planCommit) {
+        add(info,'p','验收 Plan · '+t.validation.planCommit);
+        add(info,'p','检查点 · '+(t.validation.checkpointIds || []).join('、'));
+      }
       const reviewed = [...(t.reviews || [])].reverse().find(r=>r.action==='approve');
       if (reviewed?.note) add(info,'p','验收说明：'+reviewed.note);
     }

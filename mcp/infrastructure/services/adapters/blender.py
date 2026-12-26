@@ -1,11 +1,12 @@
-"""Single dispatch or a task-owned sequence of Blender operations."""
+"""Single dispatch or a Blender workspace instance leased by a Task."""
 import base64
 from contextlib import ExitStack
-from dataclasses import replace
 import hashlib
 from importlib.util import module_from_spec, spec_from_file_location
 import json
 from pathlib import Path
+import shutil
+import tempfile
 import uuid
 
 from jsonschema import Draft202012Validator
@@ -16,6 +17,19 @@ from infrastructure.services.store import BLENDER_KEY
 from infrastructure.storage import source_versions, worktrees
 from infrastructure.storage.config import config_file
 from infrastructure.storage.files import BASE, safe
+
+
+class Scratch:
+    """A live lease needs only ordinary private files, not Git history."""
+    def __init__(self, project, task_id):
+        self.task = safe(project / "Tasks" / task_id)
+        folder = safe(self.task / "Work")
+        folder.mkdir(parents=True, exist_ok=True)
+        self.temp = tempfile.TemporaryDirectory(prefix="instance-", dir=folder)
+        self.path = safe(Path(self.temp.name))
+
+    def unlock(self):
+        self.temp.cleanup()
 
 
 def attach(key, unit, ep, credentials):
@@ -32,8 +46,11 @@ def invoke(key, unit, ep, args, probe, project_path):
     spec = spec_from_file_location("community", BASE / "platform/blender/community.py")
     adapter = module_from_spec(spec)
     spec.loader.exec_module(adapter)
+    resource_id = unit.get("resource", unit.get("resourceId", ep.get("resource")))
+    resource_capacity = unit.get("resourceCapacity", 2)
+    resource_mode = unit.get("resourceMode", "shared")
     if probe:
-        with sessions.single():
+        with sessions.single(resource_id, resource_capacity, resource_mode=resource_mode):
             return {"connected": True, "version": adapter.run(settings, "import bpy; print(bpy.app.version_string)")}
     args, source, *extra = args
     if (not Draft202012Validator(BLENDER_SCHEMA).is_valid(args)
@@ -60,16 +77,32 @@ def invoke(key, unit, ep, args, probe, project_path):
         context, = extra
         owner = project_path, args["task_id"]
         binding = key, unit["endpoint"], context["binding"]
+        if revision:
+            source_version = dict(fileId=context["binding"][1], gitCommit=revision.commit)
+        elif source:
+            with source.open("rb") as stream:
+                source_version = dict(sha256=hashlib.file_digest(stream, "sha256").hexdigest())
+        else:
+            source_version = None
 
         def begin(request):
-            tree = checkout()
+            tree = Scratch(project_path, args["task_id"])
             try:
                 with ExitStack() as stack:
-                    path = original(stack)
+                    # Read exact pinned bytes, not a check-then-use live path.
+                    path = stack.enter_context(revision.materialize(directory=source.parent)) if revision else source
+                    if path:
+                        working = tree.path / "working.blend"
+                        shutil.copyfile(path, working)
+                        if not revision:
+                            with working.open("rb") as stream:
+                                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                            if digest != source_version["sha256"]:
+                                raise ValueError("Blender source changed during open")
                     result = request("begin", source=str(path) if path else None, work=str(tree.path))
                     _check(result)
-                result.update(worktree=tree.describe(), work=tree.path.as_posix())
-                return Lease(owner, binding, args.get("source"), tree), result
+                result.update(work=tree.path.as_posix())
+                return Lease(owner, binding, args.get("source"), tree, source_version), result
             except Exception:
                 tree.unlock()
                 raise
@@ -77,9 +110,27 @@ def invoke(key, unit, ep, args, probe, project_path):
         def apply(lease, request):
             return _apply(lease, request, args, context, settings)
 
-        return sessions.invoke(owner, binding, args, adapter.Resident, settings, begin, apply)
+        return sessions.invoke(owner, binding, args, adapter.Resident, settings, begin, apply,
+                               resource_id=resource_id, resource_capacity=resource_capacity, resource_mode=resource_mode,
+                               source_version=source_version)
 
-    with sessions.single():
+    if args.get("ephemeral"):
+        with sessions.single(resource_id, resource_capacity, resource_mode=resource_mode):
+            scratch = Scratch(project_path, args["task_id"])
+            try:
+                with ExitStack() as stack:
+                    path = stack.enter_context(revision.materialize(directory=source.parent)) if revision else source
+                    if path:
+                        shutil.copyfile(path, scratch.path / "working.blend")
+                    code = f"STUDIO_WORK = {scratch.path.as_posix()!r}\n" + args["code"]
+                    output = adapter.run(settings, code, scratch.path, source=path)
+            finally:
+                scratch.unlock()
+        return {"ephemeral": True, "output": output[:16000]}
+
+    # Default one-shot remains an explicitly durable checkout for legacy
+    # output-producing scripts. Pure computations opt out of Git via ephemeral.
+    with sessions.single(resource_id, resource_capacity, resource_mode=resource_mode):
         tree = checkout()
         work = tree.path
         try:
@@ -137,14 +188,12 @@ def _apply(lease, request, args, context, settings):
     if action == "save":
         path = safe(tree.path / (token + ".blend"))
         _check(request(action, path=str(path)))
-        commit = tree.save({path.name: path})
-        lease.tree = replace(tree, commit=commit)
-        relative = path.relative_to(tree.task).as_posix()
-        context["publish"](relative)
+        durable = context["save_source"](path, lease.source_version)
+        lease.source_version = durable.get("sourceVersion") or dict(gitCommit=durable["gitCommit"])
         lease.last_candidate = args["candidate"]
         lease.dirty = False
         lease.revision += 1
-        return dict(saved=True, candidate=lease.last_candidate, path=relative, gitCommit=commit)
+        return dict(durable, saved=True, candidate=lease.last_candidate, sourceVersion=lease.source_version)
     if action != "capture":
         raise ValueError("未知 Blender 操作")
     cfg = context["preview"]

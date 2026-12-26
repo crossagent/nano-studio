@@ -2,7 +2,7 @@
 
 [架构设计](../docs/studio-design.md#运行时依赖方向)解释模块职责。[依赖规则](dependencies.toml)声明允许的直接导入。[顶层依赖图](generated/layers.md)、[一级模块图](generated/modules.md)和[Service 二级模块图](generated/services.md)展示代码实际使用的依赖。规则变更需要评审，生成器不会根据已有导入自动放宽规则。
 
-[可编辑源与服务工作区](../docs/studio-design.md#editable-source-与-service-workspace)和[服务执行图](../docs/studio-design.md#taskservicerun-与-session)展示运行时关系。这里的 Structurizr `workspace.dsl` 是架构建模文件。工程清单由 `application.project_manifest` 管理，可编辑源的领域规则位于 `domain.editable_sources`，进度由 `domain.checkpoints` 按类型和登记文件汇总。Service 与 Adapter 管理 Workspace。本机服务适配器按需调用 `infrastructure.storage.worktrees` 管理 Git 副本。远端服务可自行初始化目录。参见[决策 0003](decisions/0003-editable-source.md)。
+[可编辑源与服务工作区](../docs/studio-design.md#editable-source-与-service-workspace)和[服务执行图](../docs/studio-design.md#taskservicerun-与-session)展示运行时关系。这里的 Structurizr `workspace.dsl` 是架构建模文件。工程清单由 `application.project_manifest` 管理，可编辑源的领域规则位于 `domain.editable_sources`，进度由 `domain.checkpoints` 按类型和登记文件汇总。Service 提供工具能力；可复用的 Workspace Instance 持当前 Task 租约和实际 Resource 占用。本机服务适配器按需调用 `infrastructure.storage.worktrees` 管理 Git 副本。远端服务可自行初始化目录。参见[决策 0003](decisions/0003-editable-source.md)。
 
 ## 在仓库根目录运行
 
@@ -41,6 +41,20 @@ docker run --rm --network none -v "${PWD}/architecture:/work:ro" structurizr/str
 [GitHub Actions](../.github/workflows/architecture.yml) 在拉取请求及推送到 main 时检查规则、图表、Structurizr 模型和业务隔离。是否强制阻止合并由仓库的分支规则决定。
 
 
-Project Plan 与跨 Project Review 都通过现有 application.projects 模块实现；Plan 复用 Pipeline Schema 和编译器，Review 投影复用领域层 Task 转移、CheckResult 及依赖解析。未新增调度器、资源注册表或审计层，原有依赖方向不变。
+Project Plan 与跨 Project Review 都通过现有 application.projects 模块实现；Plan 复用 Pipeline Schema 和编译器，Review 投影复用领域层 Task 转移、CheckResult 及依赖解析。Plan 与 Review 本身不依赖运行实例、调度器或资源注册表。
 
 Plan 定义使用既有 infrastructure.storage.versions 的隔离索引和版本引用保存 virtual Plan.json；project_manifest 负责 Plan 归档与当前清单关联，Task 的 Validation 仅记录历史 commit 与 Checkpoint IDs，不增加运行环境或审计账本。
+
+
+## Workspace Instance：源码与检查点
+
+| 要核对的事实 | 权威位置 | 反例 |
+|---|---|---|
+| Task 的源基线 | `Schema/project.py`、`application/tasks/lifecycle.py`；`fileId + gitCommit` | 开关实例不应改写 Task；B 选择 V2 不得改变 C 的 V1 |
+| 编辑现场与名额 | `infrastructure/services/sessions/` 持实例；`infrastructure/services/resources.py` 仲裁实际容量；`dispatch.py` 只选技术路由 | 多个 Endpoint 指向同一台机器不能多占，旧 token 不能改动新租约 |
+| Save 与交付 | `application/source_saves.py` 固化源，`application/tasks/validation.py` 固化送验文件 | Save 不是发布；未保存状态不是交付 |
+| 回收后审核 | `application/previews/artifact.py` 的 `read_submission` 按 Validation 读原字节；`application/export.py` 下载已发布版本 | 审核不能打开 Editor、切到当前 Plan 或依赖临时目录 |
+
+在隔离环境中运行 `tests/test_blender_instances.py`、`tests/test_resource_leases.py` 和 `tests/test_workspace_source_delivery.py`；真实 Host 入口由 `STUDIO_REVIEW_ONLY=1` 的 `tests/test_ui.py` 覆盖。配置迁移和手工复验参见[服务配置](../docs/service-configuration.md#resource-注册和旧目录迁移)。
+
+**真实原生复验（单独运行）。** `python -B tests/verify_blender_workspace_native.py --dry-run` 只校验临时工程与测试 Plan。允许使用本机 Blender 时，改传 `--run-native --blender-exe <blender.exe> --community-source <已有社区插件目录>`。它使用测试方块和原生 OBJ 导出，不渲染：A 保存 V2、导出 E1；B 选择 V2 并产生未保存修改；C 固定 V1。销毁实例、删除暂存输出后，检查 E1 原字节、哈希、提交时的 Plan/Checkpoint、发布下载，以及 Editor 启动次数。不要传入生产项目目录。

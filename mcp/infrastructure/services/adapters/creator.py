@@ -81,7 +81,7 @@ def attach(key, unit, ep, credentials):
             and unit["operation"] == "creator.refine" and not unit["effectiveCredential"]):
         return dict(schema=SCHEMA, taskOperations=["face", "body"], taskInput="native", renderer="unreal",
                     stateful=True, interactive=True, requiresWorkspace=True, supportsAlternates=True,
-                    sessionBusy=sessions.busy(ep.get("maxSessions", 1)))
+                    sessionBusy=sessions.busy(ep.get("maxSessions", 1), unit.get("resource")))
 
 
 def _digest(path):
@@ -336,5 +336,6 @@ def invoke(key, unit, ep, args, probe, project_path):
         raise ValueError("编辑器必须使用当前项目原生预览服务的同一 UE 版本")
     if inputs["action"] in unit["taskOperations"] and inputs["action"] not in context["operations"]:
         raise ValueError(f"目标检查点未授权 {inputs['action']} 操作")
-    lease = dict(context, endpoint=unit["endpoint"], max_sessions=ep.get("maxSessions", 1))
+    lease = dict(context, endpoint=unit["endpoint"], resource=unit["resource"],
+                 max_sessions=unit["resourceCapacity"], resource_mode=unit.get("resourceMode", "shared"))
     return sessions.invoke(project_path, lease, inputs)

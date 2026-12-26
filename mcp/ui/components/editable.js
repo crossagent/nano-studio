@@ -19,6 +19,33 @@ function renderEditorShell(container, ctx, metaTags) {
   }
 }
 
+// This is a live resource query, not a Task property or a promise of admission.
+function renderExecutionResources(host, slots) {
+  if (!slots.length) return;
+  const panel = add(host, 'div');
+  click(panel, '查询执行资源', async () => {
+    const result = await tool('studio_service_list', {project});
+    body.replaceChildren();
+    for (const slot of slots) {
+      const service = result.bindings?.[slot];
+      const unit = result.services?.[service];
+      const choices = (unit?.provisions || []).filter(p => p.bound && p.resource);
+      if (!choices.length) {
+        add(body, 'p', slot + ' · ' + (service ? '未声明执行资源' : '未绑定服务'), 'muted');
+        continue;
+      }
+      for (const c of choices) {
+        const mode = c.resourceMode === 'dedicated' ? '独占' : '共享';
+        add(body, 'p', slot + ' · ' + service + ' → ' + c.resource + '（' + mode +
+          '，容量 ' + c.resourceCapacity + '） · 接入点 ' + c.endpoint +
+          ' · ' + (c.busy ? '已满或正在使用' : '查询时未满'));
+      }
+    }
+  });
+  const body = add(panel, 'div');
+  body.setAttribute('aria-live', 'polite');
+}
+
 function renderEditableSection(container, target, rows) {
   const types = editableTypes();
   const selector = rows.length > 1 ? add(container, 'select') : null;
@@ -33,6 +60,7 @@ function renderEditableSection(container, target, rows) {
     const { editableResources: resources, editableSources: documents } = task;
     const members = resource => documents.filter(doc => doc.sourceTypes.includes(resource.sourceType));
     add(body, 'small', '任务 ' + task.id);
+    if (!task.viewValidationId) renderExecutionResources(body, [...new Set(resources.flatMap(r => r.serviceSlots || []))]);
     const inline = new Map();
     for (const resource of resources) {
       for (const { path, native } of members(resource)) {

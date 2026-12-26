@@ -265,6 +265,15 @@ def _task_files(directory, folder):
 
 
 def _add_task_files(p, spec, task, node, types, source_files):
+    # A frozen task is projected from the submitted version, not from the
+    # editor, Source or Work. Optional post-validation exports stay drafts
+    # until approved under the existing review protocol.
+    if not editable(task) and task.get("validation"):
+        task.update(source=[], editableSources=[], editableResources=[], editable=False,
+                    outputTypes=node["exports"], candidatesByType={}, editableCandidates=[])
+        if task["state"] == REVIEW and not any(f["path"].startswith("Output/") for f in task["files"]):
+            task["working_files"] = {"Output": _task_files(p / "Tasks" / task["id"], "Output"), "Evidence": []}
+        return
     directory = p / "Tasks" / task["id"]
     try:
         task.update(candidates(p, task, node, types))

@@ -631,3 +631,21 @@ test('registered Creator sources do not get extra groom, sequence or free previe
   render(element('div'),target,[{...task,editableResources:[{...resource,checkpointPreview:false}]}]);
   assert.equal(inline.length,1);
 });
+
+
+test('editable execution resources are queried on demand and use Resource IDs rather than route IDs', async () => {
+  let calls = 0;
+  const host=element('div');
+  const render=vm.runInNewContext(readFileSync(new URL('components/editable.js',ui),'utf8')+'\nrenderExecutionResources',
+    {add,click,project:'demo',tool:async (name,args)=>{
+      assert.equal(name,'studio_service_list');assert.equal(args.project,'demo');calls++;
+      return {bindings:{model:'tool'},services:{tool:{provisions:[
+        {bound:true,resource:'shared-worker',resourceMode:'shared',resourceCapacity:2,endpoint:'local-route',busy:true}
+      ]}}};
+    }});
+  render(host,['model']);
+  assert.equal(calls,0);
+  await byLabel(host,'查询执行资源').onclick();
+  assert.equal(calls,1);
+  assert.ok(all(host).some(n=>n.textContent?.includes('shared-worker') && n.textContent.includes('local-route')));
+});

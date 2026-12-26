@@ -50,6 +50,7 @@ EXPECTED_TOOLS = {
     'studio_task_stage_output',
     'studio_task_attach_evidence',
     'studio_artifact_export',
+    'studio_artifact_read',
     'studio_artifact_preview',
     'studio_editable_preview',
     'studio_video_candidates',
@@ -351,6 +352,15 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
             validated = await self.call('studio_task_validate', **validation())
             self.assertEqual(validated['state'], '待终审')
             verdict = validated['validation']
+            artifact = next((f for f in verdict['files'] if f['path'].startswith('Output/')), None)
+            if artifact:
+                block = await self.call('studio_artifact_read', validation_id=verdict['id'],
+                                        path=artifact['path'], **ident)
+                self.assertEqual(block['gitCommit'], artifact['gitCommit'])
+                self.assertEqual(block['planCommit'], verdict['planCommit'])
+                self.assertEqual(block['checkpointIds'], verdict['checkpointIds'])
+                self.assertEqual(base64.b64decode(block['content_base64']),
+                                 (work / artifact['path']).read_bytes()[:256 * 1024])
             resumed = await self.call('studio_task_get', **ident)
             self.assertEqual(resumed['validation']['id'], verdict['id'])
             self.assertEqual(resumed['validation']['criteria'], current['criteria'])
@@ -500,7 +510,7 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse({"file_id", "asset_id"} & schemas["studio_editable_preview"]["properties"].keys())
                 self.assertNotIn("studio_asset_register", schemas)
                 self.assertNotIn("asset_id", schemas["studio_check_invalidate"]["properties"])
-                self.assertTrue({"file_id", "input_task_ids"} <= create.keys())
+                self.assertTrue({"file_id", "input_task_ids", "source_commit"} <= create.keys())
                 for tool in tools.tools:
                     if tool.name.startswith("studio_credential_"):
                         self.assertEqual(tool.meta["ui"]["visibility"], ["app"])

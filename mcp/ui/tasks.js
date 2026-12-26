@@ -96,10 +96,16 @@ function renderEditorView({ id }) {
   add(p, 'p', t.id + ' · ' + t.state + (t.version ? ' · v' + t.version : ''), 'muted');
 
   add(p,'p',(t.fileId ? '登记源 ' + t.fileId : '类型 ' + t.assetTypeId) + ' · ' + t.targetGoalIds.join('、'));
-  if (db.pipeline === 'video' && node.editable.includes('timeline_edit')) renderVideoCandidates(p, t);
+  if (t.viewValidationId) {
+    p.dataset.view = 'review';
+    add(p, 'h3', '审核已提交的交付版本');
+    add(p, 'p', '按提交时的交付和检查点审核，无需打开制作环境。', 'muted');
+  } else {
+    if (db.pipeline === 'video' && node.editable.includes('timeline_edit')) renderVideoCandidates(p, t);
+    add(p, 'h3', '可编辑的源文件与工具');
+    renderEditableSection(p, node, [t]);
+  }
   for (const cp of t.checkpoints || []) renderCheckpointGuide(p, cp, [t]);
-  add(p, 'h3', '可编辑的源文件与工具');
-  renderEditableSection(p, node, [t]);
   const contract = add(p,'details');
   add(contract,'summary','查看交付或目标输入与验收契约');
   add(contract,'p','本次核验目标 · ' + t.targetGoalIds.join('、'));
@@ -194,8 +200,13 @@ function renderTaskRecord(container,t) {
 
     if (t.input_blocker) add(card, 'p', t.input_blocker, 'muted');
     if (t.source_error) add(card, 'p', '原生可编辑源不可用：'+t.source_error, 'muted');
-    add(card, 'small', '当前可编辑源');
-    add(card, 'div', t.source.join(' · ') || '尚未放入源文件');
+    if (!t.viewValidationId) {
+      add(card, 'small', '当前可编辑源');
+      add(card, 'div', t.source.join(' · ') || '尚未放入源文件');
+    } else if (t.validation?.sourceVersion) {
+      const v = t.validation.sourceVersion;
+      add(card, 'small', '提交时的源版本 · ' + v.fileId + ' · ' + v.gitCommit);
+    }
     add(card, 'code', db.directory + '/Tasks/' + t.id + '/');
     if (t.reconstruction || t.migration || t.provenance?.kind === "historical_reconstruction")
       add(card, 'small', '历史工程补录，不代表已验收或发布');

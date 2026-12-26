@@ -12,7 +12,9 @@ Nano Studio 把「要交付什么」和「由谁、在哪里执行」分开管�
 | **Project Manifest · 工程清单** | `project.json` 中的工程事实，包括流程实例、服务绑定、可编辑源登记、任务记录和失效记录。由 [application.project_manifest](../mcp/application/project_manifest.py) 校验与读写。 |
 | **AssetType · 资产类型** | 声明可编辑资源、组件和允许的导出项。Pipeline 在类型和组件上配置检查点。 |
 | **Editable Source · 可编辑源** | 任务继续制作的起点。登记文件使用 `fileId` 与 `gitCommit` 固定身份和版本。 |
-| **Workspace · 工作区** | Service 管理的执行环境，由 Adapter 按原生工具或远端服务的要求准备。 |
+| **Workspace · 工作区** | 工具执行所需环境的定义，不是 Task 的所有物。 |
+| **Workspace Instance · 运行实例** | 当前的编辑现场：持 Task 的临时租约、实际资源占用、源版本和脏状态。Task 不反向持实例 ID。 |
+| **Resource · 执行资源** | 真实可占用的执行单元；容量按 Resource 而非连接地址或 Task 计。 |
 | **Task · 任务** | 一次实际制作或修改活动，拥有输入、可编辑源、候选交付、验收证据和状态。 |
 | **Artifact · 产物** | 已正式发布的交付结果；读取已发布版本，不显示制作中的最新工作文件。 |
 | **Gallery / List · 画廊 / 列表** | 同一数据集合的两种呈现模式，不是两套数据，也不是详情页。默认 Reference、Artifact 使用 Gallery，Task 使用 List。三个集合可以独立切换，保持同一组条目、顺序、过滤条件及详情入口；宿主支持时记忆偏好。 |
@@ -108,21 +110,14 @@ graph TD
 
 ```mermaid
 flowchart LR
-    P[Project Manifest] --> F["sourceFiles · 类型、文件身份与路径"]
-    P --> T["Task · 目标、输入与制作记录"]
-    T -->|fileId + gitCommit| E[Editable Source]
-    F --> E
-    E -->|授权的源引用| A
-    T -->|请求能力| S
-    subgraph Service
-      S[选择可用 Endpoint] --> A[Adapter]
-      A --> W[按需准备 Workspace]
-      A --> R[异步执行用 Run]
-      A --> H[持续状态用 Session]
-    end
-    A -->|登记候选| C[Task 下的制作结果]
-    T --> V[Editor View]
-    C --> V
+    T["Task · 源基线、目标、验收"] -->|"fileId + gitCommit"| V["Source File 版本"]
+    S["Service · 工具能力"] -->|"本次请求"| I["Workspace Instance · 当前 Task 租约、脏状态"]
+    I -->|"打开所选版本 / Save 固化新版本"| V
+    I -->|"持有执行名额"| R["Resource · 独占或共享容量"]
+    E["Endpoint · 连接、认证、路由"] -->|"接入"| R
+    I -->|"导出至 Output"| O["交付候选"]
+    O -->|"提交核验"| A["独立交付版本 + Validation"]
+    A -->|"按当时 Plan 和 Checkpoint"| H["Review"]
 ```
 
 工程详情和 `studio_task_get` 通过[任务查询](../mcp/application/task_store.py)返回[可编辑源](../mcp/domain/editable_sources/bindings.py)。查询不创建工作区。任务说明描述修改意图，操作权限取决于[显式目标](../mcp/domain/tasks/operations.py)。
@@ -141,9 +136,9 @@ flowchart LR
 
 共享源的变化不会自动推进任务。显式修订用独立的 Git 引用记录本任务的修改，创建基线不变。验收与交付使用 `studio-versions` 中各自的 `gitCommit` 和文件路径。
 
-本机 [Creator](../mcp/infrastructure/services/adapters/creator.py) 和 [Blender](../mcp/infrastructure/services/adapters/blender.py) 通过 [Git 存储](../mcp/infrastructure/storage/worktrees.py) 为每次新会话或执行检出独立副本。Adapter 直接将固定的入口文件放入副本，不要求逐任务配置文件列表或自动扫描依赖图。Blender 仍按原生方式解析相对引用。Creator 沿用现有 UE 工程准备规则，用任务指定版本替换所选角色包。其他资源可能随环境变化。相同的输入树对应同一个副本基线提交。副本没有任务分支，不做 Git 合并。远端服务可自行创建目录、使用已有环境或直接处理输入。
+本机 [Creator](../mcp/infrastructure/services/adapters/creator.py) 按原生 UE 工程约束准备工作副本；[Blender](../mcp/infrastructure/services/adapters/blender.py) 的常驻编辑使用临时目录与可复用实例。可恢复的工作副本使用 Git，但连接、临时计算、未保存的编辑内存不需要版本化。远端服务也可以直接处理输入。
 
-Creator 保存时记录所选角色包和附属文件的提交，候选索引保留在副本外。Blender 固定初始场景和会话显式保存的候选，单次脚本产物须另行保存。回收只删除已停用的本机副本，保留 Git 引用，详见[操作与恢复范围](service-configuration.md#本机工作副本的回收与恢复)。
+Creator 保存所选角色包及附属文件的提交。Blender Save 固化可编辑源而非发布交付；已登记的源可在另一个任务创建时显式传入同一 file_id 和已保存的 source_commit。未指定 V2 不代表继承了其他实例的脏状态，原 Task 的 gitCommit 始终是原来固定的 Base。
 
 [角色精修](../pipelines/metahuman/asset-types/character.json)的独立核验通过即可结束。需要交付时，制作方将选定结果导出到交付任务的 `Output/`，再按[交付流程](#4-一次修改怎样成为交付)核验、终审和发布。保存副本不会覆盖共享源或触发交付。见[架构决策 0003](../architecture/decisions/0003-editable-source.md)。
 
@@ -162,10 +157,11 @@ flowchart TD
     Registry["registry · 能力契约与接入点"] --> Dispatch["dispatch · 选择与占用"]
     Dispatch -->|"按声明顺序筛选"| EP["Endpoint · 接入点"]
     EP --> Adapter["Adapter · 原生协议"]
-    Adapter -->|"需要工具环境"| Workspace["可选 Workspace · 环境与副本"]
+    Adapter -->|"可选工具环境"| Workspace["Workspace Instance · 临时运行状态"]
+    Workspace -->|"租约"| Resource["Resource · 真实占用"]
     Adapter -->|"同步调用"| Direct["直接返回结果"]
     Adapter -->|"异步作业"| Runs["可选 Run · 去重和恢复"]
-    Adapter -->|"连续编辑"| Sessions["可选 Session · 绑定和版本"]
+    Adapter -->|"连续编辑"| Sessions["Session token · 本次操作租约"]
   end
   App -->|"工程绑定或单次授权"| Dispatch
   Dispatch -.->|"结果、状态、必要标识"| App
@@ -223,7 +219,7 @@ graph TD
 
 [工程锁](../mcp/infrastructure/storage/locks.py)按工程根路径区分。修改记录时还要持有该工程的跨进程文件锁。建项单独串行检查各根目录之间的重名冲突。服务目录、外部执行器等共享资源各自负责并发控制。
 
-Studio 进程内的同步 API 并发名额按 Endpoint 共享，调用开始前原子占用，成功和异常都释放。Blender 建模共享两个后台进程名额，最多一个常驻进程。常驻进程一次只服务一个任务，独立脚本和探测使用剩余名额。Creator 默认一个会话，可在 CLI 接入点配置两个。每个会话独立进程和任务副本，操作按会话互斥。第一份会话占用 UE 原生预览名额，最后一份结束后释放。会话数和预览数分别管理，不能把两个会话理解成另有两份预览额度。
+同步派发和编辑实例对同一 Resource 竞争实际名额。不同连接指向同一资源不叠加容量；连接及凭证仍由选定 Endpoint 决定。独占 Resource 只允许一份租约；共享 Resource 有明确容量。常驻编辑的租约覆盖原生进程寿命，不能只覆盖一次 RPC。Blender 解除当前 Task 租约后可保留已清场的热实例；它仍占用运行名额，真正关闭进程才归还。
 
 [自动检查](../mcp/application/tasks/checks.py)读取任务和标准后释放工程锁，再运行测量。写入证据前重新取得锁，复核任务、标准、交付契约与输入版本。交付文件比较 Git 对象 ID，其他输入比较文件标识、大小和修改时间。期间发生变化时丢弃本次结果，调用方应重新检查。
 

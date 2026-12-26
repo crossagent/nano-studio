@@ -32,6 +32,7 @@ def change(
     task_id="",
     *,
     file_id=None,
+    source_commit=None,
     input_task_ids=None,
     reference_ids=None,
     note="",
@@ -72,9 +73,12 @@ def change(
             )
             if "fileId" in t:
                 path = source_records(t, data["sourceFiles"])[0]["path"]
-                contained_file(p, path, "Source")
+                contained_file(p, path, "Source", require=source_commit is None)
                 require_registered(p, node, [path])
-                t["gitCommit"] = source_versions.pin(p, path)
+                t["gitCommit"] = (source_versions.pin(p, path) if source_commit is None
+                                  else source_versions.select(p, path, source_commit))
+            elif source_commit is not None:
+                raise ValueError("Selecting a saved Source requires a registered fileId")
             pins = references.pin(
                 p,
                 references.selected(
@@ -88,7 +92,7 @@ def change(
                 references.extract(p, d, pins, create=True)
                 t["reference_inputs"] = pins
         else:
-            if file_id is not None or input_task_ids is not None:
+            if file_id is not None or source_commit is not None or input_task_ids is not None:
                 raise ValueError("登记源和输入任务在创建时确定")
             if reference_ids is not None:
                 raise ValueError("参考输入在创建任务时固定")
@@ -144,6 +148,10 @@ def change(
                 # never move a prior result's reference or lock draft work.
                 t["validation"].update(planCommit=pin_plan(p, data),
                                        checkpointIds=[cp["checkpointId"] for cp in node["checkpoints"]])
+                if t.get("fileId"):
+                    member, = source_records(t, data["sourceFiles"])
+                    revision = source_versions.resolve(p, t, member["path"])
+                    t["validation"]["sourceVersion"] = dict(fileId=t["fileId"], gitCommit=revision.commit)
                 t["files"] = files
                 if passing and not t["deliverableId"]:
                     next_state = transitions.COMPLETED

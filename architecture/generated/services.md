@@ -10,22 +10,26 @@ flowchart TD
   n1["credentials"]
   n2["dispatch"]
   n3["registry"]
-  n4["runs"]
-  n5["sessions"]
-  n6["store"]
-  n7["vault"]
-  n0 --> n4
+  n4["resources"]
+  n5["runs"]
+  n6["sessions"]
+  n7["store"]
+  n8["vault"]
   n0 --> n5
   n0 --> n6
   n0 --> n7
-  n1 --> n6
+  n0 --> n8
   n1 --> n7
+  n1 --> n8
   n2 --> n0
   n2 --> n4
+  n2 --> n5
   n3 --> n2
-  n3 --> n6
-  n4 --> n6
-  n7 --> n6
+  n3 --> n4
+  n3 --> n7
+  n5 --> n7
+  n6 --> n4
+  n8 --> n7
 ```
 
 ## 跨二级模块的文件依赖
@@ -34,6 +38,7 @@ flowchart TD
 | --- | --- |
 | `adapters.blender` | `sessions.blender` |
 | `adapters.blender` | `store` |
+| `adapters.capcut` | `sessions.capcut` |
 | `adapters.cloud_video` | `runs.ledger` |
 | `adapters.cloud_video` | `runs.queued` |
 | `adapters.creator` | `sessions.connection` |
@@ -44,8 +49,12 @@ flowchart TD
 | `credentials` | `store` |
 | `credentials` | `vault` |
 | `dispatch` | `adapters` |
+| `dispatch` | `resources` |
 | `dispatch` | `runs.queued` |
 | `registry` | `dispatch` |
+| `registry` | `resources` |
 | `registry` | `store` |
 | `runs.ledger` | `store` |
+| `sessions.blender` | `resources` |
+| `sessions.lifecycle` | `resources` |
 | `vault` | `store` |

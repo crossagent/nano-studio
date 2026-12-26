@@ -35,9 +35,22 @@ def get(project, task_id):
         # Do not scan all tasks or open media to predict readiness of an action.
         actions = transitions.available_actions(task, node, state_only=True)
         checkpoints = projected(node, validation)
-        types = type_registry([node])["editableTypes"]
-        available = candidates(p, task, node, types)
-        view_data = editable_data(p, spec, task, node, types, available["candidatesByType"], data.get("sourceFiles", []))
+        source_version = None
+        if validation:
+            source_version = validation.get("sourceVersion")
+            available = dict(candidatesByType={}, editableCandidates=[])
+            view_data = dict(source=[f["path"] for f in validation["files"] if f["kind"] == "Source"],
+                             editableSources=[], editableResources=[], editable=False, outputTypes=validation["exports"])
+        else:
+            types = type_registry([node])["editableTypes"]
+            available = candidates(p, task, node, types)
+            view_data = editable_data(p, spec, task, node, types, available["candidatesByType"], data.get("sourceFiles", []))
+            if task.get("fileId") and transitions.editable(task):
+                from infrastructure.storage import source_versions
+                from domain.editable_sources.bindings import records
+                member, = records(task, data["sourceFiles"])
+                revision = source_versions.resolve(p, task, member["path"])
+                source_version = dict(fileId=task["fileId"], gitCommit=revision.commit)
         previews = [
             dict(tool=tool, paramsSchema=view_params(
                 view[field], available["candidatesByType"].get(view[field].get("sourceType"), [])
@@ -56,6 +69,7 @@ def get(project, task_id):
             issue=task["issue"],
             step=task["step"],
             **({"fileId": task["fileId"], "gitCommit": task["gitCommit"]} if task.get("fileId") else {}),
+            **({"sourceVersion": source_version} if source_version else {}),
             **({"readSource": dict(tool="studio_task_read_source", arguments=dict(
                 project=project, task_id=task_id, file_id=task["fileId"],
             ))} if task.get("fileId") and transitions.editable(task) else {}),
@@ -87,6 +101,7 @@ def get(project, task_id):
             validationHistory=[
                 {"id": v["id"], "paths": [item["path"] for item in policy.reviewed_files(task, v)],
                  "viewSnapshot": v.get("viewSnapshot"), "outcome": v["outcome"],
+                 **({"sourceVersion": v["sourceVersion"]} if v.get("sourceVersion") else {}),
                  **({k: v[k] for k in ("planCommit", "checkpointIds")} if v.get("planCommit") else {})}
                 for v in history
             ],
@@ -94,6 +109,7 @@ def get(project, task_id):
                 dict(
                     {key: validation[key] for key in ("id", "criteria", "results", "outcome", "utc", "note")},
                     **({k: validation[k] for k in ("planCommit", "checkpointIds")} if validation.get("planCommit") else {}),
+                    **({"sourceVersion": validation["sourceVersion"]} if validation.get("sourceVersion") else {}),
                     paths=[item["path"] for item in task["files"]],
                     hasViewSnapshot="viewSnapshot" in validation,
                 )

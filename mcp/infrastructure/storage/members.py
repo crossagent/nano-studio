@@ -23,7 +23,13 @@ def candidate_file(p, task_id, reference):
     """Resolve a file from the task's registered candidate index."""
     task = p / "Tasks" / task_id
     path = contained_file(task, reference, "Work", require=False)
-    if not path.is_file():
+    if reference.startswith("Work/Saved/"):
+        # A saved candidate refers to immutable bytes, not whatever happens to
+        # be in a cached copy. Restore an absent copy and reject changed bytes.
+        from infrastructure.storage import versions
+        commit = versions.git(p, "rev-parse", versions.REF).decode().strip()
+        versions.extract(p, task_id, {"path": reference, "gitCommit": commit}, path, create=True)
+    elif not path.is_file():
         from infrastructure.storage.worktrees import restore_member
         restore_member(p, task_id, path)
     return contained_file(task, reference, "Work")

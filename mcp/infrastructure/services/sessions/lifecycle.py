@@ -4,6 +4,8 @@ import threading
 import time
 import uuid
 
+from infrastructure.services import resources
+
 
 class Session:
     def __init__(self, project, context, candidate):
@@ -39,18 +41,19 @@ class Manager:
         self.workers = {}
         self.closed = OrderedDict()
 
-    def busy(self, limit):
+    def busy(self, limit, resource=None):
         with self.guard:
-            return self._full(limit)
+            return self._full(limit, resource)
 
-    def _full(self, limit):
-        # Aliases of a local editor must not multiply the machine's capacity.
-        limit = min([limit] + [w.limit for w in self.workers.values()])
-        return len(self.workers) >= limit
+    def _full(self, limit, resource):
+        # Editor implementation limit is separate from actual shared Resource capacity.
+        # Do not reduce the latter: non-Creator users may still acquire its spare units.
+        return len(self.workers) >= 2 or (resources.busy(resource, limit) if resource else bool(self.workers))
 
     def _release(self, worker, reason, unsaved):
         with self.guard:
             del self.workers[worker.owner]
+            worker.resource_lease.release()
             self.closed[worker.owner] = dict(active=False, state="closed", reason=reason, unsaved=unsaved)
             if len(self.closed) > 128:
                 self.closed.popitem(last=False)
@@ -64,16 +67,23 @@ class Manager:
             worker = self.workers.get(owner)
             if not worker:
                 if action == "status":
-                    state = "occupied" if self._full(context["max_sessions"]) else "idle"
+                    state = "occupied" if self._full(context["max_sessions"], context["resource"]) else "idle"
                     return self.closed.get(owner, dict(active=False, state=state))
                 if action != "begin":
                     raise ValueError("当前任务无活动会话")
                 capacity = context["capacity"]
                 # The first worker excludes native preview until the last worker exits.
-                if (self._full(context["max_sessions"]) or any(w.capacity is not capacity for w in self.workers.values())
+                if (self._full(context["max_sessions"], context["resource"]) or any(w.capacity is not capacity for w in self.workers.values())
                         or (not self.workers and not capacity.acquire(blocking=False))):
                     raise ValueError("编辑器或预览正在运行，请先保存或放弃当前会话")
-                worker = Worker(self, owner, context)
+                instance_id = uuid.uuid4().hex
+                resource_lease = resources.acquire(context["resource"], context["max_sessions"], instance_id,
+                                                   mode=context.get("resource_mode", "shared"))
+                if resource_lease is None:
+                    if not self.workers:
+                        capacity.release()
+                    raise ValueError("Resource 正在使用")
+                worker = Worker(self, owner, context, resource_lease)
                 self.closed.pop(owner, None)
                 self.workers[owner] = worker
             elif worker.binding != binding(context) and action != "discard":
@@ -103,21 +113,27 @@ class Manager:
 
 
 def binding(context):
-    return context["service"], context["endpoint"], context["editor"], context["source"]
+    return context["service"], context["endpoint"], context["resource"], context["editor"], context["source"]
 
 
 class Worker:
-    def __init__(self, pool, owner, context):
+    def __init__(self, pool, owner, context, resource_lease):
         self.pool = pool
         self.owner = owner
         self.binding = binding(context)
         self.capacity = context["capacity"]
-        self.limit = context["max_sessions"]
+        self.resource_lease = resource_lease
+        self.instance_id = resource_lease.owner
         self.lock = threading.Lock()
         self.active = None
 
     def release(self, reason="exited"):
         session = self.active
+        if session and session.proc and session.proc.poll() is None:
+            # Explicit release must stop the process; failed termination retains its lease.
+            session.abort()
+            if session.proc.poll() is None:
+                raise RuntimeError("Resource process has not exited")
         self.active = None
         try:
             if session:
@@ -139,7 +155,8 @@ class Worker:
     def status(self, *, probe):
         session = self.active
         if not session:
-            return dict(active=False, state="starting")
+            return dict(active=False, state="starting", workspace_instance_id=self.instance_id,
+                        task_id=self.owner[1], **resources.projection(self.resource_lease))
         action = session.action
         state = "starting" if action == "begin" else "closing" if action in ("save", "discard") else "busy"
         if probe:
@@ -150,8 +167,9 @@ class Worker:
             except (OSError, RuntimeError, ValueError):
                 state = "disconnected"
         return dict(active=True, state=state, session=session.id, revision=session.revision,
+                    workspace_instance_id=self.instance_id, task_id=session.context["task_id"],
                     operation=action, fromCandidate=session.candidate, dirty=session.dirty,
-                    visible=session.visible, **session.details())
+                    visible=session.visible, **resources.projection(self.resource_lease), **session.details())
 
     def begin(self, project, context, args):
         session = self.active
@@ -201,7 +219,10 @@ class Worker:
         closing = action in ("save", "discard")
         if not closing:
             session.action = None
-        payload = dict(session=session.id, revision=session.revision, active=not closing, **result)
+        payload = dict(session=session.id, revision=session.revision, active=not closing,
+                       workspace_instance_id=self.instance_id if not closing else None,
+                       task_id=session.context["task_id"] if not closing else None,
+                       **resources.projection(self.resource_lease if not closing else None), **result)
         if closing:
             try:
                 session.close()

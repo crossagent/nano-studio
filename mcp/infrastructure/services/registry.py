@@ -7,10 +7,11 @@ from jsonschema.exceptions import SchemaError
 
 from Schema.services import parse
 from infrastructure.services.dispatch import attach, attach_endpoints
-from infrastructure.services.store import catalog as _catalog, check_url
+from infrastructure.services.store import catalog as _catalog, check_url, connection_key, legacy_resource
+from infrastructure.services.resources import occupied
 
 OWNER = {"id": "owner", "name": "管理员"}
-TABLES = {"endpoint": "endpoints", "service": "services", "credential": "credentials"}
+TABLES = {"resource": "resources", "endpoint": "endpoints", "service": "services", "credential": "credentials"}
 
 
 def field(data, name, optional=False):
@@ -44,6 +45,10 @@ def definition(kind, data, old, state):
         source = field(data, "kind")
         ref = field(data, "ref", True)
         return dict(name=name, kind=source, ref=ref, owner=OWNER["id"])
+    if kind == "resource":
+        if data["mode"] == "dedicated" and data["capacity"] != 1:
+            raise ValueError("独占 Resource 的容量必须为 1")
+        return dict(name=name, mode=data["mode"], capacity=data["capacity"])
     credential = reference(data, "credential", state["credentials"])
     if kind == "endpoint":
         transport = field(data, "kind")
@@ -54,7 +59,29 @@ def definition(kind, data, old, state):
         capacity = {k: data[k] for k in ("maxSessions", "maxConcurrent") if k in data}
         if ("maxSessions" in capacity and transport != "cli") or ("maxConcurrent" in capacity and transport != "api"):
             raise ValueError("并发上限需要匹配接入点类型")
-        return dict(name=name, kind=transport, address=address, credential=credential, adapter="", **capacity)
+        ep = dict(name=name, kind=transport, address=address, credential=credential, adapter="")
+        if transport == "agent":
+            return ep
+        rid = reference(data, "resource", state["resources"])
+        if rid and capacity:
+            raise ValueError("容量只由 Resource 定义")
+        if not rid:
+            if old and connection_key(ep) == connection_key(old):
+                rid = old["resource"]
+                if capacity and state["resources"][rid]["capacity"] != next(iter(capacity.values())):
+                    if occupied(rid) or any(e is not old and e.get("resource") == rid
+                                            for e in state["endpoints"].values()):
+                        raise ValueError("请修改 Resource 容量")
+                    if state["resources"][rid]["mode"] == "dedicated":
+                        raise ValueError("独占 Resource 的容量必须为 1")
+                    state["resources"][rid]["capacity"] = next(iter(capacity.values()))
+            else:
+                rid = legacy_resource(state, ep, next(iter(capacity.values()), None))
+        if any(e.get("resource") and e["resource"] != rid and connection_key(e) == connection_key(ep)
+               for e in state["endpoints"].values() if e is not old):
+            raise ValueError("同一连接不能分配不同 Resource")
+        ep["resource"] = rid
+        return ep
     endpoint = reference(data, "endpoint", state["endpoints"], False)
     ep = state["endpoints"][endpoint]
     if ep["adapter"]:
@@ -119,6 +146,13 @@ def change(state, db, action, key, data):
     if removing and not old:
         raise ValueError("定义不存在")
     new = {} if removing else definition(kind, data, old, state)
+    if kind == "resource":
+        if occupied(key):
+            raise ValueError("Resource 正在使用")
+        if removing and any(e.get("resource") == key for e in state["endpoints"].values()):
+            raise ValueError("Resource 仍被 Endpoint 引用")
+    if kind == "endpoint" and old.get("resource") and occupied(old["resource"]) and new != old:
+        raise ValueError("Endpoint 的 Resource 正在使用")
     if kind == "endpoint" and any(key in (s["endpoint"], *s.get("alternateEndpoints", []),
                                           s.get("runtime", {}).get("uploadEndpoint"))
                                   for s in state["services"].values()):
@@ -148,6 +182,14 @@ def snapshot(action="list", key="", data=None):
     for cid, c in state["credentials"].items():
         c["address"] = targets.get(cid, "")
         c["configured"] = bool(c["address"]) and (c["kind"] == "dpapi" or bool(os.getenv(c["ref"])))
+    # Adapter-specific compatibility fields are derived, never persisted.
+    for endpoint in state["endpoints"].values():
+        if endpoint.get("resource"):
+            resource = state["resources"][endpoint["resource"]]
+            if endpoint["kind"] == "cli":
+                endpoint["maxSessions"] = resource["capacity"]
+            elif endpoint["kind"] == "api":
+                endpoint["maxConcurrent"] = resource["capacity"]
     for service_id, unit in state["services"].items():
         ep = state["endpoints"][unit["endpoint"]]
         unit["effectiveCredential"] = unit["credential"] or ep["credential"]

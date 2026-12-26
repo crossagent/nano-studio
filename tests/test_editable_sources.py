@@ -228,7 +228,9 @@ class SessionTests(WorkspaceFixture):
         edited = call("execute", saved, code="two")
         saved = call("save", edited, candidate="second")
         self.assertEqual(query.get("demo", self.a)["editableCandidates"], ["A", "first", "second"])
-        self.assertTrue(services.local_worktrees("demo", self.a)["worktrees"][0]["locked"])
+        self.assertTrue(Path(initial["work"]).is_dir())
+        self.assertFalse((Path(initial["work"]) / ".git").exists())
+        self.assertEqual(services.local_worktrees("demo", self.a)["worktrees"], [])
         call("release", saved)
         b = call("begin", task=self.b)
         self.assertEqual(b["worker_id"], initial["worker_id"])
@@ -238,7 +240,7 @@ class SessionTests(WorkspaceFixture):
         with self.assertRaisesRegex(ValueError, "已切换"):
             call("inspect", initial, task=self.b)
         call("discard", b, task=self.b)
-        services.local_worktrees("demo", self.a, "remove", initial["worktree"]["worktree_id"])
+        self.assertFalse(Path(initial["work"]).exists())
         for name, scene in [("first", "one"), ("second", "two")]:
             reopened = call("begin", source="candidate:" + name)
             self.assertEqual(reopened["scene"], scene)

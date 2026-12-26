@@ -195,6 +195,14 @@ def register(app, *, read_chunk):
             asset_kind=asset_kind,
         )
 
+    @app.tool(meta=VISIBILITY_MODEL, annotations=RO, structured_output=False)
+    def studio_artifact_read(project: str, task_id: str, validation_id: str, path: str,
+                             offset: int = 0, expected_sha256: Sha256 | None = None) -> dict:
+        """Read frozen Output bytes from a submitted Validation, before or after publication.
+        Returns Git revision, Plan commit, checkpoint IDs, digest, and a bounded Base64 block.
+        Continue with next_offset and expected_sha256; never starts an Editor."""
+        return preview.read_submission(project, task_id, validation_id, path, offset, expected_sha256)
+
     @app.tool(meta=VISIBILITY_BOTH, annotations=RO, structured_output=False)
     def studio_artifact_preview(
         project: str, task_id: str, path: str | None = None, validation_id: str | None = None,

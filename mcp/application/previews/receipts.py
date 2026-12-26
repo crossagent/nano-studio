@@ -54,11 +54,19 @@ def reviewed_sheets(directory, checkpoints, check_id):
     return sheets
 
 
-def require_previews(directory, checkpoints, files, verified, recorded=None):
+def require_previews(directory, checkpoints, files, verified, recorded=None, *, frozen_only=False):
     for cp in checkpoints:
         for view in cp["views"]:
             binding = view.get("editablePreview") or {}
             if binding.get("turnaround") != "sheet":
+                continue
+            if frozen_only:
+                source = verified.get(binding["source"])
+                if not source:
+                    raise ValueError("Frozen sheet source missing from Validation")
+                outputs = [verified[f["path"]][1] for f in files if f["path"].startswith("Output/")]
+                if not binding.get("reviewOnlySheet") and outputs and outputs != [source[1]]:
+                    raise ValueError("Artifact differs from the validated sheet")
                 continue
             path = receipt(directory, view["viewId"])
             if not path.is_file():

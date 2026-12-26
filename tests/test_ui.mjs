@@ -31,7 +31,8 @@ const hostServer = createServer((req,res) => {
 });
 await new Promise((resolve, reject) => hostServer.once("error", reject).listen(+hostPort,"127.0.0.1",resolve));
 hostServer.unref();
-const browser = await chromium.launch({executablePath: process.env.CHROME_PATH});
+const browser = await chromium.launch({executablePath: process.env.CHROME_PATH,
+  args: process.env.STUDIO_TEST_NO_GPU ? ["--disable-gpu"] : []});
 const page = await browser.newPage({viewport: {width: 1390, height: 940}});
 const errors = [];
 const testValue = 'dummy-value-for-browser-form';
@@ -214,6 +215,9 @@ try {
             await project("Review evidence fixture").screenshot({path:join(process.env.STUDIO_REVIEW_SCREENSHOT_DIR,"NanoStudio-PlanGit-Review-Queue.png")});
         await app.getByRole("button",{name:"打开任务审核 →"}).press("Enter");
         await app.getByRole("button",{name:"← 返回全局审核"}).waitFor();
+        await app.locator('[data-view="review"]').waitFor();
+        assert.equal(await app.locator('[data-view="editor"]').count(),0);
+        assert.equal(await app.getByText("可编辑的源文件与工具",{exact:true}).count(),0);
         const evidence=app.locator("summary").filter({hasText:"Evidence/outline.md"});
         await evidence.press("Enter");
         await see("Actual frozen review evidence");

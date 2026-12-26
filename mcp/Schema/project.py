@@ -17,6 +17,11 @@ class SourceFile(Contract):
     nativeProject: Text | None = None
 
 
+class SourceVersion(Contract):
+    fileId: FileId
+    gitCommit: str = Field(pattern=r"^(?:[a-f0-9]{40}|[a-f0-9]{64})$")
+
+
 class EvidenceRef(Contract):
     path: Text
     gitCommit: Text
@@ -49,6 +54,7 @@ class ValidationResult(Contract):
     provenance: Text | None = None
     planCommit: str | None = Field(default=None, pattern=r"^(?:[a-f0-9]{40}|[a-f0-9]{64})$")
     checkpointIds: Ids | None = None
+    sourceVersion: SourceVersion | None = None
     outcome: Literal["pass", "fail"]
     note: Text
     results: dict[str, CheckResult]
@@ -141,7 +147,8 @@ class TaskBinding(Contract):
             key = raw.get("id", "?")
             require_pipeline_version(raw.get("pipelineVersion"), f"tasks[{key}].pipelineVersion")
             obsolete = {
-                "assetId", "taskWorkspace", "workspace", "worktree", "scope", "shot_inputs",
+                "assetId", "taskWorkspace", "workspace", "workspaceId", "workspaceInstanceId", "instanceId",
+                "workspace_id", "workspace_instance_id", "instance_id", "worktree", "scope", "shot_inputs",
                 "submission", "submission_history", "submissionId", "candidateValidation",
             } & raw.keys()
             if obsolete:

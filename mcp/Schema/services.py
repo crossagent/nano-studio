@@ -11,8 +11,8 @@ Label = Annotated[str, StringConstraints(min_length=1, max_length=512, pattern=r
 RequestId = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{32}$")]
 PlanDigest = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
 Cents = Annotated[int, Field(strict=True, ge=1, le=100000)]
-Action = Literal["credential", "endpoint", "service", "enable", "disable",
-                 "remove_service", "remove_endpoint", "remove_credential"]
+Action = Literal["credential", "resource", "endpoint", "service", "enable", "disable",
+                 "remove_service", "remove_endpoint", "remove_credential", "remove_resource"]
 
 
 class CredentialForm(Contract):
@@ -32,6 +32,12 @@ class EnvironmentCredential(Contract):
     ref: Annotated[str, StringConstraints(pattern=r"^[A-Za-z_][A-Za-z0-9_]{0,511}$")]
 
 
+class ResourceDefinition(Contract):
+    name: Label
+    mode: Literal["dedicated", "shared"]
+    capacity: Annotated[int, Field(strict=True, ge=1, le=64)]
+
+
 class AgentEndpoint(Contract):
     name: Label
     kind: Literal["agent"]
@@ -40,6 +46,7 @@ class AgentEndpoint(Contract):
 class NetworkEndpoint(Contract):
     name: Label
     kind: Literal["api", "mcp_http"]
+    resource: Key = Field(default_factory=str)
     maxConcurrent: Annotated[int, Field(strict=True, ge=1, le=64)] = 1
     address: Annotated[str, StringConstraints(pattern=r"^https?://[^\s\\?#@]+$", max_length=512)]
     credential: Key = Field(default_factory=str, description="凭证 ID，省略时不指定。严禁填写密钥。")
@@ -48,6 +55,7 @@ class NetworkEndpoint(Contract):
 class ProgramEndpoint(Contract):
     name: Label
     kind: Literal["cli", "mcp_stdio"]
+    resource: Key = Field(default_factory=str)
     address: Label
     maxSessions: Annotated[int, Field(strict=True, ge=1, le=2)] = 1
 
@@ -92,8 +100,9 @@ class QueuedService(ServiceDefinition):
 Credential = LocalCredential | EnvironmentCredential
 Endpoint = AgentEndpoint | NetworkEndpoint | ProgramEndpoint
 Service = AgentService | OperationService | QueuedService
-Definition = Credential | Endpoint | Service
-DEFINITIONS = {"credential": TypeAdapter(Credential), "endpoint": TypeAdapter(Endpoint),
+Definition = Credential | ResourceDefinition | Endpoint | Service
+DEFINITIONS = {"credential": TypeAdapter(Credential), "resource": TypeAdapter(ResourceDefinition),
+               "endpoint": TypeAdapter(Endpoint),
                "service": TypeAdapter(Service)}
 
 
@@ -111,7 +120,8 @@ def management_rules():
     """Relate the sibling action and data fields in tools/list without changing the wire format."""
     rules = []
     for action, adapter in DEFINITIONS.items():
-        choices = adapter.json_schema()["anyOf"]
+        schema = adapter.json_schema()
+        choices = schema.get("anyOf", [schema])
         rules.append({"if": {"properties": {"action": {"const": action}}},
                       "then": {"required": ["data"], "properties": {"data": {"oneOf": choices}}}})
     rules.append({"if": {"properties": {"action": {"not": {"enum": list(DEFINITIONS)}}}},

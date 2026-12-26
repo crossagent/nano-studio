@@ -112,6 +112,7 @@ def update_source(project, task_id, file_id, expected_sha256, *, content=None,
                 os.replace(part, source)
                 try:
                     save_manifest(p, data)
+                    revision.register(current)
                 except Exception:
                     if sha256(source) == digest:
                         with revision.materialize() as saved:

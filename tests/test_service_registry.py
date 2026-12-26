@@ -44,7 +44,14 @@ class CatalogTests(unittest.TestCase):
     def test_endpoint_capacity_selection_stops_at_invoke(self):
         self.setup_cloud()
         self.provision()
-        registry.snapshot("endpoint", "backup", dict(self.endpoint, maxConcurrent=1))
+        registry.snapshot("credential", "secondary", dict(name="Second", kind="env", ref="TEST_STUDIO_KEY"))
+        registry.snapshot("endpoint", "backup", dict(self.endpoint, address="https://backup.example.org/v1",
+                                                       credential="secondary", maxConcurrent=1))
+        challenge = credential_entry.begin("secondary", "backup")
+        form = json.loads(subprocess.check_output(
+            ["node", str(Path(__file__).with_name("credential_form.mjs"))],
+            input=json.dumps(dict(challenge, testValue="dummy-token")).encode()))
+        credential_entry.save(**form)
         state = registry.snapshot("service", "draw", dict(self.unit, alternateEndpoints=["backup"]))
         self.assertEqual(state["services"]["draw"]["execution"], dict(
             stateful=False, asynchronous=False, requiresWorkspace=False, interactive=False))
@@ -52,6 +59,8 @@ class CatalogTests(unittest.TestCase):
 
         def nested(key, unit, ep, args, probe, project_path):
             calls.append(unit["endpoint"])
+            self.assertEqual(unit["resource"], state["endpoints"][unit["endpoint"]]["resource"])
+            self.assertEqual(unit["effectiveCredential"], ep["credential"])
             if unit["endpoint"] == "cloud":
                 self.assertTrue(registry.snapshot()["services"]["draw"]["provisions"][0]["busy"])
                 return dispatch.execute(state, key, args, False)

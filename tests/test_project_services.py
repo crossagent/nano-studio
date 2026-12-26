@@ -47,8 +47,9 @@ class ProjectServices(unittest.TestCase):
             return dict(name=capability, endpoint="worker", enabled=True, operation="render",
                         credential="", model="", capability=capability, schema=dict(type="object", **schema))
         with store.catalog() as (state, _):
+            state["resources"]["worker"] = dict(name="Worker", mode="shared", capacity=1)
             state["endpoints"]["worker"] = dict(name="Worker", kind="mcp", adapter="manager",
-                                                  credential="", address="")
+                                                  credential="", address="", resource="worker")
             state["services"].update(one=preset("blender"), two=preset("blender"),
                                      text=preset("generate_text"),
                                      limited=preset("blender", properties={"project": {"const": "beta"}}))
