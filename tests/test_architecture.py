@@ -13,6 +13,16 @@ class ArchitectureTests(unittest.TestCase):
 
     def test_rejects_wrong_layer_sibling_or_interface(self):
         for source, target in [
+            ("temporal.lifecycle", "spatial.provider"),
+            ("temporal.tools", "infrastructure.storage"),
+            ("spatial.provider", "temporal.store"),
+            ("spatial.provider", "application.tasks"),
+            ("exchange", "spatial.tools"),
+            ("server", "transition"),
+            ("spatial.editor", "infrastructure.services.resources"),
+            ("application.services", "infrastructure.services.resources"),
+            ("infrastructure.services.sessions.capcut", "mcp.temporal"),
+            ("infrastructure.services.sessions.lifecycle", "mcp.client.stdio"),
             ("domain.tasks.creation", "infrastructure.storage.files"),
             ("infrastructure.storage", "domain.editable_sources"),
             ("application.projects", "application.tasks.query"),

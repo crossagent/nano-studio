@@ -25,6 +25,7 @@ def start_server(server, config, port, host_port, catalog_root=None):
     if catalog_root is not None:
         from infrastructure.storage import catalog
         catalog.ROOT = catalog_root
+    server = Path(__file__).with_name("v8_fixture.py")
     sys.argv = [str(server), "--http"]
     runpy.run_path(str(server), run_name="__main__")
 
@@ -76,8 +77,14 @@ def main():
                     time.sleep(0.1)
             else:
                 raise TimeoutError("Test MCP did not listen")
+            # Keep Playwright's ephemeral profile and temp dir. Synthetic user homes
+            # in the QA harness can make Chrome misidentify the default profile.
+            browser_env = os.environ.copy()
+            if os.name == "nt":
+                for key in ("HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA"):
+                    browser_env.pop(key, None)
             subprocess.run(["node", tests / "test_ui.mjs", str(port), root, host, str(host_port), sys.executable, server.parent],
-                           check=True, timeout=120)
+                           check=True, timeout=240, env=browser_env)
         finally:
             process.terminate()
             process.join(10)

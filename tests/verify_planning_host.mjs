@@ -1,0 +1,91 @@
+// The official MCP Apps Host runs in a disposable headless browser profile.
+// The test-only reverse proxy injects its throwaway credential outside the browser.
+import {createServer, request} from "node:http";
+import {createRequire} from "node:module";
+import {join} from "node:path";
+import {readFile} from "node:fs/promises";
+import assert from "node:assert/strict";
+
+const {chromium} = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || "playwright");
+const [port, host] = process.argv.slice(2);
+const token = process.env.STUDIO_MCP_TOKEN;
+delete process.env.STUDIO_MCP_TOKEN;
+const index = await readFile(join(host, "index.html"));
+const hostServer = createServer((req, res) => {
+  if (req.headers.host !== new URL(origin).host ||
+      (req.headers.origin && req.headers.origin !== origin)) return res.writeHead(403).end();
+  if (req.url === "/index.html") return res.writeHead(200, {"Content-Type":"text/html"}).end(index);
+  if (req.url === "/api/servers")
+    return res.writeHead(200, {"Content-Type":"application/json"}).end(JSON.stringify([origin+"/mcp"]));
+  if (req.url !== "/mcp") return res.writeHead(404).end();
+  const headers = {...req.headers, host:"127.0.0.1:"+port, authorization:"Bearer "+token};
+  delete headers.origin;
+  delete headers.referer;
+  const upstream = request({hostname:"127.0.0.1", port, path:"/mcp", method:req.method, headers}, incoming => {
+    res.writeHead(incoming.statusCode, incoming.headers);
+    incoming.pipe(res);
+  });
+  upstream.on("error", () => res.destroy());
+  res.on("close", () => upstream.destroy());
+  req.pipe(upstream);
+});
+await new Promise((resolve,reject) => hostServer.once("error",reject).listen(0,"127.0.0.1",resolve));
+const origin = "http://127.0.0.1:"+hostServer.address().port;
+hostServer.unref();
+const browser = await chromium.launch({executablePath:process.env.CHROME_PATH,
+  timeout:35000, args:["--disable-gpu"]});
+try {
+  const page = await browser.newPage({viewport:{width:1200,height:900}});
+  const errors = [], calls = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.setDefaultTimeout(15000);
+  await page.route("**/*", async route => {
+    const req = route.request();
+    const url = new URL(req.url());
+    if (url.origin === origin) {
+      if (url.pathname === "/mcp" && req.method() === "POST") {
+        const rpc = req.postDataJSON();
+        if (rpc.method === "tools/call") {
+          calls.push(rpc.params.name);
+          if (rpc.params.name !== "studio_workbench_open") return route.abort();
+        }
+        if (rpc.method === "tools/call") {
+          const response = await route.fetch();
+          const text = await response.text();
+          if (text.includes(token) || text.includes("NOT_IN_APP")) errors.push("private data exposed");
+          return route.fulfill({response});
+        }
+      }
+      return route.continue();
+    }
+    if (url.hostname === "localhost" && url.pathname === "/sandbox.html") {
+      return route.fulfill({path:join(host,"sandbox.html"), headers:{
+        "Content-Security-Policy":"default-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: data:; connect-src 'none'; object-src 'none'; base-uri 'none'"
+      }});
+    }
+    errors.push("unexpected browser request");
+    return route.abort();
+  });
+  await page.goto(origin+"/index.html");
+  await page.locator("select").nth(1).selectOption("studio_workbench_open");
+  await page.getByRole("textbox",{name:"Input"}).fill(JSON.stringify({project:"fixture"}));
+  await page.getByRole("button",{name:"Call Tool"}).click();
+  const view = page.frameLocator("iframe").frameLocator("iframe");
+  const see = async text => view.getByText(text,{exact:true}).first().waitFor();
+  for (const label of ["fixture","Plan v2","Review <img src=x> safely","Current goal",
+                       "需人工确认","Model the cube","approved"]) await see(label);
+  assert.equal(await view.locator("img").count(),0);
+  await view.locator("summary").first().press("Enter");
+  for (const label of ["Only quads.","执行能力 · modeling · 等级 3","验收能力 · visual · 等级 2"]) await see(label);
+  await view.getByText("验收历史 · 2",{exact:true}).press("Enter");
+  await see("Plan v1 · fail");
+  await see("人工复核 · approve");
+  await see("demo / Exports/Cube.obj @ "+"b".repeat(40));
+  assert.match(await view.locator("body").innerText(), /Plan v2 · pass/);
+  assert.deepEqual(calls, ["studio_workbench_open"]);
+  assert.deepEqual(errors, []);
+  console.log("PASS official Host · isolated read-only planning view · two plan versions · human review");
+} finally {
+  await browser.close();
+  hostServer.close();
+}

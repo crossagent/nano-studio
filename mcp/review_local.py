@@ -1,80 +1,47 @@
-"""Interactive local review workflow; never exposed as a Nano Studio MCP tool."""
-
+"""Local operator only. A terminal prompt is a workflow boundary, not identity proof."""
 import argparse
 import json
+from pathlib import Path
 import sys
 
-from application import projects
-from domain.acceptance.policy import ACTIONS
-from application.tasks import checks, lifecycle
+from temporal.lifecycle import Lifecycle
+from temporal.models import Plan
+from temporal.store import Store
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description="Nano Studio 本机人工审核（不作为身份认证）"
-    )
+    parser = argparse.ArgumentParser()
+    parser.add_argument("database", type=Path)
     parser.add_argument("project")
-    parser.add_argument("task_id")
-    parser.add_argument("action", choices=sorted(ACTIONS | {"check"}))
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--task")
+    group.add_argument("--replace-plan", type=Path)
     args = parser.parse_args()
-    if not (sys.stdin.isatty() and sys.stdout.isatty()):
-        parser.exit(2, "请由操作员在本机交互式终端执行，不能从管道批量验收。\n")
-    try:
-        result = projects.view(args.project)
-        task = next((t for t in result["tasks"] if t["id"] == args.task_id), None)
-        if task is None:
-            parser.exit(2, "未找到该项目及任务。\n")
-        if args.action == "check":
-            rules = {c["id"]: c for c in task["checks"] if c.get("reviewer") == "human"}
-            if not rules:
-                parser.exit(2, "没有本机人工检查项。\n")
-            print(json.dumps(rules, ensure_ascii=False, indent=2))
-            check = rules.get(input("检查 ID：").strip())
-            if not check:
-                parser.exit(2, "未知检查项。\n")
-            paths = input("Evidence/ 相对路径，多项用 | 分隔：").strip().split("|")
-            reason = input("核对理由：").strip()
-            decision = input("输入 pass 或 fail 记录本项：").strip()
-            if decision not in ("pass", "fail"):
-                parser.exit(2, "未确认，没有改动。\n")
-            checks.record_human(args.project, args.task_id, check, decision == "pass", reason, paths)
-            print("已记录主观检查。")
+    if not (sys.stdin.isatty() and sys.stdout.isatty() and args.database.is_file()):
+        parser.error("interactive local operator and existing database required")
+    store = Store(args.database)
+    snapshot = store.get(args.project)
+    if args.replace_plan:
+        plan = Plan.model_validate_json(args.replace_plan.read_bytes())
+        print(json.dumps(snapshot["plan"], ensure_ascii=True, indent=2))
+        print(plan.model_dump_json(indent=2, ensure_ascii=True))
+        version = snapshot["planVersion"]
+        if input("Confirm gate changes with project ID and current version: ") == f"{args.project} {version}":
+            store.revise(args.project, version, plan, operator=True)
             return
-        print(
-            json.dumps(
-                {
-                    "project": args.project,
-                    "deliverableId": task["deliverableId"],
-                    "task_id": args.task_id,
-                    "state": task["state"],
-                    "assetTypeId": task["assetTypeId"],
-                    "fileId": task.get("fileId"),
-                    "inputs": task["inputs"],
-                    "files": task["files"],
-                    "workingOutputs": task.get("working_files", {}).get("Output", []),
-                    "validation": task.get("validation"),
-                    "requested_action": args.action,
-                },
-                ensure_ascii=False,
-                indent=2,
-            )
-        )
-        note = input("请写明核对结果或退回原因：").strip()
-        confirmed = args.action + " " + args.task_id
-        if input('输入 "' + confirmed + '" 确认本次决定：').strip() != confirmed:
-            parser.exit(2, "未确认，没有改动。\n")
-        validation = task.get("validation")
-        changed = lifecycle.change(
-            args.project,
-            None,
-            args.action,
-            task_id=args.task_id,
-            local_review_note=note,
-            validation_id=validation["id"] if validation else None,
-        )
-        print(changed["state"])
-    except (OSError, ValueError, EOFError) as e:
-        parser.exit(2, str(e) + "\n")
+    else:
+        task = next((t for t in snapshot["tasks"] if t["id"] == args.task), None)
+        if not task or task["state"] != "human" or task.get("imported"):
+            parser.error("no human decision pending")
+        attempt = task["history"][-1]
+        print(json.dumps({"goal": task["goal"], "attempt": attempt}, ensure_ascii=True, indent=2))
+        note = input("Reason: ").strip()
+        choice = input("Confirm with approve or reject followed by the attempt ID: ")
+        for action in ("approve", "reject"):
+            if choice == action + " " + attempt["id"]:
+                Lifecycle(store, {}).operator(args.project, args.task, attempt["id"], action == "approve", note)
+                return
+    parser.error("not confirmed, no change")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,8 @@
+> **V8 参考**　本文描述旧版目录、模板或运行方式。新候选的入口、配置和传输约定见[双 MCP 协议](../../docs/protocol-design.md)。
+
 # 维护详情中的展示组件
 
-[业务术语](../../docs/studio-design.md#0-业务术语数据类别呈现模式卡片与详情分开)区分 Card Preview、Reference View、Editor View 与 Artifact View。这里的组件目录不是详情路由。
+[业务术语](../../docs/studio-design-v8.md#0-业务术语数据类别呈现模式卡片与详情分开)区分 Card Preview、Reference View、Editor View 与 Artifact View。这里的组件目录不是详情路由。
 
 维护现有组件时，在 `editors/<组件 ID>/` 或 `views/<组件 ID>/` 中修改 `render.js`。样式可放在同目录的 `style.css`，用组件自己的类名限制作用范围。双图示例见 [render.js](views/image_pair_compare/render.js) 和 [style.css](views/image_pair_compare/style.css)。
 

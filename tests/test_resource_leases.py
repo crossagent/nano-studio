@@ -25,7 +25,7 @@ class ResourceTests(unittest.TestCase):
     def test_real_mcp_tool_management_schema(self):
         import asyncio
         from jsonschema import Draft202012Validator
-        from server import app
+        from v8_fixture import app
         tools = {tool.name: tool.inputSchema for tool in asyncio.run(app.list_tools())}
         validator = Draft202012Validator(tools["studio_service_manage"])
         resource = dict(action="resource", key="gpu",

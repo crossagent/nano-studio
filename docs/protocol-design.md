@@ -1,173 +1,103 @@
-# Nano Studio 协议设计总纲
+# Nano Studio 双 MCP 协议
 
-本总纲用于决定生产协议中的概念、职责和边界。设计或修改资产类型、流程模板、制作工具、验收与入库接口时，先依据本总纲判断信息归属，再查当前 MCP 定义的字段和接口。
+[架构图](studio-design.md) · [共享消息](../mcp/exchange.py) · [Plan](../mcp/temporal/models.py) · [执行能力与限制](../mcp/spatial/README.md) · [历史迁移](../mcp/transition/README.md)
 
-## 协议和业务配置的归属
+## 启动与信任边界
 
-`mcp/Schema/` 统一定义结构、预览参数范围和返回载荷。`mcp/domain/` 负责引用解析、生产规则和状态判断。`mcp/infrastructure/` 负责存储、服务接入、原生渲染和实际测量。`mcp/application/` 负责工程管理、任务流转、预览与服务调用的编排。业务决定使用哪些资产类型、服务槽、预览默认值、检查点和验收规则，集中在 [pipelines/<pipelineId>/](../pipelines/README.md)。每条业务线独立解析同名类型，共用文件必须显式引用 `shared/<id>`。工程继续使用 `project.json` 内嵌的流程实例和服务绑定。
+每个进程只运行一个角色。Python 3.12 安装仓库 requirements 后，在不同终端运行以下命令。这里的路径只由本机操作员使用，不能经 MCP 工具调用设置。
 
-**独立演进的边界**。同一短 ID 可以在多条业务线表达不同含义。跨业务注册、组件绑定和专业能力分派使用带归属的 `qualifiedId`。通用 Checkpoint 声明检查目标和 View 的关联，专业模块解释机位、候选和证据。验收时记录当次 View 与检查项的对应关系，回看按验收 ID 读取证据。后续调整视图不会改变既往记录。具体分工见[业务模块隔离](studio-design.md#业务模块隔离)。
+```powershell
+python -B mcp/server.py --config D:/private/plan.json --port 19251
+python -B mcp/server.py --config D:/private/modeling.json --port 19252
+python -B mcp/server.py --config D:/private/inspection.json --port 19253
+```
 
-### 服务配置和密钥录入
+分别由私有进程管理器向各进程注入不同的 `STUDIO_MCP_TOKEN`（至少 32 个字符，推荐 32 个随机字节转十六进制）。Service 还需各自的 `STUDIO_SIGNING_KEY`（Ed25519 原始 32 字节私钥的标准 Base64）。使用 cryptography 的 Ed25519PrivateKey.generate 生成并由操作员的秘密存储保管。只把对应公钥的原始 32 字节 Base64 交给规划进程。不要把令牌、私钥、API Key 交给模型、写进配置或提交到 Git。
 
-Endpoint、Service、Credential 和工程服务绑定统一通过 [Studio MCP API](service-configuration.md) 管理。配置操作和字段受[强类型契约](../mcp/Schema/services.py)限定。Agent 只配置凭证引用，通过 `studio_workbench_open` 指定凭证和接入点 ID。用户直接在工作台填写密钥，App 加密提交给 MCP。服务器复核关联后保存，只返回状态。工程、任务和运行记录均不保存 API Key。服务适配器在执行时按授权地址解析凭证。
+规划端示例，两个 publicKey 占位符必须替换。数据库父目录预先创建，限制为本机操作员可访问。
 
-## 协议演进的首要原则
+```json
+{
+  "role": "planning",
+  "database": "D:/private/timeline.sqlite",
+  "repositories": ["art"],
+  "providers": {
+    "maker": {"publicKey": "<maker public key>", "modes": ["work"]},
+    "check": {"publicKey": "<check public key>", "modes": ["validation"]}
+  }
+}
+```
 
-**Studio MCP 定义项目规范。生产始终执行最新协议，存量数据必须适配当前 MCP，MCP 不为旧协议保留生产执行分支。**
+执行与验收进程各有独立现场。目标路径指向已授权的本机 Git 仓库。开发测试中两台服务的仓库目录不同，逻辑 ID 相同。
 
-- **协议字段由 MCP 定义。** 每种数据结构在代码中只有一份权威 Schema，嵌套结构直接复用。读取、编辑、写入和执行共用同一套字段定义与约束。执行所必需的字段必须显式声明为必填，禁止用隐式默认值掩盖缺失的规则。
-- **字段合法性由 Python Schema 判定。** MCP 依据 Schema 校验字段类型、必填项和允许值，并按当前契约检查引用关系。共享模板中的取值仅代表某套制作方案，不能用作合法值清单。工程可以采用模板中从未出现过的合法取值。
-- **共享模板只沉淀可复用的制作经验。** 它为新工程提供起点。制作团队可以先在工程实例中调整工序、操作边界和验收标准，跑通后再按需回填共享模板。模板可以晚于工程更新。过期模板须通过当前规范校验后才能再次用于建项，不影响符合规范的既有工程继续生产。
-- **工程实例保留项目选择。** 工程可以定制流程和验收标准，但必须满足当前规范。仅修改共享模板中的制作经验，不要求既有工程同步采用这些改动。
+```json
+{
+  "role": "service", "provider": "maker", "readOnly": false, "abilities": {"modeling": 3},
+  "root": "D:/private/maker-work", "repositories": {"art": "D:/content/author"},
+  "blender": "C:/Program Files/Blender Foundation/Blender 5.2/blender.exe"
+}
+```
 
-MCP 升级时应主动检查共享模板、工程实例及相关任务和资产记录。检查以当前 Schema 和执行规则为准，版本号相同也要检查。发现不符合规范的数据时，应指出受影响的对象、字段路径、当前要求和修复方式，在修复并通过校验前阻止依赖该数据的生产操作。
+```json
+{
+  "role": "service", "provider": "check", "readOnly": true, "abilities": {"modeling": 2},
+  "root": "D:/private/check-work", "repositories": {"art": "D:/content/inspection"}
+}
+```
 
-执行时，MCP 用当前 Python 模型校验实际读取和准备写入的 `project.json`。结构不符时立即停止该操作，向 Agent 报告“协议不符”、工程文件、字段路径和原因。Agent 根据当前 Schema 修正工程后重试。MCP 不自动迁移，也不猜测缺失的规则。
+使用 Streamable HTTP，客户端在 `http://127.0.0.1:<port>/mcp` 发送 Bearer 头。仅接受本机回环和精确的 Host，拒绝来自浏览器的 Origin。由可信 Host 在服务端管理连接，不把密钥放入 iframe。令牌授权范围是该进程配置的项目集或整个仓库集，不能把一个进程的令牌发给不同信任域。授权服务调用者可直接请求该进程支持的操作。请求本身不是访问令牌。只读进程应配只读仓库权限，公钥只信任 validation。工作与验收可以要求同种能力，确需独立验收时分别授权不同密钥。
 
-旧格式的解析仅限于诊断和显式迁移。迁移应保留历史任务、验收证据和发布事实。新规则需要补验时，应标明受影响的检查项，不得把旧结论直接当作新标准下的通过记录。
+没有远程监听或自动复制进程。跨机部署前需由操作员建立认证加密通道、逐端隔离身份和访问控制，配置版本同步与密钥轮换。Git 复制须包括 `refs/heads/studio-deliveries`、所需 V8 引用及 LFS 实体。同步到另一工作副本时，可在受信任副本使用 `git fetch <来源> refs/heads/studio-deliveries:refs/heads/studio-deliveries`。新副本须另外取回相关 LFS 对象，缺失、截断或摘要不符时读取失败。原生 Blender 仅限操作员核准的独立场景，当前未提供不可信输入的 OS 沙箱。
 
-## 1. 生产信息的归属
+## 服务注册和缺少能力
 
-**Pipeline 声明类型与规则，Task 记录一次制作，Artifact 标识正式交付的结果。** 代码按[四层架构设计原则](studio-design.md#四层架构设计原则)组织。
+每个 Service 从本机操作员提供的新配置启动。只有该实例的 abilities、可用适配器、读写模式和仓库白名单决定可承接的请求。规划端单独登记身份公钥和用途。两端均不从旧目录推断工具、地址、密钥或能力等级。
 
-| 概念 | 说明 |
-| --- | --- |
-| Pipeline | `assetTypes[]` 通过 `assetTypeId` 引用类型，配置该类型及组件上的检查点。交付声明选择导出项、必验条件和终审者。模板不列出具体角色、镜头或源文件。 |
-| AssetType | 定义可编辑资源、组件、操作授权和可导出的 ArtifactType。组件描述需要独立制作或核验的部分。 |
-| Project Manifest | 工程自有的流程、服务绑定、`sourceFiles[]`、任务、参考和失效记录。每个登记源有工程内唯一的 `fileId`、类型和路径。 |
-| Task | 按目标选择类型与检查点，记录输入版本、Editable Source、制作过程、候选、验收和交付状态。一个任务可覆盖多个明确选定的检查点。 |
-| Artifact | 通过交付任务发布的文件及版本。可追溯到任务、核验依据和终审记录。下游显式选择已发布任务作为输入。 |
+`service_describe(ability="video_editing")` 可单独询问剪辑能力。当前提供方返回 `available=false`、`abilities=[]` 和 `reason="ability_not_provided"`，`service_open` 会拒绝请求。已提供但暂时占用的能力仍列出等级和支持的格式。只读服务的 work 和 export 为空，调度者须核对相应模式。后续可由独立剪辑提供者实现契约并登记，无需重建历史任务或沿用旧服务 ID。
 
-### Editable Source 与执行环境
+## 静态需求
 
-继续编辑已登记的文件时，调用方传 `file_id`。MCP 创建 Task 时固定该文件的 Git 版本，任务只需用 `fileId` 与 `gitCommit` 引用起点。后续修改登记源不会改变旧任务的起点。已有同类型登记源时必须明确选择。没有登记源时可以从空场景开始，或在任务中添加可编辑文件。输入、参考和证据各自保持其原有用途。
+每个 Checkpoint 独立定义业务目标 goal 和逐项产物标准 criteria。executionRequirement 与 validationRequirement 都使用 ServiceRequirement。file 是有序文件列表，对象使用 repository、file 和可选 version。ability 描述服务能做什么，abilityLevel 表示提供方须达到的专业等级。协议接受 1 至 5，示例中制作方声明 3 级，验收方声明 2 级。级别不决定产物通过与否。下面的 Plan 由 pipeline_create 注册。
 
-例如数字人的蓝图是一个 `.uasset`。登记这个包就能指明要继续处理的源，其所属的 `.uproject` 可以作为原生工程线索。工程详情和 `studio_task_get` 的 `editableSources[]` 列出允许使用的源，`ref` 供操作选择，`nativeDocument` 提示原生文档。Task 无需声明运行目录，也无需枚举工具依赖。
+```json
+{
+  "checkpoints": [{
+    "id": "cube",
+    "goal": "制作单个立方体",
+    "criteria": ["OBJ 仅有一个对象和八个顶点"],
+    "executionRequirement": {"file": [], "ability": "modeling", "abilityLevel": 2},
+    "validationRequirement": {
+      "file": [{"repository":"art","file":"Exports/Cube.obj"}],
+      "ability": "modeling", "abilityLevel": 1
+    },
+    "outputs": [
+      {"repository":"art","file":"Source/Cube.blend"},
+      {"repository":"art","file":"Exports/Cube.obj"}
+    ],
+    "human": true,
+    "dependsOn": []
+  }]
+}
+```
 
-**Checkpoint 声明 Goal、Work Environment（Source File 和 Resource）及 Validation（Criteria 和 Resource）。** 两处 Resource 都是开放的需求说明，不是实例、配额或已获得的租约。Service 是无状态的环境组织/执行接口，自行提供适合且已获授权的工具；调用上下文可以知道当前 Task，Task 不保存 Instance ID。实例持有当前 Task 租约、已打开的源、未保存修改和实际 Resource 占用。Endpoint 负责地址、路由与认证；不同地址不代表不同执行名额。退出或重启不会恢复原内存。
+- 空制作输入表示新建。outputs 第一项指定 Save 的目标，后续项才是导出目标。已有源时 executionRequirement.file 第一项是可编辑源，outputs 全部为独立导出目标。未填版本的制作输入必须由 task_create.inputs 明确补齐。再次制作时，task_create.inputs 可以显式指定首次 Save 目标的已有版本，或为各导出目标提供已有版本作为基线。只有已声明的文件可作为输入，覆盖已有导出时必须在 service_export 给出与请求相同的 base。
+- 验收需求中的未固定条目须与全部导出目标一一对应。允许附加明确固定版本的对照文件。提交后才将导出的精确版本填入请求。决策者可以按实际需要选择有权读取同一仓库的服务，不能以本机路径、工具名或编辑器句柄替换版本。
+- Project 的仓库授权在 project_start 明确，Plan 可在该集合中修订。单个 Task 承接一个 Checkpoint。依赖要求明确指定同项目同 Plan 的已通过 Task，不能自动从别的项目推断资格。
 
-**Save、Exporter 和 Review 是三种不同操作。** Save 为可编辑源建立持久版本，不推进验收，不自动替换其他 Task 的 Base。Exporter 输出交付文件；提交验收时冻结独立的文件版本和对应的 Plan / Checkpoint。Review 直接读这些记录，不打开原实例。临时计算可直接释放，不需要 Git 或永久留存运行环境。
+## 请求与流转
 
-### 进度和版本
+1. 规划端调用 `pipeline_create(pipeline,plan)` → `project_start(pipeline,project,goal,repositories)` → `task_create(project,checkpoint,version,inputs,prerequisites)`。返回 Task ID。初始版本为 1。用 `project_get(project,version?)` 查看选择的计划和任务历史，用 `studio_workbench_open(project)` 打开只读工作台。
+2. 调用 `task_request(project,task,mode="work")`。外部调度者查看 `service_describe()` 的能力、等级、文件类型和可用状态，选择服务商。服务端 `service_open(request)` 返回临时租约 instance、revision、workspace。后续每步传最新 revision。无资源时明确拒绝。
+3. 示例通过 `service_call(instance,revision,action={"kind":"add_cube","name":"Cube","size":2.0})` 编辑。用 `service_save` 生成可继续修改的 saved 引用。以 `service_export` 指定 output，生成独立交付 exported 与 proof。用 `service_release` 释放，retire 可显式回收。后续任务只能以版本引用续作。
+4. `task_submit(project,task,proofs)` 验证签名、请求、同一源版本和完整导出顺序。提交固定当时的 Plan。提交前遇到计划变化，应基于新计划明确创建后续任务。提交后计划即使修改，原审核继续使用原标准。
+5. 用 `task_request` 取得 validation 请求。只读 Service 执行 open、inspect、release，返回含测量值的签名 receipt。外部审核者把 receipt 与逐条 `{criterion,passed,reason}` 一起交给 `task_review`。验收侧核验授权公钥、提交标识、测量范围和交付摘要。签名证明服务观察了哪些文件，主观判断仍由外部完成。
+6. 未通过会退回，下一请求绑定上一次保存的源和导出基线。人工门槛只能由操作员在本机交互终端运行 `python mcp/review_local.py <数据库> <项目ID> --task <任务ID>`。核对事实、填写理由并确认提交 ID。终端交互需要可信本机和独立数据库权限，不提供操作系统账号隔离。
+7. `plan_replace(project,expected,plan)` 按版本更新，`plan_promote(project,version,pipeline)` 保存为新模板。受保护门槛的调整需操作员通过 `review_local.py <数据库> <项目ID> --replace-plan <计划JSON>` 确认。某些旧自动规则不能直接在当前服务执行，必须由操作者完成新的验收设计后才能解除阻断。关闭 Project 用 `project_close(project,expected)`，只结束业务活动。
 
-工程查询按 `assetTypeId` 和可选的 `fileId` 汇总任务。没有文件绑定的历史任务在同类型下单列。每个登记源独立汇总检查结果、失效记录与发布版本。同名的类型和文件仍可区分。进度是查询结果，无需在工程清单中维护 Asset 实例或在 Task 中写入 `assetId`。
+## 异常恢复
 
-同一范围内可以反复创建任务。检查失效必须明确指定类型，传入文件时只影响该文件，省略文件时只影响该类型的未绑定任务。发布按同一范围和 `deliverableId` 计版。系统不跨任务推断交付资格。
+调度者若在提交时断线，先读取 `project_get` 核对 Task 当前状态、提交 ID 和输出版本，避免重复执行。若 Save 或 Export 后丢失了响应，在受信任的副本上用 `git log refs/heads/studio-deliveries -- <仓库相对文件名>` 核实精确版本与内容。不要把当前分支顶端当成原交付。签名凭据丢失时，显式选择已保存版本作为新任务的源，已有导出作为基线，按受保护的流程重新导出并送验。没有保存的编辑无法通过重启恢复。
 
-## 2. 如何划分资产、组件和检查点
+## 验证
 
-按以下顺序判断。
-
-1. **先看持续编辑的源和原生预览。** 如果演进需要切换到另一种独立维护的工程体系，使用不同的原生制作和预览机制，应拆分资产类型。例如 Photoshop 分层绘画工程与 Blender 空间预演工程分开管理。只为传输导出一张图片、切换观察角度或生成缩略图，不构成新的生产对象。
-2. **再看专业职责。** 同一软件可以服务多类资产。即使都用 Photoshop，角色设定关注身份与服装连续性，环境设定关注空间和光向。若制作方法、注意事项和验收依据长期独立，应分别定义资产类型。
-3. **看是否属于同一对象的组成部分。** 同一工程中可单独定位、需要分别维护的物理部分可定义为组件。组件有自己的检查点。组件名称描述对象，工序名称不能代替组件名称。
-4. **最后划分 Checkpoint。** 在同一源上持续完善，当操作范围、质量目标或复验方式需要独立控制时，拆成不同检查点。若只增加一条判断标准，且无需单独限制操作或确认状态，增加 Checklist 项即可。
-
-一个实用的判断方法是问两次。下一步是否仍在维护同一个专业生产对象？若是，下一步是否需要重新划定可修改范围、单独确认结果或独立返工？前者决定资产边界，后者帮助确定检查点粒度。
-
-## 3. Checkpoint 同时限定目标和操作权限
-
-**工具可用，不等于当前检查点允许使用其全部能力。** 资产类型通过可编辑源契约声明可用的专业能力，项目绑定具体服务。检查点在此范围内进一步限定允许的操作。Skill 描述如何在这些限制内工作。Agent 和人工执行者遵守相同的生产边界。
-
-每个检查点的定义应让执行者能回答以下问题。
-
-| 要素 | 设计要求 |
-| --- | --- |
-| Goal 与前置条件 | 结果是什么？哪些质量状态须先满足？ |
-| 操作边界 | 可以读取什么、修改哪些对象和参数、是否允许保存或导出？哪些已确认内容必须保持不变？ |
-| Skill | 什么情况下使用哪种操作？有哪些注意事项、禁用操作和停止条件？ |
-| Checklist | 每项怎样判断通过、失败或需复核？要观察哪些事实？ |
-| View | 用哪个原生视图、机位、帧段或对照方式观察结果？ |
-| Validator 与审核人 | 哪些事实由代码测量，哪些由 Agent 判断，哪些必须由人确认？ |
-| 返工范围 | 问题由哪个资产、哪个检查点负责？修正后要复核哪些结论？ |
-
-允许操作按目标限定。同一软件的脚本、插件、批处理和界面操作适用相同限制。只读核验只允许观察、测量和留证。若操作范围不清，应先明确边界，不能凭软件提供某项功能就推断有权使用。
-
-对于声明任务操作的服务，[资产类型的 serviceAccess](../pipelines/README.md#任务操作权限)将可编辑源的工具槽和操作映射到明确的检查点。领域层核对当前 Task 的显式目标。仅因前置关系纳入核验范围的检查点不授予编辑权。执行器接收允许的操作，按工具协议限制参数。通用脚本中的文字约束仍需执行者遵守。
-
-Task 可以多次调用 Service。Service 声明能力，Endpoint 提供接入位置，Adapter 核对原生环境并执行。需要准备 Workspace、保留连续状态和异步执行是三个独立条件。同步调用可直接返回。Session 保留连续编辑状态，Run 管理需要追踪和恢复的执行。已有会话和已提交的请求不能改投其他接入点。没有满足契约的资源时返回原因，由调度者决定是否等待或变更服务。外部依据返回的状态、错误和文件决定后续操作。保存候选或生成成功不推进检查点，不触发验收或发布。见[架构设计](studio-design.md#taskservicerun-与-session)。
-
-### 示例：一个 Blender 白模资产
-
-| Checkpoint | 可用能力 | 保持不变 | 验收与返工 |
-| --- | --- | --- | --- |
-| 空间布局 | 调整代理几何、比例和地标位置 | 已确认的场景方位 | 用俯视图和关键机位检查路径与尺度 |
-| 机位设计 | 调整相机位置、焦距和取景 | 已确认的场景几何 | 对照起幅和落幅。空间冲突退回布局检查点 |
-| 运动设计 | 调整相机关键帧、曲线和约束 | 场景几何与已确认的取景目标 | 原生回放检查运动、遮挡及节奏 |
-| 运动复核 | 原生回放、逐帧观察、测量和取证 | 全部生产源 | 标明异常帧段并退回责任检查点 |
-
-若回放时发现摄影机穿入山体，复核任务记录帧段、机位和证据。先判断问题出在运动轨迹、机位还是空间布局，再由对应任务修正。不得在复核时移动山体，也不得在下游生成任务中用提示词掩盖穿模。
-
-## 4. 工作流依赖和文件依赖分别记录
-
-| 关系 | 记录位置 | 示例 |
-| --- | --- | --- |
-| 质量前置关系 | Pipeline 的检查点图 | 确认关键帧构图前，应先确认白模机位 |
-| 制作方法所需输入 | Skill、源类型或服务输入契约 | 某生成方法需要预演视频、首帧和提示词 |
-| 本次实际使用的输入 | Task 的输入及锁版记录 | 使用预演发布版本 A、首帧发布版本 B 和指定参考图 |
-| 正式产物的来源 | 仓库登记的发布版本及其来源任务 | 从交付版本追溯验收版本、源、输入和验收证据 |
-
-检查点连线不隐含文件复制、版本选择或跨任务写权限。任务引用一个额外素材，也不自动增加工作流前置条件。按镜号匹配、按顺序选片等规则可以帮助寻找候选，最终以任务实际锁定的记录为准。
-
-上游发布新版时保留原任务所用版本。需要换版时用新任务记录新的选择。若变更影响已确认的质量状态，应标明受影响的类型和文件、检查项及原因，安排复验。历史发布事实和当前质量结论分别保留。
-
-## 5. 验收、交付与注册
-
-### 验收事实与生产决策
-
-**MCP 维护状态，非程序化决策由外部作出。** 每次验收都应保留当次对象、版本、依据和结论。相同的客观测量值可以对应不同的创作意图。协议应让人和 Agent 表达当次判断，具体分工遵循[架构设计](studio-design.md#mcp-状态维护与外部生产决策)。
-
-| 环节 | 协议应明确的边界 |
-| --- | --- |
-| 自动检查 | 在自动验收条件中声明检查器、指标、阈值和阻断级别。区分「测量完成且不达标」和「检查器未能取得结果」。缺少必检结果可以阻止通过，不能据此断言作品有缺陷。 |
-| 主观检查 | 由指定的 Agent 或人类根据目标、上下文和实际观察给出结论与理由。View 提供观察方式，MCP 校验记录的格式、权限和引用，保留原始判断。每项检查应声明阻断或提示级别。 |
-| 状态维护 | MCP 根据已记录的结果和失效事件更新 Task 状态，并按类型和文件汇总 Checkpoint 状态。清单汇总说明哪些已声明的条件得到满足。状态变化本身不触发新的生产任务。 |
-| 终审与交付 | 外部调度者或人类决定是否发起交付、采用哪个版本。指定的终审人或 Agent 明确批准或退回。MCP 校验授权、版本和必要条件，收到发布请求后才发布。 |
-
-例如，检查器可以报告某段视频连续低对比度的帧数，并按声明的阈值给出检测结果。该区间是设计黑场还是意外遮挡，由验收者结合镜头意图判断。即使全部必检项通过，外部仍可暂缓交付。若只收到退回决定，MCP 记录退回及原因，返工范围和后续安排留给外部调度者。
-
-**检查点进度不能代替交付决定。** 即使同一文件在多个任务中分别通过了全部相关检查点，MCP 也只汇总进度和依据，不自动认定该文件可以交付。外部尚未决定时，保留当前状态并说明待确认事项。
-
-**终审只覆盖审核者确认的具体版本。** 如果验收后才导出文件，批准时也应能核对被审阅的导出版本。文件同名、源文件未变或版本最新，都不足以说明审核者选中了它。
-
-### 资产进度与交付要求
-
-**资产进度与产物交付分别演进。** 交付可以引用多个检查点，同一个检查点也能为多项交付提供判断标准。新增导出格式或调整发布策略时，原有检查点可以保持不变。
-
-| 定义 | 负责的决定 |
-| --- | --- |
-| AssetType | 哪些导出能力可用。`exports` 将 `exportId` 映射到 `artifactTypeId`。 |
-| ArtifactType | 产物的文件格式、数量、组合与内容校验方式。 |
-| Checkpoint | 资产或组件应达到的目标、完成目标所需的源类型与资源，以及按照提交结果判断的标准和验收资源。制作指导和观察视图按范围引用，不能成为检查点的工具清单。状态由同一范围的逐项验收结果与失效记录计算。 |
-| Pipeline 的 Delivery | 通过 `assetTypeId` 和 `exportIds` 选择可交付的产物，指定必验检查点和终审人。 |
-| Task 的 ValidationResult | 当次版本、适用标准、实际观察、证据引用与结论。终审、发布使用同一个验收 ID。 |
-
-例如[剪辑工程](../pipelines/video/asset-types/timeline.json)支持时间线包和视频两种导出。[视频流程](../pipelines/video/pipeline.json)中，`edit` 交付检查剪辑和声音，导出时间线包。另一个交付 `final` 核验成片，导出视频并由人工终审。制作期间也可只核对声音，不产生交付文件。
-
-
-- **检查点**是可以独立确认和复核的质量状态。**Checklist 项**是支撑这一状态的具体判断。一次任务结束可能得到失败结论，通过一个检查点也不意味着已经满足交付条件。
-- **制作期检查和交付终审**分别记录。制作期由人核验某一项，不代表该人已经批准交付。
-- **证据**在运行时产生。核验记录可以直接写观察结果，引用文件时须能定位到本次对象、版本、检查项和观察位置。一份报告可以覆盖多项，但应逐项写出观察事实、判断依据和结论。只有“核对一致”不足以证明检查已经完成。
-- **预览**遵循源工具原生渲染原则。工具路径和渲染参数模板由服务管理。原生能力不可用时报告原因。现成媒体可以直接读取，不能靠第三方重建工程替代原生检查。
-- **源登记**为持续编辑的文件建立稳定身份。**成品注册**在满足交付条件、完成审核并发布后，将选定版本作为正式产物纳入仓库管理。登记应能追溯类型、可选的登记源、交付类型、版本、文件摘要、来源任务和审核结论。候选和中间文件保留在任务中。一个类型可以有多个独立交付要求。
-
-## 6. 如何落到现有协议
-
-以下区分设计要求与当前实现，避免把约定误读为软件已有的强制校验。
-
-- V8 的检查点只有技术 ID 与三块业务声明：`goal`、`workEnvironment`、`validation`。没有独立的 Validation Environment 对象。使用 `mode`、`reviewer`、`severity` 和 `validator` 区分验收方式。字段及运行流程见 [Pipeline 结构与验收](pipeline.md)。
-- 当前可以在 Skill 的 `instructions` 中写明允许修改的对象、禁用操作和返工路径，用 `when` 和 `checkIds` 限定适用情形。此类文字约束需执行者遵守。现有服务绑定和工具槽检查不能保证逐条拦截 Blender 脚本中的越界操作。若需硬性限制，应在执行接口提供受限操作并校验参数与改动范围。
-- 任务的 `inputs`、`prepared_inputs` 与发布快照支持追溯已锁定输入。源登记和正式发布分别遵循 [项目说明](../README.md) 与 [Studio 设计概念与执行边界](studio-design.md)。本总纲不新增接口，也不要求额外重复注册一次已发布产物。
-- 当前协议的权威定义集中在 [mcp/Schema/](../mcp/Schema/)。[Pipeline](../mcp/Schema/pipeline.py) 供共享模板和工程实例共用，[Project](../mcp/Schema/project.py) 定义工程、注册文件及任务的流程绑定。启动与 `studio_project_list` 检查共享模板和工程，后者在 `errors` 中列出异常。旧协议需显式迁移后才能继续生产。
-
-
-## Project Plan 与全局 Review
-
-Pipeline 是可复用的业务定义，Project 建立时将其实例化为 Plan；也可以由外部 Agent 直接提供通过同一 Pipeline Schema 与引用校验的 Plan，不必先选择模板。既有工程的 `project.json.pipeline` 是 Plan 定义的唯一存储字段（保留字段名兼容现有数据），`enabled` 是工程选择，`planRevision` 是当前修订号，旧文件读取为修订 1 而不写入伪造历史。 新建、修订 Plan 时将规范化后的 definition、enabled、revision 写入工程已有 Git 的 studio-versions 引用中的 Plan.json（虚拟历史路径），不提交整个 project.json，也不改变用户 checkout/index。当前清单的 planCommit 指向对应版本；旧清单可在下一次明确修订或提交验收时归档当时实际 Plan，不补造旧任务历史。
-
-- `studio_plan_get` 获取当前 Plan，`studio_plan_revise` 携带期望修订号主动修改；保留已有 Task 的标识、输入引用与已记录的 Validation、发布记录，不新增 Task 级 Plan 审计账本。保留当前未终结 Task 的目标标识及被 Task 引用的资产类型标识，未执行任务采用当前标准；已完成/已发布交付可从当前 Plan 移除，Task 和 Artifact 列表仍以现存 Validation 与 Task 绑定浏览历史，不把旧交付重新加入生产目标；Plan 修改不篡改历史结果。每一次通过或失败的 Validation 提交均记录当时实际 Plan commit 和实际 Checkpoint IDs（可以多个），创作中不预先锁 Plan。已有绑定的待终审或已通过的 Validation 按提交时实际标准、终审者和导出契约继续审批和发布，即使当前 Plan 已删去相关 Checkpoint；主动退回再提交时重新绑定当前 Plan。无 Plan 引用的历史验收维持原行为，不补造引用。失去当前目标的任务独立可查询，未提交任务不自动映射到新检查点。
-- `studio_plan_extract_pipeline` 提炼经过现有 Schema 和资源引用校验的可复用 Pipeline 提案，不携带 Project 的任务、运行、证据或源登记数据，不自动覆盖全局模板。需明确调用已有模板管理接口才能更新共享模板。实际两步：先 `studio_plan_extract_pipeline(project, expected_revision)` 获得并检查提案，再由授权 Agent 明确调用 `studio_pipeline_update(pipeline=<业务命名空间>, template=<提案的 pipeline>)` 固化为该业务已有的共享模板，之后 `studio_project_init(template=<该命名空间>, ...)` 使用新模板。此操作只影响之后新建工程，不自动覆盖模板，也不增设模板变体注册表。
-- Review 全局工作台由现有 Task、Validation、CheckResult、availableActions 和人工交接提示投影而来；列表仅返回轻量状态，不读取候选和预览；打开任务后才通过已有 Task 工作台与原生预览加载证据。人工检查、终审仍由本机交互式操作员入口执行，Review 不产生审批记录。
-
-使用 studio_plan_get(project, plan_commit=<Validation 的 planCommit>) 可从现有工程 Git 精确读取历史 Plan 定义及其 Checkpoint 声明。历史查询不编译当前共用资源目录、不重新加入当前 Plan、不要求原生环境或运行快照。Git 历史丢失只影响这一关联查询；现存实际验收与已发布 Artifact 的查询不依赖重建 Plan 环境。Task 顶层 gitCommit 仍是登记源的固定 Base，不用于 Plan。
+[跨进程样例](../tests/test_split_mcp.py)包含完整可运行调用顺序、临时密钥、独立仓库复制和拒绝用例。设置 STUDIO_TEST_BLENDER 为本机可执行文件路径可增加原生验收。测试目录、令牌和端口均为临时值。迁移仅通过[离线命令](../mcp/transition/README.md)，不在运行中解释旧协议。

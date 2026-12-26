@@ -167,7 +167,7 @@ class TempMediaTests(unittest.TestCase):
         config = Path(self.tmp.name) / "studio.json"
         config.write_text(json.dumps(dict(roots=[dict(path=self.tmp.name, default="video")])))
         with patch.dict(os.environ, STUDIO_CONFIG=str(config)):
-            import server as srv
+            import v8_fixture as srv
 
         data = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ"
         handle = temp_media.put(data, "video/mp4", "range-test.mp4")

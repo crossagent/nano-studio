@@ -594,15 +594,26 @@ try {
     await click("产物");await card("3D 网格与贴图包").click();
     const canvas=app.locator("canvas");
     await button("重置视角").waitFor();
-    const img0=await canvas.screenshot();
+    // Host resizes the iframe after mount and Chrome composites WebGL
+    // asynchronously. Compare settled frames, preserving byte equality.
+    async function stableGeometry() {
+      let before=await canvas.screenshot();
+      for(let frame=0; frame<12; frame++){
+        const after=await canvas.screenshot();
+        if(before.equals(after))return after;
+        before=after;
+      }
+      throw Error("geometry view did not settle");
+    }
+    const img0=await stableGeometry();
     await canvas.press("ArrowRight");
-    const img1=await canvas.screenshot();
+    const img1=await stableGeometry();
     assert(!img0.equals(img1),"orbit must repaint the geometry");
     await click("放大模型");
-    const img2=await canvas.screenshot();
+    const img2=await stableGeometry();
     assert(!img1.equals(img2),"zoom must repaint the geometry");
     await click("重置视角");
-    assert(img0.equals(await canvas.screenshot()),"reset restores initial geometry view");
+    assert(img0.equals(await stableGeometry()),"reset restores initial geometry view");
     await see(downloadFallback);
     await app.getByLabel("选择交付文件").selectOption("1");
     await see("此文件需用原生工具打开，Nano Studio 不提供交互预览。");

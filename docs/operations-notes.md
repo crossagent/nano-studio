@@ -1,6 +1,8 @@
+> **V8 参考**　本文描述旧版目录、模板或运行方式。新候选的入口、配置和传输约定见[双 MCP 协议](../docs/protocol-design.md)。
+
 # Nano Studio Operations & Runtime Notes
 
-> Detailed runtime conventions moved out of the top-level `README.md` to keep the repository front door concise. All protocol specs remain authoritative in [`docs/studio-design.md`](studio-design.md), [`docs/protocol-design.md`](protocol-design.md), [`docs/pipeline.md`](pipeline.md), and [`docs/service-configuration.md`](service-configuration.md).
+> Detailed runtime conventions moved out of the top-level `README.md` to keep the repository front door concise. All protocol specs remain authoritative in [`docs/studio-design-v8.md`](studio-design-v8.md), [`docs/protocol-design-v8.md`](protocol-design-v8.md), [`docs/pipeline.md`](pipeline.md), and [`docs/service-configuration.md`](service-configuration.md).
 
 ## Preview Service Native Rendering Conventions
 

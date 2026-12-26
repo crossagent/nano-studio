@@ -2,7 +2,7 @@
 
 [架构设计](../docs/studio-design.md#运行时依赖方向)解释模块职责。[依赖规则](dependencies.toml)声明允许的直接导入。[顶层依赖图](generated/layers.md)、[一级模块图](generated/modules.md)和[Service 二级模块图](generated/services.md)展示代码实际使用的依赖。规则变更需要评审，生成器不会根据已有导入自动放宽规则。
 
-[可编辑源与服务工作区](../docs/studio-design.md#editable-source-与-service-workspace)和[服务执行图](../docs/studio-design.md#taskservicerun-与-session)展示运行时关系。这里的 Structurizr `workspace.dsl` 是架构建模文件。工程清单由 `application.project_manifest` 管理，可编辑源的领域规则位于 `domain.editable_sources`，进度由 `domain.checkpoints` 按类型和登记文件汇总。Plan 的 Checkpoint 保留目标、制作条件和验收要求，不固化工具。无状态 Service 选择并提供已获许可的工具；可复用的 Workspace Instance 持当前 Task 租约和实际 Resource 占用。本机服务适配器按需调用 `infrastructure.storage.worktrees` 管理 Git 副本。远端服务可自行初始化目录。参见[决策 0003](decisions/0003-editable-source.md)。
+[部署和交付](../docs/studio-design.md#部署和交付)说明规划、服务商和 Repository 的交互。图中 `Runtime` 展示运行时依赖，`Processes` 展示两个角色如何独立部署，`StoredContracts` 与 `Workspace` 区分时间线和服务现场。代码模块索引包含 V8 回归库与离线迁移代码，不作为第三个进程部署。
 
 ## 在仓库根目录运行
 
@@ -22,15 +22,15 @@ python -B -m unittest discover -s tests -p 'test_business*.py' -v
 
 ## 如何修改依赖
 
-1. 先确定模块职责。新增顶层包或脚本时登记到 `layers`。在 `application`、`domain` 或 `infrastructure` 下新增一级模块时，在对应的 `siblings` 表中声明允许直接导入的同层模块。在受约束的包内增加二级模块时，更新 `internal` 表。`public` 列出外部可直接导入的入口。
+1. 先确定模块职责。新增顶层包或脚本时登记到 `layers`。在 `temporal`、`spatial`、`application`、`domain` 或 `infrastructure` 下新增一级模块时，在对应的 `siblings` 表中声明允许直接导入的同层模块。在受约束的包内增加二级模块时，更新 `internal` 表。`public` 列出外部可直接导入的入口。`grants` 只授权明确的导入边。例如仅 `spatial.provider` 可直接使用原有 Service 的内部资源仲裁，V8 应用层仍无此权限。
 2. 检查权限范围。例如 `domain.pipelines` 可以依赖 `domain.acceptance`，但 `only` 限定它只能使用 `capabilities`。如果入口只需要读取历史证据，应复用 `application.previews.evidence`，避免加载实时渲染和服务。需要完全禁止的依赖在 `forbidden` 中声明。
 3. 检查输出中的文件、行号和导入路径。先解决越界或循环依赖，再用 `--write` 刷新图表。提交前查看 `git diff -- architecture`。若职责边界有变化，同步更新架构设计并记录[架构决策](decisions/0001-dependency-checks.md)。
 
-静态分析覆盖显式导入、相对导入、别名与函数内导入。按文件、受约束的二级模块、一级模块和层分别检测循环。Service 的 Run 和 Session 仅供包内使用，不能相互导入或反向依赖适配器。公开入口仅限注册表、服务派发和加密凭证操作。应用层不能导入 `vault`、`store` 或适配器。详见[决策 0002](decisions/0002-service-runtime.md)与[凭证边界](decisions/0003-service-configuration.md)。动态注册、运行时插件和浏览器通信由隔离测试及集成测试覆盖。图中的 `mcp/` 是 Python 导入根目录，代码中导入的 `mcp` SDK 属于外部依赖。
+静态分析覆盖显式导入、相对导入、别名与函数内导入。按文件、受约束的二级模块、一级模块和层分别检测循环。V8 Service 的 Run 和 Session 仅供包内使用，不能相互导入或反向依赖适配器。公开入口仅限注册表、服务派发和加密凭证操作。应用层不能导入 `vault`、`store` 或适配器。详见[决策 0002](decisions/0002-service-runtime.md)与[凭证边界](decisions/0003-service-configuration.md)。动态注册、运行时插件和浏览器通信由隔离测试及集成测试覆盖。图中的 `mcp/` 是 Python 导入根目录，代码中导入的 `mcp` SDK 属于外部依赖。
 
 ## Structurizr 与持续集成
 
-[workspace.dsl](workspace.dsl) 维护人员、调度者、工作台、MCP 和外部系统的关系。组件视图引用由规则生成的 `generated/components.dsl` 和 `generated/views.dsl`，展示顶层、三个分层内部以及 `infrastructure_services` 视图中允许的导入。每条边还受接口范围和禁止规则约束。
+[workspace.dsl](workspace.dsl) 维护人员、调度者、工作台、MCP 和外部系统的关系。组件视图引用由规则生成的 `generated/components.dsl` 和 `generated/views.dsl`，展示顶层、两个运行时内部、三个原有分层内部以及 `infrastructure_services` 视图中允许的导入。每条边还受接口范围和禁止规则约束。
 
 可用 [Structurizr](https://docs.structurizr.com/) 加载整个目录。以下命令只进行校验，无需启动服务。
 
@@ -40,6 +40,19 @@ docker run --rm --network none -v "${PWD}/architecture:/work:ro" structurizr/str
 
 [GitHub Actions](../.github/workflows/architecture.yml) 在拉取请求及推送到 main 时检查规则、图表、Structurizr 模型和业务隔离。是否强制阻止合并由仓库的分支规则决定。
 
+## 双进程的验证入口
+
+| 边界 | 实现 | 反例 |
+|---|---|---|
+| 规划 | `temporal.models`、`store`、`lifecycle` | 即使已修订 Plan，历史提交继续按原版验收。降低人工门槛需要本机操作员 |
+| 共享协议 | `exchange` | 请求拒绝未知属性，版本引用不能携带本机绝对路径 |
+| 服务 | `spatial.provider`、`editor` | 不得调用任务审批。只能复用已重置的现场。旧租约失效 |
+| 仓库 | `spatial.repository` | 不能用新版本或指针替代缺失的 Git LFS 对象 |
+| 迁移 | `transition` | 未定级的旧资源阻断导入。旧判定不授权新任务 |
+
+运行 `python -B -m unittest discover -s tests -v`。设置 `STUDIO_TEST_BLENDER` 后，`test_split_mcp.py` 除了文本和 LFS 也会验证原生场景。配置 Host、Playwright 与 Chrome 后使用 `tests/verify_planning_host.py` 复验新工作台。旧版隔离夹具 `tests/v8_fixture.py` 只注册在回归测试中。
+
+## V8 回归参照
 
 Project Plan 与跨 Project Review 都通过现有 application.projects 模块实现；Plan 复用 Pipeline Schema 和编译器，Review 投影复用领域层 Task 转移、CheckResult 及依赖解析。Plan 与 Review 本身不依赖运行实例、调度器或资源注册表。
 

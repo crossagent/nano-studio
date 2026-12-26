@@ -4,6 +4,39 @@
 
 [infrastructure.services 二级模块图](services.md)
 
+## temporal 层内依赖
+
+```mermaid
+flowchart TD
+  n0["temporal.lifecycle"]
+  n1["temporal.models"]
+  n2["temporal.store"]
+  n3["temporal.tools"]
+  n4["temporal.workbench"]
+  n0 --> n2
+  n2 --> n1
+  n3 --> n0
+  n3 --> n1
+  n3 --> n4
+```
+
+## spatial 层内依赖
+
+```mermaid
+flowchart TD
+  n0["spatial.actions"]
+  n1["spatial.blender_worker"]
+  n2["spatial.editor"]
+  n3["spatial.provider"]
+  n4["spatial.repository"]
+  n5["spatial.tools"]
+  n3 --> n0
+  n3 --> n2
+  n3 --> n4
+  n5 --> n0
+  n5 --> n3
+```
+
 ## application 层内依赖
 
 ```mermaid
@@ -130,6 +163,15 @@ flowchart TD
 | `migrate_git_history` | `application.project_manifest`、`application.task_store`、`infrastructure.storage` |
 | `migrate_validation` | `migrate_editable_sources` |
 | `network` | `infrastructure.storage` |
-| `review_local` | `application.projects`、`application.tasks`、`domain.acceptance` |
-| `server` | `Schema`、`application.projects`、`infrastructure.renderers`、`network`、`tools`、`ui` |
+| `review_local` | `temporal.lifecycle`、`temporal.models`、`temporal.store` |
+| `server` | `exchange`、`spatial.provider`、`spatial.repository`、`spatial.tools`、`temporal.store`、`temporal.tools` |
+| `spatial.actions` | `exchange` |
+| `spatial.provider` | `exchange`、`infrastructure.services` |
+| `spatial.tools` | `exchange` |
+| `temporal.lifecycle` | `exchange` |
+| `temporal.models` | `exchange` |
+| `temporal.store` | `exchange` |
+| `temporal.tools` | `exchange` |
+| `temporal.workbench` | `exchange` |
 | `tools` | `Schema`、`application.editable_sources`、`application.export`、`application.pipelines`、`application.previews`、`application.projects`、`application.reference_registration`、`application.services`、`application.tasks` |
+| `transition` | `Schema`、`exchange`、`infrastructure.storage`、`spatial.repository`、`temporal.models`、`temporal.store` |

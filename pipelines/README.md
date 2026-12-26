@@ -1,6 +1,8 @@
+> **V8 参考**　本文描述旧版目录、模板或运行方式。新候选的入口、配置和传输约定见[双 MCP 协议](../docs/protocol-design.md)。
+
 # 业务配置
 
-V8 的 `pipeline.json` 用 `assetTypes[]` 列出类型引用以及类型和组件的检查点。具体文件由工程登记。Task 以 `fileId` 和 `gitCommit` 引用登记源，Checkpoint 仅声明制作源类型及 Resource 需求，Service 选择实际 Tools，运行状态由 Instance 管理。详见[协议设计总纲](../docs/protocol-design.md#1-生产信息的归属)。
+V8 的 `pipeline.json` 用 `assetTypes[]` 列出类型引用以及类型和组件的检查点。具体文件由工程登记。Task 以 `fileId` 和 `gitCommit` 引用登记源，Checkpoint 仅声明制作源类型及 Resource 需求，Service 选择实际 Tools，运行状态由 Instance 管理。详见[协议设计总纲](../docs/protocol-design-v8.md#1-生产信息的归属)。
 
 每个业务目录完整描述一条生产流程。[影视](video/pipeline.json) 和 [数字人](metahuman/pipeline.json) 共用 [MCP Schema](../mcp/Schema/) 及[引用校验](../mcp/domain/contracts.py)。新增流程可在现有能力范围内创建一个目录，目录名须与 `pipelineId` 相同。项目列表发现含 `pipeline.json` 的业务目录，保留名 `shared` 只存放公共配置。
 
@@ -38,7 +40,7 @@ V8 的 `pipeline.json` 用 `assetTypes[]` 列出类型引用以及类型和组�
 
 ## 检查与验收配置
 
-产物类型可选用两种相互独立的检查。配置引用[已有能力](../mcp/Schema/validators.py)，新增实现见[扩展生产能力](../docs/studio-design.md#扩展生产能力)。
+产物类型可选用两种相互独立的检查。配置引用[已有能力](../mcp/Schema/validators.py)，新增实现见[扩展生产能力](../docs/studio-design-v8.md#扩展生产能力)。
 
 - `measuredBy` 指定检查器从实际交付文件取样。例如[单张图像](video/artifacts/image_single.json)声明 `image_spec`。检查点仍需声明相应自动检查及阈值。任务运行该检查时必须传入对应 `Output/<类型>/<文件>`，用证据图代替会被拒绝。核验时检查 Git 对象 ID，缺少对应版本的旧记录需要复测。
 - `contentValidator` 指定冻结文件的内容校验。例如[音频成品](video/artifacts/audio_track.json)使用 `audio`。核验候选、终审和发布时分别解码所选快照，无需为每种音频交付物修改任务流程。

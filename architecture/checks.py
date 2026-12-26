@@ -66,14 +66,14 @@ def child(name, parent):
 def declarations(rules, modules):
     """Adding a new package must not silently opt it out of checks."""
     layers = rules["layers"]
-    if set(rules) != {"layers", "siblings", "internal", "public", "only", "forbidden"}:
-        yield "dependencies.toml 需要 layers、siblings、internal、public、only 和 forbidden 区段"
+    if set(rules) != {"layers", "siblings", "internal", "public", "only", "forbidden", "grants"}:
+        yield "dependencies.toml 需要 layers、siblings、internal、public、only、forbidden 和 grants 区段"
     if rules["internal"].keys() != rules["public"].keys() or "infrastructure.services" not in rules["internal"]:
         yield "需要声明 Service 等受限包的内部依赖和公开入口"
     for group, names in rules["public"].items():
         if not names or not set(names) <= rules["internal"].get(group, {}).keys():
             yield f"无效的公开入口：{group}"
-    if set(rules["siblings"]) != {"application", "domain", "infrastructure"}:
+    if set(rules["siblings"]) != {"application", "domain", "infrastructure", "temporal", "spatial"}:
         yield "必须声明应用层、生产领域层和基础设施层的一级模块"
     for name in sorted({layer(m) for m in modules} ^ layers.keys()):
         yield f"顶层模块声明与源码不一致：{name}"
@@ -89,7 +89,11 @@ def declarations(rules, modules):
             for dep in targets:
                 if dep == name or (dep not in table and not (group == "layers" and dep == "mcp")):
                     yield f"{group}.{name} 声明了无效依赖 {dep}"
-    for source in rules["only"].keys() | rules["forbidden"].keys():
+    for source, grants in rules["grants"].items():
+        for target in grants:
+            if target not in modules and target not in {"mcp", "mcp.client.stdio"}:
+                yield f"无效的授权目标：{source} -> {target}"
+    for source in rules["only"].keys() | rules["forbidden"].keys() | rules["grants"].keys():
         if source not in modules:
             yield f"约束来源不存在：{source}"
     for source, limits in rules["only"].items():
@@ -104,11 +108,15 @@ def violation(source, target, rules):
         a == "core" and source != "core.pipeline" and b in rules["layers"]
     ):
         return "旧入口只允许外部脚本使用"
-    if b == "mcp" and target.split(".")[1:2] not in (["server"], ["types"]):
-        return "禁止通过 mcp 前缀绕过包边界"
     for prefix, blocked in rules["forbidden"].items():
         if within(source, prefix) and any(within(target, p) for p in blocked):
             return f"{prefix} 禁止导入该依赖"
+    granted = target in rules["grants"].get(source, [])
+    if b == "mcp":
+        if granted and target in {"mcp", "mcp.client.stdio"}:
+            return None
+        if target.split(".")[1:2] not in (["server"], ["types"]):
+            return "禁止通过 mcp 前缀绕过包边界"
     if a != b and (b in rules["layers"] or b == "mcp"):
         if b not in rules["layers"].get(a, []):
             return f"禁止跨层依赖 {a} -> {b}"
@@ -122,7 +130,7 @@ def violation(source, target, rules):
         right = child(target, group)
         if not right:
             continue
-        if not within(source, group) and right not in rules["public"].get(group, []):
+        if not granted and not within(source, group) and right not in rules["public"].get(group, []):
             return f"{group}.{right} 是内部模块"
         left = child(source, group)
         if left and left != right and right not in table.get(left, []):

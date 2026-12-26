@@ -1,37 +1,49 @@
-"""Nano Studio MCP Server entrypoint. Thin bootstrap: FastMCP + UI resource + modular tools."""
-
+"""Start exactly one loopback MCP process. Role and trust roots are operator inputs."""
+import argparse
 import asyncio
-from functools import wraps
+import base64
+import hmac
 import inspect
-import logging
 import os
 import re
-import sys
+from functools import wraps
 from pathlib import Path
+from typing import Literal
 
-HERE = Path(__file__).resolve().parent
-if str(HERE) not in sys.path:
-    sys.path.insert(0, str(HERE))
-
-from infrastructure.renderers import temp_media
+import uvicorn
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+from jsonschema import Draft202012Validator
 from mcp.server.fastmcp import FastMCP
-from starlette.requests import Request
+from pydantic import Field, TypeAdapter
 from starlette.responses import Response
-from Schema import preview_params
-from tools import register_all
-from tools.services import configuration_schema, validate_configuration
-from tools.annotations import URI
-from ui.bindings import present
-from ui.bundle import workbench_html
 
-_RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
+from exchange import Contract, Id, Level
+
+
+class Trust(Contract):
+    publicKey: str
+    modes: list[Literal["work", "validation"]] = Field(min_length=1)
+
+
+class Planning(Contract):
+    role: Literal["planning"]
+    database: str
+    repositories: list[Id]
+    providers: dict[Id, Trust]
+
+
+class Service(Contract):
+    role: Literal["service"]
+    provider: Id
+    root: str
+    repositories: dict[Id, str]
+    readOnly: bool
+    abilities: dict[Id, Level] = Field(min_length=1)
+    blender: str | None = None
 
 
 class StudioMCP(FastMCP):
-    """Reject undeclared arguments before FastMCP can discard them."""
-
     def tool(self, *args, **kwargs):
-        """Keep synchronous filesystem, Git and native tool calls off the MCP event loop."""
         register = super().tool(*args, **kwargs)
 
         def decorate(fn):
@@ -39,118 +51,89 @@ class StudioMCP(FastMCP):
                 return register(fn)
 
             @wraps(fn)
-            async def run(*args, **kwargs):
+            async def offload(*args, **kwargs):
                 return await asyncio.to_thread(fn, *args, **kwargs)
-
-            register(run)
+            register(offload)
             return fn
-
         return decorate
 
     async def list_tools(self):
-        tools = await super().list_tools()
-        for tool in tools:
-            schema = {**tool.inputSchema, "additionalProperties": False}
-            tool.inputSchema = configuration_schema(tool.name, schema)
-        return tools
+        exposed = await super().list_tools()
+        for tool in exposed:
+            tool.inputSchema["additionalProperties"] = False
+        return exposed
 
     async def call_tool(self, name, arguments):
         tool = next((t for t in await self.list_tools() if t.name == name), None)
-        if tool:
-            validate_configuration(name, arguments, tool.inputSchema)
-            properties = tool.inputSchema["properties"]
-            unknown = arguments.keys() - properties.keys()
-            if unknown:
-                hint = "，预览选项只允许放在 params 对象中" if "params" in properties else ""
-                raise ValueError(f"{name} 不接受参数 {sorted(unknown)}，请按当前 MCP Schema 升级调用方{hint}")
-            # FastMCP can otherwise coerce a string containing JSON to an object.
-            if "params" in properties and "params" in arguments:
-                preview_params.validate(properties["params"], arguments["params"])
+        if not tool or not Draft202012Validator(tool.inputSchema).is_valid(arguments):
+            raise ValueError("unknown tool or invalid arguments")
         return await super().call_tool(name, arguments)
 
 
-app = StudioMCP(
-    "Nano Studio",
-    host="127.0.0.1",
-    port=int(os.getenv("STUDIO_MCP_PORT", "14659")),
-    stateless_http=True,
-    json_response=True,
-)
+def authorize(app, port, token):
+    credential = b"Bearer " + token.encode("ascii")
+
+    async def restricted(scope, receive, send):
+        if scope["type"] == "http":
+            headers = scope["headers"]
+            auth = [v for k, v in headers if k.lower() == b"authorization"]
+            hosts = [v for k, v in headers if k.lower() == b"host"]
+            if (scope["client"][0] != "127.0.0.1" or hosts != [f"127.0.0.1:{port}".encode()]
+                    or any(k.lower() == b"origin" for k, _ in headers)):
+                return await Response(status_code=403)(scope, receive, send)
+            if len(auth) != 1 or not hmac.compare_digest(auth[0], credential):
+                return await Response(status_code=401)(scope, receive, send)
+        await app(scope, receive, send)
+    return restricted
 
 
-def _parse_range(header: str, total: int) -> tuple[int, int] | None:
-    match = _RANGE_RE.match(header.strip())
-    if not match or total <= 0:
-        return None
-    raw_start, raw_end = match.groups()
-    if not raw_start and not raw_end:
-        return None
-    if not raw_start:
-        suffix = int(raw_end)
-        if suffix <= 0:
-            return None
-        return max(0, total - suffix), total - 1
-    start = int(raw_start)
-    end = int(raw_end) if raw_end else total - 1
-    if start >= total or end < start:
-        return None
-    return start, min(end, total - 1)
+def local(value):
+    path = Path(value)
+    if not path.is_absolute() or str(path).startswith(("//", chr(92)*2)):
+        raise ValueError("expected a local absolute operator path")
+    return path.resolve()
 
 
-@app.custom_route("/preview-media/{token}", methods=["GET", "HEAD"])
-async def preview_media_route(request: Request) -> Response:
-    token = request.path_params.get("token", "")
-    try:
-        meta, bin_path = temp_media.lookup(token)
-    except (ValueError, FileNotFoundError):
-        return Response("Not Found", status_code=404)
-    total = bin_path.stat().st_size
-    headers = {
-        "Content-Type": meta["mimeType"],
-        "Accept-Ranges": "bytes",
-        "Cache-Control": "private, max-age=300",
-        "X-Content-Type-Options": "nosniff",
-        "Content-Disposition": f'inline; filename="{meta["filename"]}"',
-    }
-    is_head = request.method == "HEAD"
-    range_header = request.headers.get("range")
-    if range_header:
-        span = _parse_range(range_header, total)
-        if span is None:
-            headers["Content-Range"] = f"bytes */{total}"
-            return Response(b"", status_code=416, headers=headers)
-        start, end = span
-        length = end - start + 1
-        headers["Content-Range"] = f"bytes {start}-{end}/{total}"
-        headers["Content-Length"] = str(length)
-        if is_head:
-            return Response(b"", status_code=206, headers=headers)
-        with bin_path.open("rb") as stream:
-            stream.seek(start)
-            body = stream.read(length)
-        return Response(body, status_code=206, headers=headers)
-    headers["Content-Length"] = str(total)
-    body = b"" if is_head else bin_path.read_bytes()
-    return Response(body, status_code=200, headers=headers)
+def bootstrap(config, port):
+    server = StudioMCP("Nano Studio · " + config.role, host="127.0.0.1", port=port,
+                       stateless_http=True, json_response=True)
+    if isinstance(config, Planning):
+        from temporal.store import Store
+        from temporal.tools import register
+        trust = {provider: (Ed25519PublicKey.from_public_bytes(
+            base64.b64decode(spec.publicKey, validate=True)), spec.modes)
+            for provider, spec in config.providers.items()}
+        register(server, Store(local(config.database)), config.repositories, trust)
+    else:
+        from spatial.provider import Provider
+        from spatial.repository import GitRepository
+        from spatial.tools import register
+        key = Ed25519PrivateKey.from_private_bytes(base64.b64decode(
+            os.environ.pop("STUDIO_SIGNING_KEY"), validate=True))
+        root = local(config.root)
+        repos = {name: local(path) for name, path in config.repositories.items()}
+        if any(root == repo or root in repo.parents or repo in root.parents for repo in repos.values()):
+            raise ValueError("workspace and repository roots must be disjoint")
+        register(server, Provider(config.provider, root,
+                                  {name: GitRepository(path) for name, path in repos.items()},
+                                  local(config.blender) if config.blender else None, key, config.abilities, config.readOnly))
+    return server
 
 
-@app.resource(
-    URI,
-    name="项目工作台",
-    mime_type="text/html;profile=mcp-app",
-    meta={"ui": {"prefersBorder": False}},
-)
-def workbench() -> str:
-    return workbench_html()
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--config", required=True, type=Path)
+    parser.add_argument("--port", required=True, type=int)
+    args = parser.parse_args()
+    token = os.environ.pop("STUDIO_MCP_TOKEN", "")
+    if not 1024 <= args.port <= 65535 or not re.fullmatch(r"[a-zA-Z0-9_=-]{32,}", token):
+        parser.error("require a high port and a private 32+ character STUDIO_MCP_TOKEN")
+    config = TypeAdapter(Planning | Service).validate_json(args.config.read_bytes())
+    app = bootstrap(config, args.port)
+    uvicorn.run(authorize(app.streamable_http_app(), args.port, token),
+                host="127.0.0.1", port=args.port, proxy_headers=False, access_log=False,
+                ws="none", log_level="warning")
 
-
-register_all(app, present=present, read_chunk=temp_media.read_chunk)
 
 if __name__ == "__main__":
-    from application.projects import catalog
-    from network import serve
-
-    # Report incompatible documents without disabling unrelated projects or repair tools.
-    for name, error in catalog()["errors"].items():
-        logging.warning("Studio 启动检查 %s · %s", name, error)
-    serve(app)
+    main()

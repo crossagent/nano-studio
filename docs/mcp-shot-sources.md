@@ -1,3 +1,5 @@
+> **V8 参考**　本文描述旧版目录、模板或运行方式。新候选的入口、配置和传输约定见[双 MCP 协议](../docs/protocol-design.md)。
+
 # Nano Studio：接入已采用素材与本机审核
 
 ## 接入现有正式版本
@@ -63,4 +65,4 @@
 
 可选动作 `approve`、`reject`、`publish`。终端列出项目、任务、类型与登记源、上游、验收版本和候选导出。写核验意见，并照提示输入动作和完整任务 ID。终审通过后可另行发布。只有写任务状态/记录，不替换原项目资产。若显示项目正在修改，先刷新并重试；若进程确已退出仍被阻塞，由维护者查清无其他工作再处理残留锁。该方式限制 MCP 的入口，不是通用身份认证；应由有权操作该本机项目的人运行。
 
-逐项核验与最终验收见 [Nano Studio 设计](studio-design.md#核验与终审)。隔离集成测试运行 tests/test_graph.py；浏览器回归见 tests/test_ui.py。
+逐项核验与最终验收见 [Nano Studio 设计](studio-design-v8.md#核验与终审)。隔离集成测试运行 tests/test_graph.py；浏览器回归见 tests/test_ui.py。

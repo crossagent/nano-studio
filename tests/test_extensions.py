@@ -220,7 +220,7 @@ class ExtensionTests(unittest.TestCase):
                 pass
 
     def test_slow_tools_yield_the_mcp_event_loop(self):
-        import server
+        import v8_fixture as server
         async def exercise(tool, target, args):
             loop = asyncio.get_running_loop()
             entered, release = asyncio.Event(), threading.Event()

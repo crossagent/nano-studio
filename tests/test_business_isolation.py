@@ -179,7 +179,7 @@ class BusinessIsolation(unittest.TestCase):
                 pipelines.compile_definition("sample", manifest["pipeline"])
 
     def test_mcp_params_and_declared_choices(self):
-        import server
+        import v8_fixture as server
 
         schema_path = catalog.PREVIEW_SCHEMAS / "sample/ue_character_preview.json"
         schema = jread(schema_path)

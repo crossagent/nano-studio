@@ -1,6 +1,8 @@
+> **V8 参考**　本文描述旧版目录、模板或运行方式。新候选的入口、配置和传输约定见[双 MCP 协议](../docs/protocol-design.md)。
+
 # Nano Studio 架构设计：View ↔ 工作流模板 ↔ 资源池
 
-> 历史范围：本文描述原 platform/nano-mcp 的编排方案，原文 Editor View 指制作参数入口。现行 Nano Studio MCP App 的业务命名见 [Nano Studio 设计概念与执行边界](studio-design.md) 中的术语表；现行 Editor View 指一个选定 Task 的详情。
+> 历史范围：本文描述原 platform/nano-mcp 的编排方案，原文 Editor View 指制作参数入口。现行 Nano Studio MCP App 的业务命名见 [Nano Studio 设计概念与执行边界](studio-design-v8.md) 中的术语表；现行 Editor View 指一个选定 Task 的详情。
 
 > 本文档定义 Nano Studio（`platform/nano-mcp/`）在**无完整账号体系**前提下，以 **「Editor View（参数入口与预览） ↔ Workflow Template（工作流即桥接与模板） ↔ Resource Pool（跨机资源池）」** 为核心的三层配置与编排架构。
 

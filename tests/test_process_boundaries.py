@@ -1,0 +1,45 @@
+"""Probe both compositions in fresh interpreters without contacting an MCP or a real project."""
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+class ProcessBoundaries(unittest.TestCase):
+    def test_only_the_selected_role_loads_at_boot(self):
+        probe = """
+from pathlib import Path
+import base64
+import os
+import sys
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from server import bootstrap, Planning, Service
+
+role, folder = sys.argv[1:]
+root = Path(folder)
+forbidden = {"application", "tools", "ui", "domain", "transition", "v8_fixture"}
+if role == "planning":
+    config = Planning(role=role, database=str(root/"timeline.sqlite"), repositories=[], providers={})
+    forbidden.update({"spatial", "infrastructure"})
+else:
+    os.environ["STUDIO_SIGNING_KEY"] = base64.b64encode(
+        Ed25519PrivateKey.generate().private_bytes_raw()).decode()
+    config = Service(role=role, root=str(root/"slot"), repositories={}, provider="A",
+                     abilities={"writing": 1}, readOnly=True)
+    forbidden.update({"temporal", "infrastructure.storage", "infrastructure.services.registry",
+                      "infrastructure.services.store", "infrastructure.services.dispatch"})
+bootstrap(config, 19451)
+assert not forbidden.intersection(sys.modules), forbidden.intersection(sys.modules)
+assert "STUDIO_SIGNING_KEY" not in os.environ
+assert ("temporal" if role == "planning" else "spatial") in sys.modules
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            for role in ("planning", "service"):
+                env = {k: v for k, v in os.environ.items()
+                       if k not in {"STUDIO_SIGNING_KEY", "STUDIO_MCP_TOKEN", "STUDIO_CONFIG"}}
+                with self.subTest(role=role):
+                    subprocess.run([sys.executable, "-B", "-c", probe, role, tmp],
+                                   cwd=Path(__file__).resolve().parents[1]/"mcp",
+                                   check=True, env=env, timeout=180)

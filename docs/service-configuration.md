@@ -1,3 +1,5 @@
+> **V8 参考**　本文描述旧版目录、模板或运行方式。新候选的入口、配置和传输约定见[双 MCP 协议](../docs/protocol-design.md)。
+
 # 通过 Studio MCP 配置服务与凭证
 
 Studio 对外只有一套服务配置 API。客户端连接 Studio 的 Streamable HTTP 入口，默认本机地址为 `http://127.0.0.1:14659/mcp`。通过 `tools/list` 读取当前 Schema，再用 `tools/call` 调用工具。项目工程、Service、Endpoint 和 Credential 分别使用各自的 ID。
