@@ -41,12 +41,21 @@ def evaluate(role, rows, events):
         verdict = t.get("validation")
         if not verdict:
             continue
+        # A verdict contributes to a current checkpoint only under that
+        # checkpoint's own stable identity. Reused check IDs on a replacement
+        # checkpoint do not silently transfer acceptance from a detached Task.
+        captured = verdict.get("checkpointIds")
+        if captured is None and verdict.get("viewSnapshot"):
+            captured = [cp["checkpointId"] for cp in verdict["viewSnapshot"]["checkpoints"]] or None
+        linked = ({cid for gid in captured if gid in goals for cid in goals[gid]["checkIds"]}
+                  if captured is not None else None)
+        if linked is None and t.get("planOrphaned"):
+            continue
         invalid = stale_checks(events, t, verdict["capturedAt"])
         for criterion in verdict["criteria"]:
             cid = criterion["id"]
-            if cid not in checks or (
-                cid in results and results[cid]["utc"] >= verdict["utc"]
-            ):
+            if (cid not in checks or (linked is not None and cid not in linked) or
+                    (cid in results and results[cid]["utc"] >= verdict["utc"])):
                 continue
             check = checks[cid]
             if cid not in verdict["results"] and criterion.get("severity") == "warning":

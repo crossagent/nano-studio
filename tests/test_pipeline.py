@@ -129,6 +129,8 @@ class PipelineTest(unittest.TestCase):
         done = self._transition("PlanGit", None, "publish", task_id=draft["id"])
         self.assertEqual(done["validation"], bound)
         self.assertEqual(done["gitCommit"], base)
+        scope = next(row for row in p.view("PlanGit")["progress"] if row["assetTypeId"] == "outline")
+        self.assertEqual(scope["goalStatuses"]["outline_p3"]["status"], "unknown")
         self.assertEqual(p.preview("PlanGit", draft["id"], "Evidence/outline.md")["text"], "P2 evidence")
         self.assertEqual(versions.git(project_path, "ls-files", "--stage"), index_before)
         self.assertEqual(versions.git(project_path, "symbolic-ref", "HEAD"), head_before)
