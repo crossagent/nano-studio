@@ -12,15 +12,19 @@ import threading
 import uuid
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from exchange import Destination, FileRef, WorkRequest, sign_export, sign_inspection
-from spatial.actions import Action, AddCube, Inspect, WriteText
+from exchange import Destination, FileRef, WorkRequest, editable_layout, sign_export, sign_inspection
+from spatial.actions import (Action, AddCube, Inspect, WriteText, CutlassInspect,
+                             CutlassLook, CutlassEdit, CutlassImport, CutlassHistory)
+from spatial.cutlass_editor import Cutlass, MEDIA_EXT, verify as verify_cutlass
+from spatial.cutlass_bundle import measure_mp4
+from spatial.cutlass_fcpxml import convert as convert_fcpxml, measure as measure_fcpxml
 from spatial.editor import Blender
 from spatial.repository import Repository, validate_file_id
 
 
 _TEXT = (".txt", ".md", ".json", ".py")
-_SOURCE = {"writing": _TEXT, "modeling": (".blend",)}
-_EXPORT = {"writing": _TEXT, "modeling": (".obj",)}
+_SOURCE = {"writing": _TEXT, "modeling": (".blend",), "video_editing": (".cutlass",)}
+_EXPORT = {"writing": _TEXT, "modeling": (".obj",), "video_editing": (".mp4", ".fcpxml")}
 
 
 @contextmanager
@@ -60,7 +64,13 @@ def observation(ref: FileRef | None, data: bytes):
             "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)}
 
 
-def measure(ability, data):
+def measure(ability, data, file=None):
+    if ability == "video_editing":
+        if file and file.lower().endswith(".fcpxml"):
+            return measure_fcpxml(data)
+        if file and not file.lower().endswith(".mp4"):
+            raise ValueError("Unsupported video validation format")
+        return measure_mp4(data)
     try:
         text = data.decode("utf8")
     except UnicodeError:
@@ -90,7 +100,8 @@ class Provider:
 
     def __init__(self, provider_id: str, root: Path, repositories: dict[str, Repository],
                  blender: Path | None, signing_key: Ed25519PrivateKey,
-                 abilities: dict[str, int], read_only: bool = False, *, environment: str | None = None):
+                 abilities: dict[str, int], read_only: bool = False, *, environment: str | None = None,
+                 cutlass: Path | None = None):
         if not abilities or not abilities.keys() <= _SOURCE.keys() or any(
                 type(level) is not int or not 1 <= level <= 5 for level in abilities.values()):
             raise ValueError("Declare supported local abilities and levels")
@@ -101,6 +112,9 @@ class Provider:
         self.root.mkdir(parents=True, exist_ok=True)
         self.repositories = dict(repositories)
         self.blender = blender
+        self.cutlass = cutlass
+        if cutlass is not None:
+            verify_cutlass(cutlass)
         self.signing_key = signing_key
         self.read_only = read_only
         self.lock = threading.Lock()
@@ -108,7 +122,7 @@ class Provider:
         # Bounded process-local replay window; repository exports remain immutable.
         self.completed = OrderedDict()
         self.published_attempts = OrderedDict()
-        self.editor: Blender | None = None
+        self.editor: Blender | Cutlass | None = None
         self.workspace = None
         self.mode = None
         self.idle_timer = None
@@ -130,7 +144,9 @@ class Provider:
         for ability, level in self.abilities.items():
             if requested is not None and requested != ability:
                 continue
-            work = not self.read_only and (ability != "modeling" or bool(self.blender and self.blender.is_file()))
+            work = (not self.read_only
+                    and (ability != "modeling" or bool(self.blender and self.blender.is_file()))
+                    and (ability != "video_editing" or self.cutlass is not None))
             abilities.append({"ability": ability, "abilityLevel": level,
                               "purposes": ["work", "validation"] if work else ["validation"],
                               "work": list(_SOURCE[ability]) if work else [],
@@ -176,16 +192,21 @@ class Provider:
             raise ValueError("Read-only provider")
         if req.ability == "modeling" and not (self.blender and self.blender.is_file()):
             raise ValueError("No local modeling editor")
+        if req.ability == "video_editing" and self.cutlass is None:
+            raise ValueError("No locally provisioned Cutlass editor")
         if not req.file and not req.outputs:
             raise ValueError("Missing source destination")
-        source = (req.file or req.outputs)[0]
+        source, outputs, auxiliary = editable_layout(req.ability, req.file, req.outputs)
         if not source.file.lower().endswith(_SOURCE[req.ability]):
             raise ValueError("Unsupported editable source")
-        outputs = req.outputs if req.file else req.outputs[1:]
         if any(x.key() == source.key() or not x.file.lower().endswith(export_types) for x in outputs):
             raise ValueError("Export requires an independent destination in a supported format")
-        if any(x.key() not in {o.key() for o in outputs} for x in req.file[1:]):
-            raise ValueError("Only one editable source plus explicit export bases supported")
+        bases = {o.key() for o in outputs}
+        for item in auxiliary:
+            if item.key() in bases:
+                continue
+            if req.ability != "video_editing" or Path(item.file).suffix.lower() not in MEDIA_EXT:
+                raise ValueError("Only one editable source plus explicit export bases or pinned video media supported")
 
     @contextmanager
     def _exclusive(self):
@@ -251,7 +272,11 @@ class Provider:
                     self._stop()
                     self.workspace = uuid.uuid4().hex
                     self.mode = mode
-                source = request.file[0] if request.file and request.mode == "work" else None
+                source = None
+                if request.mode == "work":
+                    target, _, _ = editable_layout(request.ability, request.file, request.outputs)
+                    if isinstance(target, FileRef):
+                        source = target
                 lease = Lease(request.model_copy(deep=True), secrets.token_hex(24), locks, source, caller)
                 if request.mode == "work":
                     data = self._read(source) if source else None
@@ -259,6 +284,14 @@ class Provider:
                         try:
                             if self.editor is None:
                                 self.editor = Blender(self.blender, self.root)
+                            self.editor.reset(data)
+                        except Exception:
+                            self._stop()
+                            raise
+                    elif request.ability == "video_editing":
+                        try:
+                            if self.editor is None:
+                                self.editor = Cutlass(self.cutlass, self.root)
                             self.editor.reset(data)
                         except Exception:
                             self._stop()
@@ -294,11 +327,15 @@ class Provider:
                     files = []
                     for ref in req.file:
                         data = self._read(ref)
-                        files.append({**observation(ref, data), **measure(req.ability, data)})
+                        files.append({**observation(ref, data), **measure(req.ability, data, ref.file)})
                     receipt = sign_inspection(self.signing_key, self.id, req, files)
                     lease.receipt = receipt
                     return dict(self._state(lease), files=files, receipt=receipt)
-                if self.editor:
+                if isinstance(self.editor, Cutlass):
+                    attributes = self.editor.inspect()
+                    if not lease.dirty and lease.source:
+                        attributes.update(observation(lease.source, self._read(lease.source)))
+                elif self.editor:
                     attributes = self.editor.request("inspect")
                     if not lease.dirty and lease.source:
                         attributes.update(observation(lease.source, self._read(lease.source)))
@@ -306,6 +343,39 @@ class Provider:
                     attributes = {**observation(None if lease.dirty else lease.source, lease.text),
                                   **measure("writing", lease.text)}
                 return dict(self._state(lease), files=[attributes])
+            if isinstance(action, (CutlassInspect, CutlassLook, CutlassEdit,
+                                   CutlassImport, CutlassHistory)):
+                if req.ability != "video_editing" or not isinstance(self.editor, Cutlass):
+                    raise ValueError("Native Cutlass action incompatible with this ability")
+                editor = self.editor
+                if isinstance(action, CutlassInspect):
+                    return dict(self._state(lease), **editor.inspect(action.query))
+                if isinstance(action, CutlassLook):
+                    return dict(self._state(lease), timeUs=action.time_us,
+                                image=editor.look(action.time_us))
+                if lease.proofs:
+                    raise ValueError("Exported attempt is frozen")
+                if isinstance(action, CutlassEdit) and action.dry_run:
+                    return dict(self._state(lease), result=editor.edit(action.requests, dry=True))
+                if isinstance(action, CutlassImport):
+                    source = action.source
+                    _, _, auxiliary = editable_layout(req.ability, req.file, req.outputs)
+                    if source not in auxiliary or source.key() in {o.key() for o in req.outputs}:
+                        raise ValueError("Import requires an independently pinned media input")
+                    data = self._read(source)
+                # A native mutation may have reached the editor despite a lost
+                # response. Use outer revision advance/dirty on every attempted
+                # mutation; no save/export of ambiguous native timeline.
+                lease.dirty = True
+                lease.revision += 1
+                if isinstance(action, CutlassEdit):
+                    editor.edit(action.requests)
+                elif isinstance(action, CutlassImport):
+                    editor.import_media(action.material_id, Path(source.file).suffix.lower(),
+                                        data, action.media_type)
+                else:
+                    editor.history(action.direction)
+                return self._state(lease)
             if lease.proofs:
                 raise ValueError("Exported attempt is frozen; deliver or release before another edit")
             if isinstance(action, AddCube) and req.ability == "modeling":
@@ -345,10 +415,17 @@ class Provider:
             declared = next((x for x in req.file if x.key() == output.key()), None)
             if base != declared:
                 raise ValueError("Expected the declared export base")
-            data = self.editor.serialize("export") if self.editor else lease.text
-            measure(req.ability, data)
             if output.key() in lease.proofs:
                 raise ValueError("Destination already exported in this lease")
+            if isinstance(self.editor, Cutlass) and output.file.lower().endswith(".fcpxml"):
+                # Cutlass 0.9.2 has no native XML export. Convert *immutable*
+                # source bytes only, with strict neutral-timeline subset and
+                # relative bundled media paths. Never render a replacement.
+                self.editor.assert_saved()
+                data = convert_fcpxml(self._read(lease.source))
+            else:
+                data = self.editor.serialize("export") if self.editor else lease.text
+            measure(req.ability, data, output.file)
             exported = self._write(output, data, base)
             lease.revision += 1
             proof = sign_export(self.signing_key, self.id, req, exported, data, source=lease.source)
@@ -370,6 +447,10 @@ class Provider:
         workspace = self.workspace
         try:
             if retire:
+                self._stop()
+            elif isinstance(self.editor, Cutlass):
+                # Native session is exactly lease-scoped; never keep private
+                # timeline/media alive across callers.
                 self._stop()
             elif self.editor:
                 self.editor.reset(None)
@@ -428,7 +509,7 @@ class Provider:
                     raise ValueError("Inspect validation inputs first")
                 evidence = dict(receipt=lease.receipt, proofs=[])
             else:
-                outputs = request.outputs if request.file else request.outputs[1:]
+                _, outputs, _ = editable_layout(request.ability, request.file, request.outputs)
                 if lease.dirty or not outputs or set(lease.proofs) != {x.key() for x in outputs}:
                     raise ValueError("Save and export all declared destinations before delivery")
                 evidence = dict(proofs=[lease.proofs[x.key()] for x in outputs])
@@ -452,7 +533,13 @@ class Provider:
         editor, self.editor = self.editor, None
         self.workspace = self.mode = None
         if editor:
-            editor.close()
+            try:
+                editor.close()
+            except Exception:
+                # Never lend this physical slot to another caller when an
+                # editor could still be alive. Operator must stop/restart it.
+                self.closed = True
+                raise
 
     def close(self):
         with self.lock:

@@ -7,3 +7,7 @@
 独立 Harness 部署承接同一 WorkRequest，自己负责模型会话、签名、资源、去重和终止。桥接仅转发操作员核准的回环协议，不持私钥或建立影子工作区。工作端点不维护集中式 Agent 注册表。未配置 UE、剪辑、模型或云视频时，不能宣称能做。生产请求限操作员审核过的 Git 内容仓库；原生文件解析不等于安全沙箱。
 
 [签名与独立会话交接](../../docs/self-agent.md) · [配置及流程](../../docs/protocol-design.md) · [能力边界与进程图](../../docs/studio-design.md)
+
+## Cutlass direct video editing
+
+See [Cutlass Working Agent](../../docs/cutlass-working-agent.md). The new video capability is opt-in via an operator-pinned local executable; it uses the existing agent Call/Save/Export/Deliver lease, not the retired Service registry.

@@ -76,6 +76,28 @@ class WorkRequest(Contract):
         return self
 
 
+def editable_layout(ability, files, outputs):
+    """Pure request metadata: immutable editable input (or bootstrap Save),
+    independent exports, and explicitly pinned auxiliary inputs.
+
+    Existing text/model requests keep their original first-input convention.
+    Video may have original media before its first native project exists.
+    """
+    if ability == "video_editing":
+        native = [item for item in files if item.file.lower().endswith(".cutlass")]
+        if len(native) > 1:
+            raise ValueError("Expected at most one editable Cutlass source")
+        if native:
+            return native[0], list(outputs), [item for item in files if item != native[0]]
+        if not outputs or not outputs[0].file.lower().endswith(".cutlass"):
+            raise ValueError("First new destination must be the native .cutlass source")
+        return outputs[0], list(outputs[1:]), list(files)
+    if not files and not outputs:
+        raise ValueError("Missing source destination")
+    return ((files[0], list(outputs), list(files[1:])) if files else
+            (outputs[0], list(outputs[1:]), []))
+
+
 class Observation(Contract):
     ref: FileRef
     sha256: Annotated[str, StringConstraints(pattern="^[a-f0-9]{64}$")]

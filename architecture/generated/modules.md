@@ -26,18 +26,26 @@ flowchart TD
 flowchart TD
   n0["spatial.actions"]
   n1["spatial.blender_worker"]
-  n2["spatial.editor"]
-  n3["spatial.harness"]
-  n4["spatial.provider"]
-  n5["spatial.repository"]
-  n6["spatial.tools"]
-  n3 --> n5
-  n4 --> n0
+  n2["spatial.cutlass_bundle"]
+  n3["spatial.cutlass_editor"]
+  n4["spatial.cutlass_fcpxml"]
+  n5["spatial.editor"]
+  n6["spatial.harness"]
+  n7["spatial.provider"]
+  n8["spatial.repository"]
+  n9["spatial.tools"]
+  n3 --> n2
   n4 --> n2
-  n4 --> n5
-  n6 --> n0
-  n6 --> n3
-  n6 --> n4
+  n6 --> n8
+  n7 --> n0
+  n7 --> n2
+  n7 --> n3
+  n7 --> n4
+  n7 --> n5
+  n7 --> n8
+  n9 --> n0
+  n9 --> n6
+  n9 --> n7
 ```
 
 ## application 层内依赖

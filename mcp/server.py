@@ -44,6 +44,7 @@ class LocalAgent(WorkingAgent):
     readOnly: bool
     abilities: dict[Id, Level]
     blender: str | None = None
+    cutlass: str | None = None
 
 
 class HarnessAgent(WorkingAgent):
@@ -103,7 +104,7 @@ def local(value):
 
 
 def bootstrap(config, port):
-    server = StudioMCP("Nano Studio · " + config.role, host="127.0.0.1", port=port,
+    server = StudioMCP("Nano Studio 路 " + config.role, host="127.0.0.1", port=port,
                        stateless_http=True, json_response=True)
     if isinstance(config, Planning):
         from temporal.store import Store
@@ -124,7 +125,8 @@ def bootstrap(config, port):
             raise ValueError("workspace and repository roots must be disjoint")
         agent = Provider(config.agent, root, {name: GitRepository(path) for name, path in repos.items()},
                          local(config.blender) if config.blender else None, key, config.abilities,
-                         config.readOnly, environment=config.environment)
+                         config.readOnly, environment=config.environment,
+                         cutlass=local(config.cutlass) if config.cutlass else None)
         register(server, agent)
         register_toolbox(server, agent)
     else:

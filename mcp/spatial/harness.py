@@ -7,7 +7,7 @@ import re
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from exchange import HarnessConfig, HarnessReply, WorkRequest
+from exchange import HarnessConfig, HarnessReply, WorkRequest, editable_layout
 from spatial.repository import validate_file_id
 
 
@@ -56,9 +56,8 @@ class Harness:
     def invoke(self, op: str, req: WorkRequest, summary=None):
         if req.mode != "work" or self.config.abilities.get(req.ability, 0) < req.abilityLevel:
             raise ValueError("External Harness does not advertise this work ability/level")
-        source = req.file or req.outputs
-        outputs = req.outputs if req.file else req.outputs[1:]
-        if not source or not outputs or any(out.key() == source[0].key() for out in outputs):
+        source, outputs, _ = editable_layout(req.ability, req.file, req.outputs)
+        if not outputs or any(out.key() == source.key() for out in outputs):
             raise ValueError("Agent work needs one source and distinct declared exports")
         for item in [*req.file, *req.outputs]:
             validate_file_id(item.file)
@@ -104,7 +103,7 @@ class Harness:
                 raise ValueError("Harness must return exactly the declared exports in order")
             for proof in result.proofs:
                 if (proof.provider != self.agent or proof.source != result.proofs[0].source
-                        or proof.source.key() != source[0].key()):
+                        or proof.source.key() != source.key()):
                     raise ValueError("Unexpected Harness signer or source")
                 if any(not re.fullmatch(r"(?:[a-f0-9]{40}|[a-f0-9]{64})", ref.version)
                        for ref in (proof.source, proof.output.ref)):

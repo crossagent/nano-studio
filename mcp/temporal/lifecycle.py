@@ -1,7 +1,7 @@
 """Only a matching export plus an independently observed version can reach review."""
 from uuid import uuid4
 
-from exchange import FileRef, WorkRequest
+from exchange import FileRef, WorkRequest, editable_layout
 from .store import encode, now
 
 
@@ -38,12 +38,15 @@ def request_for(task, checkpoint, version, attempt=None):
     outputs = [] if reading else checkpoint.outputs
     bound = resolve_files(req, [FileRef.model_validate(x) for x in files], outputs)
     if not reading and bound:
-        outputs = checkpoint.executable()
+        source, _, _ = editable_layout(req.ability, bound, outputs)
+        if isinstance(source, FileRef):
+            outputs = checkpoint.executable()
     if not reading and task["history"]:
         last = task["history"][-1]
         resumed = [FileRef.model_validate(x) for x in [last["source"], *last["outputs"]]]
         seen = {f.key() for f in resumed}
-        bound = resumed + [f for f in bound[1:] if f.key() not in seen]
+        auxiliary = bound if req.ability == "video_editing" else bound[1:]
+        bound = resumed + [f for f in auxiliary if f.key() not in seen]
         outputs = checkpoint.executable()
     return WorkRequest(
         task=task["id"], planVersion=version, attempt=attempt["id"] if reading else task["work"],
@@ -130,8 +133,8 @@ class Lifecycle:
             for proof in proofs:
                 proof.verify(self.key(proof.provider, "work"), expected)
             source = proofs[0].source
-            if (source.key() != (expected.file or expected.outputs)[0].key()
-                    or any(p.source != source for p in proofs)):
+            target, _, _ = editable_layout(expected.ability, expected.file, expected.outputs)
+            if (source.key() != target.key() or any(p.source != source for p in proofs)):
                 raise ValueError("exports must share the same editable version")
             task["history"].append(dict(source=source.model_dump(),
                 id=uuid4().hex, planVersion=expected.planVersion, submitted=now(), outcome="pending",

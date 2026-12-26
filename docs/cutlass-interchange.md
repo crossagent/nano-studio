@@ -1,0 +1,11 @@
+# Cutlass editing interchange
+
+Native production source is the pinned `.cutlass` Save. It includes the editable Cutlass timeline and its original media. The MP4 destination is a separate render produced by the editor, not the source. Cutlass 0.9.2 itself does **not** produce FCPXML.
+
+The Studio FCPXML exporter derives editable cuts from the pinned native timeline; it does not embed a flattened preview. Each source clip, trim, timeline offset and gap is represented on the sequence frame grid. For handoff, keep the XML and the exact matching Save: place its unchanged `Media/` directory beside the XML. Its relative links (`./Media/...`) will not resolve against media from a different Save. No remote URL or machine-specific absolute path is embedded.
+
+Current interchange scope: one progressive fixed-rate H.264 video lane; equal source/canvas dimensions, integer 1–30 fps, no HDR, no speed changes, effects, overlays, titles, color adjustments, transforms or separate audio lanes. Embedded matching mono/stereo audio can remain attached; the importer observes the source stream and checks the native audio flag. Unsupported edits **fail**, rather than degrading to an apparently valid, incomplete interchange. For layered work retain the editable native source and separate native-rendered MP4. Don't promise a matching layered interchange until an exporter supports and tests those edits.
+
+Independent validation parses the actual exported XML, checks references, width/height, frame-grid trims, gap/offset continuity and total duration. Conversion opens the actual referenced source video and reads its frame times, dimensions, and embedded audio metadata. XML parsing is not a claim of a successful Apple Final Cut Pro import or frame-for-frame playback on macOS. The first Windows fixture tested two native source trims; it did not use a stand-in rendered movie as a production deliverable.
+
+Format reference: [Apple: Creating FCPXML Documents](https://developer.apple.com/documentation/professional-video-applications/creating-fcpxml-documents), [Apple: original media representations and relative locations](https://developer.apple.com/documentation/professional-video-applications/media-rep).

@@ -1,6 +1,6 @@
 """Time-domain definitions. A plan revision is shared by all its attempts."""
 from pydantic import Field, model_validator
-from exchange import Contract, Destination, FileRef, Id, WorkRequirement, Text
+from exchange import Contract, Destination, FileRef, Id, WorkRequirement, Text, editable_layout
 
 
 class Checkpoint(Contract):
@@ -29,14 +29,14 @@ class Checkpoint(Contract):
 
     def executable(self):
         frozen = {x.key() for x in self.validationRequirement.file if not isinstance(x, FileRef)}
-        exports = self.outputs if self.executionRequirement.file else self.outputs[1:]
+        source, exports, auxiliary = editable_layout(self.executionRequirement.ability,
+                                                      self.executionRequirement.file, self.outputs)
         if not exports or frozen != {x.key() for x in exports}:
             raise ValueError("validation must cover each exported destination, excluding bootstrap Save")
         if any(isinstance(x, FileRef) and x.key() in frozen for x in self.validationRequirement.file):
             raise ValueError("ambiguous validation reference")
-        if self.executionRequirement.file and self.executionRequirement.file[0].key() in frozen:
+        if source.key() in frozen:
             raise ValueError("export must be separate from editable source")
-        auxiliary = self.executionRequirement.file[1:]
         if len({f.key() for f in [*auxiliary, *exports]}) > 31:
             raise ValueError("too many files for a resumable request")
         return exports

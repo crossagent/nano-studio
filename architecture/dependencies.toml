@@ -31,10 +31,13 @@ workbench = []
 
 [siblings.spatial]
 actions = []
+cutlass_bundle = []
+cutlass_editor = ["cutlass_bundle"]
+cutlass_fcpxml = ["cutlass_bundle"]
 blender_worker = []
 editor = []
 harness = ["repository"]
-provider = ["actions", "editor", "repository"]
+provider = ["actions", "editor", "repository", "cutlass_bundle", "cutlass_editor", "cutlass_fcpxml"]
 repository = []
 tools = ["actions", "provider", "harness"]
 
@@ -78,6 +81,7 @@ validators = ["storage"]
 [grants]
 
 "infrastructure.services.sessions.capcut" = ["mcp", "mcp.client.stdio"]
+"spatial.cutlass_editor" = ["mcp", "mcp.client.stdio"]
 
 [internal."infrastructure.services"]
 adapters = ["runs", "sessions", "store", "vault"]
