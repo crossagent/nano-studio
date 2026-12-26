@@ -33,6 +33,7 @@ EXPECTED_TOOLS = {
     'studio_card_preview',
     'studio_task_link_native_source',
     'studio_project_get',
+    'studio_review_list', 'studio_plan_get', 'studio_plan_revise', 'studio_plan_extract_pipeline',
     'studio_pipeline_get', 'studio_pipeline_update', 'studio_check_invalidate',
     'studio_project_init', 'studio_source_register',
     'studio_task_create',
