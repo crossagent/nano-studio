@@ -212,6 +212,8 @@ def review_queue():
                                         planChanged=task.get("planChangedSinceValidation", False),
                                         validationId=(task.get("validation") or {}).get("id"),
                                         updated=task.get("record_updated_utc")))
+        except FileNotFoundError:
+            errors[project] = "工程数据文件缺失，请检查 project.json。"
         except (ValueError, KeyError, TypeError, OSError) as exc:
             errors[project] = str(exc)
     return dict(tasks=entries, errors=errors)
@@ -305,9 +307,12 @@ def view(project):
     with project_lock(p):
         info = manifest(p)
         spec, nodes = definition(p, info)
-        registry = type_registry(nodes)
         name = spec["pipelineId"]
         rows = tasks(p, spec, nodes, info)
+        # Historical published exports remain visible without reintroducing
+        # retired deliveries into the executable Plan target list.
+        registry = type_registry([*nodes, *(task_target(spec, nodes, t) for t in rows
+                                            if t["state"] in (PUBLISHED, COMPLETED))])
         sources = adopted(p, info)
         deliverable_ids = {node["deliverableId"] for node in nodes}
         result = {
@@ -339,6 +344,8 @@ def view(project):
         result["invalidations"] = info["invalidations"]
         for t in rows:
             node = task_target(spec, nodes, t)
+            if node.get("archivedTarget"):
+                t["taskTarget"] = node
             _add_task_files(p, spec, t, node, registry["editableTypes"], info.get("sourceFiles", []))
             _add_task_status(t, node, rows, info["invalidations"])
         result["assetTypes"] = [{**item, "title": item["contract"]["title"]} for item in spec["assetTypes"]]

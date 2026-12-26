@@ -110,6 +110,25 @@ class PipelineTest(unittest.TestCase):
         self.assertFalse(proposal["saved"])
         self.assertEqual(proposal["pipeline"], raw)
         self.assertEqual(templates.template_source("video"), seed)
+        # Retire the old delivery only after the remaining draft completes.
+        draftfolder = p.root("PlanTest") / "Tasks" / draft["id"]
+        (draftfolder / "Output" / "markdown_doc").mkdir()
+        (draftfolder / "Output" / "markdown_doc" / "outline.md").write_text("new fixture", encoding="utf8")
+        (draftfolder / "Evidence" / "outline.md").write_text("new evidence", encoding="utf8")
+        self._validation("PlanTest", 1, draft["id"])
+        self._transition("PlanTest", 1, "approve", task_id=draft["id"])
+        self._transition("PlanTest", 1, "publish", task_id=draft["id"])
+        raw["deliverables"] = [d for d in raw["deliverables"] if d["deliverableId"] != "outline"]
+        raw = json.loads(json.dumps(raw).replace('"outline_ready"', '"revised_outline_ready"'))
+        projects.revise_plan("PlanTest", 2, raw, [])
+        view = p.view("PlanTest")
+        self.assertFalse(any(n["id"] == "outline" for n in view["targets"]))
+        row = next(t for t in view["tasks"] if t["id"] == published["id"])
+        self.assertTrue(row["taskTarget"]["archivedTarget"])
+        self.assertEqual(query.get("PlanTest", published["id"])["validation"], frozen)
+        self.assertEqual(p.preview("PlanTest", published["id"], "Evidence/outline.md")["text"], "original evidence")
+        result = p.export_artifact("PlanTest", str(self.other / "export"), deliverable_id="outline")
+        self.assertGreater(result["count"], 0)
 
     def test_update_shared_template_without_project_history(self):
         raw = templates.template_source("metahuman")

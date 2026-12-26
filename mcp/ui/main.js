@@ -18,11 +18,10 @@ async function openReviewTask(row) {
 async function showReview() {
   const request = ++navigation;
   resetCardPreviewQueue();
-  B.replaceChildren();
-  add(B, 'p', '正在加载审核列表…', 'muted');
+  S.textContent = '正在加载审核列表…';
   const next = await tool('studio_review_list');
   if (request !== navigation) return;
-  project = ''; page = 'review'; detail = null; db = next; draw();
+  S.textContent = ''; project = ''; page = 'review'; detail = null; db = next; draw();
 }
 
 function selectProject(name) {
@@ -55,8 +54,10 @@ function draw() {
   const h = add(B, 'header', undefined, 'studio-bar');
   if (!project) {
     add(h, 'strong', 'Nano Studio');
-    click(h, '项目列表', () => selectProject(''));
-    click(h, '全局审核', showReview, page === 'review');
+    const homeNav = add(h, 'nav', undefined, 'row studio-controls');
+    homeNav.setAttribute('aria-label', '全局导航');
+    click(homeNav, '项目列表', () => selectProject(''), page !== 'review');
+    click(homeNav, '全局审核', showReview, page === 'review');
     return page === 'review' ? renderReviewQueue() : home();
   }
   const left = add(h, 'div', undefined, 'studio-project');

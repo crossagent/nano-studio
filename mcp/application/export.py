@@ -38,7 +38,7 @@ def export_artifact(project, target_dir, deliverable_id="", task_id="", asset_ki
                 raise ValueError("未找到该已发布任务")
         else:
             if deliverable_id and not any(
-                n["deliverableId"] == deliverable_id for n in nodes
+                t["deliverableId"] == deliverable_id for t in rows
             ):
                 raise ValueError(f"未启用交付 {deliverable_id}")
             latest = {}

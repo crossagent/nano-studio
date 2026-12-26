@@ -25,6 +25,11 @@ def read_task(record, spec, nodes, files=()):
         ),
         -1,
     )
+    if step < 0 and task.get("state") in ("已完成", "已发布") and task.get("validation"):
+        # The current asset type is a stable navigation/resource anchor,
+        # not a replacement delivery or a new executable historical node.
+        step = next((i for i, n in enumerate(nodes) if
+                     n["assetTypeId"] == task["assetTypeId"] and n["deliverableId"] is None), -1)
     if (
         not TASK_ID.fullmatch(task["id"])
         or not 0 <= step < len(nodes)

@@ -118,7 +118,10 @@ def register(app, *, present):
 
     @app.tool(meta=VISIBILITY_MODEL, annotations=RO, structured_output=False)
     def studio_plan_extract_pipeline(project: str, expected_revision: int) -> dict:
-        """Extract a validated reusable Pipeline proposal. Does not overwrite templates."""
+        """提炼通过校验的可复用 Pipeline 提案，不写共享模板。
+        确认要替换该业务现有模板后，明确调用 studio_pipeline_update(pipeline=<pipelineId>, template=<pipeline>)；
+        此后新 Project 可使用该模板初始化 Plan。
+        """
         return projects.extract_pipeline(project, expected_revision)
 
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW, structured_output=False)

@@ -196,6 +196,9 @@ try {
         await click("全局审核");
         await see("Review evidence fixture");
         assert.equal(thumbnailRequests.length,0);
+        if (process.env.STUDIO_REVIEW_SCREENSHOT_DIR)
+            await project("Review evidence fixture").screenshot({path:join(process.env.STUDIO_REVIEW_SCREENSHOT_DIR,"NanoStudio-Review-Queue.png")});
+
         await app.getByRole("button",{name:"打开任务审核 →"}).click();
         await see("Review evidence fixture");
         await app.getByRole("button",{name:"← 返回全局审核"}).waitFor();
@@ -203,6 +206,9 @@ try {
         await evidence.press("Enter");
         await app.locator("details[open]").filter({has:evidence}).waitFor();
         await see("Actual frozen review evidence");
+        if (process.env.STUDIO_REVIEW_SCREENSHOT_DIR)
+            await app.locator("details[open]").filter({has:evidence}).screenshot({path:join(process.env.STUDIO_REVIEW_SCREENSHOT_DIR,"NanoStudio-Review-Evidence.png")});
+
         await click("← 返回全局审核");
         await see("Review evidence fixture");
         plan.definition.assetTypes[0].checkpoints[0].checklist[0].criteria="Updated Plan criterion";
@@ -212,8 +218,42 @@ try {
         assert.equal(after.validation.id,valid.validation.id);
         const proposal=await produce("studio_plan_extract_pipeline",{project:"ReviewFilm",expected_revision:2});
         assert.equal(proposal.saved,false);
+        // Explicit second step; the server uses a temporary catalog copy.
+        await produce("studio_pipeline_update",{pipeline:"video",template:proposal.pipeline});
+        await produce("studio_project_init",{name:"FromPlan",root:join(root,"films").replaceAll("\\","/"),template:"video"});
+        const fromPlan=await produce("studio_plan_get",{project:"FromPlan"});
+        assert.equal(fromPlan.definition.assetTypes[0].checkpoints[0].checklist[0].criteria,"Updated Plan criterion");
         await click("刷新审核列表");
         await see("Plan 标准已调整，须复验后继续。");
+        // Create a task from the explicitly saved Pipeline, publish, and
+        // retire both its delivery and checkpoint without losing the result.
+        const archived=await produce("studio_task_create",{project:"FromPlan",target_id:"outline",issue:"Archived delivery fixture"});
+        const archiveFolder=await folderFor(join(root,"films","FromPlan"),"Archived delivery fixture");
+        await mkdir(join(archiveFolder,"Output","markdown_doc"));
+        await writeFile(join(archiveFolder,"Output","markdown_doc","outline.md"),"# Historical deliverable");
+        await writeFile(join(archiveFolder,"Evidence","outline.md"),"Actual archived evidence");
+        const archivedSummary=await produce("studio_task_get",{project:"FromPlan",task_id:archived.id});
+        const archivedResults=Object.fromEntries(archivedSummary.criteria.map(c=>[c.id,{outcome:"pass",reason:"Archive fixture "+c.id,evidence:["Evidence/outline.md"]}]));
+        const archivedValidation=await produce("studio_task_validate",{project:"FromPlan",task_id:archived.id,decision:"pass",note:"Fixture archive",results:archivedResults});
+        await produce("studio_task_review",{project:"FromPlan",task_id:archived.id,decision:"approve",validation_id:archivedValidation.validation.id,note:"Fixture approval"});
+        await produce("studio_task_publish",{project:"FromPlan",task_id:archived.id,validation_id:archivedValidation.validation.id});
+        const retired=JSON.parse(JSON.stringify(fromPlan.definition).replaceAll('"outline_ready"','"revised_outline_ready"'));
+        retired.deliverables=retired.deliverables.filter(d=>d.deliverableId!=="outline");
+        await produce("studio_plan_revise",{project:"FromPlan",expected_revision:1,plan:retired,enabled:[]});
+        const archivedData=await produce("studio_project_get",{project:"FromPlan"});
+        assert(!archivedData.targets.some(n=>n.id==="outline"));
+        assert(archivedData.tasks.find(t=>t.id===archived.id).taskTarget.archivedTarget);
+        await click("项目列表");
+        await open("FromPlan");
+        await click("任务");
+        await taskOpen("Archived delivery fixture").press("Enter");
+        await see("Archived delivery fixture");
+        const archivedEvidence=app.locator("summary").filter({hasText:/^Evidence\/outline\.md$/});
+        await archivedEvidence.press("Enter");
+        await see("Actual archived evidence");
+        if (process.env.STUDIO_REVIEW_SCREENSHOT_DIR)
+            await app.locator("details[open]").filter({has:archivedEvidence}).screenshot({path:join(process.env.STUDIO_REVIEW_SCREENSHOT_DIR,"NanoStudio-Archived-Evidence.png")});
+
         assert.deepEqual(errors,[]);
         console.log("PASS real MCP App Review navigation, frozen evidence and Plan APIs");
     } else {

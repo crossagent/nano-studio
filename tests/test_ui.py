@@ -11,6 +11,7 @@ import json
 import multiprocessing
 import os
 import runpy
+import shutil
 import socket
 import subprocess
 import sys
@@ -18,9 +19,12 @@ import tempfile
 import time
 
 
-def start_server(server, config, port, host_port):
+def start_server(server, config, port, host_port, catalog_root):
     os.environ.update(STUDIO_CONFIG=str(config), STUDIO_MCP_PORT=str(port), MH_HOST_PORT=str(host_port))
     sys.path.insert(0, str(server.parent))
+    if catalog_root is not None:
+        from infrastructure.storage import catalog
+        catalog.ROOT = catalog_root
     sys.argv = [str(server), "--http"]
     runpy.run_path(str(server), run_name="__main__")
 
@@ -55,7 +59,11 @@ def main():
             with socket.socket() as host_socket:
                 host_socket.bind(("127.0.0.1", 0))
                 host_port = host_socket.getsockname()[1]
-        process = multiprocessing.Process(target=start_server, args=(server, config, port, host_port))
+        catalog_root = None
+        if os.getenv("STUDIO_REVIEW_ONLY"):
+            catalog_root = root / "isolated-pipelines"
+            shutil.copytree(server.parent.parent / "pipelines", catalog_root)
+        process = multiprocessing.Process(target=start_server, args=(server, config, port, host_port, catalog_root))
         process.start()
         try:
             for _ in range(180):

@@ -24,6 +24,14 @@ function renderTaskCollection() {
         if(node.assetTypeId===role.assetTypeId) add(group,'option',node.title).value=i+1;
       });
     }
+    const archived = db.tasks.filter(t => t.taskTarget?.archivedTarget &&
+      (!asset.value || t.assetTypeId === asset.value));
+    if (archived.length) {
+      const group = add(cp,'optgroup');
+      group.label = '历史交付';
+      for(const id of new Set(archived.map(t=>t.deliverableId)))
+        add(group,'option',id+' · 历史交付').value='archive:'+id;
+    }
   }
   stages();
   asset.onchange = () => { stages(); render(); };
@@ -36,7 +44,10 @@ function renderTaskCollection() {
     taskFilter = cp.value;
     for (const slot of grid.querySelectorAll?.('.card-preview') || []) removeCardPreview(slot);
     grid.replaceChildren();
-    const rows = db.tasks.filter(t => (!asset.value || db.targets[t.step-1].assetTypeId === asset.value) && (!cp.value || String(t.step) === cp.value));
+    const rows = db.tasks.filter(t => (!asset.value || t.assetTypeId === asset.value) &&
+      (!cp.value || (t.taskTarget?.archivedTarget
+        ? cp.value === 'archive:'+t.deliverableId
+        : String(t.step) === cp.value)));
     if (mode === 'list') {
       return renderCollectionTable(grid,'任务列表',[
         {key:'id',label:'任务 ID',type:'id',sort:true},
@@ -58,7 +69,7 @@ function renderTaskCollection() {
         : [...(t.working_files?.Output || []),...(t.working_files?.Evidence || []),...(t.source || [])];
       if (mode === 'gallery' && paths.some(previewablePath))
         queueCardPreview(b,{category:'task',id:t.id});
-      add(b, 'small', (t.fileId || t.assetTypeId) + ' · ' + db.targets[t.step - 1].title);
+      add(b, 'small', (t.fileId || t.assetTypeId) + ' · ' + (t.taskTarget || db.targets[t.step - 1]).title);
       add(b, 'strong', t.issue || t.id);
       add(b, 'span', t.state, 'badge');
       add(b, 'small', t.id);
@@ -75,12 +86,12 @@ function renderEditorView({ id }) {
   if(detail?.fromProgress) click(B,'← 返回进度',()=>showPage('progress'));
   click(B, '← 返回任务', () => showPage('tasks'));
   if (!t) { add(B, 'p', '任务已不在当前项目。', 'muted'); return; }
-  const node = db.targets[t.step - 1];
+  const node = t.taskTarget || db.targets[t.step - 1];
   if (!node) { add(B, 'p', '此任务的交付或目标已不可用。', 'muted'); return; }
   const p = add(B, 'section', undefined, 'detail-panel');
   p.dataset.view = 'editor';
 
-  add(p, 'small', node.assetTitle + ' · ' + node.title, 'accent');
+  add(p, 'small', node.assetTitle + ' · ' + node.title + (node.archivedTarget ? ' · 历史交付' : ''), 'accent');
   add(p, 'h1', t.issue || t.id);
   add(p, 'p', t.id + ' · ' + t.state + (t.version ? ' · v' + t.version : ''), 'muted');
 
