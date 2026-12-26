@@ -20,7 +20,8 @@ sys.path.insert(0, str(BASE / "mcp"))
 
 def fixture_plan(criterion="Witness an eight-vertex OBJ exported from the edited cube"):
     """A fixture contract, never the production MetaHuman acceptance criteria."""
-    return {
+    from compat.checkpoint_upgrade import upgrade_pipeline
+    legacy = {
         "pipelineId": "metahuman", "version": 7,
         "skills": [{"skillId": "cube_fixture", "title": "Tiny cube",
                     "instructions": "Create a cube, inspect its native transforms, save and export OBJ."}],
@@ -37,6 +38,7 @@ def fixture_plan(criterion="Witness an eight-vertex OBJ exported from the edited
                           "title": "Cube fixture", "exportIds": ["mesh_bundle"],
                           "finalReviewer": "agent", "prerequisiteCheckpointIds": ["cube_ready"]}]
     }
+    return upgrade_pipeline(legacy, {"metahuman": {"aligned_model": ["shared/blender_scene"]}})
 
 
 def configure(base, executable, community):

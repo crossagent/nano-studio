@@ -195,7 +195,7 @@ try {
         assert(!task.planCommit);
         const base=task.gitCommit;
         await writeFile(join(reviewProject,"Source","outline.md"),"Different current bytes");
-        plan.definition.assetTypes[0].checkpoints[0].checklist[0].criteria="P2 review criterion";
+        plan.definition.assetTypes[0].checkpoints[0].validation.criteria[0].criteria="P2 review criterion";
         const p2=await produce("studio_plan_revise",{project:"ReviewFilm",expected_revision:1,plan:plan.definition,enabled:[]});
         assert.notEqual(p2.planCommit,plan.planCommit);
         const folder=await folderFor(reviewProject,"Review evidence fixture");
@@ -226,7 +226,7 @@ try {
         // P3 removes the P2 checkpoint and delivery while the P2 validation
         // awaits review. Current Plan and prior review must stay independent.
         const p3=JSON.parse(JSON.stringify(p2.definition).replaceAll('"outline_ready"','"outline_p3"'));
-        p3.assetTypes[0].checkpoints[0].checklist[0].criteria="P3 updated criterion";
+        p3.assetTypes[0].checkpoints[0].validation.criteria[0].criteria="P3 updated criterion";
         p3.deliverables=p3.deliverables.filter(d=>d.deliverableId!=="outline");
         const revised=await produce("studio_plan_revise",{project:"ReviewFilm",expected_revision:2,plan:p3,enabled:[]});
         assert.equal(revised.revision,3);
@@ -262,7 +262,7 @@ try {
         await produce("studio_pipeline_update",{pipeline:"video",template:proposal.pipeline});
         await produce("studio_project_init",{name:"FromPlan",root:films,template:"video"});
         const fromPlan=await produce("studio_plan_get",{project:"FromPlan"});
-        assert.equal(fromPlan.definition.assetTypes[0].checkpoints[0].checklist[0].criteria,"P3 updated criterion");
+        assert.equal(fromPlan.definition.assetTypes[0].checkpoints[0].validation.criteria[0].criteria,"P3 updated criterion");
         assert(!fromPlan.definition.deliverables.some(d=>d.deliverableId==="outline"));
         // Recorded failed attempt and retry bind independent Plan versions.
         const failed=await produce("studio_task_create",{project:"FromPlan",target_id:"type:outline",target_goal_ids:["outline_p3"],issue:"Failed Plan attempt"});
@@ -272,7 +272,7 @@ try {
         const failResults=Object.fromEntries(failSummary.criteria.map(c=>[c.id,{outcome:"fail",reason:"Fixture failed "+c.id,evidence:["Evidence/outline.md"]}]));
         const first=await produce("studio_task_validate",{project:"FromPlan",task_id:failed.id,decision:"fail",note:"First attempt",results:failResults});
         assert.equal(first.validation.planCommit,fromPlan.planCommit);
-        fromPlan.definition.assetTypes[0].checkpoints[0].checklist[0].criteria="New retry criterion";
+        fromPlan.definition.assetTypes[0].checkpoints[0].validation.criteria[0].criteria="New retry criterion";
         const retryPlan=await produce("studio_plan_revise",{project:"FromPlan",expected_revision:1,plan:fromPlan.definition,enabled:[]});
         const retry=await produce("studio_task_validate",{project:"FromPlan",task_id:failed.id,decision:"fail",note:"Second attempt",results:failResults});
         assert.equal(retry.validation.planCommit,retryPlan.planCommit);
@@ -574,7 +574,7 @@ try {
     // do not skip the real validation gate.
     const staticTask = await action("get");
     const requiredImages = new Set();
-    for (const cp of staticTask.checkpoints) for (const view of cp.views) {
+    for (const cp of staticTask.checkpoints) for (const view of staticTask.checkpointGuidance[cp.checkpointId].evidenceViews) {
       const binding = view.artifactPreview;
       if (!binding?.requiredOnPass) continue;
       assert.equal(binding.layout,"file","Static GLB fixture only supports required file image views");

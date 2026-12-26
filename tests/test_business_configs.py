@@ -38,6 +38,17 @@ class BusinessConfigTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "image_source.json"):
             specification("video")
         jwrite(local, dict(jread(shared), label="Video only"))
+        with self.assertRaisesRegex(ValueError, r"workEnvironment\.sourceFile.*shared/image_source"):
+            specification("video")
+        path = video / "pipeline.json"
+        plan = jread(path)
+        for asset in plan["assetTypes"]:
+            for group in [asset, *asset["components"]]:
+                for cp in group["checkpoints"]:
+                    types = cp["workEnvironment"]["sourceFile"]["types"]
+                    if "shared/image_source" in types:
+                        types[types.index("shared/image_source")] = "image_source"
+        jwrite(path, plan)
         self.assertEqual(
             self.types("video")["editableTypes"]["image_source"]["label"], "Video only"
         )

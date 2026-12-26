@@ -72,9 +72,14 @@ def validate_references(nodes, declarations, load):
                 references([rule["slot"]], slots, label)
                 references(rule["checkpointIds"], asset["goalOrder"], label)
                 references(set(rule["inputRoles"].values()), asset_types, label)
+        for group in [asset, *asset["components"]]:
+            for cp in group["checkpoints"]:
+                references(cp["workEnvironment"]["sourceFile"]["types"],
+                           [r["adapterId"] for r in asset["contract"]["nativeResources"]],
+                           cp["checkpointId"] + ".workEnvironment.sourceFile")
     for node in nodes:
-        for cp in node.get("checkpoints", []):
-            for view in cp["views"]:
+        for guide in node["checkpointGuidance"].values():
+            for view in [*guide["workViews"], *guide["evidenceViews"]]:
                 validate_view(view, node, registry)
         indexes = [
             registry["editableTypes"][tid]["candidateIndex"]["path"]

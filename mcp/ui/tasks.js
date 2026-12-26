@@ -105,7 +105,7 @@ function renderEditorView({ id }) {
     add(p, 'h3', '可编辑的源文件与工具');
     renderEditableSection(p, node, [t]);
   }
-  for (const cp of t.checkpoints || []) renderCheckpointGuide(p, cp, [t]);
+  for (const cp of t.checkpoints || []) renderCheckpointGuide(p, cp, [t], t.checkpointGuidance?.[cp.checkpointId]);
   const contract = add(p,'details');
   add(contract,'summary','查看交付或目标输入与验收契约');
   add(contract,'p','本次核验目标 · ' + t.targetGoalIds.join('、'));
@@ -252,8 +252,16 @@ function renderReviewReport(card, task) {
       try {
         const plan=await tool('studio_plan_get',{project,plan_commit:v.planCommit});
         for(const asset of plan.definition.assetTypes) for(const group of [asset,...asset.components])
-          for(const cp of group.checkpoints) if(v.checkpointIds.includes(cp.checkpointId))
-            add(body,'p',cp.checkpointId+' · '+cp.goal);
+          for(const cp of group.checkpoints) if(v.checkpointIds.includes(cp.checkpointId)) {
+            // Historical plans are raw, byte-pinned V7 or V8 definitions.
+            const goal=typeof cp.goal==='string' ? cp.goal : cp.goal.description;
+            add(body,'p',cp.checkpointId+' · '+goal);
+            const validation=cp.validation;
+            if(validation) {
+              add(body,'small','提交时的验收资源要求','muted');
+              add(body,'code',Object.keys(validation.resource).length ? JSON.stringify(validation.resource) : 'Resource · 未指定');
+            }
+          }
       } catch(error) { add(body,'p','历史 Plan 不可用：'+error.message,'muted'); }
     };
   }

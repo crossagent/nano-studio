@@ -10,14 +10,15 @@ flowchart TD
   n3["core"]
   n4["domain"]
   n5["infrastructure"]
-  n6["migrate_editable_sources"]
-  n7["migrate_git_history"]
-  n8["migrate_validation"]
-  n9["network"]
-  n10["review_local"]
-  n11["server"]
-  n12["tools"]
-  n13["ui"]
+  n6["migrate_checkpoints"]
+  n7["migrate_editable_sources"]
+  n8["migrate_git_history"]
+  n9["migrate_validation"]
+  n10["network"]
+  n11["review_local"]
+  n12["server"]
+  n13["tools"]
+  n14["ui"]
   n1 --> n0
   n1 --> n2
   n1 --> n4
@@ -29,20 +30,25 @@ flowchart TD
   n4 --> n0
   n5 --> n0
   n6 --> n1
+  n6 --> n2
   n6 --> n4
   n6 --> n5
   n7 --> n1
+  n7 --> n4
   n7 --> n5
-  n8 --> n6
-  n9 --> n5
-  n10 --> n1
-  n10 --> n4
-  n11 --> n0
+  n7 --> n6
+  n8 --> n1
+  n8 --> n5
+  n9 --> n7
+  n10 --> n5
   n11 --> n1
-  n11 --> n5
-  n11 --> n9
-  n11 --> n12
-  n11 --> n13
+  n11 --> n4
   n12 --> n0
   n12 --> n1
+  n12 --> n5
+  n12 --> n10
+  n12 --> n13
+  n12 --> n14
+  n13 --> n0
+  n13 --> n1
 ```

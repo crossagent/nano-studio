@@ -109,7 +109,13 @@ def register_artifact(p, d, node, task, validation):
         validate_outputs(node, [item for item, _ in outputs], registry)
         files = [*files, *versions.snapshot(p, task["id"], outputs, task["id"] + " artifact")]
     verified = verify_files(p, task["id"], node, files, registry)
-    require_previews(d, validation.get("viewSnapshot", {}).get("checkpoints", []), files, verified, frozen_only=True)
+    if "requiredOutputBlobs" in validation:
+        outputs = [verified[f["path"]][1].decode() for f in files if f["path"].startswith("Output/")]
+        for blob in validation["requiredOutputBlobs"]:
+            if outputs != [blob]:
+                raise ValueError("Artifact differs from the validated sheet")
+    else:
+        require_previews(d, validation.get("viewSnapshot", {}).get("checkpoints", []), files, verified, frozen_only=True)
     task["files"] = files
 
 

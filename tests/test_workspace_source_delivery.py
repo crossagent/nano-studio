@@ -155,7 +155,7 @@ class SourceDeliveryTest(WorkspaceFixture):
         (project / "Tasks" / tid / output["path"]).unlink()
         (project / "Tasks" / tid / evidence["path"]).unlink()
         plan = original["definition"]
-        plan["assetTypes"][0]["checkpoints"][0]["checklist"][0]["criteria"] = "New Plan criterion"
+        plan["assetTypes"][0]["checkpoints"][0]["validation"]["criteria"][0]["criteria"] = "New Plan criterion"
         projects.revise_plan("delivery", 1, plan, [])
         with patch("application.previews.editable.preview", side_effect=AssertionError("Editor invoked")):
             self.assertEqual(artifact.preview("delivery", tid, output["path"], vid)["text"], e1.decode())

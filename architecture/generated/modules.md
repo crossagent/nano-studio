@@ -72,6 +72,7 @@ flowchart TD
   n8["domain.tasks"]
   n0 --> n6
   n2 --> n3
+  n4 --> n6
   n5 --> n0
   n5 --> n2
   n5 --> n3
@@ -124,7 +125,8 @@ flowchart TD
 | `infrastructure.services` | `Schema` |
 | `infrastructure.storage` | `Schema` |
 | `infrastructure.validators` | `Schema` |
-| `migrate_editable_sources` | `application.project_manifest`、`application.task_store`、`domain.projects`、`domain.tasks`、`infrastructure.storage` |
+| `migrate_checkpoints` | `application.project_manifest`、`application.task_store`、`compat`、`domain.projects`、`infrastructure.storage` |
+| `migrate_editable_sources` | `application.project_manifest`、`application.task_store`、`domain.projects`、`domain.tasks`、`infrastructure.storage`、`migrate_checkpoints` |
 | `migrate_git_history` | `application.project_manifest`、`application.task_store`、`infrastructure.storage` |
 | `migrate_validation` | `migrate_editable_sources` |
 | `network` | `infrastructure.storage` |

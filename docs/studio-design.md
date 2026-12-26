@@ -468,3 +468,9 @@ List 是真正的表格，Gallery 仍是画廊卡片。名称、稳定 ID、时�
 Video 制作按当前工序选择所需的已发布任务。白模和关键帧等实际输入由创建者通过 `input_task_ids` 按顺序指定。历史采用文件可只读查阅，不能自动补作上游发布任务。
 
 创建任务时记录候选输入。首次提取时锁定具体上游发布版本与剪辑顺序，重复提取只核对或恢复原版本。上游发布新版不影响已锁定任务。需要换版时新建任务。核验、终审和发布时，Nano Studio 复核锁定版本的依赖链，并校验直接输入的文件内容。项目查询中的 `current_inputs` 对已锁任务展示锁定输入，对未锁任务展示创建时选定的上游。
+
+## 检查点、服务和运行实例
+
+检查点只定义 **Goal**、**Work Environment**（Source File、Resource）和 **Validation**（Criteria、Resource）。两处 Resource 表达所需条件；不承诺已有容量，也不调度。无状态 Service 组织执行并提供工具，以工程绑定和既有操作许可为边界；Checkpoint 不指定 Service、Tools、Endpoint 或 Instance。
+
+制作时，Task 固定所选源文件及版本；实例持有租约和脏状态。验收时按 Validation 的提交 ID 校对独立交付及证据，回读提交时的 Plan 与 Criteria，不获取制作实例。冻结的验收不要求重启编辑器，也不把旧环境永久存档。最新结构参见[Pipeline 契约](pipeline.md)。

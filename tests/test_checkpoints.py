@@ -13,10 +13,9 @@ from domain.checkpoints.status import evaluate
 def checkpoint(key, parent):
     check = {"checkId": key, "criteria": key, "facts": ["image"]}
     return {
-        "checkpointId": key, "goal": key, "prerequisiteCheckpointIds": [parent],
-        "checklist": [check],
-        "skills": [{"skillId": "s", "checkIds": [key]}],
-        "views": [{"viewId": "v", "checkIds": [key]}],
+        "checkpointId": key, "goal": {"description": key, "prerequisiteCheckpointIds": [parent]},
+        "workEnvironment": {"sourceFile":{"types":["mesh"]}, "resource":{}},
+        "validation": {"criteria":[check], "resource":{}},
     }
 
 
@@ -27,7 +26,10 @@ class CheckpointTests(unittest.TestCase):
             "checkpoints": [checkpoint("layout", "external")],
             "components": [{"checkpoints": [checkpoint("motion", "layout")]}],
         }
-        bind_checkpoints(self.asset, {"s": {}}, {"v": {}}, ["external", "layout", "motion"])
+        uses = [dict(checkpointId=k, position=0, checkIds=[k]) for k in ("layout", "motion")]
+        skills = {"s": dict(skillId="s", uses=[dict(v, when="making") for v in uses])}
+        views = {"v": dict(viewId="v", uses=uses)}
+        bind_checkpoints(self.asset, skills, views, ["external", "layout", "motion"])
 
     def test_delivery_includes_local_ancestors_but_only_checks_explicit_selection(self):
         selected = scope(self.asset, ["motion"], delivery=True)

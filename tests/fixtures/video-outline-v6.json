@@ -1,0 +1,144 @@
+{
+  "pipelineId": "video",
+  "version": 6,
+  "validators": [],
+  "skills": [
+    {
+      "skillId": "outline",
+      "title": "剧情因果与场次目标",
+      "instructions": "从结尾逆推每次选择，补足关键行动和后果。只改人物目标、因果、转折和场次摘要。对白与分镜另行处理。 多幕项目先锁定上一幕正式发布的收束契约（角色状态、时间、空间、携带物、已发生事件及未解决冲突）；首场逐项对照，改编桥段与原著事实分列，禁止用巧合或未经铺垫的规则重置解决悬念。原创项目核对前文设定而非编造原著。"
+    }
+  ],
+  "views": [
+    {
+      "viewId": "outline",
+      "title": "剧情因果与场次目标复核",
+      "instructions": "并排阅读节拍表与场次索引，追踪同一角色的目标变化。",
+      "editablePreview": {
+        "sourceType": "markdown_source"
+      },
+      "artifactPreview": {
+        "params": {
+          "filename": "outline.md"
+        },
+        "layout": "file"
+      }
+    }
+  ],
+  "assets": [
+    {
+      "assetTypeId": "outline",
+      "checkpoints": [
+        {
+          "checkpointId": "outline_ready",
+          "goal": "剧情因果与场次目标",
+          "skills": [
+            {
+              "skillId": "outline",
+              "when": "制作或复验剧情因果与场次目标时",
+              "checkIds": [
+                "outline_ready_1",
+                "outline_ready_2",
+                "outline_ready_3",
+                "outline_ready_4",
+                "outline_ready_5",
+                "outline_ready_cross_act"
+              ]
+            }
+          ],
+          "checklist": [
+            {
+              "checkId": "outline_ready_1",
+              "criteria": "关键角色有可辨认的目标、为目标采取的具体行动，以及行动改变了什么。",
+              "facts": [
+                "角色目标、行动和结果对照表"
+              ],
+              "mode": "subjective",
+              "severity": "blocking",
+              "reviewer": "agent"
+            },
+            {
+              "checkId": "outline_ready_2",
+              "criteria": "关键节拍能从前一事件的动机或行动解释，而不是仅按时间罗列。",
+              "facts": [
+                "标注前因后果的节拍表"
+              ],
+              "mode": "subjective",
+              "severity": "blocking",
+              "reviewer": "agent"
+            },
+            {
+              "checkId": "outline_ready_3",
+              "criteria": "结尾写明本场解决或留下的冲突与转折，并指出它如何接到下个场景。",
+              "facts": [
+                "场尾与下一场开头的原文对照"
+              ],
+              "mode": "subjective",
+              "severity": "blocking",
+              "reviewer": "agent"
+            },
+            {
+              "checkId": "outline_ready_4",
+              "criteria": "逐场标出本场推进的节拍、观众新获得的信息和留到下一场的动作。跨场节拍写明在哪一场兑现。",
+              "facts": [
+                "节拍到场次对照，附角色行动导致的可见后果及后续场号"
+              ],
+              "mode": "subjective",
+              "severity": "blocking",
+              "reviewer": "agent"
+            },
+            {
+              "checkId": "outline_ready_5",
+              "criteria": "人物关系、年龄与性格必须与原著一致，并逐项引用小说原文出处；无原文出处的人物设定不通过。",
+              "facts": [
+                "逐人关系/年龄/性格与小说原文出处对照（章节或原文摘录位置）"
+              ],
+              "mode": "subjective",
+              "severity": "blocking",
+              "reviewer": "agent"
+            },
+            {
+              "checkId": "outline_ready_cross_act",
+              "criteria": "多幕作品的本幕首场须与锁定的上一幕结尾在角色状态、时间、空间、道具和未解冲突上一致；若有改编，明确区分原著事实与已采用设定。首幕或独立短片注明不适用及其依据。",
+              "facts": [
+                "上一幕已发布版本与本幕开场连续性对照表；原著或前文依据与改编差异清单"
+              ],
+              "mode": "subjective",
+              "severity": "blocking",
+              "reviewer": "agent"
+            }
+          ],
+          "views": [
+            {
+              "viewId": "outline",
+              "checkIds": [
+                "outline_ready_1",
+                "outline_ready_2",
+                "outline_ready_3",
+                "outline_ready_4",
+                "outline_ready_5",
+                "outline_ready_cross_act"
+              ]
+            }
+          ],
+          "prerequisiteCheckpointIds": []
+        }
+      ],
+      "components": []
+    }
+  ],
+  "deliverables": [
+    {
+      "deliverableId": "outline",
+      "assetTypeId": "outline",
+      "title": "故事大纲",
+      "exportIds": [
+        "markdown_doc"
+      ],
+      "finalReviewer": "agent",
+      "prerequisiteCheckpointIds": [
+        "outline_ready"
+      ]
+    }
+  ]
+}

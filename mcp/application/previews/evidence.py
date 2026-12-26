@@ -1,5 +1,7 @@
 """Read preview evidence without importing editable sources or live renderers."""
 
+from domain.previews.selection import checkpoint_views
+
 from domain.previews.selection import apply_options
 from domain.tasks.transitions import REVIEW
 
@@ -19,18 +21,19 @@ def artifact_frame(p, task, binding, angle, options):
     return frame
 
 
-def require_artifacts(p, task, checkpoints, files, verified):
+def require_artifacts(p, task, checkpoints, files, verified, guidance=None):
     """Read the actual Git snapshot before a pass can freeze an unusable view."""
     snapshot = dict(task, state=REVIEW, files=files)
     for cp in checkpoints:
-        for view in cp["views"]:
+        for view in checkpoint_views(cp, guidance, "artifactPreview"):
             binding = view.get("artifactPreview") or {}
             if not binding.get("requiredOnPass"):
                 continue
             try:
                 for angle in binding["angles"]:
                     frame = artifact_frame(p, snapshot, binding, angle, {})
-                    live = view.get("editablePreview") or {}
+                    live = next((v.get("editablePreview", {}) for v in checkpoint_views(cp, guidance, "editablePreview")
+                                 if v["viewId"] == view["viewId"]), {})
                     if live.get("turnaround") == "sheet":
                         source = verified.get(live["source"])
                         if not source or source != verified.get(frame["source"]):

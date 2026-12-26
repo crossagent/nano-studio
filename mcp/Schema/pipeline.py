@@ -2,12 +2,13 @@
 
 from typing import Literal, get_args
 
-from pydantic import Field, model_validator
+from pydantic import Field, JsonValue, model_validator
 
 from .views import ReviewView
-from .common import Contract, Id, Ids, Text
+from .common import Contract, Id, Ids, Text, TypeRef
 
-PipelineVersion = Literal[7]
+PipelineVersion = Literal[8]
+HistoricalTaskVersion = Literal[7, 8]
 CURRENT_VERSION, = get_args(PipelineVersion)
 
 
@@ -56,30 +57,56 @@ class Check(Contract):
         return self
 
 
+class ViewUse(Contract):
+    checkpointId: Id
+    position: int = Field(ge=0)
+    checkIds: Ids
+
+
+class SkillUse(ViewUse):
+    when: Text
+
+
 class Skill(Contract):
     skillId: Id
     title: Text
     instructions: Text
+    uses: list[SkillUse]
 
 
-class SkillUse(Contract):
-    skillId: Id
-    when: Text
-    checkIds: Ids
+class ScopedView(ReviewView):
+    uses: list[ViewUse]
 
 
-class ViewUse(Contract):
-    viewId: Id
-    checkIds: Ids
+class Goal(Contract):
+    description: Text
+    prerequisiteCheckpointIds: list[Id]
+
+
+class SourceFileRequirement(Contract):
+    # Reusable native source types, never a runtime path, fileId or Instance.
+    types: list[TypeRef]
+
+
+# Open declarations: no provider selection, allocation, pricing or execution policy.
+ResourceRequirement = dict[str, JsonValue]
+
+
+class WorkEnvironment(Contract):
+    sourceFile: SourceFileRequirement
+    resource: ResourceRequirement
+
+
+class Validation(Contract):
+    criteria: list[Check] = Field(min_length=1)
+    resource: ResourceRequirement
 
 
 class Checkpoint(Contract):
     checkpointId: Id
-    goal: Text
-    skills: list[SkillUse] = Field(min_length=1)
-    checklist: list[Check] = Field(min_length=1)
-    views: list[ViewUse] = Field(min_length=1)
-    prerequisiteCheckpointIds: list[Id]
+    goal: Goal
+    workEnvironment: WorkEnvironment
+    validation: Validation
 
 
 class Component(Contract):
@@ -109,7 +136,7 @@ class Pipeline(Contract):
     version: PipelineVersion
     validators: list[Validator] | None = None
     skills: list[Skill]
-    views: list[ReviewView]
+    views: list[ScopedView]
     assetTypes: list[AssetTypeUse] = Field(min_length=1)
     deliverables: list[Delivery] = Field(min_length=1)
 

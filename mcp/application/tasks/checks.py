@@ -152,7 +152,7 @@ def record_human(project, task_id, check, passed, reason, evidence):
         for path in evidence:
             if not measurements.task_file(directory, path, ("Evidence",)).stat().st_size:
                 raise ValueError("证据不能为空")
-        sheets = reviewed_sheets(directory, node["checkpoints"], check["id"]) if passed else {}
+        sheets = reviewed_sheets(directory, node["checkpoints"], check["id"], node.get("checkpointGuidance")) if passed else {}
         task.setdefault("checkResults", {})[check["id"]] = dict(
             criterion=check, status="passed" if passed else "failed", reason=reason.strip(),
             evidence=evidence, utc=utc_now(), reviewer="human")

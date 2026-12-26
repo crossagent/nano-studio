@@ -101,7 +101,7 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
         if agent_test:
             for a in manifest["pipeline"]["assetTypes"]:
                 for cp in a["checkpoints"]:
-                    for c in cp["checklist"]:
+                    for c in cp["validation"]["criteria"]:
                         if c.get("reviewer") == "human":
                             c["reviewer"] = "agent"
             for delivery in manifest["pipeline"]["deliverables"]:
@@ -230,7 +230,7 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 proof = scratch / "native-fixture.png"
                 proof.write_bytes(PNG_BYTES)
                 for cp in node["checkpoints"]:
-                    for view in cp["views"]:
+                    for view in node["checkpointGuidance"][cp["checkpointId"]]["evidenceViews"]:
                         binding = view.get("artifactPreview") or {}
                         if binding.get("requiredOnPass") and binding["layout"] == "file":
                             for name in binding["params"].values():
@@ -504,7 +504,7 @@ class GraphTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(worktree["properties"]["action"]["enum"], ["remove", "restore"])
                 self.assertNotIn("path", worktree["properties"])
                 update = schemas["studio_pipeline_update"]
-                self.assertEqual(update["$defs"]["Pipeline"]["properties"]["version"]["const"], 7)
+                self.assertEqual(update["$defs"]["Pipeline"]["properties"]["version"]["const"], 8)
                 create = schemas["studio_task_create"]["properties"]
                 self.assertFalse({"scope", "shot_inputs", "asset_id", "workspace"} & create.keys())
                 self.assertFalse({"file_id", "asset_id"} & schemas["studio_editable_preview"]["properties"].keys())

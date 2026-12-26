@@ -1,5 +1,7 @@
 """Describe the original documents from which a task can resume."""
 
+from domain.previews.selection import checkpoint_views
+
 
 def records(task, files):
     """Registered paths belong to the project. Unregistered native members are task-local."""
@@ -29,7 +31,7 @@ def matching_types(node, types, path, *, native):
 
 def preview_types(node):
     return {view["editablePreview"]["sourceType"]
-            for cp in node["checkpoints"] for view in cp["views"] if view.get("editablePreview")}
+            for cp in node["checkpoints"] for view in checkpoint_views(cp, node.get("checkpointGuidance"), "editablePreview") if view.get("editablePreview")}
 
 
 def describe(node, types, files, task):

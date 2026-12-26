@@ -2,7 +2,7 @@
 
 [架构设计](../docs/studio-design.md#运行时依赖方向)解释模块职责。[依赖规则](dependencies.toml)声明允许的直接导入。[顶层依赖图](generated/layers.md)、[一级模块图](generated/modules.md)和[Service 二级模块图](generated/services.md)展示代码实际使用的依赖。规则变更需要评审，生成器不会根据已有导入自动放宽规则。
 
-[可编辑源与服务工作区](../docs/studio-design.md#editable-source-与-service-workspace)和[服务执行图](../docs/studio-design.md#taskservicerun-与-session)展示运行时关系。这里的 Structurizr `workspace.dsl` 是架构建模文件。工程清单由 `application.project_manifest` 管理，可编辑源的领域规则位于 `domain.editable_sources`，进度由 `domain.checkpoints` 按类型和登记文件汇总。Service 提供工具能力；可复用的 Workspace Instance 持当前 Task 租约和实际 Resource 占用。本机服务适配器按需调用 `infrastructure.storage.worktrees` 管理 Git 副本。远端服务可自行初始化目录。参见[决策 0003](decisions/0003-editable-source.md)。
+[可编辑源与服务工作区](../docs/studio-design.md#editable-source-与-service-workspace)和[服务执行图](../docs/studio-design.md#taskservicerun-与-session)展示运行时关系。这里的 Structurizr `workspace.dsl` 是架构建模文件。工程清单由 `application.project_manifest` 管理，可编辑源的领域规则位于 `domain.editable_sources`，进度由 `domain.checkpoints` 按类型和登记文件汇总。Plan 的 Checkpoint 保留目标、制作条件和验收要求，不固化工具。无状态 Service 选择并提供已获许可的工具；可复用的 Workspace Instance 持当前 Task 租约和实际 Resource 占用。本机服务适配器按需调用 `infrastructure.storage.worktrees` 管理 Git 副本。远端服务可自行初始化目录。参见[决策 0003](decisions/0003-editable-source.md)。
 
 ## 在仓库根目录运行
 

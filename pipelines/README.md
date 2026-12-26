@@ -1,6 +1,6 @@
 # 业务配置
 
-V7 的 `pipeline.json` 用 `assetTypes[]` 列出类型引用以及类型和组件的检查点。具体文件由工程登记。Task 以 `fileId` 和 `gitCommit` 引用登记源，工作环境由 Service 和 Adapter 管理。详见[协议设计总纲](../docs/protocol-design.md#1-生产信息的归属)。
+V8 的 `pipeline.json` 用 `assetTypes[]` 列出类型引用以及类型和组件的检查点。具体文件由工程登记。Task 以 `fileId` 和 `gitCommit` 引用登记源，Checkpoint 仅声明制作源类型及 Resource 需求，Service 选择实际 Tools，运行状态由 Instance 管理。详见[协议设计总纲](../docs/protocol-design.md#1-生产信息的归属)。
 
 每个业务目录完整描述一条生产流程。[影视](video/pipeline.json) 和 [数字人](metahuman/pipeline.json) 共用 [MCP Schema](../mcp/Schema/) 及[引用校验](../mcp/domain/contracts.py)。新增流程可在现有能力范围内创建一个目录，目录名须与 `pipelineId` 相同。项目列表发现含 `pipeline.json` 的业务目录，保留名 `shared` 只存放公共配置。
 
@@ -25,7 +25,7 @@ V7 的 `pipeline.json` 用 `assetTypes[]` 列出类型引用以及类型和组�
 
 ## 任务操作权限
 
-`editable/*.json` 声明服务槽。资产类型的 `nativeResources[].serviceAccess` 在该资源已有的槽内，声明哪些显式目标允许哪些操作。以[数字人](metahuman/asset-types/character.json)的面部编辑为例。
+`editable/*.json` 声明服务槽。资产类型的 `nativeResources[].serviceAccess` 在该资源已有的槽内，声明哪些显式目标允许哪些操作。这是服务可暴露操作的授权上限，不是 Checkpoint 所需或绑定的工具清单。以[数字人](metahuman/asset-types/character.json)的面部编辑为例。
 
 ```json
 {"slot":"engine_action","operation":"face","checkpointIds":["identity"],"registeredAssessmentOnly":true}

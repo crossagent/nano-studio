@@ -1,5 +1,7 @@
 """Bind the reviewed image set to its live EditView, separately from sign-off."""
 
+from domain.previews.selection import checkpoint_views
+
 from application.task_store import utc_now
 from infrastructure.storage import versions
 from infrastructure.storage.files import contained_file, jread, jwrite, safe
@@ -37,11 +39,11 @@ def sheet_source(row, binding):
     return "native:" + source if row.get("source") == "native:" + source else source
 
 
-def reviewed_sheets(directory, checkpoints, check_id):
+def reviewed_sheets(directory, checkpoints, check_id, guidance=None):
     """Bind a human decision to the exact sheets the operator could inspect."""
     sheets = {}
     for cp in checkpoints:
-        for view in cp["views"]:
+        for view in checkpoint_views(cp, guidance, "editablePreview"):
             binding = view.get("editablePreview") or {}
             if check_id not in view["checkIds"] or binding.get("turnaround") != "sheet":
                 continue
@@ -54,9 +56,10 @@ def reviewed_sheets(directory, checkpoints, check_id):
     return sheets
 
 
-def require_previews(directory, checkpoints, files, verified, recorded=None, *, frozen_only=False):
+def require_previews(directory, checkpoints, files, verified, recorded=None, *, frozen_only=False, guidance=None):
+    required = []
     for cp in checkpoints:
-        for view in cp["views"]:
+        for view in checkpoint_views(cp, guidance, "editablePreview"):
             binding = view.get("editablePreview") or {}
             if binding.get("turnaround") != "sheet":
                 continue
@@ -87,3 +90,7 @@ def require_previews(directory, checkpoints, files, verified, recorded=None, *, 
                 raise ValueError("交付的单张三视图与 EditView 查看版本不一致")
             if binding["source"] in verified and verified[binding["source"]][1].decode() != blobs["original"]:
                 raise ValueError("三视图验收源已变化，请重新查看 EditView")
+
+            if not binding.get("reviewOnlySheet"):
+                required.append(blobs["original"])
+    return required

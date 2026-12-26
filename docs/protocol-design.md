@@ -45,7 +45,7 @@ MCP 升级时应主动检查共享模板、工程实例及相关任务和资产�
 
 例如数字人的蓝图是一个 `.uasset`。登记这个包就能指明要继续处理的源，其所属的 `.uproject` 可以作为原生工程线索。工程详情和 `studio_task_get` 的 `editableSources[]` 列出允许使用的源，`ref` 供操作选择，`nativeDocument` 提示原生文档。Task 无需声明运行目录，也无需枚举工具依赖。
 
-**Workspace 定义环境，Workspace Instance 持有工作现场。** Service 是无状态工具，调用上下文可以知道当前 Task，Task 不保存 Instance ID。实例持有当前 Task 租约、已打开的源、未保存修改和实际 Resource 占用。Endpoint 负责地址、路由与认证；不同地址不代表不同执行名额。退出或重启不会恢复原内存。
+**Checkpoint 声明 Goal、Work Environment（Source File 和 Resource）及 Validation（Criteria 和 Resource）。** 两处 Resource 都是开放的需求说明，不是实例、配额或已获得的租约。Service 是无状态的环境组织/执行接口，自行提供适合且已获授权的工具；调用上下文可以知道当前 Task，Task 不保存 Instance ID。实例持有当前 Task 租约、已打开的源、未保存修改和实际 Resource 占用。Endpoint 负责地址、路由与认证；不同地址不代表不同执行名额。退出或重启不会恢复原内存。
 
 **Save、Exporter 和 Review 是三种不同操作。** Save 为可编辑源建立持久版本，不推进验收，不自动替换其他 Task 的 Base。Exporter 输出交付文件；提交验收时冻结独立的文件版本和对应的 Plan / Checkpoint。Review 直接读这些记录，不打开原实例。临时计算可直接释放，不需要 Git 或永久留存运行环境。
 
@@ -139,7 +139,7 @@ Task 可以多次调用 Service。Service 声明能力，Endpoint 提供接入�
 | --- | --- |
 | AssetType | 哪些导出能力可用。`exports` 将 `exportId` 映射到 `artifactTypeId`。 |
 | ArtifactType | 产物的文件格式、数量、组合与内容校验方式。 |
-| Checkpoint | 资产或组件应达到的目标、制作指导、核验事实和观察视图。状态由同一范围的逐项验收结果与失效记录计算。 |
+| Checkpoint | 资产或组件应达到的目标、完成目标所需的源类型与资源，以及按照提交结果判断的标准和验收资源。制作指导和观察视图按范围引用，不能成为检查点的工具清单。状态由同一范围的逐项验收结果与失效记录计算。 |
 | Pipeline 的 Delivery | 通过 `assetTypeId` 和 `exportIds` 选择可交付的产物，指定必验检查点和终审人。 |
 | Task 的 ValidationResult | 当次版本、适用标准、实际观察、证据引用与结论。终审、发布使用同一个验收 ID。 |
 
@@ -156,7 +156,7 @@ Task 可以多次调用 Service。Service 声明能力，Endpoint 提供接入�
 
 以下区分设计要求与当前实现，避免把约定误读为软件已有的强制校验。
 
-- V7 用 `checkpointId`、`prerequisiteCheckpointIds`、`checklist`、`skills` 和 `views` 描述检查点。使用 `mode`、`reviewer`、`severity` 和 `validator` 区分验收方式。字段及运行流程见 [Pipeline 结构与验收](pipeline.md)。
+- V8 的检查点只有技术 ID 与三块业务声明：`goal`、`workEnvironment`、`validation`。没有独立的 Validation Environment 对象。使用 `mode`、`reviewer`、`severity` 和 `validator` 区分验收方式。字段及运行流程见 [Pipeline 结构与验收](pipeline.md)。
 - 当前可以在 Skill 的 `instructions` 中写明允许修改的对象、禁用操作和返工路径，用 `when` 和 `checkIds` 限定适用情形。此类文字约束需执行者遵守。现有服务绑定和工具槽检查不能保证逐条拦截 Blender 脚本中的越界操作。若需硬性限制，应在执行接口提供受限操作并校验参数与改动范围。
 - 任务的 `inputs`、`prepared_inputs` 与发布快照支持追溯已锁定输入。源登记和正式发布分别遵循 [项目说明](../README.md) 与 [Studio 设计概念与执行边界](studio-design.md)。本总纲不新增接口，也不要求额外重复注册一次已发布产物。
 - 当前协议的权威定义集中在 [mcp/Schema/](../mcp/Schema/)。[Pipeline](../mcp/Schema/pipeline.py) 供共享模板和工程实例共用，[Project](../mcp/Schema/project.py) 定义工程、注册文件及任务的流程绑定。启动与 `studio_project_list` 检查共享模板和工程，后者在 `errors` 中列出异常。旧协议需显式迁移后才能继续生产。

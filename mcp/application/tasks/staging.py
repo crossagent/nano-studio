@@ -1,5 +1,7 @@
 """Stage mutable files using the same rules as validation."""
 
+from domain.previews.selection import checkpoint_views
+
 from pathlib import Path
 
 from infrastructure.validators.ingress import validate_content, validate_name
@@ -167,7 +169,7 @@ def stage_output(
         name = target_name or Path(source_path).name
         validate_output(node, registry, asset_kind, name)
         if any((v.get("editablePreview") or {}).get("turnaround") == "sheet"
-               for cp in node["checkpoints"] for v in cp["views"]):
+               for cp in node["checkpoints"] for v in checkpoint_views(cp, node.get("checkpointGuidance"), "editablePreview")):
             if any(f.is_file() and f != directory / name for f in directory.rglob("*")):
                 raise ValueError("三视图只能交付一张 PNG，请更新原文件")
 

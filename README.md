@@ -3,7 +3,7 @@
 **Human-AI Collaborative AI Orchestration Framework for Real Production**
 **面向真实生产的人机协作 AI 调度框架**
 
-[Live Showcase (EN)](https://xstudiolab.top/en/nano-studio/) · [项目介绍页（中文）](https://xstudiolab.top/nano-studio/) · [Architecture](docs/studio-design.md) · [Protocol Spec](docs/protocol-design.md) · [Pipeline V7](docs/pipeline.md)
+[Live Showcase (EN)](https://xstudiolab.top/en/nano-studio/) · [项目介绍页（中文）](https://xstudiolab.top/nano-studio/) · [Architecture](docs/studio-design.md) · [Protocol Spec](docs/protocol-design.md) · [Pipeline V8](docs/pipeline.md)
 
 ---
 
@@ -57,7 +57,7 @@ flowchart TB
     Domain["mcp/domain<br/>Production State, Checkpoints & Permissions"]
     Infra["mcp/infrastructure<br/>Git Workspaces, Service Adapters & Native Preview"]
   end
-  Schema["mcp/Schema (Pipeline V7 Contracts)"]
+  Schema["mcp/Schema (Pipeline V8 Contracts)"]
 
   Tools --> App
   UI --> App
@@ -75,7 +75,7 @@ flowchart TB
 | [`mcp/application/`](mcp/application/) | Project initialization, task scheduling, validation & publishing orchestration |
 | [`mcp/domain/`](mcp/domain/) | Pure production state machine, checkpoint dependencies & permission rules |
 | [`mcp/infrastructure/`](mcp/infrastructure/) | Isolated Git workspace adapters, local/remote service bindings, native preview |
-| [`mcp/Schema/`](mcp/Schema/) | Pipeline V7 JSON schemas validating templates, project manifests & tasks |
+| [`mcp/Schema/`](mcp/Schema/) | Pipeline V8 JSON schemas validating templates, project manifests & tasks |
 | [`pipelines/`](pipelines/) | Domain workflow templates (`metahuman`, `video`, `shared`) |
 | [`platform/`](platform/) | Shared engine/tool adapters & native viewport helpers |
 | [`docs/`](docs/) & [`architecture/`](architecture/) | Architecture specs, protocol design & generated service dependency graphs |
@@ -103,7 +103,7 @@ Credentials entered via Workbench (`studio_workbench_open`) are encrypted client
 ## Documentation Index
 
 - **Architecture & Boundaries**: [`docs/studio-design.md`](docs/studio-design.md) · [`architecture/generated/services.md`](architecture/generated/services.md)
-- **Protocol & Pipeline V7**: [`docs/protocol-design.md`](docs/protocol-design.md) · [`docs/pipeline.md`](docs/pipeline.md) · [`DIRECTORY.md`](DIRECTORY.md)
+- **Protocol & Pipeline V8**: [`docs/protocol-design.md`](docs/protocol-design.md) · [`docs/pipeline.md`](docs/pipeline.md) · [`DIRECTORY.md`](DIRECTORY.md)
 - **Services, Security & Cloud Execution**: [`docs/service-configuration.md`](docs/service-configuration.md) · [`docs/cloud-video.md`](docs/cloud-video.md) · [`docs/external-execution-contract.md`](docs/external-execution-contract.md)
 - **Runtime & Agent Operations Runbook**: [`docs/operations-notes.md`](docs/operations-notes.md) · [`AGENTS.md`](AGENTS.md)
 

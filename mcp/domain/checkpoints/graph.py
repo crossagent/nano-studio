@@ -21,14 +21,14 @@ def checkpoint_order(p: Pipeline, metrics) -> list[str]:
     catalog = [v.validatorId for v in p.validators or []]
     references(catalog, metrics, "validators")
     for cp in checkpoints:
-        if all(c.severity == "warning" for c in cp.checklist):
+        if all(c.severity == "warning" for c in cp.validation.criteria):
             raise ValueError(f"{cp.checkpointId} 缺少必检项")
-        for check in cp.checklist:
+        for check in cp.validation.criteria:
             use = check.validator
             if use:
                 references([use.validatorId], catalog, check.checkId)
                 for rule in use.assertions:
                     references([rule.metric], metrics[use.validatorId], check.checkId)
     unique([cp.checkpointId for cp in checkpoints], name)
-    edges = {cp.checkpointId: cp.prerequisiteCheckpointIds for cp in checkpoints}
+    edges = {cp.checkpointId: cp.goal.prerequisiteCheckpointIds for cp in checkpoints}
     return ordered(edges, name)

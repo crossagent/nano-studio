@@ -35,6 +35,9 @@ def fixture(folder, schemas):
     template = catalog.template_source("video")
     for key in ("skills", "views", "assetTypes", "deliverables"):
         template[key] = template[key][:1]
+    selected = {cp["checkpointId"] for cp in template["assetTypes"][0]["checkpoints"]}
+    for entry in [*template["views"], *template["skills"]]:
+        entry["uses"] = [use for use in entry["uses"] if use["checkpointId"] in selected]
     template["pipelineId"] = "sample"
     template["validators"] = []
     template["assetTypes"][0]["assetTypeId"] = "character"
@@ -345,7 +348,6 @@ class BusinessIsolation(unittest.TestCase):
         change("demo", 1, "reject", task_id=self.tid, note="revise", validation_id=sub["id"])
         data = jread(path)
         data["pipeline"]["views"][0]["viewId"] = "new_view"
-        data["pipeline"]["assetTypes"][0]["checkpoints"][0]["views"][0]["viewId"] = "new_view"
         jwrite(path, data)
         self.assertEqual(views.artifact_view(**call["arguments"])["text"], "original")
         with self.assertRaises(ValueError):
@@ -387,9 +389,7 @@ class BusinessIsolation(unittest.TestCase):
             pipelines.compile_definition("metahuman", ue)
         path = self.project / "project.json"
         data = jread(path)
-        template["views"].append(dict(view, viewId="other"))
-        uses = template["assetTypes"][0]["checkpoints"][0]["views"]
-        uses.append(dict(uses[0], viewId="other"))
+        template["views"].append(dict(view, viewId="other", uses=[dict(u, position=u["position"]+1) for u in view["uses"]]))
         jwrite(path, dict(data, pipeline=template))
         with self.assertRaisesRegex(ValueError, "view_id"):
             views.artifact_view("demo", self.tid)

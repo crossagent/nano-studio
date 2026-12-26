@@ -7,7 +7,8 @@ from copy import deepcopy
 import json
 from pathlib import Path
 
-from application.project_manifest import definition, save_manifest
+from application.project_manifest import definition
+from migrate_checkpoints import apply as apply_plan, plan as plan_v8, upgrade_definition
 from application.task_store import tasks
 from domain.projects.manifest import validate_manifest
 from domain.tasks.transitions import editable
@@ -21,9 +22,8 @@ from infrastructure.storage.tracking import tracked
 def plan(project, original):
     data = deepcopy(original)
     pipeline = data["pipeline"]
-    if pipeline["version"] == 7:
-        validate_manifest(project.name, data)
-        return data, {}
+    if pipeline["version"] in (7, 8):
+        return plan_v8(project, data), {}
     if pipeline["version"] != 6 or "assetTypes" in pipeline or "sourceFiles" in data:
         raise ValueError("只接受完整的 Pipeline V6 工程")
     pipeline["version"] = 7
@@ -85,6 +85,7 @@ def plan(project, original):
             item, = sources
             _, oid = versions.inspect(project, tid, [item])[item["path"]]
             changes[tid] = (path, versions.Blob(oid.decode()))
+    upgrade_definition(data)
     # Resolve production targets even during read-only preflight. Only actual Git
     # writes can generate the missing commit IDs for final schema validation.
     spec, nodes = definition(project, data)
@@ -111,7 +112,7 @@ def prepare(project, data, changes):
 
 
 def main(convert=None):
-    parser = argparse.ArgumentParser(description="默认只预检。指定 --backup 后备份并升级到 Pipeline V7 并固定登记源版本。")
+    parser = argparse.ArgumentParser(description="默认只预检。指定 --backup 后备份并升级到当前 Pipeline 并固定登记源版本。")
     parser.add_argument("projects", nargs="+", type=Path)
     parser.add_argument("--backup", type=Path)
     args = parser.parse_args()
@@ -127,7 +128,7 @@ def main(convert=None):
             document = json.loads(original.decode("utf-8-sig"))
             data, changes = plan(project, convert(document) if convert else document)
             counts = Counter("current" if source is None else "validated" for _, source in changes.values())
-            print(project.name, f"V{document['pipeline']['version']} -> V7", len(data["tasks"]), "tasks", dict(counts))
+            print(project.name, f"V{document['pipeline']['version']} -> V8", len(data["tasks"]), "tasks", dict(counts))
             if data != document:
                 plans[project] = original, data, changes
         if not args.backup or not plans:
@@ -141,7 +142,7 @@ def main(convert=None):
         for project, (original, data, _) in plans.items():
             if (project / "project.json").read_bytes() != original:
                 raise ValueError(f"{project.name} 清单已改变，停止写入")
-            save_manifest(project, data)
+            apply_plan(project, json.loads(original.decode("utf-8-sig")), data)
 
 
 if __name__ == "__main__":

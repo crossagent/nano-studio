@@ -1,33 +1,56 @@
 // Show the recorded checklist verdict separately from the status of neighboring nodes.
 const statusNames = {unknown:'待核验', passed:'通过', failed:'未通过', stale:'需复核'};
 
-function renderCheckpointGuide(host, cp, tasks = []) {
+// A submitted checkpoint is an evidence snapshot, never a live environment.
+function renderCheckpointGuide(host, cp, tasks = [], guidance = {}) {
   if (!cp) return;
-  const guide = add(host, 'details');
-  add(guide, 'summary', '制作方法与验收视图 · ' + cp.goal);
-  for (const skill of cp.skills || []) {
-    add(guide, 'strong', skill.title + ' · ' + skill.when);
-    add(guide, 'p', skill.instructions);
-    add(guide, 'small', '复验项 · ' + skill.checkIds.join('、'));
+  const guide = add(host,'details');
+  const work=cp.workEnvironment, validation=cp.validation;
+  const frozen=!!tasks.length && tasks.every(t=>t.viewValidationId);
+  const label=frozen ? cp.checkpointId : cp.goal?.description || cp.checkpointId;
+  add(guide,'summary',(frozen ? '验收视图 · ' : '制作方法与验收视图 · ') + label);
+  const list=(items, fallback)=>items.length ? items.join('、') : fallback;
+  const resources=(parent, request)=>{
+    add(parent,'small','Resource 需求','muted');
+    add(parent,'code',Object.keys(request).length ? JSON.stringify(request) : '未指定');
+  };
+  if (work && !frozen) {
+    const box=add(guide,'section');
+    box.dataset.contract='work';
+    add(box,'strong','制作环境要求');
+    add(box,'p','Source File 类型 · '+list(work.sourceFile.types,'未指定'));
+    resources(box,work.resource);
+    for(const skill of guidance.skills || []) {
+      add(box,'strong',skill.title+' · '+skill.when);
+      add(box,'p',skill.instructions);
+      add(box,'small','复验项 · '+skill.checkIds.join('、'));
+    }
   }
-  for (const view of cp.views) {
-    if (tasks.length && (view.editablePreview || view.artifactPreview)) continue;
-    add(guide, 'p', view.title + ' · ' + view.instructions);
-    if (!view.editablePreview && !view.artifactPreview) add(guide,'small','未配置预览 · '+view.viewId,'muted');
-    add(guide, 'small', '对应检查 · ' + view.checkIds.join('、'));
+  if(validation && !frozen) {
+    const box=add(guide,'section');
+    box.dataset.contract='validation';
+    add(box,'strong','验收要求');
+    resources(box,validation.resource);
+    add(box,'small','只审核提交的交付版本，不打开源文件。','muted');
   }
-  for (const task of tasks) {
-    const recorded = task.checkpoints?.find(c => c.checkpointId === cp.checkpointId);
-    const views = task.viewValidationId ? (recorded?.views || []) : cp.views;
-    if (task.viewValidationId && !task.validation?.viewSnapshot) {
-      add(guide, 'small', task.id + ' · 旧验收没有视图快照，请按路径查看验收文件。');
+  const views=frozen ? [] : guidance.evidenceViews || [];
+  for(const view of views) {
+    if(tasks.length && (view.editablePreview || view.artifactPreview)) continue;
+    add(guide,'p',view.title+' · '+view.instructions);
+    if(!view.editablePreview && !view.artifactPreview) add(guide,'small','未配置预览 · '+view.viewId,'muted');
+    add(guide,'small','对应检查 · '+view.checkIds.join('、'));
+  }
+  for(const task of tasks) {
+    const recorded=task.checkpoints?.find(c=>c.checkpointId===cp.checkpointId);
+    if(task.viewValidationId && !task.validation?.viewSnapshot) {
+      add(guide,'small',task.id+' · 旧验收没有视图快照，请按路径查看验收文件。');
       continue;
     }
-    if (!task.viewValidationId) {
-      renderPreviewGroup(guide, task, cp.checkpointId, views, 'editablePreview', '工作预览');
+    if(!task.viewValidationId) {
+      renderPreviewGroup(guide,task,cp.checkpointId,guidance.workViews || [],'editablePreview','工作预览');
     }
-    renderPreviewGroup(guide, task, cp.checkpointId, views, 'artifactPreview',
-      task.viewValidationId ? '验收留证 · 已冻结' : '验收留证 · 草稿');
+    renderPreviewGroup(guide,task,cp.checkpointId,task.viewValidationId ? recorded?.views || [] : views,
+      'artifactPreview',task.viewValidationId ? '验收留证 · 已冻结' : '验收留证 · 草稿');
   }
 }
 
@@ -284,8 +307,8 @@ function renderPipeline(view) {
     const rows = progress ? rowsFor(asset.assetTypeId) : [];
     for (const group of [asset, ...asset.components]) {
       for (const cp of group.checkpoints || []) {
-        if (cp.prerequisiteCheckpointIds) checkpoints.set(cp.checkpointId, {
-          asset: asset.assetTypeId, title: cp.goal,
+        if (cp.goal?.prerequisiteCheckpointIds) checkpoints.set(cp.checkpointId, {
+          asset: asset.assetTypeId, title: cp.goal.description,
           status: rows.length &&
             rows.every(i => i.goalStatuses[cp.checkpointId]?.status === 'passed')
               ? 'passed' : 'unknown',
@@ -349,7 +372,7 @@ function renderPipeline(view) {
         }
         if(!progress) add(details,'code',goal.goalId);
         if (section.checkpoints) renderCheckpointGuide(details, section.checkpoints.find(c => c.checkpointId === goal.goalId),
-          progress ? db.tasks.filter(t => t.assetTypeId === cp?.asset && t.targetGoalIds.includes(goal.goalId)) : []);
+          progress ? db.tasks.filter(t => t.assetTypeId === cp?.asset && t.targetGoalIds.includes(goal.goalId)) : [], role.checkpointGuidance?.[goal.goalId]);
         if(parents.length && !progress) add(details,'p','前置检查点 · '+names(parents));
         for(const row of scopes) {
           if(!db.tasks.length || (cp && scopes.length===1)) continue;

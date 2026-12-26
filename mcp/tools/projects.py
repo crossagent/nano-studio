@@ -21,7 +21,7 @@ def register(app, *, present):
     @app.tool(meta=VISIBILITY_MODEL, annotations=RW_DESTRUCTIVE, structured_output=False)
     def studio_pipeline_update(pipeline: str, template: Pipeline) -> dict:
         """整体替换全局模板，只影响今后新建的工程。先用 studio_pipeline_get(source=true)
-        读取原文并修改。只接受当前 Pipeline Schema，校验契约引用，不检查历史兼容性，不迁移工程。
+        读取原文并修改。只接受当前 Pipeline Schema 的 Goal、Work Environment 和 Validation；具体工具由 Service 提供。校验契约引用，不检查历史兼容性，不迁移工程。
         """
         return pipelines.update(pipeline, template)
 

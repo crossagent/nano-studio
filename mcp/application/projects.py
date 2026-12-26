@@ -298,6 +298,7 @@ def _add_task_status(t, node, rows, invalidations):
         t["checkResults"] = current(t, node)
     validation = None if editable(t) else t.get("validation")
     t["checkpoints"] = projected(node, validation)
+    t["checkpointGuidance"] = {} if validation else node.get("checkpointGuidance", {})
     if validation:
         t["viewValidationId"] = validation["id"]
     t["availableActions"] = available_actions(t, node)

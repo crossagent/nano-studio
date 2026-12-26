@@ -7,7 +7,7 @@ from pydantic import ConfigDict, Field, field_validator, model_validator
 from .common import Contract, FileId, Id, Ids, TaskId, Text
 from .transfer import SourceRevision
 from .views import ViewSnapshot
-from .pipeline import Check, Pipeline, PipelineVersion, require_pipeline_version
+from .pipeline import Check, Pipeline, HistoricalTaskVersion
 
 
 class SourceFile(Contract):
@@ -55,6 +55,7 @@ class ValidationResult(Contract):
     planCommit: str | None = Field(default=None, pattern=r"^(?:[a-f0-9]{40}|[a-f0-9]{64})$")
     checkpointIds: Ids | None = None
     sourceVersion: SourceVersion | None = None
+    requiredOutputBlobs: list[str] | None = None
     outcome: Literal["pass", "fail"]
     note: Text
     results: dict[str, CheckResult]
@@ -98,7 +99,7 @@ class TaskBinding(Contract):
     state: Literal["制作中", "已退回", "已完成", "待终审", "已通过", "已发布"]
     files: list[dict]
     pipeline: Id
-    pipelineVersion: PipelineVersion
+    pipelineVersion: HistoricalTaskVersion
     assetTypeId: Id
     fileId: FileId | None = None
     gitCommit: str | None = Field(default=None, pattern=r"^(?:[a-f0-9]{40}|[a-f0-9]{64})$")
@@ -145,7 +146,8 @@ class TaskBinding(Contract):
     def current_binding(cls, raw):
         if isinstance(raw, dict):
             key = raw.get("id", "?")
-            require_pipeline_version(raw.get("pipelineVersion"), f"tasks[{key}].pipelineVersion")
+            if type(raw.get("pipelineVersion")) is not int or raw["pipelineVersion"] not in (7, 8):
+                raise ValueError(f"tasks[{key}].pipelineVersion: explicit migration required · 请显式迁移")
             obsolete = {
                 "assetId", "taskWorkspace", "workspace", "workspaceId", "workspaceInstanceId", "instanceId",
                 "workspace_id", "workspace_instance_id", "instance_id", "worktree", "scope", "shot_inputs",

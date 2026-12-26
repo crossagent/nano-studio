@@ -41,6 +41,9 @@ def compile_pipeline(raw: dict, name: str, load) -> dict:
     unique([v.viewId for v in p.views], "views")
     skills = {s.skillId: s.model_dump() for s in p.skills}
     views = {v.viewId: v.model_dump(exclude_none=True) for v in p.views}
+    for record in [*skills.values(), *views.values()]:
+        key = record.get("skillId") or record["viewId"]
+        references([use["checkpointId"] for use in record["uses"]], order, key + ".uses")
     declarations = {a.assetTypeId: compile_asset_type(name, a, skills, views, order, load) for a in p.assetTypes}
     nodes = []
     for d in p.deliverables:

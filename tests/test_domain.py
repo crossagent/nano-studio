@@ -48,6 +48,8 @@ class DomainTests(unittest.TestCase):
             deliverables=[dict(deliverableId="release", assetTypeId="model", title="Release",
                                exportIds=["bake"], finalReviewer="agent", prerequisiteCheckpointIds=["ready"])],
         )
+        from compat.checkpoint_upgrade import upgrade_pipeline
+        raw = upgrade_pipeline(raw, {"prop": {"model": ["mesh"]}})
         with patch("builtins.open", side_effect=AssertionError), patch.object(Path, "open", side_effect=AssertionError):
             spec = compile_pipeline(raw, "prop", load)
             nodes = spec["targets"]

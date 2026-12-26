@@ -18,27 +18,43 @@ def check_options(check):
 def bind_checkpoints(data, skills, views, order):
     """Add the task and progress projections to a compiled asset copy."""
     checkpoint_ids = set()
+    data["checkpointGuidance"] = {}
     for group in [data, *data["components"]]:
         group["goals"], group["checks"] = [], []
         for cp in group["checkpoints"]:
             cid = cp["checkpointId"]
-            ids = [c["checkId"] for c in cp["checklist"]]
-            unique(ids, f"{cid}.checklist")
-            for field, key, catalog in (("skills", "skillId", skills), ("views", "viewId", views)):
-                references([use[key] for use in cp[field]], catalog, f"{cid}.{field}")
+            criteria = cp["validation"]["criteria"]
+            ids = [c["checkId"] for c in criteria]
+            unique(ids, f"{cid}.validation.criteria")
+            guide = {"skills": [], "workViews": [], "evidenceViews": []}
+            for kind, catalog in (("skills", skills), ("views", views)):
                 covered = set()
-                for use in cp[field]:
-                    references(use["checkIds"], ids, f"{cid}.{use[key]}")
-                    covered.update(use["checkIds"])
-                    use.update(catalog[use[key]])
+                for key, declaration in catalog.items():
+                    for use in declaration["uses"]:
+                        if use["checkpointId"] != cid:
+                            continue
+                        references(use["checkIds"], ids, f"{cid}.{key}")
+                        covered.update(use["checkIds"])
+                        item = {k:v for k,v in declaration.items() if k != "uses"}
+                        item.update({k:v for k,v in use.items() if k != "checkpointId"})
+                        if kind == "skills":
+                            guide["skills"].append(item)
+                        else:
+                            if item.get("editablePreview"):
+                                guide["workViews"].append({k:v for k,v in item.items() if k != "artifactPreview"})
+                            guide["evidenceViews"].append({k:v for k,v in item.items() if k != "editablePreview"})
                 if covered != set(ids):
-                    raise ValueError(f"{cid}.{field} 未覆盖检查项 {sorted(set(ids) - covered)}")
+                    raise ValueError(f"{cid}.{kind} 未覆盖检查项 {sorted(set(ids) - covered)}")
+            for field, items in guide.items():
+                unique([item["position"] for item in items], f"{cid}.{field}.position")
+                items.sort(key=lambda item: item.pop("position"))
+            data["checkpointGuidance"][cid] = guide
             checkpoint_ids.add(cid)
             group["goals"].append(dict(
-                goalId=cid, title=cp["goal"], checkIds=ids,
-                prerequisiteCheckpointIds=cp["prerequisiteCheckpointIds"],
+                goalId=cid, title=cp["goal"]["description"], checkIds=ids,
+                prerequisiteCheckpointIds=cp["goal"]["prerequisiteCheckpointIds"],
             ))
-            group["checks"].extend(cp["checklist"])
+            group["checks"].extend(criteria)
     if not checkpoint_ids:
         raise ValueError(f"{data['assetTypeId']}: 缺少生产目标")
     unique([c["checkId"] for g in [data, *data["components"]] for c in g["checks"]], data["assetTypeId"])

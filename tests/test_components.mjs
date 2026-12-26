@@ -235,7 +235,7 @@ if (process.argv.includes('--bundle')) {
       assetTypes: [{
         assetTypeId: 'story', title: 'Story', components: [], contract: { components: [] },
         goals: [{ goalId: 'story_ready', title: 'Story Ready', checkIds: ['c1'], inputIds: [], prerequisiteCheckpointIds: [] }],
-        checkpoints: [{ checkpointId: 'story_ready', goal: 'Story Ready', prerequisiteCheckpointIds: [], skills: [], views: [] }],
+        checkpoints: [{ checkpointId: 'story_ready', goal: {description:'Story Ready', prerequisiteCheckpointIds: []}, workEnvironment:{sourceFile:{types:[]},resource:{}}, validation:{criteria:[],resource:{}} }],
         checks: [{ checkId: 'c1', criteria: 'Story Ready', facts: [] }], inputs: [],
       }],
       progress: [{ assetTypeId: 'story', goalStatuses: { story_ready: { status: 'unknown' } }, checkResults: { c1: { status: 'unknown' } }, published: {} }],
@@ -370,11 +370,11 @@ test('progress links cross assets in both directions without changing checklist 
   const role = (asset, id, parents) => ({
     assetTypeId: asset, title: asset, components: [], contract: { components: [] },
     goals: [{ goalId: id, title: id, checkIds: [id], inputIds: [], prerequisiteCheckpointIds: parents }],
-    checkpoints: [{ checkpointId: id, goal: id, prerequisiteCheckpointIds: parents, skills: [], views: [] }],
+    checkpoints: [{ checkpointId: id, goal: {description:id,prerequisiteCheckpointIds:parents},workEnvironment:{sourceFile:{types:[]},resource:{}},validation:{criteria:[],resource:{}} }],
     checks: [{ checkId: id, criteria: id, facts: [] }], inputs: [],
   });
   const db = {
-    pipeline: 'metahuman', pipelineVersion: 7,
+    pipeline: 'metahuman', pipelineVersion: 8,
     assetTypes: [role('character', 'trace', ['align']), role('model', 'align', [])],
     progress: [['character', 'trace', 'passed'], ['model', 'align', 'stale']].map(([assetTypeId, id, status]) => ({
       assetTypeId, goalStatuses: { [id]: { status } }, checkResults: { [id]: { status } }, published: {},
@@ -405,6 +405,14 @@ test('progress links cross assets in both directions without changing checklist 
   assert.equal(JSON.stringify(db), before);
 });
 
+// Production and evidence projections have no authority over each other's source.
+function renderGuideFixture(render,host,{checkpointId,goal,views},tasks) {
+  const cp={checkpointId,goal:{description:goal,prerequisiteCheckpointIds:[]},
+    workEnvironment:{sourceFile:{types:['fixture']},resource:{}},validation:{criteria:[],resource:{}}};
+  const workViews=views.filter(v=>v.editablePreview).map(({artifactPreview,...work})=>work);
+  const evidenceViews=views.filter(v=>v.artifactPreview).map(({editablePreview,...evidence})=>evidence);
+  render(host,cp,tasks,{skills:[],workViews,evidenceViews});
+}
 test('review view delegates protocol and evidence selection to MCP, preserving task and angle', async () => {
   const calls = [];
   const tool = async (name, args) => {
@@ -418,7 +426,7 @@ test('review view delegates protocol and evidence selection to MCP, preserving t
   const host = element('div');
   const view = {viewId:'different_id', title:'双色验收', instructions:'同机位', checkIds:['shape'],
     editablePreview:{angles:[-30,0,30],params:{}},artifactPreview:{angles:[-30,0,30],evidenceFolder:'Frames',params:{}}};
-  render(host,{checkpointId:'identity',goal:'角色',skills:[],views:[view]},[{id:'t1'}]);
+  renderGuideFixture(render,host,{checkpointId:'identity',goal:'角色',skills:[],views:[view]},[{id:'t1'}]);
   const box = all(host).find(e => e.ontoggle);
   assert.equal(calls.length,0);
   box.open = true;
@@ -455,7 +463,7 @@ test('work and evidence get independent selectors without stale or duplicated pr
   const table = {viewId:'face_sections',title:'截面表',checkIds:['shape'],
     artifactPreview:{layout:'file',angles:[0],params:{filename:'Sections.md'}}};
   const cp = {checkpointId:'identity',goal:'头部',skills:[],views:[fit,work,table]};
-  render(host,cp,[{id:'T',working_files:{Evidence:['Evidence/Sections.md']},candidatesByType:{ue_project:['A']}}]);
+  renderGuideFixture(render,host,cp,[{id:'T',working_files:{Evidence:['Evidence/Sections.md']},candidatesByType:{ue_project:['A']}}]);
   const [editor,artifact] = all(host).filter(e=>e.dataset.preview);
   const choice=all(editor).find(e=>e.tag==='select');
   assert.deepEqual(choice.children.map(o=>o.value),['neutral_compare','creator_face_work']);
@@ -493,7 +501,7 @@ test('Creator checkpoint selects the live copy first and isolates saved display 
     candidatesByType:{ue_project:['A']}};
   const cp = {checkpointId:'body_fit',goal:'比例',views:[view]};
   const host = element('div');
-  render(host,cp,[task]);
+  renderGuideFixture(render,host,cp,[task]);
   const selects = () => all(host).filter(n=>n.tag==='select');
   const [source,frame] = selects();
   assert.equal(selects().length,2);
@@ -516,7 +524,7 @@ test('Creator checkpoint selects the live copy first and isolates saved display 
   await byLabel(host,'读取常驻视口').onclick();
   assert.deepEqual({...calls[2].params},{useSession:true,cameraFrame:'body',angle:45});
   const noAccess = element('div');
-  render(noAccess,cp,[{...task,editableResources:[]}]);
+  renderGuideFixture(render,noAccess,cp,[{...task,editableResources:[]}]);
   assert.equal(byLabel(noAccess,'读取常驻视口'),undefined);
 });
 
@@ -534,7 +542,7 @@ test('body review compares evidence via MCP and keeps live controls separate', a
   const view = {viewId:'custom',title:'body',instructions:'',checkIds:['shape'],artifactPreview:{layout:'body_compare',angles:[0,90,180]},editablePreview:{
     angles:[0,90,180,45],params:{cameraFrame:'body',skinMode:'clay'},evidenceFolder:'Native',
     bodyReview:{frames:['body','neck'],skins:['clay','editable']}}};
-  render(host,{checkpointId:'fit',goal:'shape',skills:[],views:[view]},[{id:'t1'}]);
+  renderGuideFixture(render,host,{checkpointId:'fit',goal:'shape',skills:[],views:[view]},[{id:'t1'}]);
   const box = all(host).find(e=>e.ontoggle);
   box.open=true;
   await box.ontoggle();

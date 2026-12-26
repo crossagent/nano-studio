@@ -3,10 +3,31 @@
 from Schema.views import ViewSnapshot
 
 
-def freeze(checkpoints):
+def checkpoint_views(checkpoint, guidance=None, field=None):
+    if "views" in checkpoint:
+        return checkpoint["views"]  # Frozen V7 and V8 ViewSnapshot transport.
+    guide = (guidance or {}).get(checkpoint["checkpointId"], {})
+    if field == "editablePreview":
+        return guide.get("workViews", [])
+    if field == "artifactPreview":
+        return guide.get("evidenceViews", [])
+    # The evidence list has one entry per declared view, in checkpoint position
+    # order (including views without an artifact binding). Join the separate
+    # work bindings only for the live, combined projection.
+    work = {v["viewId"]: v["editablePreview"] for v in guide.get("workViews", [])}
+    return [
+        {**view, "editablePreview": work[view["viewId"]]} if view["viewId"] in work else view
+        for view in guide.get("evidenceViews", [])
+    ]
+
+
+def freeze(checkpoints, guidance=None):
     return ViewSnapshot(
         version=1,
-        checkpoints=[dict(checkpointId=cp["checkpointId"], views=cp["views"]) for cp in checkpoints],
+        checkpoints=[dict(checkpointId=cp["checkpointId"], views=[
+            {k:v for k,v in view.items() if k != "editablePreview"}
+            for view in checkpoint_views(cp, guidance, "artifactPreview")
+        ]) for cp in checkpoints],
     ).model_dump(exclude_none=True)
 
 
@@ -21,18 +42,13 @@ def projected(node, validation):
     if not validation:
         return node["checkpoints"]
     checkpoints = frozen(validation)["checkpoints"] if "viewSnapshot" in validation else []
-    by_id = {cp["checkpointId"]: cp["views"] for cp in checkpoints}
-    current = {cp["checkpointId"]: cp for cp in node["checkpoints"]}
+    by_id = {cp["checkpointId"]: checkpoint_views(cp) for cp in checkpoints}
     return [
-        dict(
-            current.get(cid, dict(checkpointId=cid, goal=cid, checklist=[], skills=[])),
-            views=[
-                {k: value for k, value in view.items() if k != "editablePreview"}
-                for view in by_id.get(cid, [])
-                if view.get("artifactPreview")
-            ],
-        )
-        for cid in (by_id if "viewSnapshot" in validation else current)
+        dict(checkpointId=cid, views=[
+            {k: value for k, value in view.items() if k != "editablePreview"}
+            for view in views if view.get("artifactPreview")
+        ])
+        for cid, views in by_id.items()
     ]
 
 
@@ -57,13 +73,13 @@ def select_view(node, checkpoint_id, view_id, field):
         (cp["checkpointId"], view)
         for cp in node.get("checkpoints", [])
         if checkpoint_id is None or checkpoint_id == cp["checkpointId"]
-        for view in cp["views"]
+        for view in checkpoint_views(cp, node.get("checkpointGuidance"), field)
         if view.get(field) and (view_id is None or view["viewId"] == view_id)
     ]
     if not choices:
         for cp in node.get("checkpoints", []):
             if checkpoint_id in (None, cp["checkpointId"]):
-                for v in cp["views"]:
+                for v in checkpoint_views(cp, node.get("checkpointGuidance"), field):
                     if view_id in (None, v["viewId"]) and not v.get(field):
                         raise ValueError(
                             f"{v['viewId']} 预览能力未提供 · 工程 View 缺少 {field} 执行配置"

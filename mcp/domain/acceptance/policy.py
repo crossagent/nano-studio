@@ -40,7 +40,7 @@ def validation_context(node, files, recorded, acceptance):
     return dict(
         id=uuid.uuid4().hex,
         capturedAt=utc(),
-        viewSnapshot=freeze(node["checkpoints"]),
+        viewSnapshot=freeze(node["checkpoints"], node.get("checkpointGuidance")),
         criteria=node["checks"],
         finalReviewer=node["finalReviewer"],
         exports=node["exports"],

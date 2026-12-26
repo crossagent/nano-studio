@@ -1,5 +1,7 @@
 """Small, read-only task projection for resuming an external producer."""
 
+from domain.previews.selection import checkpoint_views
+
 from Schema.preview_params import view_params
 from infrastructure.storage.roots import root
 from domain.acceptance import policy
@@ -35,6 +37,7 @@ def get(project, task_id):
         # Do not scan all tasks or open media to predict readiness of an action.
         actions = transitions.available_actions(task, node, state_only=True)
         checkpoints = projected(node, validation)
+        guidance = {} if validation else node.get("checkpointGuidance", {})
         source_version = None
         if validation:
             source_version = validation.get("sourceVersion")
@@ -58,7 +61,8 @@ def get(project, task_id):
                 project=project, task_id=task_id, checkpoint_id=cp["checkpointId"], view_id=view["viewId"],
                 **({"validation_id": validation["id"]} if validation else {}),
             ))
-            for cp in checkpoints for view in cp["views"]
+            for cp in checkpoints
+            for view in checkpoint_views(cp, guidance)
             for field,tool in (("artifactPreview","studio_artifact_preview"),("editablePreview","studio_editable_preview"))
             if view.get(field)
         ]
@@ -78,13 +82,13 @@ def get(project, task_id):
             deliverableId=task["deliverableId"],
             targetGoalIds=task["targetGoalIds"],
             **({"planOrphaned": True} if task.get("planOrphaned") else {}),
-            checkpoints=checkpoints,
+            checkpoints=checkpoints, checkpointGuidance=guidance,
             **available,
             **view_data,
             **({"previews": previews} if previews else {}),
             previewDiagnostics=[
                 dict(checkpointId=cp["checkpointId"], viewId=v["viewId"], reason="预览能力未提供 · View 未声明 editablePreview 或 artifactPreview")
-                for cp in checkpoints for v in cp["views"] if not (v.get("editablePreview") or v.get("artifactPreview"))
+                for cp in checkpoints for v in checkpoint_views(cp, guidance) if not (v.get("editablePreview") or v.get("artifactPreview"))
             ],
             state=state,
             **({"checkResults": task["checkResults"]} if task.get("checkResults") else {}),

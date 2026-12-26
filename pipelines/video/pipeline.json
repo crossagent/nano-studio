@@ -1,6 +1,6 @@
 {
   "pipelineId": "video",
-  "version": 7,
+  "version": 8,
   "validators": [
     {
       "validatorId": "image_spec",
@@ -17,92 +17,331 @@
     {
       "skillId": "outline",
       "title": "剧情因果与场次目标",
-      "instructions": "从结尾逆推每次选择，补足关键行动和后果。只改人物目标、因果、转折和场次摘要。对白与分镜另行处理。 多幕项目先锁定上一幕正式发布的收束契约（角色状态、时间、空间、携带物、已发生事件及未解决冲突）；首场逐项对照，改编桥段与原著事实分列，禁止用巧合或未经铺垫的规则重置解决悬念。原创项目核对前文设定而非编造原著。"
+      "instructions": "从结尾逆推每次选择，补足关键行动和后果。只改人物目标、因果、转折和场次摘要。对白与分镜另行处理。 多幕项目先锁定上一幕正式发布的收束契约（角色状态、时间、空间、携带物、已发生事件及未解决冲突）；首场逐项对照，改编桥段与原著事实分列，禁止用巧合或未经铺垫的规则重置解决悬念。原创项目核对前文设定而非编造原著。",
+      "uses": [
+        {
+          "checkpointId": "outline_ready",
+          "position": 0,
+          "when": "制作或复验剧情因果与场次目标时",
+          "checkIds": [
+            "outline_ready_1",
+            "outline_ready_2",
+            "outline_ready_3",
+            "outline_ready_4",
+            "outline_ready_5",
+            "outline_ready_cross_act"
+          ]
+        }
+      ]
     },
     {
       "skillId": "text_board",
       "title": "逐镜时长与切点",
-      "instructions": "先锁帧率，再把动作与声音换算为连续帧段。只改镜号、帧段、镜头意图及声画接点。若需改变剧情，退回大纲。"
+      "instructions": "先锁帧率，再把动作与声音换算为连续帧段。只改镜号、帧段、镜头意图及声画接点。若需改变剧情，退回大纲。",
+      "uses": [
+        {
+          "checkpointId": "text_board_ready",
+          "position": 0,
+          "when": "制作或复验逐镜时长与切点时",
+          "checkIds": [
+            "text_board_ready_1",
+            "text_board_ready_2",
+            "text_board_ready_3",
+            "text_board_ready_4",
+            "text_board_ready_5"
+          ]
+        }
+      ]
     },
     {
       "skillId": "script",
       "title": "可拍摄的剧本",
-      "instructions": "将心理活动落到表演、调度或声音，朗读对白检查节奏。只改场次、可拍动作和对白。剧情冲突退回大纲，镜头时长差异交文字分镜复核。"
+      "instructions": "将心理活动落到表演、调度或声音，朗读对白检查节奏。只改场次、可拍动作和对白。剧情冲突退回大纲，镜头时长差异交文字分镜复核。",
+      "uses": [
+        {
+          "checkpointId": "script_ready",
+          "position": 0,
+          "when": "制作或复验可拍摄的剧本时",
+          "checkIds": [
+            "script_ready_1",
+            "script_ready_2",
+            "script_ready_3",
+            "script_ready_4",
+            "script_ready_5"
+          ]
+        }
+      ]
     },
     {
       "skillId": "character",
       "title": "角色识别与造型连续性",
-      "instructions": "固定辨识特征和常用道具，补足转身与遮挡参考。只改角色比例、服装、道具和身份参考。不得改写角色剧情或环境基准。 可移动的剧情道具先单列持物手与每镜状态；正侧面不应为了造型而各自改变持物手。若道具不构成角色识别锚点，可在角色标准正侧图中统一空手，并在道具表或动作图管理它；缩略复核与正侧一致性必须基于修订后的真实图。 非人形或异化变体必须逐项列出原肢体和新增附肢的数量、侧别、连接位置与关键识别物，正侧图可见数量不一致时先退回修改或者标明有证据的遮挡。"
+      "instructions": "固定辨识特征和常用道具，补足转身与遮挡参考。只改角色比例、服装、道具和身份参考。不得改写角色剧情或环境基准。 可移动的剧情道具先单列持物手与每镜状态；正侧面不应为了造型而各自改变持物手。若道具不构成角色识别锚点，可在角色标准正侧图中统一空手，并在道具表或动作图管理它；缩略复核与正侧一致性必须基于修订后的真实图。 非人形或异化变体必须逐项列出原肢体和新增附肢的数量、侧别、连接位置与关键识别物，正侧图可见数量不一致时先退回修改或者标明有证据的遮挡。",
+      "uses": [
+        {
+          "checkpointId": "character_ready",
+          "position": 0,
+          "when": "制作或复验角色识别与造型连续性时",
+          "checkIds": [
+            "character_ready_1",
+            "character_ready_2",
+            "character_ready_3",
+            "character_ready_4",
+            "character_ready_5",
+            "character_decode",
+            "character_ready_6"
+          ]
+        }
+      ]
     },
     {
       "skillId": "environment",
       "title": "环境空间与光向",
-      "instructions": "在平面图标定主轴、地标和光源，复查反打。只改空间、地标和环境光参考，保持剧本要求的动作路线可行。 在空间图分开标注世界方位、运动路线、摄影机轴线、光传播方向和可见尘埃/雾移动方向；不得用图中左右代替世界方向，反打和昼夜变化仍需复用地标。概念图只证明空间设计，不等价于三维净空或实际光照验证。 剧情依赖某处光源熄灭、坏车停留或交通方式更换时，把该状态及时间点明确锁定在空间图；不得为画面观感擅自点亮应熄灭的灯，路线图应分开徒步与不同车辆，不得把交通工具洽接画错。"
+      "instructions": "在平面图标定主轴、地标和光源，复查反打。只改空间、地标和环境光参考，保持剧本要求的动作路线可行。 在空间图分开标注世界方位、运动路线、摄影机轴线、光传播方向和可见尘埃/雾移动方向；不得用图中左右代替世界方向，反打和昼夜变化仍需复用地标。概念图只证明空间设计，不等价于三维净空或实际光照验证。 剧情依赖某处光源熄灭、坏车停留或交通方式更换时，把该状态及时间点明确锁定在空间图；不得为画面观感擅自点亮应熄灭的灯，路线图应分开徒步与不同车辆，不得把交通工具洽接画错。",
+      "uses": [
+        {
+          "checkpointId": "environment_ready",
+          "position": 0,
+          "when": "制作或复验环境空间与光向时",
+          "checkIds": [
+            "environment_ready_1",
+            "environment_ready_2",
+            "environment_ready_3",
+            "environment_ready_4",
+            "environment_decode"
+          ]
+        }
+      ]
     },
     {
       "skillId": "style",
       "title": "美术与摄影基准",
-      "instructions": "从同场不同景别提取色板、明暗和材质约束。只改风格样片、色板和材质规范。不得重做角色身份与场景布局。"
+      "instructions": "从同场不同景别提取色板、明暗和材质约束。只改风格样片、色板和材质规范。不得重做角色身份与场景布局。",
+      "uses": [
+        {
+          "checkpointId": "style_ready",
+          "position": 0,
+          "when": "制作或复验美术与摄影基准时",
+          "checkIds": [
+            "style_ready_1",
+            "style_ready_2",
+            "style_ready_3",
+            "style_ready_4",
+            "style_decode"
+          ]
+        }
+      ]
     },
     {
       "skillId": "board",
       "title": "镜头构图与运动设计",
-      "instructions": "按镜号补起落幅，标出机位、视线和主体运动方向。只调整镜头画面、构图与运动标记。不得重画已确认的角色和环境设定来消除冲突。 多格板先核对每格而非整页的交付目标宽高比，用真实板图裁切验证主体没有丢失；标清同镜A/B起落幅而非新镜号，运动落幅须补图或明确注明裁切仅作构图示意，不得将同图裁切冒充实际第二帧。背面、正面及侧面身份标记按角色解剖左右校验（不按画面左右）；相邻镜头临看后再进入白模。 同一人物在同一镜的A/B和邻镜复核脸、服装、道具、腕带与人物身份，避免相近人物置换；剧情屏幕的图像必须对应实际同一叙事对象而非邻镜的另一对象；转向前后朝向不同须落实可见的连续转身过程。"
+      "instructions": "按镜号补起落幅，标出机位、视线和主体运动方向。只调整镜头画面、构图与运动标记。不得重画已确认的角色和环境设定来消除冲突。 多格板先核对每格而非整页的交付目标宽高比，用真实板图裁切验证主体没有丢失；标清同镜A/B起落幅而非新镜号，运动落幅须补图或明确注明裁切仅作构图示意，不得将同图裁切冒充实际第二帧。背面、正面及侧面身份标记按角色解剖左右校验（不按画面左右）；相邻镜头临看后再进入白模。 同一人物在同一镜的A/B和邻镜复核脸、服装、道具、腕带与人物身份，避免相近人物置换；剧情屏幕的图像必须对应实际同一叙事对象而非邻镜的另一对象；转向前后朝向不同须落实可见的连续转身过程。",
+      "uses": [
+        {
+          "checkpointId": "board_ready",
+          "position": 0,
+          "when": "制作或复验镜头构图与运动设计时",
+          "checkIds": [
+            "board_ready_1",
+            "board_ready_2",
+            "board_ready_3",
+            "board_ready_4",
+            "board_decode"
+          ]
+        }
+      ]
     },
     {
       "skillId": "previs",
       "title": "白模工程与机位复现",
-      "instructions": "在工程副本调整一个机位参数，用源工具原生渲染后恢复。只调整代理几何、机位与镜头参数。禁止材质精修，改变构图目标须回到分镜。 原生首中末帧与分镜并排检查，保留关键动作所需的手、头部和证据物，明确有意出画与意外裁切；同时检查角色代理是否互相遮盖、入口是否被场景遮住、关键地标是否可辨；用修订后的实际重新渲染验证，不以几何存在代替镜头可见。"
+      "instructions": "在工程副本调整一个机位参数，用源工具原生渲染后恢复。只调整代理几何、机位与镜头参数。禁止材质精修，改变构图目标须回到分镜。 原生首中末帧与分镜并排检查，保留关键动作所需的手、头部和证据物，明确有意出画与意外裁切；同时检查角色代理是否互相遮盖、入口是否被场景遮住、关键地标是否可辨；用修订后的实际重新渲染验证，不以几何存在代替镜头可见。",
+      "uses": [
+        {
+          "checkpointId": "previs_ready",
+          "position": 0,
+          "when": "制作或复验白模工程与机位复现时",
+          "checkIds": [
+            "previs_ready_1",
+            "previs_ready_3",
+            "previs_ready_5",
+            "previs_ready_6"
+          ]
+        }
+      ]
     },
     {
       "skillId": "previs_motion",
       "title": "白模运动与遮挡",
-      "instructions": "解码原片，逐帧检查近障碍区间，回到工程修正穿插。只修改关键帧、运动曲线和约束。禁止移动地标规避遮挡，布局错误退回白模机位检查点。 对明确的方向变化检查中间转向，对近距离道具检查手和物体的相对运动以及服装/身体的异常浮离；静帧只用于初筛，正常速度与连续帧仍需独立核验。"
+      "instructions": "解码原片，逐帧检查近障碍区间，回到工程修正穿插。只修改关键帧、运动曲线和约束。禁止移动地标规避遮挡，布局错误退回白模机位检查点。 对明确的方向变化检查中间转向，对近距离道具检查手和物体的相对运动以及服装/身体的异常浮离；静帧只用于初筛，正常速度与连续帧仍需独立核验。",
+      "uses": [
+        {
+          "checkpointId": "previs_motion_ready",
+          "position": 0,
+          "when": "制作或复验白模运动与遮挡时",
+          "checkIds": [
+            "previs_ready_2",
+            "previs_ready_4",
+            "previs_motion_decode"
+          ]
+        }
+      ]
     },
     {
       "skillId": "key",
       "title": "关键帧构图与连续性",
-      "instructions": "先按交付画幅对齐白模，再固定人物和光照细节。只调整关键画面的造型、光影与局部细节。机位不符时退回白模，不修改摄影机。 剧情证据道具必须使用上一镜实际已选的近景参考而非仅文字描述；核对物体大小、材质、图案数量与实际状态（手持、桌上、收起）。显示器中的图像同样引用实际已选物体，不能将显示器UI误作实体造型。首帧按真实预演第1帧的动作状态再核对，不以落幅替代起幅。"
+      "instructions": "先按交付画幅对齐白模，再固定人物和光照细节。只调整关键画面的造型、光影与局部细节。机位不符时退回白模，不修改摄影机。 剧情证据道具必须使用上一镜实际已选的近景参考而非仅文字描述；核对物体大小、材质、图案数量与实际状态（手持、桌上、收起）。显示器中的图像同样引用实际已选物体，不能将显示器UI误作实体造型。首帧按真实预演第1帧的动作状态再核对，不以落幅替代起幅。",
+      "uses": [
+        {
+          "checkpointId": "key_ready",
+          "position": 0,
+          "when": "制作或复验关键帧构图与连续性时",
+          "checkIds": [
+            "key_ready_1",
+            "key_ready_2",
+            "key_ready_3",
+            "key_ready_4",
+            "key_decode"
+          ]
+        }
+      ]
     },
     {
       "skillId": "shot",
       "title": "镜头技术规格与选段",
-      "instructions": "记录生成余量，按镜头表选择交付帧段并检查文件。只调生成参数、候选选段和输出规格。保留原始候选，禁止覆盖上游首帧或预演。 生成模型需要补帧时仅追加明确的末端保持帧，补帧后重新解码核实精确目标fps、帧数、PTS和真实时长；不能只看帧数。记录原片与补帧版本SHA，候选出片裁回原锁定帧段。"
+      "instructions": "记录生成余量，按镜头表选择交付帧段并检查文件。只调生成参数、候选选段和输出规格。保留原始候选，禁止覆盖上游首帧或预演。 生成模型需要补帧时仅追加明确的末端保持帧，补帧后重新解码核实精确目标fps、帧数、PTS和真实时长；不能只看帧数。记录原片与补帧版本SHA，候选出片裁回原锁定帧段。",
+      "uses": [
+        {
+          "checkpointId": "shot_ready",
+          "position": 0,
+          "when": "制作或复验镜头技术规格与选段时",
+          "checkIds": [
+            "shot_ready_1",
+            "shot_ready_2",
+            "shot_decode"
+          ]
+        }
+      ]
     },
     {
       "skillId": "shot_motion",
       "title": "镜头运动与视觉可信度",
-      "instructions": "对照上游起幅、转折和落幅，定位变形和错误遮挡。仅回放、测量和记录。运动偏差退回生成，机位或穿插错误退回预演，不以修图掩盖。 生成后保留完整含音轨原始候选，另存锁定帧段的画面候选；对首幅、动作阶段和末幅进行均匀且重点帧抽样，重点复核手指、物体图案及身份是否沿时间稳定。均匀抽样只作初筛，不能替代正常速度整段回放，也不能仅凭自动解码通过认定动作通过。 对剧情明确要求的未接触、停手、未进入、未打开等负向动作，必须将其作为可观察的验收条件。对近接触动作抽查接近、最近距离、撤回阶段，保持镜头可辨的空气间隙；仅手指无变形或解码通过不算合格。若画面无法判定接触状态，退回重生成或重设预演构图，并保留失败与修正版的实际对照证据。 对剧情承担信息的持续环境/道具状态（例如断电灯灭、封锁门关闭、车辆停驶），不能以正确首帧代替选用运动验收：核对首幅、状态最易漂移的中间帧、尾幅及真实相邻剪点，确认观众能辨认状态和物件连续性；记录异常出现的帧段，保留真实失败与修正证据。画面局部光色修正须保留未经修改原片、修正参数和人物遮挡保护，重新检查全段；不能用局部遮罩掩盖动作、机位或穿插失败。"
+      "instructions": "对照上游起幅、转折和落幅，定位变形和错误遮挡。仅回放、测量和记录。运动偏差退回生成，机位或穿插错误退回预演，不以修图掩盖。 生成后保留完整含音轨原始候选，另存锁定帧段的画面候选；对首幅、动作阶段和末幅进行均匀且重点帧抽样，重点复核手指、物体图案及身份是否沿时间稳定。均匀抽样只作初筛，不能替代正常速度整段回放，也不能仅凭自动解码通过认定动作通过。 对剧情明确要求的未接触、停手、未进入、未打开等负向动作，必须将其作为可观察的验收条件。对近接触动作抽查接近、最近距离、撤回阶段，保持镜头可辨的空气间隙；仅手指无变形或解码通过不算合格。若画面无法判定接触状态，退回重生成或重设预演构图，并保留失败与修正版的实际对照证据。 对剧情承担信息的持续环境/道具状态（例如断电灯灭、封锁门关闭、车辆停驶），不能以正确首帧代替选用运动验收：核对首幅、状态最易漂移的中间帧、尾幅及真实相邻剪点，确认观众能辨认状态和物件连续性；记录异常出现的帧段，保留真实失败与修正证据。画面局部光色修正须保留未经修改原片、修正参数和人物遮挡保护，重新检查全段；不能用局部遮罩掩盖动作、机位或穿插失败。",
+      "uses": [
+        {
+          "checkpointId": "shot_motion_ready",
+          "position": 0,
+          "when": "制作或复验镜头运动与视觉可信度时",
+          "checkIds": [
+            "shot_ready_3",
+            "shot_ready_4",
+            "shot_ready_5"
+          ]
+        }
+      ]
     },
     {
       "skillId": "voice",
       "title": "对白表演与同步",
-      "instructions": "分角色录听台词，按镜号调整呼吸和口型。只调整发声、表演和对白时序。改词需回到剧本。 独立角色声线和镜内台词时点须保留分轨与原始文件；测量每条音频是否超出锁定镜头并检查相邻台词重叠。系统临时配音、时长正确或不削波仅为技术草稿，不等同于自然演技、实际口型对齐或已听审。"
+      "instructions": "分角色录听台词，按镜号调整呼吸和口型。只调整发声、表演和对白时序。改词需回到剧本。 独立角色声线和镜内台词时点须保留分轨与原始文件；测量每条音频是否超出锁定镜头并检查相邻台词重叠。系统临时配音、时长正确或不削波仅为技术草稿，不等同于自然演技、实际口型对齐或已听审。",
+      "uses": [
+        {
+          "checkpointId": "voice_ready",
+          "position": 0,
+          "when": "制作或复验对白表演与同步时",
+          "checkIds": [
+            "voice_ready_1",
+            "voice_ready_2",
+            "voice_ready_3",
+            "voice_ready_4"
+          ]
+        }
+      ]
     },
     {
       "skillId": "music",
       "title": "配乐动机与节奏",
-      "instructions": "按剧情转折布置音乐进出点，预留对白空间。只调整配器、音乐结构和混音。不得为适配音乐改变锁定剪点。"
+      "instructions": "按剧情转折布置音乐进出点，预留对白空间。只调整配器、音乐结构和混音。不得为适配音乐改变锁定剪点。",
+      "uses": [
+        {
+          "checkpointId": "music_ready",
+          "position": 0,
+          "when": "制作或复验配乐动机与节奏时",
+          "checkIds": [
+            "music_ready_1",
+            "music_ready_2",
+            "music_ready_3",
+            "music_ready_4"
+          ]
+        }
+      ]
     },
     {
       "skillId": "sfx",
       "title": "环境音与动作同步",
-      "instructions": "分层放置环境、拟音与特效，按接触帧修正起音。只调整环境声、拟音、效果与同步。画面事件有误时回到对应镜头。"
+      "instructions": "分层放置环境、拟音与特效，按接触帧修正起音。只调整环境声、拟音、效果与同步。画面事件有误时回到对应镜头。",
+      "uses": [
+        {
+          "checkpointId": "sfx_ready",
+          "position": 0,
+          "when": "制作或复验环境音与动作同步时",
+          "checkIds": [
+            "sfx_ready_1",
+            "sfx_ready_2",
+            "sfx_ready_3",
+            "sfx_ready_4"
+          ]
+        }
+      ]
     },
     {
       "skillId": "edit",
       "title": "粗剪与镜头衔接",
-      "instructions": "按发布版本排镜，核对动作、视线和场次顺序。只改镜头选择、顺序、切点和转场。不得覆盖源镜头。 多幕接片时锁定前幕对应发布影像版本，联看前幕末2–3秒与当前首2–3秒：先正常速度，再逐帧及带声检查人物状态、位置、动作、道具和声音接缝；若前幕Base只有文本，区分已验文本与待验真正接片，不得自动换用新版本。最终导出时再次复验。 内部节奏预演允许显式标注的原生白模占位，保留逐镜来源、帧段、音轨时长、剪点前后真实帧与哈希；正式电影候选输出禁止任何白模占位，逐镜替换为实际已检查的电影视频，不以节奏预演冒充完整成片。"
+      "instructions": "按发布版本排镜，核对动作、视线和场次顺序。只改镜头选择、顺序、切点和转场。不得覆盖源镜头。 多幕接片时锁定前幕对应发布影像版本，联看前幕末2–3秒与当前首2–3秒：先正常速度，再逐帧及带声检查人物状态、位置、动作、道具和声音接缝；若前幕Base只有文本，区分已验文本与待验真正接片，不得自动换用新版本。最终导出时再次复验。 内部节奏预演允许显式标注的原生白模占位，保留逐镜来源、帧段、音轨时长、剪点前后真实帧与哈希；正式电影候选输出禁止任何白模占位，逐镜替换为实际已检查的电影视频，不以节奏预演冒充完整成片。",
+      "uses": [
+        {
+          "checkpointId": "edit_ready",
+          "position": 0,
+          "when": "制作或复验粗剪与镜头衔接时",
+          "checkIds": [
+            "edit_ready_1",
+            "edit_ready_2"
+          ]
+        }
+      ]
     },
     {
       "skillId": "edit_sound",
       "title": "整场声画复核",
-      "instructions": "逐项核销实际使用的声轨并比较分轨与混音。只调整轨道编排、同步与混音。需要改变剪点时退回粗剪。"
+      "instructions": "逐项核销实际使用的声轨并比较分轨与混音。只调整轨道编排、同步与混音。需要改变剪点时退回粗剪。",
+      "uses": [
+        {
+          "checkpointId": "edit_sound_ready",
+          "position": 0,
+          "when": "制作或复验整场声画复核时",
+          "checkIds": [
+            "edit_ready_3",
+            "edit_ready_4"
+          ]
+        }
+      ]
     },
     {
       "skillId": "final",
       "title": "成片交付与终审",
-      "instructions": "独立解码交付文件，按锁定版本复查每项修改。只允许输出、解码、回放和留证。内容问题退回相应制作检查点。"
+      "instructions": "独立解码交付文件，按锁定版本复查每项修改。只允许输出、解码、回放和留证。内容问题退回相应制作检查点。",
+      "uses": [
+        {
+          "checkpointId": "final_ready",
+          "position": 0,
+          "when": "制作或复验成片交付与终审时",
+          "checkIds": [
+            "final_ready_1",
+            "final_ready_2",
+            "final_ready_3",
+            "final_ready_4",
+            "final_decode"
+          ]
+        }
+      ]
     }
   ],
   "views": [
@@ -118,17 +357,57 @@
           "filename": "outline.md"
         },
         "layout": "file"
-      }
+      },
+      "uses": [
+        {
+          "checkpointId": "outline_ready",
+          "position": 0,
+          "checkIds": [
+            "outline_ready_1",
+            "outline_ready_2",
+            "outline_ready_3",
+            "outline_ready_4",
+            "outline_ready_5",
+            "outline_ready_cross_act"
+          ]
+        }
+      ]
     },
     {
       "viewId": "text_board",
       "title": "逐镜时长与切点复核",
-      "instructions": "逐行复算入出帧与总长，沿相邻两行核对动作接点。"
+      "instructions": "逐行复算入出帧与总长，沿相邻两行核对动作接点。",
+      "uses": [
+        {
+          "checkpointId": "text_board_ready",
+          "position": 0,
+          "checkIds": [
+            "text_board_ready_1",
+            "text_board_ready_2",
+            "text_board_ready_3",
+            "text_board_ready_4",
+            "text_board_ready_5"
+          ]
+        }
+      ]
     },
     {
       "viewId": "script",
       "title": "可拍摄的剧本复核",
-      "instructions": "对照大纲和文字分镜读场次、动作与台词。"
+      "instructions": "对照大纲和文字分镜读场次、动作与台词。",
+      "uses": [
+        {
+          "checkpointId": "script_ready",
+          "position": 0,
+          "checkIds": [
+            "script_ready_1",
+            "script_ready_2",
+            "script_ready_3",
+            "script_ready_4",
+            "script_ready_5"
+          ]
+        }
+      ]
     },
     {
       "viewId": "character",
@@ -143,47 +422,159 @@
           "compareFilename": "reference.png"
         },
         "layout": "file"
-      }
+      },
+      "uses": [
+        {
+          "checkpointId": "character_ready",
+          "position": 0,
+          "checkIds": [
+            "character_ready_1",
+            "character_ready_2",
+            "character_ready_3",
+            "character_ready_4",
+            "character_ready_5",
+            "character_decode",
+            "character_ready_6"
+          ]
+        }
+      ]
     },
     {
       "viewId": "environment",
       "title": "环境空间与光向复核",
-      "instructions": "将俯视图和相邻机位并排核对视线与光向。"
+      "instructions": "将俯视图和相邻机位并排核对视线与光向。",
+      "uses": [
+        {
+          "checkpointId": "environment_ready",
+          "position": 0,
+          "checkIds": [
+            "environment_ready_1",
+            "environment_ready_2",
+            "environment_ready_3",
+            "environment_ready_4",
+            "environment_decode"
+          ]
+        }
+      ]
     },
     {
       "viewId": "style",
       "title": "美术与摄影基准复核",
-      "instructions": "在相同显示条件下对照远近景和反例。"
+      "instructions": "在相同显示条件下对照远近景和反例。",
+      "uses": [
+        {
+          "checkpointId": "style_ready",
+          "position": 0,
+          "checkIds": [
+            "style_ready_1",
+            "style_ready_2",
+            "style_ready_3",
+            "style_ready_4",
+            "style_decode"
+          ]
+        }
+      ]
     },
     {
       "viewId": "board",
       "title": "镜头构图与运动设计复核",
-      "instructions": "按剪辑顺序联看分镜，叠对轴线和前后镜动作。"
+      "instructions": "按剪辑顺序联看分镜，叠对轴线和前后镜动作。",
+      "uses": [
+        {
+          "checkpointId": "board_ready",
+          "position": 0,
+          "checkIds": [
+            "board_ready_1",
+            "board_ready_2",
+            "board_ready_3",
+            "board_ready_4",
+            "board_decode"
+          ]
+        }
+      ]
     },
     {
       "viewId": "previs",
       "title": "白模工程与机位复现复核",
-      "instructions": "检查原生时间线、依赖和同帧机位对照。"
+      "instructions": "检查原生时间线、依赖和同帧机位对照。",
+      "uses": [
+        {
+          "checkpointId": "previs_ready",
+          "position": 0,
+          "checkIds": [
+            "previs_ready_1",
+            "previs_ready_3",
+            "previs_ready_5",
+            "previs_ready_6"
+          ]
+        }
+      ]
     },
     {
       "viewId": "previs_motion",
       "title": "白模运动与遮挡复核",
-      "instructions": "联看监测记录、原片回放和近障碍前中后帧。"
+      "instructions": "联看监测记录、原片回放和近障碍前中后帧。",
+      "uses": [
+        {
+          "checkpointId": "previs_motion_ready",
+          "position": 0,
+          "checkIds": [
+            "previs_ready_2",
+            "previs_ready_4",
+            "previs_motion_decode"
+          ]
+        }
+      ]
     },
     {
       "viewId": "key",
       "title": "关键帧构图与连续性复核",
-      "instructions": "按帧位并排比较白模、分镜、关键帧及相邻镜头。"
+      "instructions": "按帧位并排比较白模、分镜、关键帧及相邻镜头。",
+      "uses": [
+        {
+          "checkpointId": "key_ready",
+          "position": 0,
+          "checkIds": [
+            "key_ready_1",
+            "key_ready_2",
+            "key_ready_3",
+            "key_ready_4",
+            "key_decode"
+          ]
+        }
+      ]
     },
     {
       "viewId": "shot",
       "title": "镜头技术规格与选段复核",
-      "instructions": "核对交付视频解码报告、时间码与版本清单。"
+      "instructions": "核对交付视频解码报告、时间码与版本清单。",
+      "uses": [
+        {
+          "checkpointId": "shot_ready",
+          "position": 0,
+          "checkIds": [
+            "shot_ready_1",
+            "shot_ready_2",
+            "shot_decode"
+          ]
+        }
+      ]
     },
     {
       "viewId": "shot_motion",
       "title": "镜头运动与视觉可信度复核",
-      "instructions": "同步回放白模与实拍或生成镜头，逐帧复核疑点。"
+      "instructions": "同步回放白模与实拍或生成镜头，逐帧复核疑点。",
+      "uses": [
+        {
+          "checkpointId": "shot_motion_ready",
+          "position": 0,
+          "checkIds": [
+            "shot_ready_3",
+            "shot_ready_4",
+            "shot_ready_5"
+          ]
+        }
+      ]
     },
     {
       "viewId": "voice",
@@ -194,17 +585,53 @@
           "filename": "voice.wav"
         },
         "layout": "file"
-      }
+      },
+      "uses": [
+        {
+          "checkpointId": "voice_ready",
+          "position": 0,
+          "checkIds": [
+            "voice_ready_1",
+            "voice_ready_2",
+            "voice_ready_3",
+            "voice_ready_4"
+          ]
+        }
+      ]
     },
     {
       "viewId": "music",
       "title": "配乐动机与节奏复核",
-      "instructions": "对照提示表试听分轨及混音，确认让位和留白。"
+      "instructions": "对照提示表试听分轨及混音，确认让位和留白。",
+      "uses": [
+        {
+          "checkpointId": "music_ready",
+          "position": 0,
+          "checkIds": [
+            "music_ready_1",
+            "music_ready_2",
+            "music_ready_3",
+            "music_ready_4"
+          ]
+        }
+      ]
     },
     {
       "viewId": "sfx",
       "title": "环境音与动作同步复核",
-      "instructions": "在剪点两侧听环境声并逐帧核对关键音效。"
+      "instructions": "在剪点两侧听环境声并逐帧核对关键音效。",
+      "uses": [
+        {
+          "checkpointId": "sfx_ready",
+          "position": 0,
+          "checkIds": [
+            "sfx_ready_1",
+            "sfx_ready_2",
+            "sfx_ready_3",
+            "sfx_ready_4"
+          ]
+        }
+      ]
     },
     {
       "viewId": "edit",
@@ -218,17 +645,50 @@
           "filename": "edit.mp4"
         },
         "layout": "file"
-      }
+      },
+      "uses": [
+        {
+          "checkpointId": "edit_ready",
+          "position": 0,
+          "checkIds": [
+            "edit_ready_1",
+            "edit_ready_2"
+          ]
+        }
+      ]
     },
     {
       "viewId": "edit_sound",
       "title": "整场声画复核复核",
-      "instructions": "带声回放整场，核对时间码、音轨版本及对白清晰度。"
+      "instructions": "带声回放整场，核对时间码、音轨版本及对白清晰度。",
+      "uses": [
+        {
+          "checkpointId": "edit_sound_ready",
+          "position": 0,
+          "checkIds": [
+            "edit_ready_3",
+            "edit_ready_4"
+          ]
+        }
+      ]
     },
     {
       "viewId": "final",
       "title": "成片交付与终审复核",
-      "instructions": "对照规格报告和交付清单，从头至尾带声播放成片。"
+      "instructions": "对照规格报告和交付清单，从头至尾带声播放成片。",
+      "uses": [
+        {
+          "checkpointId": "final_ready",
+          "position": 0,
+          "checkIds": [
+            "final_ready_1",
+            "final_ready_2",
+            "final_ready_3",
+            "final_ready_4",
+            "final_decode"
+          ]
+        }
+      ]
     }
   ],
   "assetTypes": [
@@ -237,97 +697,83 @@
       "checkpoints": [
         {
           "checkpointId": "outline_ready",
-          "goal": "剧情因果与场次目标",
-          "skills": [
-            {
-              "skillId": "outline",
-              "when": "制作或复验剧情因果与场次目标时",
-              "checkIds": [
-                "outline_ready_1",
-                "outline_ready_2",
-                "outline_ready_3",
-                "outline_ready_4",
-                "outline_ready_5",
-                "outline_ready_cross_act"
+          "goal": {
+            "description": "剧情因果与场次目标",
+            "prerequisiteCheckpointIds": []
+          },
+          "workEnvironment": {
+            "sourceFile": {
+              "types": [
+                "markdown_source"
               ]
-            }
-          ],
-          "checklist": [
-            {
-              "checkId": "outline_ready_1",
-              "criteria": "关键角色有可辨认的目标、为目标采取的具体行动，以及行动改变了什么。",
-              "facts": [
-                "角色目标、行动和结果对照表"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
             },
-            {
-              "checkId": "outline_ready_2",
-              "criteria": "关键节拍能从前一事件的动机或行动解释，而不是仅按时间罗列。",
-              "facts": [
-                "标注前因后果的节拍表"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            },
-            {
-              "checkId": "outline_ready_3",
-              "criteria": "结尾写明本场解决或留下的冲突与转折，并指出它如何接到下个场景。",
-              "facts": [
-                "场尾与下一场开头的原文对照"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            },
-            {
-              "checkId": "outline_ready_4",
-              "criteria": "逐场标出本场推进的节拍、观众新获得的信息和留到下一场的动作。跨场节拍写明在哪一场兑现。",
-              "facts": [
-                "节拍到场次对照，附角色行动导致的可见后果及后续场号"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            },
-            {
-              "checkId": "outline_ready_5",
-              "criteria": "人物关系、年龄与性格必须与原著一致，并逐项引用小说原文出处；无原文出处的人物设定不通过。",
-              "facts": [
-                "逐人关系/年龄/性格与小说原文出处对照（章节或原文摘录位置）"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            },
-            {
-              "checkId": "outline_ready_cross_act",
-              "criteria": "多幕作品的本幕首场须与锁定的上一幕结尾在角色状态、时间、空间、道具和未解冲突上一致；若有改编，明确区分原著事实与已采用设定。首幕或独立短片注明不适用及其依据。",
-              "facts": [
-                "上一幕已发布版本与本幕开场连续性对照表；原著或前文依据与改编差异清单"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            }
-          ],
-          "views": [
-            {
-              "viewId": "outline",
-              "checkIds": [
-                "outline_ready_1",
-                "outline_ready_2",
-                "outline_ready_3",
-                "outline_ready_4",
-                "outline_ready_5",
-                "outline_ready_cross_act"
-              ]
-            }
-          ],
-          "prerequisiteCheckpointIds": []
+            "resource": {}
+          },
+          "validation": {
+            "criteria": [
+              {
+                "checkId": "outline_ready_1",
+                "criteria": "关键角色有可辨认的目标、为目标采取的具体行动，以及行动改变了什么。",
+                "facts": [
+                  "角色目标、行动和结果对照表"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "outline_ready_2",
+                "criteria": "关键节拍能从前一事件的动机或行动解释，而不是仅按时间罗列。",
+                "facts": [
+                  "标注前因后果的节拍表"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "outline_ready_3",
+                "criteria": "结尾写明本场解决或留下的冲突与转折，并指出它如何接到下个场景。",
+                "facts": [
+                  "场尾与下一场开头的原文对照"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "outline_ready_4",
+                "criteria": "逐场标出本场推进的节拍、观众新获得的信息和留到下一场的动作。跨场节拍写明在哪一场兑现。",
+                "facts": [
+                  "节拍到场次对照，附角色行动导致的可见后果及后续场号"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "outline_ready_5",
+                "criteria": "人物关系、年龄与性格必须与原著一致，并逐项引用小说原文出处；无原文出处的人物设定不通过。",
+                "facts": [
+                  "逐人关系/年龄/性格与小说原文出处对照（章节或原文摘录位置）"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "outline_ready_cross_act",
+                "criteria": "多幕作品的本幕首场须与锁定的上一幕结尾在角色状态、时间、空间、道具和未解冲突上一致；若有改编，明确区分原著事实与已采用设定。首幕或独立短片注明不适用及其依据。",
+                "facts": [
+                  "上一幕已发布版本与本幕开场连续性对照表；原著或前文依据与改编差异清单"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              }
+            ],
+            "resource": {}
+          }
         }
       ],
       "components": []
@@ -337,87 +783,75 @@
       "checkpoints": [
         {
           "checkpointId": "text_board_ready",
-          "goal": "逐镜时长与切点",
-          "skills": [
-            {
-              "skillId": "text_board",
-              "when": "制作或复验逐镜时长与切点时",
-              "checkIds": [
-                "text_board_ready_1",
-                "text_board_ready_2",
-                "text_board_ready_3",
-                "text_board_ready_4",
-                "text_board_ready_5"
+          "goal": {
+            "description": "逐镜时长与切点",
+            "prerequisiteCheckpointIds": [
+              "outline_ready"
+            ]
+          },
+          "workEnvironment": {
+            "sourceFile": {
+              "types": [
+                "markdown_source"
               ]
-            }
-          ],
-          "checklist": [
-            {
-              "checkId": "text_board_ready_1",
-              "criteria": "镜头 ID 唯一且对应章节，顺序与转场明确。",
-              "facts": [
-                "章节与镜头 ID 清单"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
             },
-            {
-              "checkId": "text_board_ready_2",
-              "criteria": "各镜头的入点、出点和时长可核对；整段时长与目标相符。",
-              "facts": [
-                "逐镜时间码及总时长核算"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            },
-            {
-              "checkId": "text_board_ready_3",
-              "criteria": "每镜能读出主体、可见行为与构图意图。",
-              "facts": [
-                "逐镜主体、动作和构图栏"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            },
-            {
-              "checkId": "text_board_ready_4",
-              "criteria": "对白、环境声和音乐提示可定位；剪接交代上一镜如何进入下一镜。",
-              "facts": [
-                "声音提示和转场标注表"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            },
-            {
-              "checkId": "text_board_ready_5",
-              "criteria": "按项目帧率给出连续的入帧和末帧，注明计数方式。每个剪点写清前镜离画动作和后镜接入提示，合计帧数与目标一致。",
-              "facts": [
-                "逐镜帧表、总帧数复算、画面与声音剪点"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            }
-          ],
-          "views": [
-            {
-              "viewId": "text_board",
-              "checkIds": [
-                "text_board_ready_1",
-                "text_board_ready_2",
-                "text_board_ready_3",
-                "text_board_ready_4",
-                "text_board_ready_5"
-              ]
-            }
-          ],
-          "prerequisiteCheckpointIds": [
-            "outline_ready"
-          ]
+            "resource": {}
+          },
+          "validation": {
+            "criteria": [
+              {
+                "checkId": "text_board_ready_1",
+                "criteria": "镜头 ID 唯一且对应章节，顺序与转场明确。",
+                "facts": [
+                  "章节与镜头 ID 清单"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "text_board_ready_2",
+                "criteria": "各镜头的入点、出点和时长可核对；整段时长与目标相符。",
+                "facts": [
+                  "逐镜时间码及总时长核算"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "text_board_ready_3",
+                "criteria": "每镜能读出主体、可见行为与构图意图。",
+                "facts": [
+                  "逐镜主体、动作和构图栏"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "text_board_ready_4",
+                "criteria": "对白、环境声和音乐提示可定位；剪接交代上一镜如何进入下一镜。",
+                "facts": [
+                  "声音提示和转场标注表"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "text_board_ready_5",
+                "criteria": "按项目帧率给出连续的入帧和末帧，注明计数方式。每个剪点写清前镜离画动作和后镜接入提示，合计帧数与目标一致。",
+                "facts": [
+                  "逐镜帧表、总帧数复算、画面与声音剪点"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              }
+            ],
+            "resource": {}
+          }
         }
       ],
       "components": []
@@ -427,87 +861,75 @@
       "checkpoints": [
         {
           "checkpointId": "script_ready",
-          "goal": "可拍摄的剧本",
-          "skills": [
-            {
-              "skillId": "script",
-              "when": "制作或复验可拍摄的剧本时",
-              "checkIds": [
-                "script_ready_1",
-                "script_ready_2",
-                "script_ready_3",
-                "script_ready_4",
-                "script_ready_5"
+          "goal": {
+            "description": "可拍摄的剧本",
+            "prerequisiteCheckpointIds": [
+              "outline_ready"
+            ]
+          },
+          "workEnvironment": {
+            "sourceFile": {
+              "types": [
+                "markdown_source"
               ]
-            }
-          ],
-          "checklist": [
-            {
-              "checkId": "script_ready_1",
-              "criteria": "每场有可识别的场景标头，交代地点和时间。",
-              "facts": [
-                "场景标题清单"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
             },
-            {
-              "checkId": "script_ready_2",
-              "criteria": "动作写成能拍摄或表现的行为；前后动机可追溯。",
-              "facts": [
-                "动作段落与动机对照"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            },
-            {
-              "checkId": "script_ready_3",
-              "criteria": "对白有归属，不同角色有可辨认语气，必要停顿明确。",
-              "facts": [
-                "分角色台词及停顿标记"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            },
-            {
-              "checkId": "script_ready_4",
-              "criteria": "将剧本逐场与文字分镜互校，标出差异和取舍。无对白场说明哪一个可见动作或声音传递剧情信息。",
-              "facts": [
-                "场号、对应镜号、动作和声画提示对照，列出未覆盖项"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            },
-            {
-              "checkId": "script_ready_5",
-              "criteria": "不得编造原著外的人物伤病、债务或身份；改编骨架必须单独标注，并与原著内容明确区分。",
-              "facts": [
-                "原著内容与改编新增内容对照清单，逐项标注出处或改编标记"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            }
-          ],
-          "views": [
-            {
-              "viewId": "script",
-              "checkIds": [
-                "script_ready_1",
-                "script_ready_2",
-                "script_ready_3",
-                "script_ready_4",
-                "script_ready_5"
-              ]
-            }
-          ],
-          "prerequisiteCheckpointIds": [
-            "outline_ready"
-          ]
+            "resource": {}
+          },
+          "validation": {
+            "criteria": [
+              {
+                "checkId": "script_ready_1",
+                "criteria": "每场有可识别的场景标头，交代地点和时间。",
+                "facts": [
+                  "场景标题清单"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "script_ready_2",
+                "criteria": "动作写成能拍摄或表现的行为；前后动机可追溯。",
+                "facts": [
+                  "动作段落与动机对照"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "script_ready_3",
+                "criteria": "对白有归属，不同角色有可辨认语气，必要停顿明确。",
+                "facts": [
+                  "分角色台词及停顿标记"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "script_ready_4",
+                "criteria": "将剧本逐场与文字分镜互校，标出差异和取舍。无对白场说明哪一个可见动作或声音传递剧情信息。",
+                "facts": [
+                  "场号、对应镜号、动作和声画提示对照，列出未覆盖项"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "script_ready_5",
+                "criteria": "不得编造原著外的人物伤病、债务或身份；改编骨架必须单独标注，并与原著内容明确区分。",
+                "facts": [
+                  "原著内容与改编新增内容对照清单，逐项标注出处或改编标记"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              }
+            ],
+            "resource": {}
+          }
         }
       ],
       "components": []
@@ -517,121 +939,105 @@
       "checkpoints": [
         {
           "checkpointId": "character_ready",
-          "goal": "角色识别与造型连续性",
-          "skills": [
-            {
-              "skillId": "character",
-              "when": "制作或复验角色识别与造型连续性时",
-              "checkIds": [
-                "character_ready_1",
-                "character_ready_2",
-                "character_ready_3",
-                "character_ready_4",
-                "character_ready_5",
-                "character_decode",
-                "character_ready_6"
+          "goal": {
+            "description": "角色识别与造型连续性",
+            "prerequisiteCheckpointIds": [
+              "script_ready"
+            ]
+          },
+          "workEnvironment": {
+            "sourceFile": {
+              "types": [
+                "shared/image_source"
               ]
-            }
-          ],
-          "checklist": [
-            {
-              "checkId": "character_ready_1",
-              "criteria": "正侧参考中的角色识别特征一致，缩到镜头大小仍可区分。",
-              "facts": [
-                "正侧设定与镜头尺寸缩略图"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
             },
-            {
-              "checkId": "character_ready_2",
-              "criteria": "服装、道具与角色动作兼容，并标清对剧情有用的部件。",
-              "facts": [
-                "动作姿态与服装道具标注"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            },
-            {
-              "checkId": "character_ready_3",
-              "criteria": "色板标出主色、辅色与材质差异，避免相邻角色混淆。",
-              "facts": [
-                "相邻角色配色与材质对照"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            },
-            {
-              "checkId": "character_ready_4",
-              "criteria": "核对同一人物正侧面及镜头尺度下的脸形、发型、服装和持物手。首次出镜前解决跨图差异。",
-              "facts": [
-                "角色名、正侧面与场内参照图位置，逐人记录识别特征及差异"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            },
-            {
-              "checkId": "character_ready_5",
-              "criteria": "每个主要角色必须有突出记忆点：至少3个一眼可辨的记忆锚点（如独特剪影、标志性服装/道具、伤疤纹身、发型发色、标志性配色、体态习惯），主要角色之间形成强对比，远景、背影与镜头尺寸缩略图下仍能立刻认出是谁；无记忆点的通用造型不通过。",
-              "facts": [
-                "逐人记忆锚点清单（每人至少3个）与远景/背影/缩略图可辨认对照"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            },
-            {
-              "checkId": "character_ready_6",
-              "criteria": "角色造型与性格必须与原著人物一致，年龄、体格、发型发色、身份装束与性格外化均须有原著依据；与原著人物不符的造型不通过。",
-              "facts": [
-                "逐人造型/性格与原著描写出处对照"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            },
-            {
-              "checkId": "character_decode",
-              "criteria": "交付图像可完整解码为 RGB 或 RGBA。",
-              "facts": [
-                "自动测量报告和被检文件路径"
-              ],
-              "mode": "automatic",
-              "severity": "blocking",
-              "validator": {
-                "validatorId": "image_spec",
-                "version": 1,
-                "assertions": [
-                  {
-                    "metric": "rgb",
-                    "operator": "eq",
-                    "expected": 1
-                  }
-                ]
+            "resource": {}
+          },
+          "validation": {
+            "criteria": [
+              {
+                "checkId": "character_ready_1",
+                "criteria": "正侧参考中的角色识别特征一致，缩到镜头大小仍可区分。",
+                "facts": [
+                  "正侧设定与镜头尺寸缩略图"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "character_ready_2",
+                "criteria": "服装、道具与角色动作兼容，并标清对剧情有用的部件。",
+                "facts": [
+                  "动作姿态与服装道具标注"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "character_ready_3",
+                "criteria": "色板标出主色、辅色与材质差异，避免相邻角色混淆。",
+                "facts": [
+                  "相邻角色配色与材质对照"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "character_ready_4",
+                "criteria": "核对同一人物正侧面及镜头尺度下的脸形、发型、服装和持物手。首次出镜前解决跨图差异。",
+                "facts": [
+                  "角色名、正侧面与场内参照图位置，逐人记录识别特征及差异"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "character_ready_5",
+                "criteria": "每个主要角色必须有突出记忆点：至少3个一眼可辨的记忆锚点（如独特剪影、标志性服装/道具、伤疤纹身、发型发色、标志性配色、体态习惯），主要角色之间形成强对比，远景、背影与镜头尺寸缩略图下仍能立刻认出是谁；无记忆点的通用造型不通过。",
+                "facts": [
+                  "逐人记忆锚点清单（每人至少3个）与远景/背影/缩略图可辨认对照"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "character_ready_6",
+                "criteria": "角色造型与性格必须与原著人物一致，年龄、体格、发型发色、身份装束与性格外化均须有原著依据；与原著人物不符的造型不通过。",
+                "facts": [
+                  "逐人造型/性格与原著描写出处对照"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "character_decode",
+                "criteria": "交付图像可完整解码为 RGB 或 RGBA。",
+                "facts": [
+                  "自动测量报告和被检文件路径"
+                ],
+                "mode": "automatic",
+                "severity": "blocking",
+                "validator": {
+                  "validatorId": "image_spec",
+                  "version": 1,
+                  "assertions": [
+                    {
+                      "metric": "rgb",
+                      "operator": "eq",
+                      "expected": 1
+                    }
+                  ]
+                }
               }
-            }
-          ],
-          "views": [
-            {
-              "viewId": "character",
-              "checkIds": [
-                "character_ready_1",
-                "character_ready_2",
-                "character_ready_3",
-                "character_ready_4",
-                "character_ready_5",
-                "character_decode",
-                "character_ready_6"
-              ]
-            }
-          ],
-          "prerequisiteCheckpointIds": [
-            "script_ready"
-          ]
+            ],
+            "resource": {}
+          }
         }
       ],
       "components": []
@@ -641,97 +1047,85 @@
       "checkpoints": [
         {
           "checkpointId": "environment_ready",
-          "goal": "环境空间与光向",
-          "skills": [
-            {
-              "skillId": "environment",
-              "when": "制作或复验环境空间与光向时",
-              "checkIds": [
-                "environment_ready_1",
-                "environment_ready_2",
-                "environment_ready_3",
-                "environment_ready_4",
-                "environment_decode"
+          "goal": {
+            "description": "环境空间与光向",
+            "prerequisiteCheckpointIds": [
+              "script_ready"
+            ]
+          },
+          "workEnvironment": {
+            "sourceFile": {
+              "types": [
+                "shared/image_source"
               ]
-            }
-          ],
-          "checklist": [
-            {
-              "checkId": "environment_ready_1",
-              "criteria": "空间关系与角色行动路径可画出，出入口位置前后一致。",
-              "facts": [
-                "平面图与走位标注"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
             },
-            {
-              "checkId": "environment_ready_2",
-              "criteria": "构图能读出主体和主要空间纵深。",
-              "facts": [
-                "前中后景构图图示"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            },
-            {
-              "checkId": "environment_ready_3",
-              "criteria": "关键光源方向和昼夜条件明确，能在后续镜头延续。",
-              "facts": [
-                "光源方向与时段标注"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            },
-            {
-              "checkId": "environment_ready_4",
-              "criteria": "在同一张空间图上标明地标、天气移动方向、主体路线、光源和相机轴线，反打后仍能定位。",
-              "facts": [
-                "带方向的俯视图与至少两个相邻机位对应标记"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            },
-            {
-              "checkId": "environment_decode",
-              "criteria": "交付图像可完整解码为 RGB 或 RGBA。",
-              "facts": [
-                "自动测量报告和被检文件路径"
-              ],
-              "mode": "automatic",
-              "severity": "blocking",
-              "validator": {
-                "validatorId": "image_spec",
-                "version": 1,
-                "assertions": [
-                  {
-                    "metric": "rgb",
-                    "operator": "eq",
-                    "expected": 1
-                  }
-                ]
+            "resource": {}
+          },
+          "validation": {
+            "criteria": [
+              {
+                "checkId": "environment_ready_1",
+                "criteria": "空间关系与角色行动路径可画出，出入口位置前后一致。",
+                "facts": [
+                  "平面图与走位标注"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "environment_ready_2",
+                "criteria": "构图能读出主体和主要空间纵深。",
+                "facts": [
+                  "前中后景构图图示"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "environment_ready_3",
+                "criteria": "关键光源方向和昼夜条件明确，能在后续镜头延续。",
+                "facts": [
+                  "光源方向与时段标注"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "environment_ready_4",
+                "criteria": "在同一张空间图上标明地标、天气移动方向、主体路线、光源和相机轴线，反打后仍能定位。",
+                "facts": [
+                  "带方向的俯视图与至少两个相邻机位对应标记"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "environment_decode",
+                "criteria": "交付图像可完整解码为 RGB 或 RGBA。",
+                "facts": [
+                  "自动测量报告和被检文件路径"
+                ],
+                "mode": "automatic",
+                "severity": "blocking",
+                "validator": {
+                  "validatorId": "image_spec",
+                  "version": 1,
+                  "assertions": [
+                    {
+                      "metric": "rgb",
+                      "operator": "eq",
+                      "expected": 1
+                    }
+                  ]
+                }
               }
-            }
-          ],
-          "views": [
-            {
-              "viewId": "environment",
-              "checkIds": [
-                "environment_ready_1",
-                "environment_ready_2",
-                "environment_ready_3",
-                "environment_ready_4",
-                "environment_decode"
-              ]
-            }
-          ],
-          "prerequisiteCheckpointIds": [
-            "script_ready"
-          ]
+            ],
+            "resource": {}
+          }
         }
       ],
       "components": []
@@ -741,97 +1135,85 @@
       "checkpoints": [
         {
           "checkpointId": "style_ready",
-          "goal": "美术与摄影基准",
-          "skills": [
-            {
-              "skillId": "style",
-              "when": "制作或复验美术与摄影基准时",
-              "checkIds": [
-                "style_ready_1",
-                "style_ready_2",
-                "style_ready_3",
-                "style_ready_4",
-                "style_decode"
+          "goal": {
+            "description": "美术与摄影基准",
+            "prerequisiteCheckpointIds": [
+              "script_ready"
+            ]
+          },
+          "workEnvironment": {
+            "sourceFile": {
+              "types": [
+                "shared/image_source"
               ]
-            }
-          ],
-          "checklist": [
-            {
-              "checkId": "style_ready_1",
-              "criteria": "形状语言有可辨认对照示例。",
-              "facts": [
-                "造型参考对照"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
             },
-            {
-              "checkId": "style_ready_2",
-              "criteria": "色板区分主体、背景与强调色，亮暗读得清。",
-              "facts": [
-                "主体与背景色板及灰度图"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            },
-            {
-              "checkId": "style_ready_3",
-              "criteria": "写明统一制作的限制及反例，不让下游只能猜风格。",
-              "facts": [
-                "制作约束和反例页"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            },
-            {
-              "checkId": "style_ready_4",
-              "criteria": "同一场景的远景与近景均须保留主光、冷暖层次和材质特征。列出可接受变化和拒收反例。",
-              "facts": [
-                "两种景别参照及逐项说明，标明适用场次"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            },
-            {
-              "checkId": "style_decode",
-              "criteria": "交付图像可完整解码为 RGB 或 RGBA。",
-              "facts": [
-                "自动测量报告和被检文件路径"
-              ],
-              "mode": "automatic",
-              "severity": "blocking",
-              "validator": {
-                "validatorId": "image_spec",
-                "version": 1,
-                "assertions": [
-                  {
-                    "metric": "rgb",
-                    "operator": "eq",
-                    "expected": 1
-                  }
-                ]
+            "resource": {}
+          },
+          "validation": {
+            "criteria": [
+              {
+                "checkId": "style_ready_1",
+                "criteria": "形状语言有可辨认对照示例。",
+                "facts": [
+                  "造型参考对照"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "style_ready_2",
+                "criteria": "色板区分主体、背景与强调色，亮暗读得清。",
+                "facts": [
+                  "主体与背景色板及灰度图"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "style_ready_3",
+                "criteria": "写明统一制作的限制及反例，不让下游只能猜风格。",
+                "facts": [
+                  "制作约束和反例页"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "style_ready_4",
+                "criteria": "同一场景的远景与近景均须保留主光、冷暖层次和材质特征。列出可接受变化和拒收反例。",
+                "facts": [
+                  "两种景别参照及逐项说明，标明适用场次"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "style_decode",
+                "criteria": "交付图像可完整解码为 RGB 或 RGBA。",
+                "facts": [
+                  "自动测量报告和被检文件路径"
+                ],
+                "mode": "automatic",
+                "severity": "blocking",
+                "validator": {
+                  "validatorId": "image_spec",
+                  "version": 1,
+                  "assertions": [
+                    {
+                      "metric": "rgb",
+                      "operator": "eq",
+                      "expected": 1
+                    }
+                  ]
+                }
               }
-            }
-          ],
-          "views": [
-            {
-              "viewId": "style",
-              "checkIds": [
-                "style_ready_1",
-                "style_ready_2",
-                "style_ready_3",
-                "style_ready_4",
-                "style_decode"
-              ]
-            }
-          ],
-          "prerequisiteCheckpointIds": [
-            "script_ready"
-          ]
+            ],
+            "resource": {}
+          }
         }
       ],
       "components": []
@@ -841,101 +1223,89 @@
       "checkpoints": [
         {
           "checkpointId": "board_ready",
-          "goal": "镜头构图与运动设计",
-          "skills": [
-            {
-              "skillId": "board",
-              "when": "制作或复验镜头构图与运动设计时",
-              "checkIds": [
-                "board_ready_1",
-                "board_ready_2",
-                "board_ready_3",
-                "board_ready_4",
-                "board_decode"
+          "goal": {
+            "description": "镜头构图与运动设计",
+            "prerequisiteCheckpointIds": [
+              "text_board_ready",
+              "script_ready",
+              "environment_ready",
+              "style_ready",
+              "character_ready"
+            ]
+          },
+          "workEnvironment": {
+            "sourceFile": {
+              "types": [
+                "shared/image_source"
               ]
-            }
-          ],
-          "checklist": [
-            {
-              "checkId": "board_ready_1",
-              "criteria": "页内镜头编号齐全、唯一并与文本分镜一致。",
-              "facts": [
-                "分镜编号对照表"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
             },
-            {
-              "checkId": "board_ready_2",
-              "criteria": "构图、景别、机位能显示角色关系和视线方向。",
-              "facts": [
-                "标明视线方向的分镜画面"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            },
-            {
-              "checkId": "board_ready_3",
-              "criteria": "动作主姿态和运镜方向清楚，相邻镜头能顺接。",
-              "facts": [
-                "相邻关键姿态及运镜标注"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            },
-            {
-              "checkId": "board_ready_4",
-              "criteria": "联看相邻分镜，核对轴线、主体进出方向、地标和道具造型。运动镜头同时交代起幅和落幅。",
-              "facts": [
-                "带镜号的起落幅或运动示意、相邻镜头接点和引用的设定版本"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            },
-            {
-              "checkId": "board_decode",
-              "criteria": "交付图像可完整解码为 RGB 或 RGBA。",
-              "facts": [
-                "自动测量报告和被检文件路径"
-              ],
-              "mode": "automatic",
-              "severity": "blocking",
-              "validator": {
-                "validatorId": "image_spec",
-                "version": 1,
-                "assertions": [
-                  {
-                    "metric": "rgb",
-                    "operator": "eq",
-                    "expected": 1
-                  }
-                ]
+            "resource": {}
+          },
+          "validation": {
+            "criteria": [
+              {
+                "checkId": "board_ready_1",
+                "criteria": "页内镜头编号齐全、唯一并与文本分镜一致。",
+                "facts": [
+                  "分镜编号对照表"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "board_ready_2",
+                "criteria": "构图、景别、机位能显示角色关系和视线方向。",
+                "facts": [
+                  "标明视线方向的分镜画面"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "board_ready_3",
+                "criteria": "动作主姿态和运镜方向清楚，相邻镜头能顺接。",
+                "facts": [
+                  "相邻关键姿态及运镜标注"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "board_ready_4",
+                "criteria": "联看相邻分镜，核对轴线、主体进出方向、地标和道具造型。运动镜头同时交代起幅和落幅。",
+                "facts": [
+                  "带镜号的起落幅或运动示意、相邻镜头接点和引用的设定版本"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "board_decode",
+                "criteria": "交付图像可完整解码为 RGB 或 RGBA。",
+                "facts": [
+                  "自动测量报告和被检文件路径"
+                ],
+                "mode": "automatic",
+                "severity": "blocking",
+                "validator": {
+                  "validatorId": "image_spec",
+                  "version": 1,
+                  "assertions": [
+                    {
+                      "metric": "rgb",
+                      "operator": "eq",
+                      "expected": 1
+                    }
+                  ]
+                }
               }
-            }
-          ],
-          "views": [
-            {
-              "viewId": "board",
-              "checkIds": [
-                "board_ready_1",
-                "board_ready_2",
-                "board_ready_3",
-                "board_ready_4",
-                "board_decode"
-              ]
-            }
-          ],
-          "prerequisiteCheckpointIds": [
-            "text_board_ready",
-            "script_ready",
-            "environment_ready",
-            "style_ready",
-            "character_ready"
-          ]
+            ],
+            "resource": {}
+          }
         }
       ],
       "components": []
@@ -945,150 +1315,132 @@
       "checkpoints": [
         {
           "checkpointId": "previs_ready",
-          "goal": "白模工程与机位复现",
-          "skills": [
-            {
-              "skillId": "previs",
-              "when": "制作或复验白模工程与机位复现时",
-              "checkIds": [
-                "previs_ready_1",
-                "previs_ready_3",
-                "previs_ready_5",
-                "previs_ready_6"
+          "goal": {
+            "description": "白模工程与机位复现",
+            "prerequisiteCheckpointIds": [
+              "board_ready"
+            ]
+          },
+          "workEnvironment": {
+            "sourceFile": {
+              "types": [
+                "shared/blender_scene"
               ]
-            }
-          ],
-          "checklist": [
-            {
-              "checkId": "previs_ready_1",
-              "criteria": "工程时间线可按镜头 ID 定位，出入点与分镜一致。",
-              "facts": [
-                "镜头时间线截图和出入点对照"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
             },
-            {
-              "checkId": "previs_ready_3",
-              "criteria": "重新打开可编辑工程，确认外部引用可解析并能预览。",
-              "facts": [
-                "工程重开与引用检查记录"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            },
-            {
-              "checkId": "previs_ready_5",
-              "criteria": "在工程副本中只改一个相机参数，用 Blender 原生复渲同帧，确认变化符合预期且原始机位可恢复。",
-              "facts": [
-                "工程版本、相机名、帧号、参数前后值、同帧对照及恢复记录"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            },
-            {
-              "checkId": "previs_ready_6",
-              "criteria": "镜头构图简练、重点突出、构图有张力（前景压迫/引导线/负空间等设计手段明确）；灰模主体可辨识（收割机/山脊/雨墙/小镇轮廓清晰，天空/地面/主体三层灰度分层），主体看不清或构图无重点不通过。",
-              "facts": [
-                "逐镜构图静帧与天空/地面/主体灰度分层对照"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            }
-          ],
-          "views": [
-            {
-              "viewId": "previs",
-              "checkIds": [
-                "previs_ready_1",
-                "previs_ready_3",
-                "previs_ready_5",
-                "previs_ready_6"
-              ]
-            }
-          ],
-          "prerequisiteCheckpointIds": [
-            "board_ready"
-          ]
+            "resource": {}
+          },
+          "validation": {
+            "criteria": [
+              {
+                "checkId": "previs_ready_1",
+                "criteria": "工程时间线可按镜头 ID 定位，出入点与分镜一致。",
+                "facts": [
+                  "镜头时间线截图和出入点对照"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "previs_ready_3",
+                "criteria": "重新打开可编辑工程，确认外部引用可解析并能预览。",
+                "facts": [
+                  "工程重开与引用检查记录"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "previs_ready_5",
+                "criteria": "在工程副本中只改一个相机参数，用 Blender 原生复渲同帧，确认变化符合预期且原始机位可恢复。",
+                "facts": [
+                  "工程版本、相机名、帧号、参数前后值、同帧对照及恢复记录"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "previs_ready_6",
+                "criteria": "镜头构图简练、重点突出、构图有张力（前景压迫/引导线/负空间等设计手段明确）；灰模主体可辨识（收割机/山脊/雨墙/小镇轮廓清晰，天空/地面/主体三层灰度分层），主体看不清或构图无重点不通过。",
+                "facts": [
+                  "逐镜构图静帧与天空/地面/主体灰度分层对照"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              }
+            ],
+            "resource": {}
+          }
         },
         {
           "checkpointId": "previs_motion_ready",
-          "goal": "白模运动与遮挡",
-          "skills": [
-            {
-              "skillId": "previs_motion",
-              "when": "制作或复验白模运动与遮挡时",
-              "checkIds": [
-                "previs_ready_2",
-                "previs_ready_4",
-                "previs_motion_decode"
+          "goal": {
+            "description": "白模运动与遮挡",
+            "prerequisiteCheckpointIds": [
+              "previs_ready"
+            ]
+          },
+          "workEnvironment": {
+            "sourceFile": {
+              "types": [
+                "shared/blender_scene"
               ]
-            }
-          ],
-          "checklist": [
-            {
-              "checkId": "previs_ready_2",
-              "criteria": "正常速度和逐帧核对走位、遮挡和摄影机穿插。检查报告中连续低对比度达到 12 帧时，逐段说明原因，未设计的遮挡不得通过。",
-              "facts": [
-                "带机位的预演回放"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "human"
             },
-            {
-              "checkId": "previs_ready_4",
-              "criteria": "全片解码并连续回看，标出近障碍和出画区间。未设计的穿模、整幅遮挡、突跳或缺少落幅动作均退回。",
-              "facts": [
-                "帧率、总帧数、起中末及近障碍前中后帧，附异常起止帧与处置"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            },
-            {
-              "checkId": "previs_motion_decode",
-              "criteria": "白模完整解码，实测至少两帧且帧率不低于 1 fps。连续低对比度达到 12 帧时须复核。",
-              "facts": [
-                "自动测量报告和被检文件路径"
-              ],
-              "mode": "automatic",
-              "severity": "blocking",
-              "validator": {
-                "validatorId": "video_spec",
-                "version": 1,
-                "assertions": [
-                  {
-                    "metric": "frames",
-                    "operator": "gte",
-                    "expected": 2
-                  },
-                  {
-                    "metric": "fps",
-                    "operator": "gte",
-                    "expected": 1
-                  }
-                ]
+            "resource": {}
+          },
+          "validation": {
+            "criteria": [
+              {
+                "checkId": "previs_ready_2",
+                "criteria": "正常速度和逐帧核对走位、遮挡和摄影机穿插。检查报告中连续低对比度达到 12 帧时，逐段说明原因，未设计的遮挡不得通过。",
+                "facts": [
+                  "带机位的预演回放"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "human"
+              },
+              {
+                "checkId": "previs_ready_4",
+                "criteria": "全片解码并连续回看，标出近障碍和出画区间。未设计的穿模、整幅遮挡、突跳或缺少落幅动作均退回。",
+                "facts": [
+                  "帧率、总帧数、起中末及近障碍前中后帧，附异常起止帧与处置"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "previs_motion_decode",
+                "criteria": "白模完整解码，实测至少两帧且帧率不低于 1 fps。连续低对比度达到 12 帧时须复核。",
+                "facts": [
+                  "自动测量报告和被检文件路径"
+                ],
+                "mode": "automatic",
+                "severity": "blocking",
+                "validator": {
+                  "validatorId": "video_spec",
+                  "version": 1,
+                  "assertions": [
+                    {
+                      "metric": "frames",
+                      "operator": "gte",
+                      "expected": 2
+                    },
+                    {
+                      "metric": "fps",
+                      "operator": "gte",
+                      "expected": 1
+                    }
+                  ]
+                }
               }
-            }
-          ],
-          "views": [
-            {
-              "viewId": "previs_motion",
-              "checkIds": [
-                "previs_ready_2",
-                "previs_ready_4",
-                "previs_motion_decode"
-              ]
-            }
-          ],
-          "prerequisiteCheckpointIds": [
-            "previs_ready"
-          ]
+            ],
+            "resource": {}
+          }
         }
       ],
       "components": []
@@ -1098,99 +1450,87 @@
       "checkpoints": [
         {
           "checkpointId": "key_ready",
-          "goal": "关键帧构图与连续性",
-          "skills": [
-            {
-              "skillId": "key",
-              "when": "制作或复验关键帧构图与连续性时",
-              "checkIds": [
-                "key_ready_1",
-                "key_ready_2",
-                "key_ready_3",
-                "key_ready_4",
-                "key_decode"
+          "goal": {
+            "description": "关键帧构图与连续性",
+            "prerequisiteCheckpointIds": [
+              "board_ready",
+              "style_ready",
+              "previs_motion_ready"
+            ]
+          },
+          "workEnvironment": {
+            "sourceFile": {
+              "types": [
+                "shared/image_source"
               ]
-            }
-          ],
-          "checklist": [
-            {
-              "checkId": "key_ready_1",
-              "criteria": "首帧与镜头编号和指定帧位一致。",
-              "facts": [
-                "镜头 ID 和帧号记录"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
             },
-            {
-              "checkId": "key_ready_2",
-              "criteria": "主体造型、姿态与相机符合预演和分镜。",
-              "facts": [
-                "首帧、分镜与预演对照"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            },
-            {
-              "checkId": "key_ready_3",
-              "criteria": "同段光线、空间、服装和道具与相邻镜头保持连续。",
-              "facts": [
-                "相邻镜头连续性对照图"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            },
-            {
-              "checkId": "key_ready_4",
-              "criteria": "对齐实际白模首帧并按交付画幅核对地平线、主体轮廓和近景遮挡。机位变更后须重新对齐。",
-              "facts": [
-                "白模版本、同帧并排图、裁切范围与偏差说明"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            },
-            {
-              "checkId": "key_decode",
-              "criteria": "交付图像可完整解码为 RGB 或 RGBA。",
-              "facts": [
-                "自动测量报告和被检文件路径"
-              ],
-              "mode": "automatic",
-              "severity": "blocking",
-              "validator": {
-                "validatorId": "image_spec",
-                "version": 1,
-                "assertions": [
-                  {
-                    "metric": "rgb",
-                    "operator": "eq",
-                    "expected": 1
-                  }
-                ]
+            "resource": {}
+          },
+          "validation": {
+            "criteria": [
+              {
+                "checkId": "key_ready_1",
+                "criteria": "首帧与镜头编号和指定帧位一致。",
+                "facts": [
+                  "镜头 ID 和帧号记录"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "key_ready_2",
+                "criteria": "主体造型、姿态与相机符合预演和分镜。",
+                "facts": [
+                  "首帧、分镜与预演对照"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "key_ready_3",
+                "criteria": "同段光线、空间、服装和道具与相邻镜头保持连续。",
+                "facts": [
+                  "相邻镜头连续性对照图"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "key_ready_4",
+                "criteria": "对齐实际白模首帧并按交付画幅核对地平线、主体轮廓和近景遮挡。机位变更后须重新对齐。",
+                "facts": [
+                  "白模版本、同帧并排图、裁切范围与偏差说明"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "key_decode",
+                "criteria": "交付图像可完整解码为 RGB 或 RGBA。",
+                "facts": [
+                  "自动测量报告和被检文件路径"
+                ],
+                "mode": "automatic",
+                "severity": "blocking",
+                "validator": {
+                  "validatorId": "image_spec",
+                  "version": 1,
+                  "assertions": [
+                    {
+                      "metric": "rgb",
+                      "operator": "eq",
+                      "expected": 1
+                    }
+                  ]
+                }
               }
-            }
-          ],
-          "views": [
-            {
-              "viewId": "key",
-              "checkIds": [
-                "key_ready_1",
-                "key_ready_2",
-                "key_ready_3",
-                "key_ready_4",
-                "key_decode"
-              ]
-            }
-          ],
-          "prerequisiteCheckpointIds": [
-            "board_ready",
-            "style_ready",
-            "previs_motion_ready"
-          ]
+            ],
+            "resource": {}
+          }
         }
       ],
       "components": []
@@ -1200,139 +1540,123 @@
       "checkpoints": [
         {
           "checkpointId": "shot_ready",
-          "goal": "镜头技术规格与选段",
-          "skills": [
-            {
-              "skillId": "shot",
-              "when": "制作或复验镜头技术规格与选段时",
-              "checkIds": [
-                "shot_ready_1",
-                "shot_ready_2",
-                "shot_decode"
+          "goal": {
+            "description": "镜头技术规格与选段",
+            "prerequisiteCheckpointIds": [
+              "previs_motion_ready",
+              "key_ready"
+            ]
+          },
+          "workEnvironment": {
+            "sourceFile": {
+              "types": [
+                "timeline_edit"
               ]
-            }
-          ],
-          "checklist": [
-            {
-              "checkId": "shot_ready_1",
-              "criteria": "镜头 ID 与下游依赖和真实画面一一对应。",
-              "facts": [
-                "镜头 ID、输入版本与抽帧对照"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
             },
-            {
-              "checkId": "shot_ready_2",
-              "criteria": "核对实际输出时长、帧率、分辨率和可解码性。",
-              "facts": [
-                "解码测试和媒体参数报告"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            },
-            {
-              "checkId": "shot_decode",
-              "criteria": "原片须完整解码，至少两帧，帧率不低于 1 fps。",
-              "facts": [
-                "自动测量报告和被检文件路径"
-              ],
-              "mode": "automatic",
-              "severity": "blocking",
-              "validator": {
-                "validatorId": "video_spec",
-                "version": 1,
-                "assertions": [
-                  {
-                    "metric": "frames",
-                    "operator": "gte",
-                    "expected": 2
-                  },
-                  {
-                    "metric": "fps",
-                    "operator": "gte",
-                    "expected": 1
-                  }
-                ]
+            "resource": {}
+          },
+          "validation": {
+            "criteria": [
+              {
+                "checkId": "shot_ready_1",
+                "criteria": "镜头 ID 与下游依赖和真实画面一一对应。",
+                "facts": [
+                  "镜头 ID、输入版本与抽帧对照"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "shot_ready_2",
+                "criteria": "核对实际输出时长、帧率、分辨率和可解码性。",
+                "facts": [
+                  "解码测试和媒体参数报告"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "shot_decode",
+                "criteria": "原片须完整解码，至少两帧，帧率不低于 1 fps。",
+                "facts": [
+                  "自动测量报告和被检文件路径"
+                ],
+                "mode": "automatic",
+                "severity": "blocking",
+                "validator": {
+                  "validatorId": "video_spec",
+                  "version": 1,
+                  "assertions": [
+                    {
+                      "metric": "frames",
+                      "operator": "gte",
+                      "expected": 2
+                    },
+                    {
+                      "metric": "fps",
+                      "operator": "gte",
+                      "expected": 1
+                    }
+                  ]
+                }
               }
-            }
-          ],
-          "views": [
-            {
-              "viewId": "shot",
-              "checkIds": [
-                "shot_ready_1",
-                "shot_ready_2",
-                "shot_decode"
-              ]
-            }
-          ],
-          "prerequisiteCheckpointIds": [
-            "previs_motion_ready",
-            "key_ready"
-          ]
+            ],
+            "resource": {}
+          }
         },
         {
           "checkpointId": "shot_motion_ready",
-          "goal": "镜头运动与视觉可信度",
-          "skills": [
-            {
-              "skillId": "shot_motion",
-              "when": "制作或复验镜头运动与视觉可信度时",
-              "checkIds": [
-                "shot_ready_3",
-                "shot_ready_4",
-                "shot_ready_5"
+          "goal": {
+            "description": "镜头运动与视觉可信度",
+            "prerequisiteCheckpointIds": [
+              "shot_ready"
+            ]
+          },
+          "workEnvironment": {
+            "sourceFile": {
+              "types": [
+                "timeline_edit"
               ]
-            }
-          ],
-          "checklist": [
-            {
-              "checkId": "shot_ready_3",
-              "criteria": "对照上线分镜核对主体动作、镜头运动和节奏，没有明显穿插或帧间跳变。",
-              "facts": [
-                "分镜及动作关键帧对照"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
             },
-            {
-              "checkId": "shot_ready_4",
-              "criteria": "逐镜记录白模、首帧、生成参数和候选版本。在起幅、运动转折、落幅对照相机方向、视差和主体尺度。白模缺陷未解决或关键动作未兑现时退回。",
-              "facts": [
-                "输入版本、运行 ID、参数记录、同帧三段对照及相邻镜头接点"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "human"
-            },
-            {
-              "checkId": "shot_ready_5",
-              "criteria": "全长解码并按正常速度回看。交付帧段与分镜一致，生成余量单列。不得出现白模残留、无动机闪白、物体变形或运动中断。",
-              "facts": [
-                "媒体规格、原始与选用帧段、异常帧范围及处置，附剪点前后画面"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            }
-          ],
-          "views": [
-            {
-              "viewId": "shot_motion",
-              "checkIds": [
-                "shot_ready_3",
-                "shot_ready_4",
-                "shot_ready_5"
-              ]
-            }
-          ],
-          "prerequisiteCheckpointIds": [
-            "shot_ready"
-          ]
+            "resource": {}
+          },
+          "validation": {
+            "criteria": [
+              {
+                "checkId": "shot_ready_3",
+                "criteria": "对照上线分镜核对主体动作、镜头运动和节奏，没有明显穿插或帧间跳变。",
+                "facts": [
+                  "分镜及动作关键帧对照"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "shot_ready_4",
+                "criteria": "逐镜记录白模、首帧、生成参数和候选版本。在起幅、运动转折、落幅对照相机方向、视差和主体尺度。白模缺陷未解决或关键动作未兑现时退回。",
+                "facts": [
+                  "输入版本、运行 ID、参数记录、同帧三段对照及相邻镜头接点"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "human"
+              },
+              {
+                "checkId": "shot_ready_5",
+                "criteria": "全长解码并按正常速度回看。交付帧段与分镜一致，生成余量单列。不得出现白模残留、无动机闪白、物体变形或运动中断。",
+                "facts": [
+                  "媒体规格、原始与选用帧段、异常帧范围及处置，附剪点前后画面"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              }
+            ],
+            "resource": {}
+          }
         }
       ],
       "components": []
@@ -1342,75 +1666,65 @@
       "checkpoints": [
         {
           "checkpointId": "voice_ready",
-          "goal": "对白表演与同步",
-          "skills": [
-            {
-              "skillId": "voice",
-              "when": "制作或复验对白表演与同步时",
-              "checkIds": [
-                "voice_ready_1",
-                "voice_ready_2",
-                "voice_ready_3",
-                "voice_ready_4"
+          "goal": {
+            "description": "对白表演与同步",
+            "prerequisiteCheckpointIds": [
+              "script_ready"
+            ]
+          },
+          "workEnvironment": {
+            "sourceFile": {
+              "types": [
+                "audio_project"
               ]
-            }
-          ],
-          "checklist": [
-            {
-              "checkId": "voice_ready_1",
-              "criteria": "听检对白文本、发音和角色对应无误。",
-              "facts": [
-                "台词表与试听记录"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
             },
-            {
-              "checkId": "voice_ready_2",
-              "criteria": "语气、呼吸和停顿服务角色意图，不出现明显合成异常。",
-              "facts": [
-                "标注呼吸与停顿的试听片段"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            },
-            {
-              "checkId": "voice_ready_3",
-              "criteria": "对白开始结束与标定时间点一致，没有截断或漏句。",
-              "facts": [
-                "对白波形与起止时间码"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            },
-            {
-              "checkId": "voice_ready_4",
-              "criteria": "对白逐句关联镜号，检查口型、呼吸与画外声接续。无对白场在剪辑清单注明，不制作占位对白。",
-              "facts": [
-                "台词及时间码、听辨结论和修订点"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            }
-          ],
-          "views": [
-            {
-              "viewId": "voice",
-              "checkIds": [
-                "voice_ready_1",
-                "voice_ready_2",
-                "voice_ready_3",
-                "voice_ready_4"
-              ]
-            }
-          ],
-          "prerequisiteCheckpointIds": [
-            "script_ready"
-          ]
+            "resource": {}
+          },
+          "validation": {
+            "criteria": [
+              {
+                "checkId": "voice_ready_1",
+                "criteria": "听检对白文本、发音和角色对应无误。",
+                "facts": [
+                  "台词表与试听记录"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "voice_ready_2",
+                "criteria": "语气、呼吸和停顿服务角色意图，不出现明显合成异常。",
+                "facts": [
+                  "标注呼吸与停顿的试听片段"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "voice_ready_3",
+                "criteria": "对白开始结束与标定时间点一致，没有截断或漏句。",
+                "facts": [
+                  "对白波形与起止时间码"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "voice_ready_4",
+                "criteria": "对白逐句关联镜号，检查口型、呼吸与画外声接续。无对白场在剪辑清单注明，不制作占位对白。",
+                "facts": [
+                  "台词及时间码、听辨结论和修订点"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              }
+            ],
+            "resource": {}
+          }
         }
       ],
       "components": []
@@ -1420,75 +1734,65 @@
       "checkpoints": [
         {
           "checkpointId": "music_ready",
-          "goal": "配乐动机与节奏",
-          "skills": [
-            {
-              "skillId": "music",
-              "when": "制作或复验配乐动机与节奏时",
-              "checkIds": [
-                "music_ready_1",
-                "music_ready_2",
-                "music_ready_3",
-                "music_ready_4"
+          "goal": {
+            "description": "配乐动机与节奏",
+            "prerequisiteCheckpointIds": [
+              "script_ready"
+            ]
+          },
+          "workEnvironment": {
+            "sourceFile": {
+              "types": [
+                "audio_project"
               ]
-            }
-          ],
-          "checklist": [
-            {
-              "checkId": "music_ready_1",
-              "criteria": "起止、段落和转折可对照时间线。",
-              "facts": [
-                "时间线段落标记"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
             },
-            {
-              "checkId": "music_ready_2",
-              "criteria": "音乐不掩盖对白，情绪与画面一致。",
-              "facts": [
-                "带对白的混音试听记录"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            },
-            {
-              "checkId": "music_ready_3",
-              "criteria": "标出需要卡点的动作或剪辑点，可从工程中复验。",
-              "facts": [
-                "卡点标记与画面时间码"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            },
-            {
-              "checkId": "music_ready_4",
-              "criteria": "按实际剪辑版本核对入点、转折和退出，留白须说明叙事目的。",
-              "facts": [
-                "剪辑版本及配乐提示表，附关键点混音试听记录"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            }
-          ],
-          "views": [
-            {
-              "viewId": "music",
-              "checkIds": [
-                "music_ready_1",
-                "music_ready_2",
-                "music_ready_3",
-                "music_ready_4"
-              ]
-            }
-          ],
-          "prerequisiteCheckpointIds": [
-            "script_ready"
-          ]
+            "resource": {}
+          },
+          "validation": {
+            "criteria": [
+              {
+                "checkId": "music_ready_1",
+                "criteria": "起止、段落和转折可对照时间线。",
+                "facts": [
+                  "时间线段落标记"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "music_ready_2",
+                "criteria": "音乐不掩盖对白，情绪与画面一致。",
+                "facts": [
+                  "带对白的混音试听记录"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "music_ready_3",
+                "criteria": "标出需要卡点的动作或剪辑点，可从工程中复验。",
+                "facts": [
+                  "卡点标记与画面时间码"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "music_ready_4",
+                "criteria": "按实际剪辑版本核对入点、转折和退出，留白须说明叙事目的。",
+                "facts": [
+                  "剪辑版本及配乐提示表，附关键点混音试听记录"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              }
+            ],
+            "resource": {}
+          }
         }
       ],
       "components": []
@@ -1498,75 +1802,65 @@
       "checkpoints": [
         {
           "checkpointId": "sfx_ready",
-          "goal": "环境音与动作同步",
-          "skills": [
-            {
-              "skillId": "sfx",
-              "when": "制作或复验环境音与动作同步时",
-              "checkIds": [
-                "sfx_ready_1",
-                "sfx_ready_2",
-                "sfx_ready_3",
-                "sfx_ready_4"
+          "goal": {
+            "description": "环境音与动作同步",
+            "prerequisiteCheckpointIds": [
+              "script_ready"
+            ]
+          },
+          "workEnvironment": {
+            "sourceFile": {
+              "types": [
+                "audio_project"
               ]
-            }
-          ],
-          "checklist": [
-            {
-              "checkId": "sfx_ready_1",
-              "criteria": "每个关键发声事件在画面可找，素材用途明确。",
-              "facts": [
-                "画面事件和音效素材表"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
             },
-            {
-              "checkId": "sfx_ready_2",
-              "criteria": "起音与接触或动作同步，没有意外静空或截断。",
-              "facts": [
-                "起音波形与画面接触帧对照"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            },
-            {
-              "checkId": "sfx_ready_3",
-              "criteria": "环境声、拟音和重点效果能区分且不遮住对白。",
-              "facts": [
-                "分轨和总混试听记录"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            },
-            {
-              "checkId": "sfx_ready_4",
-              "criteria": "关键动作有可定位的声音因果，跨镜环境声连续，刻意提前或延迟的声音须说明。",
-              "facts": [
-                "镜号、画面事件帧、声音入点和跨镜试听记录"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            }
-          ],
-          "views": [
-            {
-              "viewId": "sfx",
-              "checkIds": [
-                "sfx_ready_1",
-                "sfx_ready_2",
-                "sfx_ready_3",
-                "sfx_ready_4"
-              ]
-            }
-          ],
-          "prerequisiteCheckpointIds": [
-            "script_ready"
-          ]
+            "resource": {}
+          },
+          "validation": {
+            "criteria": [
+              {
+                "checkId": "sfx_ready_1",
+                "criteria": "每个关键发声事件在画面可找，素材用途明确。",
+                "facts": [
+                  "画面事件和音效素材表"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "sfx_ready_2",
+                "criteria": "起音与接触或动作同步，没有意外静空或截断。",
+                "facts": [
+                  "起音波形与画面接触帧对照"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "sfx_ready_3",
+                "criteria": "环境声、拟音和重点效果能区分且不遮住对白。",
+                "facts": [
+                  "分轨和总混试听记录"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "sfx_ready_4",
+                "criteria": "关键动作有可定位的声音因果，跨镜环境声连续，刻意提前或延迟的声音须说明。",
+                "facts": [
+                  "镜号、画面事件帧、声音入点和跨镜试听记录"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              }
+            ],
+            "resource": {}
+          }
         }
       ],
       "components": []
@@ -1576,201 +1870,177 @@
       "checkpoints": [
         {
           "checkpointId": "edit_ready",
-          "goal": "粗剪与镜头衔接",
-          "skills": [
-            {
-              "skillId": "edit",
-              "when": "制作或复验粗剪与镜头衔接时",
-              "checkIds": [
-                "edit_ready_1",
-                "edit_ready_2"
+          "goal": {
+            "description": "粗剪与镜头衔接",
+            "prerequisiteCheckpointIds": [
+              "shot_motion_ready",
+              "voice_ready",
+              "music_ready",
+              "sfx_ready"
+            ]
+          },
+          "workEnvironment": {
+            "sourceFile": {
+              "types": [
+                "timeline_edit"
               ]
-            }
-          ],
-          "checklist": [
-            {
-              "checkId": "edit_ready_1",
-              "criteria": "逐段检查剪切点，核对动作或语义连接。",
-              "facts": [
-                "剪切点两侧画面对照"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
             },
-            {
-              "checkId": "edit_ready_2",
-              "criteria": "播放整段，排查黑帧、跳帧、错序以及画面连续性问题。",
-              "facts": [
-                "全段连续回放检查记录"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            }
-          ],
-          "views": [
-            {
-              "viewId": "edit",
-              "checkIds": [
-                "edit_ready_1",
-                "edit_ready_2"
-              ]
-            }
-          ],
-          "prerequisiteCheckpointIds": [
-            "shot_motion_ready",
-            "voice_ready",
-            "music_ready",
-            "sfx_ready"
-          ]
+            "resource": {}
+          },
+          "validation": {
+            "criteria": [
+              {
+                "checkId": "edit_ready_1",
+                "criteria": "逐段检查剪切点，核对动作或语义连接。",
+                "facts": [
+                  "剪切点两侧画面对照"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "edit_ready_2",
+                "criteria": "播放整段，排查黑帧、跳帧、错序以及画面连续性问题。",
+                "facts": [
+                  "全段连续回放检查记录"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              }
+            ],
+            "resource": {}
+          }
         },
         {
           "checkpointId": "edit_sound_ready",
-          "goal": "整场声画复核",
-          "skills": [
-            {
-              "skillId": "edit_sound",
-              "when": "制作或复验整场声画复核时",
-              "checkIds": [
-                "edit_ready_3",
-                "edit_ready_4"
+          "goal": {
+            "description": "整场声画复核",
+            "prerequisiteCheckpointIds": [
+              "edit_ready"
+            ]
+          },
+          "workEnvironment": {
+            "sourceFile": {
+              "types": [
+                "timeline_edit"
               ]
-            }
-          ],
-          "checklist": [
-            {
-              "checkId": "edit_ready_3",
-              "criteria": "带声通看，确认主要对白可辨，音乐和效果不削波。",
-              "facts": [
-                "对白试听和峰值检测记录"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
             },
-            {
-              "checkId": "edit_ready_4",
-              "criteria": "对照整场镜头表逐镜核销，确认每个剪点的视线、运动方向和声音接续。对白、音乐、音效逐项标出版本或明确不用的理由。",
-              "facts": [
-                "带时间码的整场粗剪、镜头版本和音轨清单、问题帧与修订结果"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "human"
-            }
-          ],
-          "views": [
-            {
-              "viewId": "edit_sound",
-              "checkIds": [
-                "edit_ready_3",
-                "edit_ready_4"
-              ]
-            }
-          ],
-          "prerequisiteCheckpointIds": [
-            "edit_ready"
-          ]
+            "resource": {}
+          },
+          "validation": {
+            "criteria": [
+              {
+                "checkId": "edit_ready_3",
+                "criteria": "带声通看，确认主要对白可辨，音乐和效果不削波。",
+                "facts": [
+                  "对白试听和峰值检测记录"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "edit_ready_4",
+                "criteria": "对照整场镜头表逐镜核销，确认每个剪点的视线、运动方向和声音接续。对白、音乐、音效逐项标出版本或明确不用的理由。",
+                "facts": [
+                  "带时间码的整场粗剪、镜头版本和音轨清单、问题帧与修订结果"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "human"
+              }
+            ],
+            "resource": {}
+          }
         },
         {
           "checkpointId": "final_ready",
-          "goal": "成片交付与终审",
-          "skills": [
-            {
-              "skillId": "final",
-              "when": "制作或复验成片交付与终审时",
-              "checkIds": [
-                "final_ready_1",
-                "final_ready_2",
-                "final_ready_3",
-                "final_ready_4",
-                "final_decode"
+          "goal": {
+            "description": "成片交付与终审",
+            "prerequisiteCheckpointIds": [
+              "edit_sound_ready"
+            ]
+          },
+          "workEnvironment": {
+            "sourceFile": {
+              "types": [
+                "timeline_edit"
               ]
-            }
-          ],
-          "checklist": [
-            {
-              "checkId": "final_ready_1",
-              "criteria": "使用目标播放器核对时长、分辨率、帧率、声道与交付规格。",
-              "facts": [
-                "目标播放器信息和规格对照表"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
             },
-            {
-              "checkId": "final_ready_2",
-              "criteria": "整片从头到尾带声复核，记录问题和处理结果。",
-              "facts": [
-                "全片带声审看记录及问题清单"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            },
-            {
-              "checkId": "final_ready_3",
-              "criteria": "最终成片与约定的附属文件齐全且能独立打开。",
-              "facts": [
-                "交付文件清单与独立打开测试记录"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "agent"
-            },
-            {
-              "checkId": "final_ready_4",
-              "criteria": "由终审人独立播放交付文件，核对锁定剪辑、画幅、声道和字幕要求。所有阻断问题复验关闭后交付。",
-              "facts": [
-                "交付文件摘要、实测规格、复验时间码和终审记录"
-              ],
-              "mode": "subjective",
-              "severity": "blocking",
-              "reviewer": "human"
-            },
-            {
-              "checkId": "final_decode",
-              "criteria": "原片须完整解码，至少两帧，帧率不低于 1 fps。",
-              "facts": [
-                "自动测量报告和被检文件路径"
-              ],
-              "mode": "automatic",
-              "severity": "blocking",
-              "validator": {
-                "validatorId": "video_spec",
-                "version": 1,
-                "assertions": [
-                  {
-                    "metric": "frames",
-                    "operator": "gte",
-                    "expected": 2
-                  },
-                  {
-                    "metric": "fps",
-                    "operator": "gte",
-                    "expected": 1
-                  }
-                ]
+            "resource": {}
+          },
+          "validation": {
+            "criteria": [
+              {
+                "checkId": "final_ready_1",
+                "criteria": "使用目标播放器核对时长、分辨率、帧率、声道与交付规格。",
+                "facts": [
+                  "目标播放器信息和规格对照表"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "final_ready_2",
+                "criteria": "整片从头到尾带声复核，记录问题和处理结果。",
+                "facts": [
+                  "全片带声审看记录及问题清单"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "final_ready_3",
+                "criteria": "最终成片与约定的附属文件齐全且能独立打开。",
+                "facts": [
+                  "交付文件清单与独立打开测试记录"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "agent"
+              },
+              {
+                "checkId": "final_ready_4",
+                "criteria": "由终审人独立播放交付文件，核对锁定剪辑、画幅、声道和字幕要求。所有阻断问题复验关闭后交付。",
+                "facts": [
+                  "交付文件摘要、实测规格、复验时间码和终审记录"
+                ],
+                "mode": "subjective",
+                "severity": "blocking",
+                "reviewer": "human"
+              },
+              {
+                "checkId": "final_decode",
+                "criteria": "原片须完整解码，至少两帧，帧率不低于 1 fps。",
+                "facts": [
+                  "自动测量报告和被检文件路径"
+                ],
+                "mode": "automatic",
+                "severity": "blocking",
+                "validator": {
+                  "validatorId": "video_spec",
+                  "version": 1,
+                  "assertions": [
+                    {
+                      "metric": "frames",
+                      "operator": "gte",
+                      "expected": 2
+                    },
+                    {
+                      "metric": "fps",
+                      "operator": "gte",
+                      "expected": 1
+                    }
+                  ]
+                }
               }
-            }
-          ],
-          "views": [
-            {
-              "viewId": "final",
-              "checkIds": [
-                "final_ready_1",
-                "final_ready_2",
-                "final_ready_3",
-                "final_ready_4",
-                "final_decode"
-              ]
-            }
-          ],
-          "prerequisiteCheckpointIds": [
-            "edit_sound_ready"
-          ]
+            ],
+            "resource": {}
+          }
         }
       ],
       "components": []

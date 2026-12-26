@@ -20,6 +20,8 @@ def target(
     if delivery:
         references(delivery["exportIds"], exports, f"{key}.exports")
     refs = contracts.bindings(asset["pipelineId"], contract)
+    selected_refs = set(ref for cp in selected["checkpoints"] for ref in cp["workEnvironment"]["sourceFile"]["types"])
+    refs["editable"] = [ref for ref in refs["editable"] if ref in selected_refs]
     result = {
         "id": key,
         "pipelineId": asset["pipelineId"],
@@ -35,6 +37,7 @@ def target(
         "includedGoalIds": selected["includedGoalIds"],
         "requires": [],
         "checkpoints": selected["checkpoints"],
+        "checkpointGuidance": {cp["checkpointId"]: asset["checkpointGuidance"][cp["checkpointId"]] for cp in selected["checkpoints"]},
         "editable": [contracts.local_id(ref) for ref in refs["editable"]],
         "checks": selected["checks"],
         "exports": [exports[e] for e in delivery["exportIds"]] if delivery else [],
@@ -62,7 +65,7 @@ def task_target(spec, nodes, task):
                     deliverableId=task["deliverableId"], archivedTarget=retired,
                     targetGoalIds=task["targetGoalIds"],
                     includedGoalIds=task["targetGoalIds"], checks=validation.get("criteria", []),
-                    checkpoints=[], exports=validation.get("exports", []),
+                    checkpoints=[], checkpointGuidance={}, exports=validation.get("exports", []),
                     finalReviewer=validation.get("finalReviewer"))
     if node["deliverableId"]:
         extra = task.get("extraGoalIds")

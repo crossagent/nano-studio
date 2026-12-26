@@ -18,13 +18,19 @@ def permissions(spec, task):
     if not asset:
         raise ValueError("找不到任务对应的资产类型")
     targets = set(task["targetGoalIds"])
+    allowed_by_type = {}
+    for group in [asset, *asset["components"]]:
+        for cp in group["checkpoints"]:
+            if cp["checkpointId"] in targets:
+                for ref in cp["workEnvironment"]["sourceFile"]["types"]:
+                    allowed_by_type.setdefault(ref, set()).add(cp["checkpointId"])
     result = {}
     for resource in asset["contract"]["nativeResources"]:
         tid = resource["adapterId"].split("/")[-1]
         for rule in resource["serviceAccess"]:
             if rule["registeredAssessmentOnly"] and (not task.get("fileId") or task.get("deliverableId")):
                 continue
-            if targets.intersection(rule["checkpointIds"]):
+            if allowed_by_type.get(resource["adapterId"], set()).intersection(rule["checkpointIds"]):
                 result.setdefault((tid, rule["slot"]), {})[rule["operation"]] = rule["inputRoles"]
     return result
 

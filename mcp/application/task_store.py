@@ -67,7 +67,7 @@ def _editable_resources(spec, task, node, types, candidates):
     resources = []
     for tid in node["editable"]:
         contract = types[tid]
-        slots = [s["id"] for s in contract["serviceSlots"]]
+        slots = [s["id"] for s in contract["serviceSlots"] if tid in operations.slot_types(node, types, s["id"])]
         resources.append(dict(
             sourceType=tid, qualifiedId=contract["qualifiedId"],
             serviceSlots=slots, previewSlot=contract["previewSlot"]["id"],

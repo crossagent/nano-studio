@@ -1,5 +1,7 @@
 """Coordinate task changes. Domain checks live with their owning modules."""
 
+from domain.previews.selection import checkpoint_views
+
 import uuid
 
 from domain.tasks.creation import draft, next_version
@@ -74,6 +76,8 @@ def change(
             if "fileId" in t:
                 path = source_records(t, data["sourceFiles"])[0]["path"]
                 contained_file(p, path, "Source", require=source_commit is None)
+                from domain.editable_sources.sources import validate_source
+                validate_source(node, type_registry([node]), path)
                 require_registered(p, node, [path])
                 t["gitCommit"] = (source_versions.pin(p, path) if source_commit is None
                                   else source_versions.select(p, path, source_commit))
@@ -137,12 +141,12 @@ def change(
                 context = policy.validation_context(node, files, recorded, acceptance_policy(t["pipeline"]))
                 verified = versions.inspect(p, task_id, files) if files else {}
                 if passing:
-                    require_artifacts(p, t, node["checkpoints"], files, verified)
+                    require_artifacts(p, t, node["checkpoints"], files, verified, node.get("checkpointGuidance"))
                 if passing and (t["deliverableId"] or any(
                     (v.get("editablePreview") or {}).get("reviewOnlySheet")
-                    for cp in node["checkpoints"] for v in cp["views"]
+                    for cp in node["checkpoints"] for v in checkpoint_views(cp, node.get("checkpointGuidance"), "editablePreview")
                 )):
-                    require_previews(d, node["checkpoints"], files, verified, recorded)
+                    context["requiredOutputBlobs"] = require_previews(d, node["checkpoints"], files, verified, recorded, guidance=node.get("checkpointGuidance"))
                 policy.validate(t, context, action, note, validation_results, verified=verified)
                 # Attach the current Plan only to the actual recorded attempt;
                 # never move a prior result's reference or lock draft work.
@@ -164,4 +168,4 @@ def change(
             t["state"] = next_state
             policy.record(t, action, note, local_review_note)
         save_task(d, t, data=data if action in policy.VALIDATE else None)
-        return {**t, "checkpoints": node["checkpoints"]}
+        return {**t, "checkpoints": node["checkpoints"], "checkpointGuidance": node.get("checkpointGuidance", {})}

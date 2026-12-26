@@ -237,9 +237,18 @@ class TransferTest(unittest.TestCase):
             validate_manifest("film", doc)
         src.write_bytes(b"at migration")
         doc["assetFiles"] = doc.pop("sourceFiles")
-        doc["pipeline"]["assets"] = doc["pipeline"].pop("assetTypes")
-        doc["pipeline"]["version"] = 6
+        # The outline sub-plan from 95e196f predates Git-bound sources. Its
+        # checkpoint-local skills/views are not today's catalog declarations.
+        fixture = Path(__file__).with_name("fixtures") / "video-outline-v6.json"
+        doc["pipeline"] = json.loads(fixture.read_bytes())
+        doc["enabled"] = []
+        doc.pop("planCommit", None)
+        doc.pop("planRevision", None)
         old.update(assetId="story", pipelineVersion=6)
+        mixed = json.loads(json.dumps(doc))
+        mixed["pipeline"]["views"][0]["uses"] = []
+        with self.assertRaisesRegex(ValueError, "mixed V7 declaration"):
+            upgrade.plan(p, mixed)
         data, plan = upgrade.plan(p, doc)
         upgraded = upgrade.prepare(p, data, plan)
         current, = upgraded["tasks"]
@@ -248,6 +257,10 @@ class TransferTest(unittest.TestCase):
         self.assertEqual(_git(p, "show", current["gitCommit"] + ":" + path), b"at migration")
         self.assertFalse(upgrade.plan(p, upgraded)[1])
         self.assertEqual(manifest(p)["tasks"][0]["gitCommit"], task["gitCommit"])
+        self.assertEqual(_git(p, "show", task["gitCommit"] + ":" + path), b"first")
+        src.unlink()
+        with self.assertRaisesRegex(ValueError, "找不到已登记的文件"):
+            upgrade.plan(p, doc)
 
     def test_shared_registered_source(self):
         key = self.root.as_posix()
