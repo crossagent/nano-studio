@@ -17,10 +17,10 @@ function context(c){return [c.harness,c.scope,c.session].join(" / ");}
 const labels={discussion:"讨论",work:"工作",validation:"验收"};
 function formatFile(f){return f.repository+" / "+f.file+(f.version?" @ "+f.version:"");}
 function levels(a){return Object.entries(a).map(([k,v])=>k+" L"+v).join("、")||"未报告";}
-function button(parent,title,action,active=false) {
+function button(parent,title,action,active) {
   const b=add(parent,"button",title);
   b.type="button";
-  b.setAttribute("aria-pressed",String(active));
+  if(active!==undefined)b.setAttribute("aria-pressed",String(active));
   b.addEventListener("click",action);
 }
 const snapshot=embedded?JSON.parse(embedded.textContent):null;
@@ -48,11 +48,162 @@ function settings(info,role){
   }
 }
 const active=t=>["active","pending","human","rejected"].includes(t.state);
-function phase(task){
-  const names={active:"待制作",pending:"待验收",human:"待人工确认",
-               rejected:"未获批准，待调度决定",success:"通过",fail:"未通过",historical:"历史记录"};
-  return (names[task.state]||task.state)+" · "+task.state;
+const stateLabels = {
+  active:"待制作", pending:"待验收", human:"待人工确认", rejected:"待调度决定",
+  success:"通过", fail:"未通过", historical:"历史记录"
+};
+function phase(task) {
+  const label = task.state === "rejected" ? "未获批准，待调度决定" : stateLabels[task.state];
+  return (label || task.state)+" · "+task.state;
 }
+
+// A Plan is a DAG. Attach each checkpoint to its deepest prerequisite for
+// display, and keep every edge available as a link at a join.
+function planTree(checkpoints) {
+  const nodes = new Map(checkpoints.map(cp => [cp.id, {cp, children:[], tasks:[]}]));
+  const roots = [];
+  function depth(node) {
+    if (node.depth === undefined) {
+      node.depth = node.parents.length ? 1 + Math.max(...node.parents.map(depth)) : 0;
+    }
+    return node.depth;
+  }
+  for (const node of nodes.values()) {
+    node.parents = node.cp.dependsOn.map(id => nodes.get(id));
+  }
+  for (const node of nodes.values()) {
+    const parent = node.parents.find(p => depth(p) === depth(node) - 1);
+    (parent ? parent.children : roots).push(node);
+  }
+  return {nodes, roots};
+}
+
+function showStatus(summary, node) {
+  const {cp, tasks, parents} = node;
+  // The store orders tasks by creation. Retry history belongs in the
+  // disclosure, while other outstanding attempts must remain visible.
+  const latest = tasks.at(-1);
+  if (latest) {
+    const label = add(summary,"span",latest.id,"task-ref");
+    label.title = latest.id;
+    const outstanding = tasks.slice(0,-1).filter(active);
+    if (outstanding.length) add(summary,"small","另有 "+outstanding.length+" 项未结");
+    const badge = add(summary,"span",stateLabels[latest.state] || latest.state,"state");
+    badge.dataset.state = latest.state;
+  } else {
+    const blocked = cp.blockedReason || cp.executionRequirement?.criteria === null;
+    const text = blocked ? "已阻塞" : parents.some(p => !p.passed) ? "等待前置" : "未开始";
+    add(summary,"span",text,"state").dataset.state = blocked ? "blocked" : "idle";
+  }
+}
+
+function showRequirements(panel, cp) {
+  const goal = add(panel,"div",undefined,"goal");
+  add(goal,"h4","目标");
+  add(goal,"p",cp.goal);
+  if (cp.blockedReason) add(goal,"p",cp.blockedReason,"warning");
+  const standards = add(panel,"div",undefined,"standards");
+  for (const [name,req] of [["制作",cp.executionRequirement],["验收",cp.validationRequirement]]) {
+    const item = add(standards,"div");
+    add(item,"h4",name+"标准");
+    if (!req) {
+      add(item,"p","仅验收已有产物","meta");
+      continue;
+    }
+    if (req.criteria) {
+      const list = add(item,"ol");
+      for (const text of req.criteria) add(list,"li",text);
+    } else {
+      add(item,"p","制作标准缺失，补齐前不可开工","warning");
+    }
+    add(item,"small",name+"能力 · "+req.ability+" · 等级 "+req.abilityLevel);
+    for (const file of req.inputs) need(item,name+"输入",file);
+  }
+  for (const file of cp.outputs) need(panel,"预期交付",file);
+}
+
+function showPlan(area, plan, tasks) {
+  const {nodes, roots} = planTree(plan.plan.checkpoints);
+  for (const task of tasks) {
+    if (task.planId === plan.planId && task.aligned) nodes.get(task.checkpoint)?.tasks.push(task);
+  }
+  let passed = 0;
+  for (const node of nodes.values()) {
+    node.passed = node.tasks.some(t => t.state === "success");
+    if (node.passed) passed++;
+  }
+
+  const group = add(area,"div",undefined,"plan");
+  const header = add(group,"div",undefined,"plan-head");
+  add(header,"h3",plan.planId);
+  add(header,"span","Plan v"+plan.version,"version");
+  const count = add(header,"div",undefined,"plan-count");
+  const bar = add(count,"progress");
+  bar.max = nodes.size;
+  bar.value = passed;
+  bar.setAttribute("aria-label","检查点通过进度");
+  add(count,"span","已通过 "+passed+" / "+nodes.size);
+
+  // Limit indentation on narrow hosts, but keep explicit parent links past the limit.
+  const maxIndent = 5;
+  function branch(container, children, level) {
+    const list = add(container,"ul",undefined,"branches");
+    if (level >= maxIndent) list.classList.add("deep");
+    for (const node of children) {
+      const {cp,parents,tasks} = node;
+      const li = add(list,"li");
+      const details = add(li,"details",undefined,"checkpoint");
+      const summary = add(details,"summary");
+      node.summary = summary;
+      add(summary,"strong",cp.id);
+      if (cp.human) add(summary,"span","需人工确认","human-gate");
+      showStatus(summary,node);
+
+      const panel = add(details,"div",undefined,"cp-body");
+      showRequirements(panel,cp);
+      if (tasks.length) {
+        const attempts = add(panel,"div",undefined,"attempts");
+        add(attempts,"h4","关联任务");
+        for (const t of tasks.slice().reverse()) {
+          const link = add(attempts,"a",t.id+" · "+phase(t));
+          link.href = "#"+t.id;
+          for (const file of Object.values(t.files.artifacts ?? {})) {
+            add(attempts,"small",formatFile(file));
+          }
+          link.addEventListener("click",event => {
+            const record = revealTask(t.id);
+            // A fragment in a host-provided srcdoc can resolve to the parent URL.
+            if (!embedded && record) {
+              event.preventDefault();
+              record.querySelector("summary").focus({preventScroll:true});
+              record.scrollIntoView({block:"start"});
+            }
+          });
+        }
+      }
+      if (parents.length > 1 || level >= maxIndent) {
+        const links = add(li,"div",undefined,"dependencies");
+        add(links,"small","前置");
+        for (const p of parents) {
+          button(links,p.cp.id,()=>{
+            p.summary.parentElement.open = true;
+            p.summary.focus({preventScroll:true});
+            p.summary.scrollIntoView({block:"center"});
+          });
+        }
+      }
+      if (node.children.length) branch(li,node.children,level+1);
+    }
+  }
+  branch(group,roots,0);
+}
+
+function revealTask(id) {
+  const record = document.getElementById(id);
+  if (record) record.querySelector("details").open = true;
+  return record;
+}
+
 function render(info,tab=info.project?"overview":"home"){
   root.replaceChildren();
   const nav=add(root,"nav");
@@ -83,7 +234,7 @@ function render(info,tab=info.project?"overview":"home"){
             const line=add(box,"div",undefined,"row");
             button(line,t.planId+" / "+t.checkpoint+" · "+t.id,()=>{
               openProject(p.project);
-              document.getElementById(t.id)?.scrollIntoView();
+              revealTask(t.id)?.scrollIntoView();
             });
             add(line,"span",phase(t),"tag");
           }
@@ -105,55 +256,26 @@ function render(info,tab=info.project?"overview":"home"){
     const area=add(root,"section");
     add(area,"h2","Activity · "+a.id);
     add(area,"p",a.purpose);
-    for(const t of a.threads??[])add(area,"small",context(t.context)+" · "+t.roles.map(r=>labels[r]).join("、"));
+    if(a.threads?.length){
+      const threads=add(area,"details",undefined,"threads");
+      add(threads,"summary","关联会话 · "+a.threads.length);
+      for(const t of a.threads)add(threads,"small",context(t.context)+" · "+t.roles.map(r=>labels[r]).join("、"));
+    }
     const plans=info.plans.filter(p=>p.activity===a.id);
     if(!plans.length)add(area,"small","尚未启动计划");
-    for(const p of plans){
-      const group=add(area,"article");
-      row(group,p.planId,"Plan v"+p.version);
-      const cps=p.plan.checkpoints;
-      let done=0;
-
-      for(const cp of cps){
-        const tasks=info.tasks.filter(t=>t.planId===p.planId&&t.checkpoint===cp.id&&t.aligned);
-        const passed=tasks.some(t=>t.state==="success");
-        if(passed)done++;
-        const box=add(group,"article");
-        row(box,cp.id,cp.human?"需人工确认":"无需人工确认");
-        add(box,"p",cp.goal);
-        if(cp.executionRequirement?.criteria===null)add(box,"p","制作标准缺失，补齐前不可开工","tag");
-        const counts={};
-        for(const task of tasks)counts[phase(task)]=(counts[phase(task)]||0)+1;
-        add(box,"small",cp.blockedReason||Object.entries(counts).map(([state,n])=>state+" × "+n).join(" · ")||"未开始");
-        for(const task of tasks){
-          const anchor=add(box,"a",task.id+" · "+phase(task));
-          anchor.href="#"+task.id;
-          for(const file of Object.values(task.files.artifacts??{}))add(box,"small",formatFile(file));
-        }
-        const details=add(box,"details");
-        add(details,"summary",cp.executionRequirement?"制作与验收标准":"仅验收已有产物");
-        for(const [name,req] of [["制作",cp.executionRequirement],["验收",cp.validationRequirement]]){
-          if(!req)continue;
-          add(details,"h3",name+"标准");
-          if(req.criteria){
-            const list=add(details,"ol");
-            for(const text of req.criteria)add(list,"li",text);
-          }else add(details,"p","尚未声明");
-          add(details,"p",name+"能力 · "+req.ability+" · 等级 "+req.abilityLevel,"meta");
-          for(const f of req.inputs)need(details,name+"输入",f);
-        }
-        for(const f of cp.outputs)need(details,"预期交付",f);
-        if(cp.dependsOn.length)add(details,"small","前置 · "+cp.dependsOn.join(" / "));
-      }
-      add(group,"small","已通过 "+done+" / "+cps.length);
-    }
+    for(const plan of plans)showPlan(area,plan,info.tasks);
   }
   const tasks=add(root,"section");
   add(tasks,"h2","实际任务 · "+info.tasks.length);
   for(const task of info.tasks){
-    const box=add(tasks,"article");
-    box.id=task.id;
-    row(box,task.id,phase(task));
+    const record=add(tasks,"article",undefined,"task-record");
+    record.id=task.id;
+    const box=add(record,"details");
+    const title=add(box,"summary");
+    add(title,"strong",task.id);
+    add(title,"span",phase(task),"tag");
+    add(title,"small",task.planId+" / "+task.checkpoint);
+
     add(box,"p",task.goal);
     add(box,"small",[task.activity,task.planId,task.checkpoint,"Plan v"+task.workVersion].join(" / "));
     if(!task.aligned)add(box,"small",task.state==="active"?"标准已变，需重新对齐":"历史标准");

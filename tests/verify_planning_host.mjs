@@ -74,17 +74,34 @@ try {
   await page.getByRole("button",{name:"Call Tool"}).click();
   const view = page.frameLocator("iframe").frameLocator("iframe");
   const see = async text => view.getByText(text,{exact:true}).first().waitFor();
-  for (const label of ["fixture","Plan v2","Review <img src=x> safely","Current goal",
-                       "需人工确认","Model the cube","通过 · success"]) await see(label);
+  for (const label of ["fixture","Plan v2","Review <img src=x> safely","需人工确认","通过"]) await see(label);
+  const checkpoint = view.locator(".checkpoint").first();
+  assert.equal(await view.locator(".checkpoint[open]").count(),0);
+  for (const text of ["Current goal","Keep the original scale.","Only quads."]) {
+    assert.equal(await checkpoint.getByText(text,{exact:true}).isVisible(),false);
+  }
+  assert.match(await checkpoint.locator("summary").textContent(),/T-1/);
   assert.equal(await view.locator("img").count(),0);
-  await view.locator("summary").first().press("Enter");
+  await checkpoint.locator("summary").press("Enter");
+  await see("Current goal");
+  await see("目标");
   for (const label of ["制作标准","Keep the original scale.","验收标准","Only quads.","制作能力 · modeling · 等级 3","验收能力 · visual · 等级 2"]) await see(label);
+  await checkpoint.getByRole("link",{name:"T-1 · 通过 · success"}).click();
+  await see("Model the cube");
   await see("人工复核通过");
   await see("交付 · demo / Exports/Cube.obj @ "+"b".repeat(40));
   await see("通过 · Only quads. · Checked geometry");
   await see("Design <svg onload=bad()>");
+  await view.locator(".threads summary").click();
   await see("native / example / ref-1 · 讨论");
   await see("尚未启动计划");
+  const tree = view.locator(".plan").nth(1);
+  assert.equal(await tree.locator(".checkpoint").count(),4);
+  assert.deepEqual(await tree.locator(".branches > li > .branches > li > .checkpoint > summary strong").allTextContents(),
+                   ["left","merge","right"]);
+  await tree.getByRole("button",{name:"right",exact:true}).click();
+  await see("Right goal");
+  await tree.locator(".checkpoint summary").first().click();
   await see("制作标准缺失，补齐前不可开工");
   await see("已通过 1 / 1");
   assert.equal(await view.locator("section svg").count(),0);
@@ -118,6 +135,9 @@ try {
   await readPage.getByRole("heading",{name:"fixture",exact:true}).waitFor();
   await readPage.getByText("Activity · design",{exact:true}).waitFor();
   await readPage.getByText("Plan v2",{exact:true}).first().waitFor();
+  assert.equal(await readPage.locator(".checkpoint[open]").count(),0);
+  await readPage.locator(".checkpoint summary").first().click();
+  await readPage.getByText("Only quads.",{exact:true}).first().waitFor();
   await readPage.getByRole("link",{name:"T-1 · 通过 · success"}).click();
   assert.equal(await readPage.locator("article:target").count(),1);
   await readPage.getByText("人工复核通过",{exact:true}).waitFor();
