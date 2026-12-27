@@ -8,7 +8,7 @@ import time
 
 from delivery import local
 from spatial.repository import validate_file_id
-from validation.evidence import audit, digest, read, require, verify
+from validation.evidence import audio_policy, audit, digest, read, require, verify
 from validation.owned import Workspace, kit_digest, mux
 
 
@@ -21,6 +21,7 @@ class NativeRun:
 
     def preflight(self, files):
         if not self.stage:
+            require(self.request.audioPolicy == "required", "visual_only requires a native validation window")
             return dict(kind="cpu_static_only", configured=False, autonomousRound="refused", gameplayVerdict=None)
         try:
             self._pins()
@@ -32,7 +33,7 @@ class NativeRun:
                     entry=entry["kind"], map=self.map.model_dump(), mountedHeads=self.heads,
                     controlledFixture=self.stage.controlledFixture, gameplayVerdict=None,
                     autonomousRound="agent_review_required" if self.build and entry["scope"] == "round" else "refused",
-                    buildManifest=self.stage.buildManifest,
+                    buildManifest=self.stage.buildManifest, audioPolicy=self.request.audioPolicy,
                     scope=entry.get("scope"), requiredModules=self.build["required"] if self.build else [],
                     nonRuntimeTests=self.non_runtime,
                     sourceCommit=self.build["sourceCommit"] if self.build else None)
@@ -74,6 +75,7 @@ class NativeRun:
         require(self.inputs[self.map.repository].root / validate_file_id(self.map.file)
                 == local(pins["map"]["path"]), "wrong R5 map")
         kind = c["entry"]["kind"]
+        audio_policy(self.request, c["entry"])
         targets = audit(s, "round_timeline").TARGETS if kind not in ("native", "preview") else {}
         require(kind in ("native", "preview") or kind in targets,
                 "no controlled R5 round driver for this level. Autonomous round refused")
@@ -189,9 +191,13 @@ class NativeRun:
         release = self.workspace.call("release", **self.lease)
         self.lease = None
         self.close()
-        require(state["state"] == "finished", state.get("evidenceError") or "R5 capture or game did not complete")
+        require(state["state"] in ("finished", "silent_window") and state["state"] == release["state"]
+                and not state.get("evidenceError"), state.get("evidenceError") or "R5 capture or game did not complete")
+        if state["state"] == "silent_window":
+            require(self.request.audioPolicy == "visual_only", state["evidence"]["audio"]["reason"])
         self.release = release
-        self.proof = verify(self.stage, self.profile, self.run, self.started, release, mux, self.build)
+        self.proof = verify(self.stage, self.profile, self.run, self.started, release, mux, self.build,
+                            request=self.request)
         return self.proof
 
     def close(self):

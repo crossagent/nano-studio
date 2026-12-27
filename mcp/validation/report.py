@@ -136,6 +136,7 @@ class Review:
             if self.native.build:
                 self.result.update(instance=self.instance, nativePID=facts["nativePID"], hwnd=facts["hwnd"],
                                    run=self.native.run.name, timeline=facts["nativeLifecycle"],
+                                   audioPolicy=facts["audioPolicy"], programAudio=facts["programAudio"],
                                    loadedModules=facts["loadedModules"], productVerdict=None)
         return self.result
 
@@ -146,6 +147,7 @@ class Review:
             if self.native.build:
                 entry = self.native.profile["entry"]
                 if (self.result["mode"] != "native-" + entry["scope"]
+                        or self.native.proof["audioPolicy"] != self.request.audioPolicy
                         or self.result["controlledFixture"] != self.native.stage.controlledFixture
                         or self.native.proof["buildManifest"] != self.native.stage.buildManifest):
                     raise ValueError("wrong native evidence scope")

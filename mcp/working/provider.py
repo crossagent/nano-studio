@@ -169,6 +169,8 @@ class Provider:
         return FileRef(repository=out.repository, file=out.file, version=version)
 
     def _check(self, req):
+        if req.audioPolicy != "required":
+            raise ValueError("visual_only requires native validation")
         if req.abilityLevel > self.abilities.get(req.ability, 0):
             raise ValueError("Unsupported ability or ability level")
         for item in (req.observed if req.mode == "validation" else [req.source, *req.inputs, *req.outputs]):

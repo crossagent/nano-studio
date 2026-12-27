@@ -137,11 +137,24 @@ def native_evidence(stage, profile, run, started, release, build, lines, pic):
             runtime=entry["runtime"], services=services, audience=entry.get("audience"))
 
 
-def verify(stage, profile, run, started, release, mux, build=None):
+def audio_policy(request, entry):
+    if request is None or request.audioPolicy == "required":
+        return "required"
+    require(request.audioPolicy == "visual_only" and request.mode == "validation"
+            and request.ability == "ue_level_validation" and entry.get("kind") == "native"
+            and entry.get("scope") == "window", "visual_only requires a native validation window")
+    return request.audioPolicy
+
+
+def verify(stage, profile, run, started, release, mux, build=None, *, request=None):
+    policy = audio_policy(request, profile.get("entry", {}))
     instance, pid = started["instance"], started["processPID"]
     receipt = Path(profile["receipts"]) / instance
-    require(release["state"] == "finished" and release["released"] is True and release["returnCode"] == 0
+    silent = release["state"] == "silent_window"
+    require((release["state"] == "finished" or silent and policy == "visual_only")
+            and release["released"] is True and release["returnCode"] == 0
             and release["instance"] == instance and release["nativePID"] == pid and pid > 0
+            and not release.get("evidenceError") and not release["evidence"].get("mediaError")
             and read(receipt / "started.json") == started and read(receipt / "release.json") == release,
             "unconfirmed R5 release")
     kind = profile["entry"]["kind"]
@@ -195,8 +208,10 @@ def verify(stage, profile, run, started, release, mux, build=None):
     ready = timeline["cadence"]["readyQpc100"] if build else 0
     physical = audit(stage, "scoped_audio").verify_audio(av, profile["audio"], pic, window, ready)
     captured = release["evidence"]["audio"]
-    require(all(a.get("physicalIntegrity") is True and a["observed"] and a.get("nonSilent") is True
-                and a.get("peakS16", 0) > 80 for a in (physical, captured)),
+    require(all(a.get("physicalIntegrity") is True and type(a.get("peakS16")) is int
+                and 0 <= a["peakS16"] <= 32768 and a.get("nonSilent") is (a["peakS16"] > 80)
+                and a.get("observed") is a["nonSilent"] and (a["nonSilent"] or policy == "visual_only")
+                for a in (physical, captured)) and captured["nonSilent"] == (release["state"] == "finished"),
             "incomplete R5 process audio: " + physical.get("reason", "missing audio receipt"))
     if build:
         require(physical["readyQpc100"] == captured["readyQpc100"] == ready
@@ -213,4 +228,5 @@ def verify(stage, profile, run, started, release, mux, build=None):
         contents["av/" + path.name] = dict(sha256=digest(path), bytes=path.stat().st_size)
     return dict(mode=mode, entry=kind, controlledFixture=controlled, autonomousRound=autonomous, productVerdict=None,
                 freeze=profile["freeze"], instance=instance, nativePID=pid, hwnd=pic["hwnd"],
-                nativeLifecycle=timeline, programAudio=physical, decodedMovie=decoded, contents=contents, **extra)
+                nativeLifecycle=timeline, audioPolicy=policy, programAudio=physical, decodedMovie=decoded,
+                contents=contents, **extra)

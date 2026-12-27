@@ -11,7 +11,8 @@ def mux(root,ffmpeg,native=False):
         if gate['pid']!=pic['pid'] or gate['hwnd']!=pic['hwnd']:raise ValueError('foreign audio gate')
         window=[gate['qpcAnchor'][0],pic['lastVideoQpc100']]
     audio=verify_audio(root,SPEC,pic,window)
-    if not audio['observed']:raise RuntimeError(audio['reason'])
+    # Conversion preserves measured native silence. The verifier gates the request before mux.
+    if not audio['physicalIntegrity'] or (not native and not audio['observed']):raise RuntimeError(audio['reason'])
     output=root/'review.mp4'
     if output.exists():raise FileExistsError('review already exists')
     rows=list(csv.DictReader((root/'delivered-video.csv').open()))

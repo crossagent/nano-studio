@@ -46,6 +46,12 @@ PostgreSQL 是 Plan、Pipeline、Checkpoint 与 Task 管理事实的唯一来源
 
 制作标准写在 `executionRequirement.criteria`，验收标准写在 `validationRequirement.criteria`。每组为 1 到 128 条非空、有序、不重复的文本。Plan 写入接口拒绝 Checkpoint 顶层的 criteria。制作要求存在但 criteria 明确为 null 时，该检查点不能开工，也不能绕过制作直接验收已有文件。只有省略整个 executionRequirement 或把它设为 null 才是纯验收。
 
+`validationRequirement.audioPolicy` 是可选的原生验收证据要求。省略或写 `required` 都采用严格信号门槛。仅当冻结标准完全不要求声音时，才可在普通 UE 窗口验收显式写 `visual_only`。两种策略均要求完整的原进程音轨。事件声音是否符合标准由 Validation Agent 独立判断。
+
+Planner 按提交的 `planVersion` 从原 Plan 重建验收 WorkRequest。`visual_only` 随 `audioPolicy` 进入请求摘要，Admission 和 Inspection 都签该摘要。工作请求拒绝此字段。验收授权只绑定整份原请求。改动本机授权里的请求会改变摘要，无法让 Planner 接受原任务的结果。
+
+旧记录无需数据迁移。严格默认值在序列化时省略，保留本次变更前的请求摘要。旧版读取器会拒绝新枚举字段，须在启用前统一升级契约和 Provider。改变策略需要另发 Plan 修订，变动的检查点及依赖它的标准不再兼容。已有待验提交仍按原版核验。需要新策略时另建对齐新版本的 Task，重新绑定、初始化和实录。不得改写历史记录、转换旧失败回执或复用旧签名。
+
 `task_request` 只向选定角色投影一组 criteria。制作请求使用制作标准，验收请求使用提交版本的验收标准。外部总调度将完整请求和所需上下文直接交给选定的调用者。禁止向制作工具转发验收要求、完整 Plan、规划凭据或会话正文。
 
 执行与验收的 `inputs` 分别对应 Task 中的 `files.inputs` 和 `files.references`。所有交付物均参与验收。每个输入可声明 `upstream: {"checkpoint":"prior","slot":"approved-copy"}`，此时 `dependsOn` 须包含 prior，实际输入须与其已经批准的对应提交完全一致。格式约束是小写扩展名，不含点。绑定和文件版本只在 Task 中出现。

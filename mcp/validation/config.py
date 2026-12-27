@@ -8,6 +8,12 @@ from exchange import Contract, Digest, Id, Level, WorkRequest
 class ValidationGrant(Contract):
     request: WorkRequest
 
+    @model_validator(mode="after")
+    def policy_scope(self):
+        if self.request.audioPolicy != "required" and self.request.ability != "ue_level_validation":
+            raise ValueError("visual_only requires native validation")
+        return self
+
 
 class NativeValidator(WorkingAgent):
     validationGrant: ValidationGrant

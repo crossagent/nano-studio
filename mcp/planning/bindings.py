@@ -66,7 +66,7 @@ def request_for(task, checkpoint, version, attempt=None):
     req = checkpoint.validationRequirement if reading else checkpoint.executionRequirement
     if reading:
         fields = dict(source=attempt.get("source"), outputs=[FileRef.model_validate(x) for x in attempt["outputs"]],
-                      references=ordered(req.inputs, files.references))
+                      references=ordered(req.inputs, files.references), audioPolicy=req.audioPolicy)
     else:
         fields = dict(source=files.source, inputs=ordered(req.inputs, files.inputs),
                       outputs=ordered(checkpoint.outputs, files.outputs))

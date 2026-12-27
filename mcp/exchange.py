@@ -12,6 +12,10 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstra
 Id = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$")]
 Text = Annotated[str, StringConstraints(min_length=1, max_length=4096, pattern=r"\S")]
 Level = Annotated[int, Field(ge=1, le=5)]
+# Omit the strict default so existing frozen plans and signed request digests round-trip unchanged.
+AudioPolicy = Annotated[Literal["required", "visual_only"], Field(
+    exclude_if=lambda value: value == "required",
+    description="Validation only. visual_only permits measured silence in a physically intact native window.")]
 
 
 class Contract(BaseModel):
@@ -71,6 +75,7 @@ class WorkRequest(Contract):
     goal: Text
     criteria: list[Text] = Field(min_length=1, max_length=128)
     outputs: list[FileRef | Destination] = Field(min_length=1, max_length=32)
+    audioPolicy: AudioPolicy = "required"
 
     def digest(self):
         return hashlib.sha256(json.dumps(self.model_dump(), sort_keys=True,
@@ -84,6 +89,8 @@ class WorkRequest(Contract):
                 raise ValueError("validation requires fixed deliveries and references only")
             groups = [self.observed]
         else:
+            if "audioPolicy" in self.model_fields_set:
+                raise ValueError("audio policy belongs to validation only")
             if not self.source or self.references:
                 raise ValueError("work requires an explicit editable source")
             groups = [self.inputs, self.outputs]

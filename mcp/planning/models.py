@@ -1,7 +1,7 @@
 """Plan standards are portable. Tasks bind actual files and retain results."""
 from typing import Annotated, Literal
 from pydantic import Field, StringConstraints, model_validator
-from exchange import Contract, Destination, FileRef, Id, Level, SessionRef, Text
+from exchange import AudioPolicy, Contract, Destination, FileRef, Id, Level, SessionRef, Text
 
 
 class FileNeed(Contract):
@@ -37,6 +37,7 @@ class ExecutionRequirement(Requirement):
 
 class ValidationRequirement(Requirement):
     criteria: Criteria = Field(description="Ordered acceptance criteria used only for validation.")
+    audioPolicy: AudioPolicy = "required"
 
 
 class Checkpoint(Contract):

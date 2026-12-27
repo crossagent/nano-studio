@@ -327,11 +327,22 @@ class Provider:
                 except (OSError,KeyError,ValueError,TypeError) as exc:
                     ev['mediaError']='invalid native capture: '+str(exc)[:160]
             ev['audio']=verify_audio(r/'av',self.c['audio'],ev['picture'],window)
-        bad=s.get('mediaError') or ev.get('mediaError') or (('scoped audio not verified: '+ev['audio'].get('reason','')) if s['phase']=='finished' and not ev.get('audio',{}).get('observed') else None)
+        bad=s.get('mediaError') or ev.get('mediaError')
+        state=s['phase']
+        if state=='finished':
+            audio=ev.get('audio',{})
+            if not bad and not audio.get('observed'):
+                # The recorder reports a measurement. Only Nano has the frozen validation request.
+                if (native and self.c['entry']['scope']=='window' and audio.get('physicalIntegrity') is True
+                        and audio.get('nonSilent') is False):
+                    state='silent_window'
+                else:
+                    bad='scoped audio not verified: '+audio.get('reason','missing audio')
+            if bad:state='evidence_error'
         mapped=(r/'map-ready.json').is_file()
         recording=(r/'av/native-clock.txt').is_file() and (not native or mapped and (r/'capture-ready.json').is_file())
         stage='recorded' if (r/'av/origin.json').is_file() else 'recording' if recording else 'waiting_first_render' if mapped else 'waiting_original_map'
-        return {'state':('evidence_error' if s['phase']=='finished' and bad else s['phase']),'evidenceError':bad,'instance':s['id'],'nativePID':s['uepid'],'returnCode':s.get('returncode'),'evidence':ev,'mapReady':mapped,'captureStage':stage,'productVerdict':None}
+        return {'state':state,'evidenceError':bad,'instance':s['id'],'nativePID':s['uepid'],'returnCode':s.get('returncode'),'evidence':ev,'mapReady':mapped,'captureStage':stage,'productVerdict':None}
     def _release(self,s,why):
         # Closing our private job terminates descendants only, never another game or the desktop.
         j=s['job']
@@ -341,7 +352,7 @@ class Provider:
             j.close();s['job']=None
         try:
             result=self._snapshot(s);result.update(releaseReason=why,released=True)
-            if 'services' in s and result['state']=='finished':
+            if 'services' in s and result['state'] in ('finished','silent_window'):
                 check('loaded' in s and services(self.c,s['p'])==s['services'],'missing module observation or changed services')
                 result.update(loaded=s['loaded'],services=s['services'])
             # Verify evidence is confined to this instance. Do not return raw credentials or model logs.

@@ -283,6 +283,14 @@ class Ordinary(unittest.TestCase):
         write(station, config)
         self.assertEqual(bind(station, request, out)["requestDigest"], r.request.digest())
         self.assertEqual(entry.read(out), self.t.config)
+        visual = self.root / "window-grant.json"
+        with patch.dict(self.t.request, audioPolicy="visual_only"):
+            write(request, self.t.request)
+            bound = bind(station, request, visual)
+            self.assertEqual(bound["audioPolicy"], "visual_only")
+            self.assertEqual(bound["requestDigest"], self.t.review().request.digest())
+            self.assertNotEqual(bound["requestDigest"], r.request.digest())
+            self.assertEqual(entry.read(visual), self.t.config)
         self.t.config["stage"]["buildManifest"] = "1" * 64
         with self.assertRaisesRegex(ValueError, "build or grant"):
             self.t.review().preflight()
@@ -531,40 +539,178 @@ class Ordinary(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "frame clocks"):
             evidence.native_evidence(*values)
 
-    def test_silent_native_capture_cannot_be_waived_by_text_or_extra_grant_fields(self):
+    def silent_window(self):
         from mux_scoped import SPEC
         from ue_workspace import Provider
-        _, c, run, start, _, _, _, pic = self.sample(preroll=True)
-        for target in (self.t.request, self.t.config["validationGrant"], self.t.config["stage"]):
-            with patch.dict(target, audioPolicy="visual_only"), self.assertRaises(ValueError):
-                stdio.ReportValidator.model_validate(self.t.config)
+        values = self.sample(preroll=True)
+        _, c, run, start, _, _, _, pic = values
         av = run / "av"
         pic.update(source="HWND-only WGC + target-process tree WASAPI loopback", recorderSHA256=capture.EXPECTED,
-                   width=1280, height=720)
+                   width=160, height=96)
         write(av / "origin.json", pic)
-        write(av / "native-clock.txt", b"220 191 1280 720 10000000 610000000")
+        write(av / "native-clock.txt", b"220 191 160 96 10000000 610000000")
         packets = ["qpc100,device_frame,frames,flags,byte_offset,observed_qpc100"]
         for i in range(5900):
             t = 10000000 + i*100000 + (5950000 if i>=100 else 0)
             packets.append(f"{t},0,480,0,{i*1920},{t+100001}")
         write(av / SPEC["index"], ("\n".join(packets)+"\n").encode())
         write(av / SPEC["pcm"], b"\x01\x00"*(960*5900))
-        c["audio"] = SPEC
         provider = object.__new__(Provider)
         provider.c = c
         state = dict(run=run, uepid=220, phase="finished", id=start["instance"], returncode=0)
+        return values, provider, state
+
+    def test_silent_native_capture_cannot_be_waived_by_text_or_extra_grant_fields(self):
+        from mux_scoped import SPEC
+        self.c["audio"] = SPEC
+        self.t.freeze(self.c)
+        values, provider, state = self.silent_window()
+        _, c, run, start, _, _, _, _ = values
+        for target in (self.t.config, self.t.config["validationGrant"], self.t.config["stage"]):
+            with patch.dict(target, audioPolicy="visual_only"), self.assertRaises(ValueError):
+                stdio.ReportValidator.model_validate(self.t.config)
         reviewer = self.t.review()
+        with self.assertRaisesRegex(ValueError, "grant"):
+            reviewer.invoke(stdio.WorkRequest(**self.t.request, audioPolicy="visual_only"), "init")
         for scope, criterion in (("window","visual-only"), ("window","audible events"), ("round","visual-only")):
             with self.subTest(scope=scope, criterion=criterion), patch.dict(c["entry"], scope=scope):
                 with self.assertRaisesRegex(ValueError, "grant"):
                     reviewer.check(reviewer.request.model_copy(update=dict(criteria=[criterion])))
                 snapshot = provider._snapshot(state)
-                self.assertEqual(snapshot["state"], "evidence_error")
-                self.assertIn("peakS16=1", snapshot["evidenceError"])
+                self.assertEqual(snapshot["state"], "silent_window" if scope == "window" else "evidence_error")
                 observed = snapshot["evidence"]["audio"]
                 self.assertTrue(observed["physicalIntegrity"])
                 self.assertFalse(observed["nonSilent"])
                 self.assertEqual(observed["preRollDefects"][0]["deltaQpc100"], 5950000)
+                with patch.dict(self.t.request, criteria=[criterion]):
+                    native = self.t.review().native
+                    native.started, native.instance, native.lease = start, start["instance"], {}
+                    native.workspace = unittest.mock.Mock()
+                    native.workspace.call.return_value = snapshot
+                    with self.assertRaisesRegex(ValueError, "peakS16=1"):
+                        native.poll()
+        self.assertEqual(provider._snapshot(dict(state, mediaError="failed"))["state"], "evidence_error")
+        index = run / "av" / SPEC["index"]
+        index.write_bytes(index.read_bytes().replace(b"315950000,", b"315950001,"))
+        self.assertEqual(provider._snapshot(state)["state"], "evidence_error")
+        (run / "av" / SPEC["pcm"]).unlink()
+        self.assertEqual(provider._snapshot(state)["state"], "evidence_error")
+
+    def test_visual_only_requires_native_window_on_grant_and_release(self):
+        self.t.request["audioPolicy"] = "visual_only"
+        review = self.t.review()
+        self.assertEqual(review.preflight()["audioPolicy"], "visual_only")
+        strict = stdio.WorkRequest(**dict(self.t.request, audioPolicy="required"))
+        for op in ("init", "validate", "deliver", "cancel"):
+            with self.assertRaisesRegex(ValueError, "grant"):
+                review.invoke(strict, op)
+        for kind, scope in (("native", "round"), ("preview", "window"), ("gold", "window"), ("glass", "window")):
+            with self.subTest(kind=kind, scope=scope), patch.dict(self.c["entry"], kind=kind, scope=scope):
+                self.t.freeze(self.c)
+                with self.assertRaisesRegex(ValueError, "native validation window"):
+                    self.t.review().preflight()
+                with self.assertRaisesRegex(ValueError, "native validation window"):
+                    evidence.verify(None, self.c, None, None, None, None, request=review.request)
+
+    @unittest.skipUnless(os.environ.get("STUDIO_TEST_FFMPEG"), "needs CPU FFmpeg for decoded QPC audit")
+    def test_visual_only_silent_window_verified_through_signed_git_report(self):
+        from io import BytesIO
+        from PIL import Image
+        from mux_scoped import SPEC
+        c, sid = self.c, "a"*32
+        if not os.environ.get("STUDIO_TEST_R5_RECORDER"):
+            self.enterContext(patch.object(capture, "EXPECTED", c["pins"]["recorder"]["sha256"]))
+        ffmpeg = Path(os.environ["STUDIO_TEST_FFMPEG"]).resolve()
+        c["pins"]["ffmpeg"] = dict(path=str(ffmpeg), sha256=entry.sha(ffmpeg))
+        c["audio"] = SPEC
+        self.t.freeze(c)
+        self.t.request["audioPolicy"] = "visual_only"
+        review = self.t.review()
+        self.addCleanup(review.close)
+        req = review.request
+        # Stand in only for the UE job and services. Exercise the release, PCM audit, mux and decode.
+        with patch("validation.native.Workspace") as workspace:
+            client = workspace.return_value
+            ready = dict(mode="Validate", id=sid, access="test", freeze=c["freeze"], profile=c["profile"],
+                         ports=c["portPairs"][0])
+            client.call.return_value = dict(state="ready", instance=sid, workspace=ready)
+            admission = stdio.Admission.model_validate(review.invoke(req, "init")["admission"])
+        admission.verify(review.key.public_key(), req)
+        values, provider, state = self.silent_window()
+        stage, _, run, start, original, build, lines, pic = values
+        av, receipt = run / "av", Path(c["receipts"]) / sid
+        start.update(state="started", nativeMediaDir=str(av), log=str(run / "Trip.log"))
+        client.call.side_effect = [dict(state="ready", instance=sid), start]
+        self.assertEqual(review.invoke(req, "validate")["state"], "running")
+        write(receipt / "started.json", start)
+        lines.insert(-1, "[2026.01.01-00.00.56:000][300]LogTemp: Display: LOBBY_CAST_SEALED window=sample")
+        write(run / "Trip.log", "\n".join(lines).encode())
+        buf = BytesIO()
+        Image.new("RGB", (160, 96), "blue").save(buf, "JPEG")
+        frame = buf.getvalue()
+        write(av / "samples.mjpg", frame*pic["frames"])
+        index = av / "delivered-video.csv"
+        header, *rows = index.read_text().splitlines()
+        write(index, (header+"\n"+"".join(f"{row.split(',')[0]},{i*len(frame)},{len(frame)},1\n"
+              for i, row in enumerate(rows))).encode())
+        raw = {p: entry.sha(p) for p in av.iterdir()}
+        state.update(job=None, st=unittest.mock.Mock(), receipt=receipt, token="test", p=None,
+                     services=original["services"], loaded=original["loaded"])
+        provider.closed = {}
+        snapshot = provider._snapshot(state)
+        with patch("ue_workspace.services", return_value=state["services"]):
+            release = provider._release(state, "agent_release")
+        self.assertEqual(release["state"], "silent_window")
+        for change in (dict(state="evidence_error"), dict(evidenceError="other failure"), dict(nativePID=9),
+                       dict(state="finished"), dict(returnCode=1), dict(released=False)):
+            with patch.dict(release, **change), self.assertRaises(ValueError):
+                write(receipt / "release.json", release)
+                evidence.verify(stage, c, run, start, release, None, build, request=req)
+        for change in (dict(physicalIntegrity=False), dict(observed=True), dict(peakS16=81), dict(readyQpc100=1)):
+            with patch.dict(release["evidence"]["audio"], **change), self.assertRaises(ValueError):
+                write(receipt / "release.json", release)
+                evidence.verify(stage, c, run, start, release, None, build, request=req)
+        write(receipt / "release.json", release)
+        with self.assertRaisesRegex(ValueError, "unconfirmed"):
+            evidence.verify(stage, c, run, start, release, None, build)
+        # Even a newly hashed receipt cannot make a missing native packet or wrong clock valid.
+        for path, old, bad in ((av / SPEC["index"], b"315950000,", b"315950001,"),
+                               (av / "native-clock.txt", b"220 191", b"220 192")):
+            data = path.read_bytes()
+            row = release["files"]["av/" + path.name]
+            write(path, data.replace(old, bad))
+            with patch.dict(row, sha256=entry.sha(path)), self.assertRaises(ValueError):
+                write(receipt / "release.json", release)
+                evidence.verify(stage, c, run, start, release, None, build, request=req)
+            write(path, data)
+        write(receipt / "release.json", release)
+        client.call.side_effect = [snapshot, release]
+        result = review.invoke(req, "validate")
+        self.assertEqual(result["audioPolicy"], "visual_only")
+        self.assertIsNone(result["productVerdict"])
+        self.assertEqual(result["decisions"], [])
+        audio = result["programAudio"]
+        self.assertTrue(audio["physicalIntegrity"])
+        self.assertFalse(audio["nonSilent"])
+        self.assertFalse(audio["observed"])
+        self.assertEqual(audio["windowQpc100"], [270000000, 570000000])
+        self.assertEqual((audio["peakS16"], audio["aboveThresholdWindowFrames"]), (1, 0))
+        self.assertEqual(audio["preRollDefects"][0]["deltaQpc100"], 5950000)
+        self.assertEqual(raw, {p: entry.sha(p) for p in raw})
+        with self.assertRaisesRegex(ValueError, "each criterion"):
+            review.invoke(req, "deliver", [])
+        decision = stdio.Decision(criterion=req.criteria[0], passed=False, reason="CPU fixture only")
+        signed = stdio.Inspection.model_validate(review.invoke(req, "deliver", [decision])["receipt"])
+        signed.verify(review.key.public_key(), req)
+        ref = signed.artifacts[0].ref
+        body = review.repo.read(ref.file, ref.version)
+        self.assertEqual(sha256(body).hexdigest(), signed.artifacts[0].sha256)
+        report = json.loads(body)
+        self.assertEqual(report["requestDigest"], admission.requestDigest)
+        self.assertEqual(report["observations"]["audioPolicy"], "visual_only")
+        self.assertEqual(report["observations"]["programAudio"], audio)
+        self.assertTrue(report["observations"]["decodedMovie"]["fullyDecoded"])
+        self.assertEqual(report["observations"]["decodedMovie"]["insertedGapFrames"], 0)
 
     def test_pid_build_and_raw_timeline_cannot_be_relabelled(self):
         values = self.sample()

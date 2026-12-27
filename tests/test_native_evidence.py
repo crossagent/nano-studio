@@ -72,12 +72,12 @@ class NativeEvidence(unittest.TestCase):
         self.assertEqual(programme_audio["peakS16"], 1)
         self.assertFalse(programme_audio["observed"])
 
-    def packets(self, gaps, level=250, positioned=False):
+    def packets(self, gaps, level=250, positioned=False, count=500, start=10000000):
         av = self.root / "av"
         av.mkdir(exist_ok=True)
-        t = start = 10000000
+        t = start
         index = ["qpc100,device_frame,frames,flags,byte_offset,observed_qpc100"]
-        for i in range(500):
+        for i in range(count):
             t += gaps.get(i, 0)
             index.append(f"{t},{i*480 if positioned else 0},480,0,{i*1920},{t+100001}")
             t += 100000
@@ -86,8 +86,21 @@ class NativeEvidence(unittest.TestCase):
                    source="HWND-only WGC + target-process tree WASAPI loopback")
         (av / "native-clock.txt").write_text(f"32 400 160 96 {start} {t}\n")
         (av / SPEC["index"]).write_text("\n".join(index)+"\n")
-        (av / SPEC["pcm"]).write_bytes(array.array("h", [level]*960).tobytes()*500)
+        (av / SPEC["pcm"]).write_bytes(array.array("h", [level]*960).tobytes()*count)
         return av, pic, [start+30000000, pic["lastVideoQpc100"]]
+
+    def test_3f6_reported_silent_programme_spans(self):
+        # Reproduce the measured offsets, gaps and durations with disposable packets, never old receipts.
+        for ms, ticks, frames in ((595, 716400000, 3438720), (457, 741900000, 3561120), (459, 739500000, 3549600)):
+            with self.subTest(gap_ms=ms):
+                av, pic, _ = self.packets({650: ms*10000}, 1, count=9000, start=99988769)
+                end = pic["lastVideoQpc100"]
+                audio = verify_audio(av, SPEC, pic, [end-ticks, end])
+                self.assertTrue(audio["physicalIntegrity"])
+                self.assertFalse(audio["nonSilent"])
+                self.assertEqual((audio["peakS16"], audio["windowSampleFrames"], audio["maxGapQpc100"]), (1, frames, 0))
+                self.assertEqual(audio["preRollDefects"], [dict(qpc100=164988769+ms*10000,
+                                 deltaQpc100=ms*10000, deviceDeltaFrames=0, flags=0, byteOffset=1248000)])
 
     def test_pre_roll_measurements_do_not_hide_silence_or_change_raw_bytes(self):
         for gap in (5950000, 4570000, 4590000):
