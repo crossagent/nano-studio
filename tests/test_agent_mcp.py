@@ -13,7 +13,7 @@ import tempfile
 import unittest
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from test_split_mcp import Remote, ROOT, assert_threads, b64, git, sync
+from test_split_mcp import Remote, ROOT, accept_task, assert_threads, b64, git, sync
 sys.path.insert(0, str(ROOT/"mcp"))
 from exchange import AgentAttestation, WorkRequest
 from work_evidence import keep
@@ -115,11 +115,10 @@ class AgentMCP(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(board["available"])
             self.assertNotIn("workModes",await validator.call("agent_describe"))
             src,out = [dict(repository="assets",file=f) for f in ("Source/note.txt","Exports/note.txt")]
-            need = dict(file=[],ability="writing",abilityLevel=2)
+            need = dict(ability="writing",abilityLevel=2)
             cp = dict(id="write",goal="Write a field note",criteria=["Readable text"],
-                      executionRequirement=need,validationRequirement=dict(need,file=[out]),outputs=[src,out],human=False)
-            await planner.call("pipeline_create",pipeline="demo",plan=dict(checkpoints=[cp]))
-            await planner.call("project_start",project="run",pipeline="demo",goal="test",repositories=["assets"])
+                      executionRequirement=need,validationRequirement=need,outputs=[dict(slot="text",purpose="Note")],human=False)
+            await planner.call("project_start",project="run",goal="test",repositories=["assets"])
             assert_threads(self, await planner.call("project_get",project="run"), [], activity=None)
             for activity in ("production","research"):
                 await planner.call("activity_create",project="run",activity=activity,purpose=activity+" purpose")
@@ -128,20 +127,17 @@ class AgentMCP(unittest.IsolatedAsyncioTestCase):
             parallel = {"research": [(discussion,["discussion"]), (codex_thread,["discussion"])]}
             assert_threads(self, await planner.call("project_get",project="run"),
                            [(discussion, ["discussion"])],other=parallel)
-            routing = dict(scheduler=scheduler, **{mode:dict(selection="external",provider=agent,
-                harness="fixture-codex",scope=agent) for mode,agent in
-                (("work","work-agent"),("validation","review-agent"))})
-            wrong_route = deepcopy(routing)
-            wrong_route["work"]["scope"] = "untrusted-scope"
-            await planner.call("task_create",project="run",checkpoint="write",version=1,
-                               inputs=[],prerequisites={},routing=wrong_route,activity="production",deny=True)
-            assert_threads(self, await planner.call("project_get",project="run"), [(discussion, ["discussion"])],other=parallel)
-            task = await planner.call("task_create",project="run",checkpoint="write",version=1,inputs=[],prerequisites={},routing=routing,activity="production")
-            initial = [(discussion, ["discussion"]), (scheduler, ["scheduler"])]
+            await planner.call("plan_start",project="run",activity="production",planId="notes",plan=dict(checkpoints=[cp]))
+            auth = dict(work="work-agent",validation="review-agent")
+            args = dict(project="run",planId="notes",checkpoint="write",version=1,
+                        files=dict(source=src,outputs={"text":out}),prerequisites={})
+            await planner.call("task_create",**args,external=dict(auth,work="review-agent"),deny=True)
+            initial = [(discussion, ["discussion"])]
+            task = await planner.call("task_create",**args,external=auth)
             assert_threads(self, await planner.call("project_get",project="run"), initial,other=parallel)
             target = dict(project="run",task=task["id"])
-            req = await planner.call("task_request",**target,mode="work")
-            selected = [discussion,scheduler]
+            req = await planner.call("task_request",**target,mode="work",caller=scheduler)
+            selected = [discussion]
             # Threads are selected within the task's explicit Activity; a valid
             # reference from another Activity cannot substitute for membership.
             await planner.call("task_prepare_handoff",**target,mode="work",contextDigest=sha(work_context),activity="research",
@@ -152,7 +148,7 @@ class AgentMCP(unittest.IsolatedAsyncioTestCase):
             prepared = await planner.call("task_prepare_handoff",**target,mode="work",contextDigest=sha(work_context),activity="production",threads=selected)
             self.assertEqual(prepared, dict(request=req,handoff=dict(requestDigest=WorkRequest.model_validate(req).digest(),contextDigest=sha(work_context),threads=selected)))
             self.assertEqual(await planner.call("task_prepare_handoff",**target,mode="work",contextDigest=sha(work_context),activity="production",threads=selected),prepared)
-            await planner.call("task_prepare_handoff",**target,mode="work",contextDigest=sha(work_context),activity="production",threads=[discussion],deny=True)
+            await planner.call("task_prepare_handoff",**target,mode="work",contextDigest=sha(work_context),activity="production",threads=[],deny=True)
             handoff = prepared["handoff"]
             await planner.call("task_prepare_handoff",**target,mode="work",activity="production",context=work_context,deny=True)
             await planner.call("task_prepare_handoff",**target,mode="work",activity="production",contextDigest="f"*64,threads=selected,deny=True)
@@ -182,7 +178,7 @@ class AgentMCP(unittest.IsolatedAsyncioTestCase):
             holding = dict(req,attempt="hold",goal="fixture:hold")
             first = await start(holding)
             self.assertEqual(first["job"],(await start(holding))["job"])
-            await service.call("agent_accept",request=holding,handoff=dict(handoff,requestDigest=WorkRequest.model_validate(holding).digest(),threads=[discussion]),context=work_context,deny=True)
+            await service.call("agent_accept",request=holding,handoff=dict(handoff,requestDigest=WorkRequest.model_validate(holding).digest(),threads=[]),context=work_context,deny=True)
             await start(dict(holding,goal="changed"),True)
             await start(req,True)
             for _ in range(30):
@@ -231,6 +227,7 @@ class AgentMCP(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(subprocess.run(["git","-C",str(relay),"show-ref","--verify","--quiet",
                                              "refs/heads/studio-deliveries"]).returncode, 1)
             work_att = delivery["attestation"]
+            await accept_task(planner,target,req,delivery,work_att["actor"])
             self.assertEqual(work_att["handoff"],handoff)
             await planner.call("task_submit",**target,proofs=delivery["proofs"],actor=work_att["actor"],deny=True)
             # Even a correctly signed attestation cannot claim an unauthorized scope or
@@ -255,11 +252,11 @@ class AgentMCP(unittest.IsolatedAsyncioTestCase):
                                            actor=work_att["actor"],attestation=work_att)
             self.assertEqual(await planner.call("task_submit",**target,proofs=delivery["proofs"],
                                actor=work_att["actor"],attestation=work_att), submitted)
-            work_threads = [*initial, (work_att["actor"]["context"], ["work"])]
+            work_threads = initial
             assert_threads(self, await planner.call("project_get",project="run"), work_threads,other=parallel)
             sync(api,read)
             review_before = subprocess.check_output(["git","-C",str(read),"rev-parse","refs/heads/studio-deliveries"])
-            req_v = await planner.call("task_request",**target,mode="validation")
+            req_v = await planner.call("task_request",**target,mode="validation",caller=scheduler)
             prepared_v = await planner.call("task_prepare_handoff",**target,mode="validation",contextDigest=sha(review_context),activity="production")
             self.assertEqual(prepared_v["request"],req_v)
             self.assertEqual(prepared_v["handoff"]["threads"],[])
@@ -273,6 +270,7 @@ class AgentMCP(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(verified["receipt"],checked["receipt"])
             self.assertEqual(subprocess.check_output(["git","-C",str(read),"rev-parse","refs/heads/studio-deliveries"]),review_before)
             review_att = verified["attestation"]
+            await accept_task(planner,target,req_v,verified,review_att["actor"])
             self.assertEqual(review_att["handoff"],prepared_v["handoff"])
             self.assertNotEqual(review_att["actor"],work_att["actor"])
             self.assertNotEqual(review_att["provider"],verified["receipt"]["provider"])
@@ -283,13 +281,13 @@ class AgentMCP(unittest.IsolatedAsyncioTestCase):
             assert_threads(self, await planner.call("project_get",project="run"), work_threads,other=parallel)
             reviewed = await planner.call("task_review",**target,receipt=verified["receipt"],
                 decisions=review_att["decisions"],actor=review_att["actor"],attestation=review_att)
-            self.assertEqual(reviewed["history"][-1]["workingAgent"],work_att["actor"])
-            self.assertEqual(reviewed["history"][-1]["validationAgent"],review_att["actor"])
+            self.assertEqual(reviewed["history"][-1]["workAttestation"]["actor"],work_att["actor"])
+            self.assertEqual(reviewed["history"][-1]["validationAttestation"]["actor"],review_att["actor"])
             self.assertEqual(reviewed["history"][-1]["evidenceProvider"],"validator")
             self.assertEqual(await planner.call("task_review",**target,receipt=verified["receipt"],
                 decisions=review_att["decisions"],actor=review_att["actor"],attestation=review_att), reviewed)
             assert_threads(self, await planner.call("project_get",project="run"),
-                           [*work_threads, (review_att["actor"]["context"], ["validation"])],other=parallel)
+                           work_threads,other=parallel)
             self.assertEqual(reviewed["state"],"approved")
             run_snapshot = json.dumps(await planner.call("project_get",project="run"))
             for entry in library:
@@ -299,18 +297,15 @@ class AgentMCP(unittest.IsolatedAsyncioTestCase):
             # only when the signed review is committed. Evidence provider is NOT a thread.
             mixed_src,mixed_out = [dict(repository="assets",file=f) for f in
                                    ("Source/mixed.txt","Exports/mixed.txt")]
-            mixed_cp = dict(cp,goal="Write a mixed-role note",outputs=[mixed_src,mixed_out],
-                            validationRequirement=dict(need,file=[mixed_out]))
-            await planner.call("pipeline_create",pipeline="mixed",plan=dict(checkpoints=[mixed_cp]))
-            await planner.call("project_start",project="mixed",pipeline="mixed",goal="test",
-                               repositories=["assets"])
+            mixed_cp = dict(cp,goal="Write a mixed-role note")
+            await planner.call("project_start",project="mixed",goal="test",repositories=["assets"])
             await planner.call("activity_create",project="mixed",activity="production",purpose="production purpose")
             await planner.call("activity_add_thread",project="mixed",activity="production",thread=codex_thread)
-            mixed_route = dict(routing,scheduler=codex_thread,work=dict(selection="self"))
-            mixed_task = await planner.call("task_create",project="mixed",checkpoint="write",version=1,
-                                            inputs=[],prerequisites={},routing=mixed_route,activity="production")
+            await planner.call("plan_start",project="mixed",planId="notes",activity="production",plan=dict(checkpoints=[mixed_cp]))
+            mixed_task = await planner.call("task_create",project="mixed",planId="notes",checkpoint="write",version=1,
+                        files=dict(source=mixed_src,outputs={"text":mixed_out}),prerequisites={},external={"validation":"review-agent"})
             mixed_target = dict(project="mixed",task=mixed_task["id"])
-            mixed_req = await planner.call("task_request",**mixed_target,mode="work")
+            mixed_req = await planner.call("task_request",**mixed_target,mode="work",caller=codex_thread)
             sync(api,maker_repo)
             # Synthetic Codex driver acts directly via a tool-type maker, not an
             # external autonomous worker. The maker's key proves Save/Export only.
@@ -325,8 +320,9 @@ class AgentMCP(unittest.IsolatedAsyncioTestCase):
             mixed_done = await maker.call("agent_deliver",instance=instance,revision=3,request=mixed_req)
             self.assertEqual(mixed_done["status"], "succeeded")
             self_actor = dict(selection="self",context=codex_thread)
+            await accept_task(planner,mixed_target,mixed_req,mixed_lease,self_actor)
             await planner.call("task_submit",**mixed_target,proofs=mixed_done["proofs"],actor=self_actor)
-            mixed_threads = [(codex_thread, ["discussion","scheduler","work"])]
+            mixed_threads = [(codex_thread, ["discussion"])]
             mixed_proof = mixed_done["proofs"][0]
             mixed_data = subprocess.check_output(["git","-C",str(maker_repo),"show",
                 mixed_proof["output"]["ref"]["version"]+":"+mixed_out["file"]])
@@ -334,7 +330,7 @@ class AgentMCP(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn(entry["content"].encode(),mixed_data)
             assert_threads(self, await planner.call("project_get",project="mixed"), mixed_threads)
             sync(maker_repo,read)
-            mixed_req_v = await planner.call("task_request",**mixed_target,mode="validation")
+            mixed_req_v = await planner.call("task_request",**mixed_target,mode="validation",caller=codex_thread)
             prepared_mixed = await planner.call("task_prepare_handoff",**mixed_target,mode="validation",contextDigest=sha(review_context),activity="production",
                                                 threads=[codex_thread])
             self.assertEqual(prepared_mixed["request"],mixed_req_v)
@@ -345,25 +341,22 @@ class AgentMCP(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(mixed_checked["status"],"succeeded")
             self.assertEqual(mixed_att["handoff"],prepared_mixed["handoff"])
             assert_threads(self, await planner.call("project_get",project="mixed"), mixed_threads)
+            await accept_task(planner,mixed_target,mixed_req_v,mixed_review,mixed_att["actor"])
             mixed_reviewed = await planner.call("task_review",**mixed_target,receipt=mixed_review["receipt"],
                 decisions=mixed_att["decisions"],actor=mixed_att["actor"],attestation=mixed_att)
             self.assertEqual(mixed_reviewed["state"],"approved")
-            self.assertEqual(mixed_reviewed["history"][-1]["workingAgent"],self_actor)
-            self.assertEqual(mixed_reviewed["history"][-1]["validationAgent"],mixed_att["actor"])
+            self.assertIsNone(mixed_reviewed["history"][-1]["workAttestation"])
+            self.assertEqual(mixed_reviewed["history"][-1]["validationAttestation"]["actor"],mixed_att["actor"])
             assert_threads(self, await planner.call("project_get",project="mixed"),
-                           [*mixed_threads, (mixed_att["actor"]["context"], ["validation"])])
-            completed_threads = [*mixed_threads, (mixed_att["actor"]["context"], ["validation"])]
-            # Referencing provenance must not attach an unbound task to its source Activity.
+                           mixed_threads)
+            completed_threads = mixed_threads
+            # Reuse a standard without making the receiving native sessions discussion members.
             unbound_src,unbound_out = [dict(repository="assets",file=f) for f in
                                        ("Source/unbound.txt","Exports/unbound.txt")]
-            unbound_cp = dict(cp,goal="Write an unbound note",outputs=[unbound_src,unbound_out],
-                              validationRequirement=dict(need,file=[unbound_out]))
-            await planner.call("plan_replace",project="mixed",expected=1,plan=dict(checkpoints=[unbound_cp]))
-            unbound_task = await planner.call("task_create",project="mixed",checkpoint="write",version=2,
-                                              inputs=[],prerequisites={},routing=mixed_route)
-            self.assertIsNone(unbound_task.get("activity"))
+            unbound_task = await planner.call("task_create",project="mixed",planId="notes",checkpoint="write",version=1,
+                        files=dict(source=unbound_src,outputs={"text":unbound_out}),prerequisites={},external={"validation":"review-agent"})
             unbound_target = dict(project="mixed",task=unbound_task["id"])
-            unbound_req = await planner.call("task_request",**unbound_target,mode="work")
+            unbound_req = await planner.call("task_request",**unbound_target,mode="work",caller=codex_thread)
             unbound_lease = await maker.call("agent_accept",request=unbound_req,caller=dict(
                 agent=codex_thread["harness"],scope=codex_thread["scope"],session=codex_thread["session"]))
             instance = unbound_lease["instance"]
@@ -372,9 +365,10 @@ class AgentMCP(unittest.IsolatedAsyncioTestCase):
             await maker.call("agent_save",instance=instance,revision=1)
             await maker.call("agent_export",instance=instance,revision=2,output=unbound_out)
             unbound_done = await maker.call("agent_deliver",instance=instance,revision=3,request=unbound_req)
+            await accept_task(planner,unbound_target,unbound_req,unbound_lease,self_actor)
             await planner.call("task_submit",**unbound_target,proofs=unbound_done["proofs"],actor=self_actor)
             sync(maker_repo,read)
-            unbound_review_req = await planner.call("task_request",**unbound_target,mode="validation")
+            unbound_review_req = await planner.call("task_request",**unbound_target,mode="validation",caller=codex_thread)
             await planner.call("task_prepare_handoff",**unbound_target,mode="validation",contextDigest=sha(review_context),
                                threads=[codex_thread],deny=True)
             unbound_prepared = await planner.call("task_prepare_handoff",**unbound_target,mode="validation",contextDigest=sha(review_context),
@@ -384,10 +378,11 @@ class AgentMCP(unittest.IsolatedAsyncioTestCase):
             unbound_review = await wait(unbound_review_req, validator)
             unbound_att = unbound_review["attestation"]
             self.assertNotEqual(unbound_att["actor"]["context"],mixed_att["actor"]["context"])
+            await accept_task(planner,unbound_target,unbound_review_req,unbound_review,unbound_att["actor"])
             unbound_approved = await planner.call("task_review",**unbound_target,receipt=unbound_review["receipt"],
                 decisions=unbound_att["decisions"],actor=unbound_att["actor"],attestation=unbound_att)
             self.assertEqual(unbound_approved["state"],"approved")
-            self.assertIsNone(unbound_approved.get("activity"))
+            self.assertEqual(unbound_approved["activity"],"production")
             assert_threads(self, await planner.call("project_get",project="mixed"),completed_threads)
             mixed_snapshot = json.dumps(await planner.call("project_get",project="mixed"))
             for entry in library:

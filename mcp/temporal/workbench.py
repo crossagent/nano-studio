@@ -8,7 +8,7 @@ from exchange import Id
 _URI = "ui://studio/workbench.html"
 
 
-def register(mcp, project_get):
+def register(mcp, project_get, projects, registry):
     @mcp.resource(_URI, name="Nano Studio · 规划与验收", mime_type="text/html;profile=mcp-app",
                   meta={"ui": {"prefersBorder": False}})
     def workbench() -> str:
@@ -18,21 +18,24 @@ def register(mcp, project_get):
                     "ui/resourceUri": _URI},
               annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
                                           idempotentHint=True, openWorldHint=False))
-    def studio_workbench_open(project: Id) -> dict[str, Any]:
-        """查看一个项目的当前计划、任务与历次验收所用的计划版本。"""
+    def studio_workbench_open(project: Id | None = None) -> dict[str, Any]:
+        """打开项目首页与角色设置，或查看指定项目的计划、任务与历史验收。"""
+        settings = registry()
+        listing = projects()
+        if project is None:
+            return dict(projects=listing, settings=settings)
         info = project_get(project)
         tasks = []
         for task in info["tasks"]:
-            summary = {k: task[k] for k in ("id", "goal", "state", "checkpoints")}
-            summary["activity"] = task.get("activity")
-            summary["historical"] = bool(task.get("imported"))
-            summary["workVersion"] = task.get("workVersion")
+            summary = {k: task[k] for k in ("id", "goal", "state", "checkpoint", "activity", "planId",
+                                               "workVersion", "aligned", "files", "prerequisites")}
+            summary["responses"] = [{k: response.get(k) for k in
+                                     ("mode", "outcome", "provider", "environment", "reason")}
+                                    for response in task["responses"].values()]
             summary["history"] = [
-                dict(planVersion=attempt.get("planVersion"), outcome=attempt.get("outcome"),
+                dict(planVersion=attempt.get("planVersion"), outcome=attempt.get("outcome"), source=attempt.get("source"),
                      workers=list(dict.fromkeys(e["provider"] for e in attempt.get("exports", []) if "provider" in e)),
-                     # The older "reviewer" column meant the inspection signer.
-                     reviewer=attempt.get("evidenceProvider", attempt.get("reviewer")),
-                     workingAgent=attempt.get("workingAgent"), validationAgent=attempt.get("validationAgent"),
+                     reviewer=attempt.get("evidenceProvider"), results=attempt.get("results", []),
                      reviews=[r["action"] for r in attempt.get("reviews", []) if "action" in r],
                      outputs=[{k: f[k] for k in ("repository", "file", "version")}
                               for f in attempt.get("outputs", [])
@@ -40,7 +43,8 @@ def register(mcp, project_get):
                 for attempt in task["history"]
             ]
             tasks.append(summary)
-        return {**{k: info[k] for k in ("project", "goal", "repositories", "status", "planVersion", "plan")},
+        return {**{k: info[k] for k in ("project", "goal", "repositories", "status", "plans")},
+                "projects": listing, "settings": settings,
                 "activities": info["activities"], "tasks": tasks}
 
 
@@ -69,6 +73,15 @@ article{border:1px solid var(--line);border-radius:10px;padding:12px;display:gri
 summary{cursor:pointer;color:var(--accent)}
 ol{padding-left:1.5em}
 details[open] summary{margin-bottom:6px}
+nav{display:flex;flex-wrap:wrap;gap:6px;padding:0 0 18px;border-bottom:1px solid var(--line);margin-bottom:16px}
+button{cursor:pointer;font:inherit;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:8px;padding:6px 12px}
+button[aria-pressed=true],button:hover{background:var(--wash);color:var(--accent);border-color:var(--accent)}
+button:focus-visible,summary:focus-visible{outline:2px solid var(--accent)}
+h1{margin-bottom:6px}h2{margin-bottom:4px}
+article article{margin-top:6px;border-inline-start:3px solid var(--accent)}
+progress{display:block;width:100%;height:6px;accent-color:var(--accent)}
+section+section{margin-top:20px}
+@media(max-width:520px){main{padding:10px}article{padding:10px}button{font-size:13px;padding:5px 8px}}
 </style></head><body><main aria-live="polite">正在读取项目…</main>
 <script>
 "use strict";
@@ -86,70 +99,132 @@ function row(parent,headline,tag){
   add(line,"span",tag,"tag");
 }
 function context(c){return [c.harness,c.scope,c.session].join(" / ");}
-function render(info){
-  root.replaceChildren();
-  const header=add(root,"header");
-  const line=add(header,"div",undefined,"row");
-  add(line,"h1",info.project);
-  add(line,"span","Plan v"+info.planVersion,"tag");
-  add(line,"small",info.status);
-  add(header,"p",info.goal);
-  add(header,"small","仓库 · "+info.repositories.join(" / "));
-  const activities=add(header,"section");
-  add(activities,"h2","沟通活动 · "+info.activities.length);
-  const labels={discussion:"需求讨论",scheduler:"调度",work:"工作",validation:"验收"};
-  for(const activity of info.activities){
-    const box=add(activities,"article");
-    row(box,activity.id,"Activity");
-    add(box,"p",activity.purpose);
-    if(!activity.threads.length)add(box,"small","尚无已关联的 Thread");
-    for(const t of activity.threads)
-      add(box,"small",context(t.context)+" · "+t.roles.map(r=>labels[r]??r).join("、"));
+const labels={discussion:"讨论",work:"工作",validation:"验收"};
+function formatFile(f){return f.repository+" / "+f.file+(f.version?" @ "+f.version:"");}
+function levels(a){return Object.entries(a).map(([k,v])=>k+" L"+v).join("、")||"未报告";}
+function button(parent,title,action,active=false) {
+  const b=add(parent,"button",title);
+  b.type="button";
+  b.setAttribute("aria-pressed",String(active));
+  b.addEventListener("click",action);
+}
+let nextId=10, pending=null;
+function openProject(project){
+  pending=++nextId;
+  send({id:pending,method:"tools/call",params:{name:"studio_workbench_open",arguments:project?{project}:{}}});
+}
+function settings(info,role){
+  const cards=add(root,"section");
+  const profiles=info.settings.profiles.filter(p=>p.capabilities[role]);
+  add(cards,"h1",role==="work"?"Working Agent":"Validation Agent");
+  add(cards,"p","共用规划端 profiles 手工配置。这里只展示具备交付工具的能力范围。实际承接结果见任务。","meta");
+  if(!profiles.length)add(cards,"p","尚未配置此角色。");
+  for(const p of profiles){
+    const box=add(cards,"article");
+    row(box,p.label,p.id);
+    add(box,"p",levels(p.capabilities[role]));
+    add(box,"small","可启动工作区 · "+p.workspaces.join(" / "));
+    add(box,"small","原生入口 · "+p.harness+" / "+p.scope+" · "+p.entry);
   }
-  add(header,"p","规划只提出需求与交付。讨论不会自动进入 Plan 或产生任务。调用方分别选择 Working Agent 和 Validation Agent；Self 是同一调度会话，不是独立验收。规划不指派、启动智能体，也不跟踪外部执行进度。","meta");
-  const plan=add(root,"section");
-  add(plan,"h2","检查点 · "+info.plan.checkpoints.length);
-  for(const cp of info.plan.checkpoints){
-    const box=add(plan,"article");
-    row(box,cp.id,cp.human?"需人工确认":"无需人工确认");
-    add(box,"p",cp.goal);
-    if(cp.blockedReason)add(box,"p","受阻 · "+cp.blockedReason);
-    const details=add(box,"details");
-    add(details,"summary","验收标准与能力要求");
-    const list=add(details,"ol");
-    for(const text of cp.criteria)add(list,"li",text);
-    for(const [name,req] of [["执行",cp.executionRequirement],["验收",cp.validationRequirement]]){
-      add(details,"p",name+"能力 · "+req.ability+" · 等级 "+req.abilityLevel,"meta");
+}
+function render(info,tab=info.project?"overview":"home"){
+  root.replaceChildren();
+  const nav=add(root,"nav");
+  const tabs=[["home","Projects"],["work","Working Agent"],["validation","Validation Agent"]];
+  if(info.project)tabs.splice(1,0,["overview","项目进度"],["repositories","Project Settings"]);
+  for(const [key,label] of tabs)button(nav,label,()=>render(info,key),tab===key);
+  button(nav,"刷新",()=>openProject(info.project));
+  if(tab==="home"){
+    add(root,"h1","Nano Studio");
+    const list=add(root,"section");
+    if(!info.projects.length)add(list,"p","尚无可查看的项目");
+    for(const p of info.projects){
+      const box=add(list,"article");
+      const line=add(box,"div",undefined,"row");
+      button(line,p.project,()=>openProject(p.project));
+      add(line,"span",p.status,"tag");
+      add(box,"p",p.goal);
     }
-    for(const item of cp.outputs)add(details,"p","交付 · "+item.repository+" / "+item.file,"meta");
+    return;
+  }
+  if(tab==="work"||tab==="validation")return settings(info,tab);
+  add(root,"h1",info.project);
+  add(root,"p",info.goal);
+  if(tab==="repositories"){
+    add(root,"h2","Repository references");
+    for(const name of info.repositories)add(root,"article",name);
+    return;
+  }
+  if(!info.activities.length)add(root,"p","尚无 Activity");
+  for(const a of info.activities){
+    const area=add(root,"section");
+    add(area,"h2","Activity · "+a.id);
+    add(area,"p",a.purpose);
+    for(const t of a.threads)add(area,"small",context(t.context)+" · "+t.roles.map(r=>labels[r]).join("、"));
+    const plans=info.plans.filter(p=>p.activity===a.id);
+    if(!plans.length)add(area,"small","尚未启动计划");
+    for(const p of plans){
+      const group=add(area,"article");
+      row(group,p.planId,"Plan v"+p.version);
+      const cps=p.plan.checkpoints;
+      let done=0;
+      const progress=add(group,"progress");
+      progress.max=cps.length;
+      for(const cp of cps){
+        const tasks=info.tasks.filter(t=>t.planId===p.planId&&t.checkpoint===cp.id&&t.aligned);
+        const passed=tasks.some(t=>t.state==="approved");
+        if(passed)done++;
+        const box=add(group,"article");
+        row(box,cp.id,cp.human?"需人工确认":"无需人工确认");
+        add(box,"p",cp.goal);
+        add(box,"small",cp.blockedReason|| (passed?"已通过":tasks.length?tasks.map(t=>t.state).join(" / "):"未开始"));
+        const details=add(box,"details");
+        add(details,"summary","验收标准与能力要求");
+        const list=add(details,"ol");
+        for(const text of cp.criteria)add(list,"li",text);
+        for(const [name,req] of [["执行",cp.executionRequirement],["验收",cp.validationRequirement]]){
+          add(details,"p",name+"能力 · "+req.ability+" · 等级 "+req.abilityLevel,"meta");
+          for(const f of req.inputs)need(details,name+"输入",f);
+        }
+        for(const f of cp.outputs)need(details,"预期交付",f);
+        if(cp.dependsOn.length)add(details,"small","前置 · "+cp.dependsOn.join(" / "));
+      }
+      progress.value=done;
+      progress.setAttribute("aria-label","已通过 "+done+" / "+cps.length);
+      add(group,"small","已通过 "+done+" / "+cps.length);
+    }
   }
   const tasks=add(root,"section");
-  add(tasks,"h2","任务 · "+info.tasks.length);
-  if(!info.tasks.length)add(tasks,"small","尚无任务");
+  add(tasks,"h2","实际任务 · "+info.tasks.length);
   for(const task of info.tasks){
     const box=add(tasks,"article");
     row(box,task.id,task.state);
-    if(task.activity)add(box,"small","关联活动 · "+task.activity);
-    if(task.historical)add(box,"p","Historical record (read-only)","meta");
-    if(task.workVersion!=null)add(box,"small","Work Plan v"+task.workVersion);
     add(box,"p",task.goal);
-    add(box,"small","检查点 · "+task.checkpoints.join(" / "));
-    if(!task.history.length){add(box,"small","尚无验收记录");continue;}
+    add(box,"small",[task.activity,task.planId,task.checkpoint,"执行 v"+task.workVersion].join(" / "));
+    if(!task.aligned)add(box,"small",["active","returned"].includes(task.state)?"标准已变，需重新对齐":"历史标准");
+    for(const r of task.responses)add(box,"small",[labels[r.mode],r.outcome,r.environment,r.provider,r.reason].filter(Boolean).join(" · "));
+    const bindings=add(box,"details");
+    add(bindings,"summary","实际文件与版本");
+    add(bindings,"p","源文件 · "+formatFile(task.files.source));
+    for(const [key,name] of [["inputs","输入"],["references","验收参考"],["outputs","交付目标"],["bases","基线"]])
+      for(const [slot,f] of Object.entries(task.files[key]))add(bindings,"p",name+" · "+slot+" · "+formatFile(f));
+    if(!task.history.length)continue;
     const details=add(box,"details");
     add(details,"summary","验收历史 · "+task.history.length);
     const list=add(details,"ol");
     for(const entry of task.history){
-      const version=entry.planVersion==null?"计划版本未记录":"Plan v"+entry.planVersion;
-      const item=add(list,"li",version+" · "+(entry.outcome??"等待结论"));
-      for(const worker of entry.workers??[])add(item,"p","Work evidence signer: "+worker,"meta");
-      for(const [name,actor] of [["工作",entry.workingAgent],["验收",entry.validationAgent]]){
-        if(actor)add(item,"p",name+" · "+actor.selection+" · "+context(actor.context),"meta");
-      }
-      if(entry.reviewer)add(item,"p","Validation evidence signer: "+entry.reviewer,"meta");
+      const item=add(list,"li","Plan v"+entry.planVersion+" · "+entry.outcome);
+      if(entry.source)add(item,"p","已保存 · "+formatFile(entry.source));
+      for(const worker of entry.workers??[])add(item,"p","工作证据签名 · "+worker,"meta");
+      if(entry.reviewer)add(item,"p","验收证据签名 · "+entry.reviewer,"meta");
+      for(const d of entry.results)add(item,"p",[d.passed?"通过":"未通过",d.criterion,d.reason].join(" · "));
       for(const action of entry.reviews)add(item,"p","人工复核 · "+action,"meta");
       for(const ref of entry.outputs)add(item,"p",ref.repository+" / "+ref.file+" @ "+ref.version,"meta");
     }
   }
+}
+function need(parent,label,f){
+  add(parent,"p",[label,f.slot,f.purpose,f.formats.join(" / "),f.upstream&&f.upstream.checkpoint+" / "+f.upstream.slot].filter(Boolean).join(" · "));
 }
 function send(msg){parent.postMessage({jsonrpc:"2.0",...msg},"*");}
 window.addEventListener("message",event=>{
@@ -159,6 +234,11 @@ window.addEventListener("message",event=>{
     send({method:"ui/notifications/initialized",params:{}});
     new ResizeObserver(()=>send({method:"ui/notifications/size-changed",
       params:{height:Math.ceil(root.getBoundingClientRect().height)}})).observe(root);
+  }
+  if(pending!==null&&id===pending){
+    pending=null;
+    if(!result||result.isError){add(root,"p","刷新失败，请重新打开工作台。");return;}
+    render(result.structuredContent??JSON.parse(result.content[0].text));
   }
   if(method==="ui/notifications/tool-result"){
     try{

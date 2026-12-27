@@ -1,13 +1,20 @@
 # Nano Studio
 
-**Project 绑定内容仓库，也可包含多个 Activity（围绕明确目的的讨论记录）。** 每个 Activity 可关联多个原生 Thread，同一 Thread 也可参与多个 Activity；每项成员只记录 Harness、作用域、原生会话 ID 与在该 Activity 中已参与的角色。Codex 工作与 Antigravity 验收可以分处两个 Thread；Self 在同一 Activity 的同一 Thread 兼任多角色也只占一个成员。Activity 不关联仓库、不保存聊天或 Git 路径，更不是 Plan。讨论本身不是生产指令：只有进入版本化 Plan 的 Checkpoint 才能创建 Task。
+PostgreSQL 是 Plan、Pipeline、Checkpoint 与 Task 管理事实的唯一来源。Git / LFS 只保存创作文件与交付物的版本。可通过 `pipeline_get(pipeline)` 读取模板 JSON，按需由调用方导出，无需提交 Git 或同步两份数据。
 
-外部交接只在规划端冻结任务摘要、上下文 SHA-256 和可选 Thread 来源引用。调用方通过原生 send／调用直接向选定的接收会话传递自包含正文与绑定；云规划、PostgreSQL、签名记录均不接收正文。接收方本机校验后执行，无需读源 Thread，不代查或转译聊天，也不切换其他 Agent。
+Nano 保存生产标准和交付事实。总调度 Agent 在 Nano 外决定谁来做、何时做、在哪个环境执行。规划端只提供 Streamable HTTP MCP 和只读工作台，工作端使用独立授权的本机工具。
 
-**Working Agent** 交付固定版本，**Validation Agent** 只读提交版本、按冻结标准逐条判断。两种角色共用 WorkRequest 与同一组 Agent MCP 工具，可分别选择 Self 或 external。Self 是当前调度会话自己做，不是独立审核。工具签名、实际工作者、审核者与人工批准是不同事实。
+- Project 引用已有 Repository。Activity 有明确目的，可选关联原生讨论 Thread，只保存引用。
+- Activity 启动一个或多个独立版本的 Plan。每个 Checkpoint 声明目标、能力、文件用途、验收标准与依赖。
+- Task 对齐一个 Checkpoint，绑定实际仓库、文件版本、交付目标和上游结果。提交记录保留当时的 Plan 版本，验收读取指定提交。通过验收的 Plan 可由人或调用者选为 Pipeline。
+- Working Agent 与 Validation Agent 共用静态 Profile。Settings 通过角色筛选同一份配置，实际可用性由外部判断。Self 沿用原生会话，外部交接使用 v3 直接发送和双摘要。
 
-- [架构图与职责](docs/studio-design.md) · [调用协议](docs/protocol-design.md) · [Self、独立交接与原生会话对照](docs/self-agent.md)
-- [PostgreSQL 迁移、备份与回滚](docs/working-agent-release.md) · [只发布调度入口](docs/cloud-planning.md) · [工作端能力限制](mcp/spatial/README.md)
-- [架构检查](architecture/README.md) · [V8 离线迁移](mcp/transition/README.md) · [目录与历史资料](DIRECTORY.md)
+工作台唯一入口为 `studio_workbench_open()`，也可指定 `project`。Settings 由操作员在私有配置中手工维护，应用只读。
 
-规划运行时只接受持久 PostgreSQL。使用 Python 3.13、隔离环境中的 [requirements.txt](requirements.txt)，设置私有 `STUDIO_POSTGRES_DSN` 与端点专属令牌后，用 `python -B mcp/server.py --config <私有配置> --port <本机高端口>` 启动相应进程。云端只运行调度 MCP 和已有的只读工作台 `studio_workbench_open`，工作/验证工具仍在获准的本地环境。仓库不含用户数据、DSN 或模型凭据；旧 V8 接口不属于发布运行时。
+**本版使用新数据库结构。** 已有单 Plan 的数据库须先停在原版本。详见[上线前的数据选择](docs/activity-cutover.md)。
+
+- [领域架构](docs/studio-design.md) · [工具与调用示例](docs/protocol-design.md) · [Settings 范本](docs/profile-settings.md)
+- [Self 和外部交接](docs/self-agent.md) · [工作端能力](mcp/spatial/README.md) · [架构检查](architecture/README.md)
+- [发布与回滚](docs/working-agent-release.md) · [规划端部署](docs/cloud-planning.md) · [目录](DIRECTORY.md)
+
+运行环境为 Python 3.13、独立的 [requirements.txt](requirements.txt) 依赖和 PostgreSQL。配置端点专用令牌和私有 DSN 后用 `python -B mcp/server.py --config <私有配置> --port <本机高端口>` 启动对应端点。仓库不包含用户工程、模型账号或服务凭据。

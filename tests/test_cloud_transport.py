@@ -29,12 +29,15 @@ class FakeStore:
     def transaction(self):
         yield None
 
+    def projects(self, allowed):
+        return []
+
     def project(self, db, project):
         return self.get(project)
 
     def get(self, project, version=None):
         return dict(project=project, goal="Fixture", repositories=["art"], status="active",
-                    planVersion=1, plan={"checkpoints": []}, tasks=[], activities=[])
+                    plans=[], tasks=[], activities=[])
 
 
 class CloudTransport(unittest.TestCase):
@@ -97,12 +100,11 @@ class CloudTransport(unittest.TestCase):
         extra = dict(session, session="second-thread")
         source = {"repository": "art", "file": "source.txt"}
         export = {"repository": "art", "file": "export.txt"}
-        req = {"ability": "writing", "abilityLevel": 1, "file": []}
+        req = {"ability": "writing", "abilityLevel": 1}
         plan = {"checkpoints": [{"id": "first", "goal": "Fixture", "criteria": ["Line"],
-               "outputs": [source, export], "executionRequirement": req,
-               "validationRequirement": {**req, "file": [export]}, "human": False}]}
-        routing = {"scheduler": session, "work": {"selection": "self"},
-                   "validation": {"selection": "self"}}
+               "outputs": [dict(slot="text",purpose="Copy")], "executionRequirement": req,
+               "validationRequirement": req, "human": False}]}
+        files = dict(source=source,outputs={"text":export})
         with isolated_dsn() as pg:
             def build():
                 with patch.dict(os.environ, {"STUDIO_POSTGRES_DSN": pg}), patch("server.validate_cloud_dsn") as validate:
@@ -123,8 +125,7 @@ class CloudTransport(unittest.TestCase):
                 return result.get("structuredContent") or json.loads(result["content"][0]["text"])
 
             with build() as client:
-                call(client, "pipeline_create", pipeline="base", plan=plan)
-                call(client, "project_start", pipeline="base", project="fixture", goal="Fixture",
+                call(client, "project_start", project="fixture", goal="Fixture",
                      repositories=["art"])
                 original = call(client, "project_get", project="fixture")
                 self.assertEqual(original["activities"], [])
@@ -136,42 +137,34 @@ class CloudTransport(unittest.TestCase):
                 call(client, "activity_add_thread", project="fixture", activity="align", thread=session)
                 call(client, "activity_add_thread", project="fixture", activity="align", thread=session)
                 before_task = call(client, "project_get", project="fixture")
-                self.assertEqual(before_task["plan"], original["plan"])
-                self.assertEqual(before_task["planVersion"], original["planVersion"])
+                self.assertEqual(before_task["plans"], original["plans"])
                 self.assertEqual(before_task["tasks"], original["tasks"])
                 self.assertEqual({a["id"]: a for a in before_task["activities"]}, {
                     "align": {"id": "align", "purpose": "Align requirements", "threads": [
                         {"context": session, "roles": ["discussion"]}]},
                     "review": {"id": "review", "purpose": "Review options", "threads": []}})
-                false_route = dict(routing, work=dict(selection="external", provider="external",
-                                                       harness="native-host", scope="tenant:other"))
-                rejected = call(client, "task_create", error=True, project="fixture",
-                                checkpoint="first", version=1, inputs=[], prerequisites={}, routing=false_route,
-                                activity="align")
-                self.assertIn("not trusted", str(rejected))
-                unassigned = call(client, "task_create", project="fixture", checkpoint="first", version=1,
-                                  inputs=[], prerequisites={}, routing=routing)
-                self.assertIsNone(unassigned.get("activity"))
-                self.assertEqual(call(client, "project_get", project="fixture")["activities"],
-                                 before_task["activities"])
-                task = call(client, "task_create", project="fixture", checkpoint="first", version=1,
-                            inputs=[], prerequisites={}, routing=routing, activity="align")
-                self.assertEqual(task["activity"], "align")
-                work = call(client, "task_request", project="fixture", task=task["id"], mode="work")
-                self.assertEqual(work["goal"], "Fixture")
+                call(client,"plan_start",project="fixture",activity="align",planId="main",plan=plan)
+                args=dict(project="fixture",planId="main",checkpoint="first",version=1,files=files,prerequisites={})
+                rejected=call(client,"task_create",error=True,**args,external={"work":"untrusted"})
+                self.assertIn("not trusted",str(rejected))
+                task=call(client,"task_create",**args)
+                self.assertEqual(task["activity"],"align")
+                self.assertNotIn("thread",task)
+                self.assertNotIn("routing",task)
+                work=call(client,"task_request",project="fixture",task=task["id"],mode="work")
+                self.assertEqual(work["goal"],"Fixture")
                 before_metadata = call(client, "project_get", project="fixture")
                 call(client, "activity_add_thread", project="fixture", activity="review", thread=extra)
                 call(client, "activity_add_thread", project="fixture", activity="review", thread=extra)
                 snapshot = call(client, "project_get", project="fixture")
-                self.assertEqual(snapshot["plan"], before_metadata["plan"])
-                self.assertEqual(snapshot["planVersion"], before_metadata["planVersion"])
+                self.assertEqual(snapshot["plans"], before_metadata["plans"])
                 self.assertEqual(snapshot["tasks"], before_metadata["tasks"])
                 self.assertEqual({a["id"]: a for a in snapshot["activities"]}, {
                     "align": {"id": "align", "purpose": "Align requirements", "threads": [
-                        {"context": session, "roles": ["discussion", "scheduler"]}]},
+                        {"context": session, "roles": ["discussion"]}]},
                     "review": {"id": "review", "purpose": "Review options", "threads": [
                         {"context": extra, "roles": ["discussion"]}]}})
-                self.assertEqual([row["id"] for row in snapshot["tasks"]], [unassigned["id"], task["id"]])
+                self.assertEqual([row["id"] for row in snapshot["tasks"]], [task["id"]])
                 self.assertNotIn("activityFeed", snapshot)
                 self.assertNotIn("conversationGroup", snapshot)
             # Restart the application (mimics no process-local timeline state).
@@ -179,7 +172,7 @@ class CloudTransport(unittest.TestCase):
                 self.assertEqual(call(client, "project_get", project="fixture"), snapshot)
                 self.assertEqual(call(client, "task_request", project="fixture", task=task["id"], mode="work"), work)
                 view = call(client, "studio_workbench_open", project="fixture")
-                self.assertEqual([row["id"] for row in view["tasks"]], [unassigned["id"], task["id"]])
+                self.assertEqual([row["id"] for row in view["tasks"]], [task["id"]])
                 self.assertEqual(view["activities"], snapshot["activities"])
 
     def test_driver_errors_do_not_disclose_dsn(self):
@@ -212,7 +205,7 @@ class CloudTransport(unittest.TestCase):
         with patch.dict(os.environ, {"STUDIO_POSTGRES_DSN": DSN}), \
                 patch("temporal.store.Store", FakeStore), patch("temporal.tools.register") as register:
             bootstrap(config, 8080, cloud_host=HOST)
-        _, _, _, providers, attestors = register.call_args.args
+        _, _, _, providers, attestors, profiles = register.call_args.args
         self.assertEqual(set(providers), {"evidence"})
         self.assertEqual(set(attestors), {"external"})
         self.assertEqual(providers["evidence"][0].public_bytes_raw(), raw)

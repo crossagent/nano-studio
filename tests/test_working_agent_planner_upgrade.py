@@ -1,6 +1,4 @@
-"""The 122ecc6/d5bac66 planner tables, requirement JSON and signed wire requests
-must reopen unchanged. Construct only synthetic old rows; never read a live DB.
-"""
+"""Synthetic pre-cutover rows must remain byte-for-byte intact after a refused startup."""
 from contextlib import closing
 import base64
 import hashlib
@@ -14,9 +12,6 @@ import unittest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp"))
-from exchange import Actor, SessionRef, Inspection, WorkRequest
-from temporal.lifecycle import Lifecycle
-from temporal.models import AgentRouting, Decision
 from temporal.store import Store
 from temporal.migrate_sqlite import migrate
 from pg_fixture import isolated_dsn
@@ -27,7 +22,7 @@ def old_json(row):
 
 
 class PlannerUpgradeTests(unittest.TestCase):
-    def test_old_tables_frozen_history_and_pending_signed_review(self):
+    def test_legacy_planner_tables_rejected_without_modifying_history(self):
         # Both published planner revisions had precisely this four-table schema.
         # Neither prior generation serialized a service type or executor route.
         source = dict(repository="r", file="source.md", version="source-v1")
@@ -87,49 +82,23 @@ class PlannerUpgradeTests(unittest.TestCase):
             original_rows = snapshot()
             dsn = self.enterContext(isolated_dsn())
             source_bytes = path.read_bytes()
-            report = migrate(path, dsn)
-            with Store(dsn, initialize=False).transaction() as db:
-                self.assertIsNone(db.execute("SELECT to_regclass('tasks')").fetchone()[0])
-            self.assertEqual(migrate(path, dsn, apply=True), report)
-            with self.assertRaisesRegex(ValueError, "must be empty"):
-                migrate(path, dsn, apply=True)
-            self.assertEqual(path.read_bytes(), source_bytes)
-            store = Store(dsn)
+            for apply in (False,True):
+                with self.assertRaisesRegex(ValueError,"disabled"):
+                    migrate(path,dsn,apply=apply)
+            self.assertEqual(source_bytes,path.read_bytes())
+            self.assertEqual(snapshot(),original_rows)
+            store = Store(dsn,initialize=False)
             with store.transaction() as db:
-                for name, cols, old in zip(("pipelines", "projects", "plans", "tasks"), ("id,spec", "id,body", "project,version,spec", "project,id,body"), original_rows):
-                    self.assertEqual(tuple(db.execute(f"SELECT {cols} FROM {name} ORDER BY ordinal")), old)
-            self.assertEqual(store.get("p", 1)["plan"], plan)
-            self.assertEqual(store.get("p")["plan"], later_plan)
-            self.assertEqual(store.get("p")["tasks"], [approved, pending])
-            self.assertEqual(store.get("p")["activities"], [])
+                db.execute("CREATE TABLE pipelines(id text PRIMARY KEY, spec text NOT NULL)")
+                db.execute("CREATE TABLE projects(id text PRIMARY KEY, body text NOT NULL)")
+                db.execute("CREATE TABLE plans(project text, version integer, spec text, PRIMARY KEY(project,version))")
+                db.execute("CREATE TABLE tasks(project text, id text, body text, PRIMARY KEY(project,id))")
+                for table, rows in zip(("pipelines","projects","plans","tasks"),original_rows):
+                    for row in rows:
+                        db.execute(f"INSERT INTO {table} VALUES ("+",".join(["%s"]*len(row))+")",row)
+            with self.assertRaisesRegex(ValueError,"offline cutover"):
+                Store(dsn)
             with store.transaction() as db:
-                for relation in ("activities", "threads", "activity_threads", "activity_thread_roles"):
-                    self.assertEqual(db.execute(f"SELECT count(*) FROM {relation}").fetchone(), (0,))
-            self.assertEqual(snapshot(), original_rows)
-            flow = Lifecycle(store, {"old-reader": (signer.public_key(), ["validation"])})
-            routing = AgentRouting(scheduler=SessionRef(harness="test-harness", scope="test", session="main"),
-                                   work={"selection":"self"}, validation={"selection":"self"})
-            actor = Actor(selection="self", context=routing.scheduler)
-            flow.select("p", pending["id"], routing)
-            generated = flow.request("p", pending["id"], "validation")
-            self.assertIsInstance(generated, WorkRequest)
-            self.assertEqual(generated.model_dump(), request)
-            receipt = Inspection.model_validate(old_receipt)
-            reviewed = flow.review("p", pending["id"], receipt, [Decision(criterion="Clear", passed=True,
-                                                                         reason="Observation verified")], actor)
-            self.assertEqual(reviewed["state"], "human")
-            approved_new = flow.operator("p", pending["id"], pending_attempt["id"], True, "New local approval")
-            self.assertEqual(approved_new["state"], "approved")
-            self.assertEqual(Store(dsn).get("p")["tasks"][0], approved)
-            with store.transaction() as db:
-                self.assertEqual(tuple(db.execute("SELECT project,id,body FROM tasks ORDER BY ordinal"))[0], original_rows[3][0])
-                self.assertEqual(tuple(db.execute("SELECT project,version,spec FROM plans ORDER BY ordinal")), original_rows[2])
-                self.assertEqual(tuple(db.execute("SELECT id,spec FROM pipelines ORDER BY ordinal")), original_rows[0])
-            self.assertEqual(snapshot()[:3], original_rows[:3])
-            self.assertEqual(snapshot()[3][0], original_rows[3][0])
-            store.instantiate("legacy", "new-project", "Reuse", ["r"])
-            self.assertEqual(store.get("new-project")["plan"], plan)
-
-
-if __name__ == "__main__":
-    unittest.main()
+                self.assertIsNone(db.execute("SELECT to_regclass('activities')").fetchone()[0])
+                for table, rows in zip(("pipelines","projects","plans","tasks"),original_rows):
+                    self.assertEqual(sorted(db.execute(f"SELECT * FROM {table}")),sorted(rows))

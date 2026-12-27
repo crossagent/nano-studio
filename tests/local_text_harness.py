@@ -13,7 +13,7 @@ import threading
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp"))
-from exchange import Actor, Decision, ExportProof, HandoffContext, Inspection, SessionRef, WorkRequest, sign_attestation
+from exchange import Caller, Actor, Decision, ExportProof, HandoffContext, Inspection, SessionRef, WorkRequest, sign_attestation
 from spatial.actions import Inspect, WriteText
 from spatial.provider import Provider
 from spatial.repository import GitRepository
@@ -35,6 +35,7 @@ class Jobs:
         self.db = sqlite3.connect(root/"jobs.db", check_same_thread=False)
         self.db.execute("CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, digest TEXT, handoff TEXT, state TEXT, proofs TEXT)")
         self.db.execute("UPDATE jobs SET state='failed' WHERE state IN ('queued','running')")
+        self.db.execute("CREATE TABLE IF NOT EXISTS admissions(job TEXT PRIMARY KEY, fact TEXT)")
         self.db.commit()
         self.signing_key = Ed25519PrivateKey.from_private_bytes((root/"worker.key").read_bytes())
         self.editor = Provider(self.provider, root/"private-workspace", {"assets": GitRepository(root/"repo")},
@@ -47,7 +48,9 @@ class Jobs:
             state, proofs = "failed", []
             lease = None
             try:
-                lease = self.editor.open(req)
+                native = self.actor(job).context
+                lease = self.editor.accept(req, Caller(agent=native.harness, scope=native.scope, session=native.session))
+                self.db.execute("INSERT INTO admissions VALUES (?, ?)", (job, json.dumps(lease["admission"])))
                 if self.mode == "validation":
                     if "Inspect the frozen note." not in context:
                         raise ValueError("fixture requires explicit validation instructions")
@@ -147,6 +150,9 @@ class Jobs:
             elif op == "cancel" and status == "running":
                 self.cancel.set()
             result = dict(job=job,requestDigest=rd,status=status,proofs=proofs if isinstance(proofs, list) else [])
+            admission = self.db.execute("SELECT fact FROM admissions WHERE job=?", (job,)).fetchone()
+            if admission:
+                result["admission"] = json.loads(admission[0])
             if self.mode == "validation" and status == "succeeded":
                 return dict(result, **proofs)
             if status == "succeeded" and proofs:

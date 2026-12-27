@@ -3,10 +3,10 @@
 import hashlib
 import re
 
-from exchange import Contract, Destination, FileRef, Id, WorkRequirement, Text
+from exchange import Contract, Destination, FileRef, Id, Level, Text
 from infrastructure.storage.versions import task_path
 from spatial.repository import GitRepository, validate_file_id
-from temporal.models import Checkpoint, Plan
+from pydantic import Field
 from .source import Snapshot
 
 STATES = {
@@ -32,10 +32,35 @@ def rule(text):
     return text
 
 
+class WorkRequirement(Contract):
+    file: list[FileRef | Destination] = Field(max_length=32)
+    ability: Id
+    abilityLevel: Level
+
+
 class Binding(Contract):
     executionRequirement: WorkRequirement
     validationRequirement: WorkRequirement
     outputs: list[Destination]
+
+
+class ArchivedCheckpoint(Binding):
+    id: Id
+    goal: Text
+    criteria: list[Text]
+    blockedReason: Text | None
+    human: bool
+    dependsOn: list[Id]
+
+
+class Inventory(Contract):
+    checkpoints: list[ArchivedCheckpoint]
+
+    def at(self, key):
+        for entry in self.checkpoints:
+            if entry.id == key:
+                return entry
+        raise ValueError("unknown historical checkpoint")
 
 
 class Mapping(Contract):
@@ -103,22 +128,18 @@ class Projection:
                     elif any(c.mode == "automatic" for c in blocking):
                         blocked = "Legacy automatic checks require explicit rebinding"
                     binding = self.cfg.checkpoints[key]
-                    new = Checkpoint(
-                        id=key, goal=rule(cp.goal.description), criteria=list(rules(blocking or checks)),
-                        blockedReason=blocked,
-                        human=human, dependsOn=cp.goal.prerequisiteCheckpointIds,
-                        executionRequirement=binding.executionRequirement,
-                        validationRequirement=binding.validationRequirement, outputs=binding.outputs,
-                    )
-                    for target in new.files():
+                    for target in [*binding.executionRequirement.file, *binding.validationRequirement.file, *binding.outputs]:
                         if target.repository != self.cfg.repository:
                             raise ValueError("Migration references an unbound Repository")
                         validate_file_id(target.file)
                         if isinstance(target, FileRef):
                             self.ref(target.file, target.version)
-                    new.deliverables()
-                    entries.append(new)
-        return Plan(checkpoints=entries)
+                    # Dry-run inventory only. Do not infer actual Task bindings or activity ownership.
+                    entries.append(ArchivedCheckpoint(
+                        id=key, goal=rule(cp.goal.description), criteria=list(rules(blocking or checks)),
+                        blockedReason=blocked, human=human, dependsOn=cp.goal.prerequisiteCheckpointIds,
+                        **binding.model_dump()))
+        return Inventory(checkpoints=entries)
 
     def attempt(self, task, result):
         version = self.indices.get(result.planCommit)

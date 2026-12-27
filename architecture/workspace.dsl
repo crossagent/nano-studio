@@ -6,24 +6,26 @@ workspace "Nano Studio" "项目时间线与工作现场分开部署" {
         harness = softwareSystem "外部 Agent Harness" "独立推理、工作环境、额度和签名交付；云是其部署细节"
         studio = softwareSystem "Nano Studio" {
             client = container "工作台" "只读项目、验收和交付版本" "MCP App"
-            planning = container "规划与验收 MCP" "Pipeline 实例化 Plan，Checkpoint 产生 Task" "Python / Streamable HTTP" {
-                project = component "Project" "目标、创建时绑定的逻辑仓库名"
-                activity = component "Activity" "以 Project 和活动 ID 标识；记录讨论目的，不产生 Task"
-                membership = component "Activity–Thread 成员" "每对 Activity / Thread 单独记录去重角色：discussion、scheduler、work、validation"
+            planning = container "规划与验收 MCP" "管理标准和提交事实，调度在 Nano 外部" "Python / Streamable HTTP" {
+                project = component "Project" "目标、逻辑仓库引用"
+                activity = component "Activity" "明确目的，可启动多个独立计划"
+                membership = component "Activity–Thread 成员" "仅保存显式选择的讨论来源"
                 thread = component "原生 Thread 引用" "以 Harness、scope、session 标识；聊天留在宿主"
-                plan = component "Plan" "可变计划的不可变版本"
-                requirements = component "Checkpoint" "Goal 与 Criteria。执行需求和验收需求共享 File、Ability、Ability Level"
-                tasks = component "Task" "目标、版本化交付和历次验收。固定提交时 Plan，不持有工作区"
+                profiles = component "Settings" "工作与验收共用静态 Profile"
+                templates = component "Pipeline" "可选模板和 JSON 导出"
+                plan = component "Plan" "PostgreSQL 不可变历史版本"
+                requirements = component "Checkpoint" "目标、标准、能力和文件逻辑用途"
+                tasks = component "Task" "实际文件绑定、提交时计划版本、交付与验收"
                 handoff = component "外部交接（冻结）" "冻结 requestDigest 与 contextDigest；可选 Thread 来源不要求可读；无正文"
             }
-            storage = container "时间线" "项目、计划版本、任务与验收历史；Activity、Thread 引用及成员角色" "PostgreSQL"
+            storage = container "时间线" "Plan、Pipeline、Checkpoint、Task 管理事实唯一来源" "PostgreSQL"
             worker = container "Agent MCP：工作与验收" "共用 agent_* 工具；按已选角色处理冻结的 WorkRequest" "Python / Streamable HTTP" {
                 work = component "Working Agent 角色" "制作、保存和导出固定文件版本；不批准验收"
                 validation = component "Validation Agent 角色" "只读冻结的提交，按该次标准逐项判断；不写交付"
                 wi = component "Workspace Instance" "临时承接、版本、原生编辑器、资源租约"
                 adapter = component "Repository 端口" "读取固定版本，Save 和 Export 各自产生版本"
             }
-            repository = container "Repository" "独立于 Project 的持久文件和版本" "Git + LFS"
+            repository = container "Repository" "仅存创作文件与交付版本" "Git + LFS"
             api = container "代码模块索引" "用于静态导入检查，含离线迁移与回归库，不单独部署" "Python" {
                 !include generated/components.dsl
             }
@@ -40,11 +42,14 @@ workspace "Nano Studio" "项目时间线与工作现场分开部署" {
         worker -> harness "接收方本机校验冻结任务与直接收到的正文摘要"
         harness -> repository "工作时发布源和导出版本；验收时只读指定提交"
         worker -> repository "版本引用"
-        project -> plan "拥有版本化 Plan"
+        activity -> plan "启动独立版本化计划"
+        plan -> templates "选定已批准的版本"
+        templates -> storage "保存可复用标准"
+        scheduler -> profiles "只读查询角色能力"
         project -> activity "拥有 0..N 个 Activity"
         activity -> membership "一个 Activity 可有多个 Thread 成员"
         membership -> thread "引用一个原生 Thread；同一 Thread 可参与多个 Activity"
-        tasks -> activity "仅在显式选择时关联一个 Activity"
+        tasks -> activity "通过 Plan 关联目的"
         plan -> requirements "定义"
         tasks -> plan "引用提交时版本"
         tasks -> requirements "投影 WorkRequest"

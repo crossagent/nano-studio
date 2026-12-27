@@ -5,7 +5,7 @@ import subprocess
 import sys
 
 CORE = ("server", "exchange")
-TEMPORAL = ("__init__", "store", "models", "lifecycle", "tools", "workbench")
+TEMPORAL = ("__init__", "bindings", "registry", "store", "models", "lifecycle", "tools", "workbench")
 FILES = tuple(f"mcp/{m}.py" for m in CORE) + tuple(f"mcp/temporal/{m}.py" for m in TEMPORAL)
 REQUIREMENTS = "ops/cloud/requirements.txt"
 

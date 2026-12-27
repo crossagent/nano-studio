@@ -116,6 +116,8 @@ class Harness:
             raise ValueError("Invalid Harness reply") from None
         if (result.job, result.requestDigest) != (job, payload["requestDigest"]):
             raise ValueError("Harness reply does not match this request")
+        if result.admission:
+            result.admission.verify(self.evidence_key(result.admission.provider), req)
         if result.status == "succeeded":
             if req.mode == "work":
                 if result.receipt is not None or [p.output.ref.key() for p in result.proofs] != [o.key() for o in outputs]:

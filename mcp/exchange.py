@@ -61,6 +61,10 @@ class SessionRef(Contract):
     scope: NativeId
     session: NativeId
 
+    def commitment(self, task):
+        identity = json.dumps([task, self.harness, self.scope, self.session], separators=(",", ":"))
+        return hashlib.sha256(identity.encode()).hexdigest()
+
 
 Digest = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 HandoffText = Annotated[str, StringConstraints(min_length=1, max_length=16384, pattern=r"\S")]
@@ -109,12 +113,6 @@ class HarnessConfig(Contract):
         if len(modes) != len(set(modes)):
             raise ValueError("Duplicate Harness purpose")
         return modes
-
-
-class WorkRequirement(Contract):
-    file: list[FileRef | Destination] = Field(max_length=32)
-    ability: Id
-    abilityLevel: Level
 
 
 class WorkRequest(Contract):
@@ -171,6 +169,33 @@ def editable_layout(ability, files, outputs):
         raise ValueError("Missing source destination")
     return ((files[0], list(outputs), list(files[1:])) if files else
             (outputs[0], list(outputs[1:]), []))
+
+
+class Admission(Contract):
+    """A toolbox initialized this exact request for this caller. No lease or live status."""
+    provider: Id
+    environment: Id
+    requestDigest: Digest
+    callerDigest: Digest
+    signature: str = Field(max_length=128)
+
+    def message(self):
+        return b"nano.init.v1\0" + json.dumps(self.model_dump(exclude={"signature"}),
+                                              sort_keys=True, separators=(",", ":")).encode()
+
+    def verify(self, key, request):
+        if self.requestDigest != request.digest():
+            raise ValueError("initialization belongs to another request")
+        try:
+            key.verify(base64.b64decode(self.signature, validate=True), self.message())
+        except (InvalidSignature, ValueError):
+            raise ValueError("untrusted MCP initialization") from None
+
+
+def sign_admission(key, provider, environment, request, context):
+    fact = Admission(provider=provider, environment=environment, requestDigest=request.digest(),
+                     callerDigest=context.commitment(request.task), signature="")
+    return dict(fact.model_dump(), signature=base64.b64encode(key.sign(fact.message())).decode())
 
 
 class Observation(Contract):
@@ -281,6 +306,7 @@ def sign_attestation(signing_key, provider, request, actor, *, handoff, proofs=(
 
 
 class HarnessReply(Contract):
+    admission: Admission | None = None
     job: Id
     requestDigest: Id
     status: Literal["queued", "running", "succeeded", "failed", "cancelled"]

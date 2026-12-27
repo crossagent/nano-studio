@@ -12,6 +12,8 @@ mcp/**
 !mcp/temporal/
 mcp/temporal/**
 !mcp/temporal/__init__.py
+!mcp/temporal/bindings.py
+!mcp/temporal/registry.py
 !mcp/temporal/store.py
 !mcp/temporal/models.py
 !mcp/temporal/lifecycle.py

@@ -1,5 +1,7 @@
 # Render 上的规划 MCP + Neon（候选配置，未部署）
 
+> Activity 版须先阅读[数据切换决策](activity-cutover.md)。禁止直接在单 Plan 旧库启动候选。
+
 只把 **planning** 镜像放到 Render Web Service；时间线、活动、验收事实存 Neon PostgreSQL。Work/Validation Environment 保持独立、由调用方按 Plan 选用 Self 或外部 Harness；不要把执行器、密钥、素材库、SQLite 或编辑器带入规划镜像。
 
 - 从审核通过的冻结提交构建仓库根 Dockerfile（现有白名单），命令见 [Render 示例](../ops/cloud/render.example.yaml)。不把示例自动命名为 Blueprint，不自动部署。Render 终止外部 TLS；容器只在平台提供的高位 `PORT` 监听。默认 TCP 监听检查不是业务验收；不新增匿名健康端点、HTTP 心跳、定时器或保活查询。

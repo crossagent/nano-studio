@@ -22,7 +22,7 @@ def register(mcp, agent: Provider | Harness):
     else:
         @mcp.tool()
         def agent_accept(request: WorkRequest, caller: Caller | None = None) -> dict[str, Any]:
-            """Accept the exact attempt using this toolbox's declared capabilities."""
+            """Initialize this attempt. Supply the complete native caller including scope for a signed admission."""
             return agent.accept(request, caller)
 
     @mcp.tool()

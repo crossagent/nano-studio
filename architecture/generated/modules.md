@@ -8,19 +8,24 @@
 
 ```mermaid
 flowchart TD
-  n0["temporal.lifecycle"]
-  n1["temporal.migrate_sqlite"]
-  n2["temporal.models"]
-  n3["temporal.store"]
-  n4["temporal.tools"]
-  n5["temporal.workbench"]
-  n0 --> n2
+  n0["temporal.bindings"]
+  n1["temporal.lifecycle"]
+  n2["temporal.migrate_sqlite"]
+  n3["temporal.models"]
+  n4["temporal.registry"]
+  n5["temporal.store"]
+  n6["temporal.tools"]
+  n7["temporal.workbench"]
   n0 --> n3
+  n1 --> n0
   n1 --> n3
-  n3 --> n2
-  n4 --> n0
-  n4 --> n2
-  n4 --> n5
+  n1 --> n5
+  n2 --> n5
+  n5 --> n3
+  n6 --> n1
+  n6 --> n3
+  n6 --> n4
+  n6 --> n7
 ```
 
 ## spatial 层内依赖
@@ -178,15 +183,17 @@ flowchart TD
 | `migrate_validation` | `migrate_editable_sources` |
 | `network` | `infrastructure.storage` |
 | `review_local` | `temporal.lifecycle`、`temporal.models`、`temporal.store` |
-| `server` | `exchange`、`spatial.harness`、`spatial.provider`、`spatial.repository`、`spatial.tools`、`temporal.store`、`temporal.tools` |
+| `server` | `exchange`、`spatial.harness`、`spatial.provider`、`spatial.repository`、`spatial.tools`、`temporal.registry`、`temporal.store`、`temporal.tools` |
 | `spatial.actions` | `exchange` |
 | `spatial.harness` | `exchange` |
 | `spatial.provider` | `exchange` |
 | `spatial.tools` | `exchange` |
+| `temporal.bindings` | `exchange` |
 | `temporal.lifecycle` | `exchange` |
 | `temporal.models` | `exchange` |
+| `temporal.registry` | `exchange` |
 | `temporal.store` | `exchange` |
 | `temporal.tools` | `exchange` |
 | `temporal.workbench` | `exchange` |
 | `tools` | `Schema`、`application.editable_sources`、`application.export`、`application.pipelines`、`application.previews`、`application.projects`、`application.reference_registration`、`application.services`、`application.tasks` |
-| `transition` | `Schema`、`exchange`、`infrastructure.storage`、`spatial.repository`、`temporal.models`、`temporal.store` |
+| `transition` | `Schema`、`exchange`、`infrastructure.storage`、`spatial.repository` |

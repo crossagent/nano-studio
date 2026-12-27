@@ -43,7 +43,15 @@ def b64(data):
 # Explicit synthetic identity for transport tests. Not evidence about a real conversation.
 TEST_SESSION = dict(harness="sdk-test-driver", scope="fixture", session="test-conversation")
 SELF_ACTOR = dict(selection="self", context=TEST_SESSION)
-SELF_ROUTING = dict(scheduler=TEST_SESSION, work=dict(selection="self"), validation=dict(selection="self"))
+def self_profile(ability, workspaces):
+    return dict(label="Synthetic Home", harness=TEST_SESSION["harness"], scope=TEST_SESSION["scope"],
+                entry="current_session", workspaces=workspaces,
+                capabilities={"work": {ability: 3}, "validation": {ability: 3}})
+
+
+async def accept_task(planner, target, request, result, actor=SELF_ACTOR):
+    return await planner.call("task_respond", **target, outcome="accepted", actor=actor,
+                              mode=request["mode"], attempt=request["attempt"], admission=result["admission"])
 
 
 def assert_threads(test, snapshot, expected, *, activity="production", other=None):
@@ -126,11 +134,11 @@ class Remote:
         return {t.name for t in (await self.client.list_tools()).tools}
 
     async def call(self, name, deny=False, **args):
-        if name == "task_create":
-            args.setdefault("routing", SELF_ROUTING)
+        if name == "task_request":
+            args.setdefault("caller", TEST_SESSION)
         if name in ("task_submit", "task_review"):
             args.setdefault("actor", SELF_ACTOR)
-        if name == "agent_accept" and "harness" not in self.config and args["request"].get("mode") == "work":
+        if name == "agent_accept" and "harness" not in self.config:
             args.setdefault("caller", dict(agent=TEST_SESSION["harness"], session=TEST_SESSION["session"], scope=TEST_SESSION["scope"]))
         result = await self.client.call_tool(name, args)
         if bool(result.isError) != deny:
@@ -169,6 +177,7 @@ class Split(unittest.IsolatedAsyncioTestCase):
         config = dict(role="planning", databaseBackend="postgres", repositories=["assets","other"],
                       providers={n: dict(publicKey=b64(k.public_key().public_bytes_raw()),
                                          modes=["validation" if n=="C" else "work"]) for n,k in keys.items()})
+        config["profiles"] = {"home": self_profile(capability, list(keys))}
         planner = Remote(root/"planner", config)
         planner.dsn = self.enterContext(isolated_dsn())
         a,b,c = remotes.values()
@@ -183,10 +192,10 @@ class Split(unittest.IsolatedAsyncioTestCase):
                                "Authorization":"Bearer "+a.token})).status_code,403)
         src = dict(repository="assets", file="Source/Cube."+("blend" if native else "txt"))
         out = dict(repository="assets", file="Exports/Cube."+("obj" if native else "txt"))
-        req = dict(file=[], ability=capability, abilityLevel=2)
+        req = dict(ability=capability, abilityLevel=2)
         cp = dict(id="first", goal="Make the fixture", criteria=["One cube" if native else "One line"],
-                  executionRequirement=req, validationRequirement=dict(req, file=[out]),
-                  outputs=[src,out], human=False)
+                  executionRequirement=req, validationRequirement=req,
+                  outputs=[dict(slot="result",purpose="Reviewable file")], human=False)
         plan = dict(checkpoints=[cp])
         async with AsyncExitStack() as stack:
             planning = await planner.connect(stack)
@@ -207,8 +216,7 @@ class Split(unittest.IsolatedAsyncioTestCase):
             await planner.call("project_get", project="demo", root=str(root), deny=True)
             self.assertNotIn("task_approve",planning)
             self.assertEqual(spatial, {"agent_"+n for n in ("describe","accept","status","cancel","deliver","call","save","export","release")})
-            await planner.call("pipeline_create", pipeline="base", plan=plan)
-            await planner.call("project_start", project="demo", pipeline="base", goal="test",repositories=["assets","other"])
+            await planner.call("project_start", project="demo", goal="test",repositories=["assets","other"])
             # Discussion threads are metadata, not production. Identical raw session IDs
             # across Harnesses are independent, and repeated or concurrent adds deduplicate.
             before = await planner.call("project_get", project="demo")
@@ -233,22 +241,50 @@ class Split(unittest.IsolatedAsyncioTestCase):
             assert_threads(self, after, [(TEST_SESSION, ["discussion"]), *discussions],other=parallel)
             self.assertEqual({k:v for k,v in before.items() if k != "activities"},
                              {k:v for k,v in after.items() if k != "activities"})
-            self.assertEqual((after["tasks"],after["planVersion"]),([],1))
-            await planner.call("task_create",project="demo",checkpoint="first",version=1,
-                               inputs=[],prerequisites={},activity="unknown-activity",deny=True)
-            task = await planner.call("task_create",project="demo",checkpoint="first",version=1,inputs=[],prerequisites={},activity="production")
+            self.assertEqual((after["tasks"],after["plans"]),([],[]))
+            await planner.call("plan_start",project="demo",activity="unknown",planId="art",plan=plan,deny=True)
+            await planner.call("plan_start",project="demo",activity="production",planId="art",plan=plan)
+            files=dict(source=src,outputs={"result":out})
+            task = await planner.call("task_create",project="demo",planId="art",checkpoint="first",version=1,
+                                      files=files,prerequisites={})
             self.assertEqual(task["activity"],"production")
             target = dict(project="demo", task=task["id"])
-            await planner.call("task_select_agents", **target, routing=SELF_ROUTING, activity="research", deny=True)
-            await planner.call("task_select_agents", **target, routing=SELF_ROUTING, activity="production")
+            self.assertNotIn("task_select_agents",planning)
+            self.assertNotIn("registry_report",planning)
+            self.assertNotIn("pipeline_create",planning)
+            self.assertNotIn("routing",task)
+            self.assertNotIn("thread",task)
+            self.assertNotIn("profile",task)
+            args=dict(project="demo",planId="art",checkpoint="first",version=1,prerequisites={})
+            await planner.call("task_create",**args,files=files,thread=TEST_SESSION,deny=True)
+            alternate=dict(source=dict(src,repository="other"),outputs={"result":dict(out,repository="other",file="Other/delivery.txt")})
+            second_task=await planner.call("task_create",**args,files=alternate)
+            alternative=await planner.client.call_tool("task_request",dict(project="demo",task=second_task["id"],mode="work"))
+            self.assertFalse(alternative.isError)
+            self.assertEqual(alternative.structuredContent["outputs"],[alternate["source"],alternate["outputs"]["result"]])
+            failed=await planner.call("task_respond",project="demo",task=second_task["id"],attempt=second_task["work"],
+                                      mode="work",outcome="failed",reason="Synthetic workspace unavailable")
+            self.assertEqual(failed["state"],"failed")
+            self.assertNotIn("callerDigest",failed["authorization"])
+            settings = await planner.call("registry_list",role="work")
+            self.assertEqual([p["id"] for p in settings["profiles"]], ["home"])
+            self.assertNotIn("validation",settings["profiles"][0]["capabilities"])
+            home = await planner.call("studio_workbench_open")
+            self.assertEqual(home["projects"][0]["project"],"demo")
+            self.assertNotIn("providers",str(home))
             assert_threads(self, await planner.call("project_get",project="demo"),
-                           [(TEST_SESSION, ["discussion", "scheduler"]), *discussions],other=parallel)
+                           [(TEST_SESSION, ["discussion"]), *discussions],other=parallel)
             work = await planner.call("task_request", **target,mode="work")
             await a.call("agent_accept",request=dict(work, ability="video_editing"),deny=True)
             await a.call("agent_accept",request=dict(work, abilityLevel=5),deny=True)
             await a.call("agent_accept",request=dict(work, quality=2),deny=True)
             await c.call("agent_accept",request=work,deny=True)
             lease = await a.call("agent_accept",request=work)
+            await planner.call("task_respond",**target,mode="work",attempt=work["attempt"],
+                               actor=SELF_ACTOR,outcome="accepted",deny=True)
+            await planner.call("task_respond",**target,mode="work",attempt=work["attempt"],
+                               actor=SELF_ACTOR,outcome="accepted",admission=dict(lease["admission"],environment="B"),deny=True)
+            await accept_task(planner,target,work,lease)
             self.assertEqual(lease["caller"], {"agent":TEST_SESSION["harness"], "scope":TEST_SESSION["scope"],
                                              "session":TEST_SESSION["session"]})
             self.assertNotIn("workMode", lease)
@@ -290,17 +326,17 @@ class Split(unittest.IsolatedAsyncioTestCase):
             await planner.call("task_submit",**target,proofs=completed["proofs"],
                                actor=dict(SELF_ACTOR, context=dict(TEST_SESSION, session="different")), deny=True)
             assert_threads(self, await planner.call("project_get",project="demo"),
-                           [(TEST_SESSION, ["discussion", "scheduler"]), *discussions],other=parallel)
+                           [(TEST_SESSION, ["discussion"]), *discussions],other=parallel)
             # Concurrent network retries converge on one durable attempt.
             concurrent = await asyncio.gather(*(planner.call("task_submit",**target,proofs=completed["proofs"])
                                                 for _ in range(4)))
             self.assertTrue(all(x == concurrent[0] for x in concurrent))
             self.assertEqual(len(concurrent[0]["history"]), 1)
             assert_threads(self, await planner.call("project_get",project="demo"),
-                           [(TEST_SESSION, ["discussion", "scheduler", "work"]), *discussions],other=parallel)
+                           [(TEST_SESSION, ["discussion"]), *discussions],other=parallel)
             revised = deepcopy(plan)
             revised["checkpoints"][0]["criteria"]=["Different goal"]
-            await planner.call("plan_replace",project="demo",expected=1,plan=revised)
+            await planner.call("plan_replace",planId="art",project="demo",expected=1,plan=revised)
             validation = await planner.call("task_request",**target,mode="validation")
             self.assertEqual(validation["criteria"], cp["criteria"])
             self.assertEqual(validation["file"],[export["exported"]])
@@ -316,9 +352,16 @@ class Split(unittest.IsolatedAsyncioTestCase):
         async with AsyncExitStack() as stack:
             for remote in (planner,b,c):
                 await remote.connect(stack)
+            original = await planner.call("plan_get",project="demo",planId="art",version=1)
+            current = await planner.call("plan_get",project="demo",planId="art")
+            self.assertEqual(original["plan"]["checkpoints"][0]["criteria"],cp["criteria"])
+            self.assertEqual(current["version"],2)
+            self.assertEqual(current["plan"]["checkpoints"][0]["criteria"],["Different goal"])
+            restarted = await planner.call("project_get",project="demo")
+            self.assertEqual(restarted["tasks"][0]["history"],concurrent[0]["history"])
             self.assertEqual(await planner.call("task_request",**target,mode="validation"),validation)
             assert_threads(self, await planner.call("project_get",project="demo"),
-                           [(TEST_SESSION, ["discussion", "scheduler", "work"]), *discussions],other=parallel)
+                           [(TEST_SESSION, ["discussion"]), *discussions],other=parallel)
             if not native:
                 def cache(letter, content):
                     digest = hashlib.sha256(content).hexdigest()
@@ -346,6 +389,7 @@ class Split(unittest.IsolatedAsyncioTestCase):
                     print("LFS",letter,len(pointer),"pointer rejected with V2 cached, hydrated exact V1",
                           export["exported"]["version"],v2["exported"]["version"],flush=True)
             read = await c.call("agent_accept",request=validation)
+            await accept_task(planner,target,validation,read)
             ci = dict(instance=read["instance"],revision=0)
             await c.call("agent_save",**ci,deny=True)
             await c.call("agent_export",**ci,output=out,deny=True)
@@ -358,33 +402,41 @@ class Split(unittest.IsolatedAsyncioTestCase):
             decisions = [dict(criterion=cp["criteria"][0],passed=True,reason="Measured")]
             await planner.call("task_review",**target,receipt=dict(receipt, provider="A"),decisions=decisions,deny=True)
             assert_threads(self, await planner.call("project_get",project="demo"),
-                           [(TEST_SESSION, ["discussion", "scheduler", "work"]), *discussions],other=parallel)
+                           [(TEST_SESSION, ["discussion"]), *discussions],other=parallel)
             approved = await planner.call("task_review",**target,receipt=receipt,decisions=decisions)
             self.assertEqual(await planner.call("task_review",**target,receipt=receipt,decisions=decisions), approved)
             self.assertEqual(approved["state"],"approved")
             fact = approved["history"][0]
-            self.assertEqual((fact["workingAgent"],fact["validationAgent"]), (SELF_ACTOR,SELF_ACTOR))
+            self.assertNotIn("thread",approved)
+            self.assertNotIn(TEST_SESSION["session"],json.dumps(approved))
+            self.assertEqual(len(approved["responses"]),2)
             self.assertEqual(fact["evidenceProvider"], "C")
             self.assertEqual(fact["inspection"],receipt)
             bench = await planner.call("studio_workbench_open",project="demo")
-            all_roles = [(TEST_SESSION, ["discussion", "scheduler", "work", "validation"]), *discussions]
+            all_roles = [(TEST_SESSION, ["discussion"]), *discussions]
             assert_threads(self, bench, all_roles,other=parallel)
             assert_threads(self, await planner.call("project_get", project="demo"), all_roles,other=parallel)
-            self.assertEqual(bench["tasks"][0]["history"][0]["validationAgent"], SELF_ACTOR)
+            self.assertEqual(bench["tasks"][0]["history"][0]["reviewer"], "C")
+            self.assertEqual(bench["tasks"][0]["history"][0]["results"],decisions)
+            self.assertEqual(bench["tasks"][1]["state"],"failed")
             if not native:
                 keep("local",root/"repoA",b"a"*1000,work,export["proof"],receipt,
                      dict(task=approved,publicKeys={n:cfg["publicKey"] for n,cfg in config["providers"].items()}))
             self.assertEqual(approved["history"][0]["planVersion"],1)
-            await planner.call("project_close",project="demo",expected=2)
-            await planner.call("plan_promote",project="demo",version=1,pipeline="copy")
-            await planner.call("project_start",project="next",pipeline="copy",goal="continue",repositories=["assets"])
+            await planner.call("project_close",project="demo")
+            await planner.call("plan_promote",project="demo",planId="art",version=1,pipeline="copy")
+            template = await planner.call("pipeline_get",pipeline="copy")
+            self.assertEqual(template["plan"],original["plan"])
+            self.assertNotIn("repository",json.dumps(template))
+            await planner.call("project_start",project="next",goal="continue",repositories=["assets"])
             await planner.call("activity_create",project="next",activity="production",purpose="production purpose")
             await planner.call("activity_add_thread",project="next",activity="production",thread=TEST_SESSION)
+            await planner.call("plan_start",project="next",planId="art",activity="production",pipeline="copy")
             follow = dict(cp, human=True)
-            await planner.call("plan_replace",project="next",expected=1,plan=dict(checkpoints=[follow]))
+            await planner.call("plan_replace",planId="art",project="next",expected=1,plan=dict(checkpoints=[follow]))
             next_task = await planner.call("task_create",project="next",checkpoint="first",version=2,
-                                           inputs=[saved,export["exported"]],prerequisites={})
-            self.assertIsNone(next_task.get("activity"))
+                                           planId="art",files=dict(files,bases=[saved,export["exported"]]),prerequisites={})
+            self.assertEqual(next_task["activity"],"production")
             follow_target = dict(project="next",task=next_task["id"])
             assert_threads(self,await planner.call("project_get",project="next"),[(TEST_SESSION,["discussion"])])
             resume = await planner.call("task_request",**follow_target,mode="work")
@@ -405,6 +457,7 @@ class Split(unittest.IsolatedAsyncioTestCase):
             output = await b.call("agent_export", instance=resumed["instance"], revision=0,
                                   output=out, base=export["exported"], deny=not native)
             if native:
+                await accept_task(planner,follow_target,resume,resumed)
                 handed = await planner.call("task_submit", **follow_target, proofs=[output["proof"]])
                 self.assertEqual(handed["history"][0]["source"], saved)
                 self.assertEqual(handed["history"][0]["planVersion"], 2)
@@ -412,7 +465,8 @@ class Split(unittest.IsolatedAsyncioTestCase):
             else:
                 self.assertIn("conflict", output)
             await b.call("agent_release",instance=resumed["instance"],revision=int(native),retire=True)
-            assert_threads(self,await planner.call("project_get",project="next"),[(TEST_SESSION,["discussion"])])
+            roles = ["discussion"]
+            assert_threads(self,await planner.call("project_get",project="next"),[(TEST_SESSION,roles)])
             snapshot = await planner.call("project_get",project="demo")
             self.assertNotIn(lease["workspace"], json.dumps(snapshot))
             assert_threads(self, snapshot, all_roles,other=parallel)

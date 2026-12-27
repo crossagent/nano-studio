@@ -3,28 +3,23 @@ from concurrent.futures import ThreadPoolExecutor
 import hashlib
 from pathlib import Path
 import sys
-from tempfile import TemporaryDirectory
 from threading import Barrier
 import unittest
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp"))
-from exchange import Actor, SessionRef, Destination, ExportProof, FileRef, Inspection, sign_export, sign_inspection
-from temporal.lifecycle import Lifecycle as ProductionLifecycle, request_for
-from temporal.models import AgentRouting, Checkpoint, Decision, Plan
+from exchange import (Actor, SessionRef, Destination, ExportProof, FileRef, Inspection, Admission,
+                      sign_admission, sign_export, sign_inspection, Decision)
+from temporal.lifecycle import Lifecycle as ProductionLifecycle
+from temporal.models import TaskFiles, Checkpoint, Plan
 from pg_fixture import isolated_dsn
 from temporal.store import Store, encode
 
-ROUTING = AgentRouting(scheduler=SessionRef(harness="test-harness", scope="test", session="main"),
-                       work={"selection": "self"}, validation={"selection": "self"})
-ACTOR = Actor(selection="self", context=ROUTING.scheduler)
+ACTOR = Actor(selection="self", context=SessionRef(harness="test-harness",scope="test",session="main"))
 
 
 class Lifecycle(ProductionLifecycle):
-    def create(self, project, checkpoint, version, inputs, prerequisites, activity=None):
-        return super().create(project, checkpoint, version, inputs, prerequisites, ROUTING, activity=activity)
-
     def submit(self, project, task, proofs):
         return super().submit(project, task, proofs, ACTOR)
 
@@ -45,13 +40,20 @@ def ref(target, version):
 
 def checkpoint(key="draft", *, human=False, source=SOURCE, outputs=(DELIVERY,), dependencies=(),
                criteria=("Coherent", "Complete"), blocked=None):
+    inputs = [dict(slot="copy", purpose="Editable copy")] if source else []
+    if dependencies and inputs:
+        inputs[0]["upstream"] = dict(checkpoint=dependencies[0], slot="draft0")
     return Checkpoint(
         id=key, goal="Produce " + key, criteria=list(criteria), human=human,
         dependsOn=list(dependencies), blockedReason=blocked,
-        executionRequirement=dict(file=[source] if source else [], ability="writing", abilityLevel=3),
-        validationRequirement=dict(file=list(outputs), ability="writing", abilityLevel=1),
-        outputs=list(outputs) if source else [SOURCE, *outputs],
-    )
+        executionRequirement=dict(inputs=inputs, ability="writing", abilityLevel=3),
+        validationRequirement=dict(ability="writing", abilityLevel=1),
+        outputs=[dict(slot=key+str(i), purpose="Copy for review", formats=["md"]) for i in range(len(outputs))])
+
+
+def bindings(source=SOURCE, version="v1", key="draft", outputs=(DELIVERY,), bases=()):
+    return TaskFiles(source=source or SOURCE, inputs={"copy":ref(source,version)} if source else {},
+                     outputs={key+str(i):d for i,d in enumerate(outputs)},bases=list(bases))
 
 
 def decisions(*criteria, passed=True):
@@ -72,12 +74,22 @@ class TemporalTests(unittest.TestCase):
 
     def start(self, *items):
         self.plan = Plan(checkpoints=list(items))
-        self.store.register("pipeline", self.plan)
-        return self.store.instantiate("pipeline", "p", "Goal", ROSTER)
+        self.store.start("p", "Goal", ROSTER)
+        self.store.create_activity("p","edit","Editing")
+        return self.store.start_plan("p","edit","main",self.plan)
 
-    def create(self, checkpoint_id="draft", version=1, source=SOURCE, activity=None, **prerequisites):
-        files = [ref(source, "v1")] if source else []
-        return self.flow.create("p", checkpoint_id, version, files, prerequisites, activity=activity)["id"]
+    def create(self, checkpoint_id="draft", version=1, source=SOURCE, **prerequisites):
+        c = self.plan.at(checkpoint_id)
+        outputs = (FINAL,) if checkpoint_id=="final" else (DELIVERY,FINAL)[:len(c.outputs)]
+        files = bindings(source, key=checkpoint_id, outputs=outputs)
+        return self.flow.create("p","main",checkpoint_id,version,files,prerequisites)["id"]
+
+    def accepted(self, task, mode):
+        req = self.flow.request("p", task, mode, ACTOR.context)
+        key, name = (self.worker,"worker") if mode=="work" else (self.reader,"reader")
+        signed = Admission.model_validate(sign_admission(key,name,"local",req,ACTOR.context))
+        self.flow.respond("p",task,mode,req.attempt,ACTOR,"accepted",signed)
+        return req
 
     def proof(self, request, *, provider="worker", signing_key=None, destination=DELIVERY,
               output_version="v1", source_version="save1", data=DATA):
@@ -88,11 +100,11 @@ class TemporalTests(unittest.TestCase):
         return ExportProof.model_validate(row)
 
     def submit(self, task, **kwargs):
-        request = self.flow.request("p", task, "work")
+        request = self.accepted(task, "work")
         return self.flow.submit("p", task, [self.proof(request, **kwargs)])
 
     def receipt(self, task, *, provider="reader", signing_key=None, data=DATA):
-        request = self.flow.request("p", task, "validation")
+        request = self.accepted(task, "validation")
         observations = [dict(ref=f, bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
                         for f in request.file]
         return Inspection.model_validate(sign_inspection(
@@ -103,138 +115,50 @@ class TemporalTests(unittest.TestCase):
         return self.flow.review("p", task, inspection,
                                 decisions(*inspection.request.criteria, passed=passed))
 
-    def test_activities_and_discussion_threads_are_metadata_only_and_idempotent(self):
-        self.assertEqual(self.start(checkpoint())["activities"], [])
+    def test_activity_does_not_collect_session_history(self):
+        self.start(checkpoint())
         task = self.create()
         self.submit(task)
         before = self.store.get("p")
-        self.assertEqual(before["activities"], [])
+        self.assertEqual(before["activities"][0]["threads"], [])
+        self.assertNotIn("test-harness", str(before))
         context = SessionRef(harness="discussion", scope="project", session="thread")
-        other = SessionRef(harness="discussion", scope="project", session="other")
-        with self.store.transaction() as db:
-            original = tuple(db.execute("SELECT body FROM projects ORDER BY ordinal"))
-            original_plans = tuple(db.execute("SELECT spec FROM plans ORDER BY ordinal"))
-            original_tasks = tuple(db.execute("SELECT body FROM tasks ORDER BY ordinal"))
-        info = self.store.create_activity("p", "draft", "Draft discussion")
-        self.assertEqual(self.store.create_activity("p", "draft", "Draft discussion"), info)
-        with self.assertRaisesRegex(ValueError, "purpose differs"):
-            self.store.create_activity("p", "draft", "Conflicting purpose")
-        self.store.create_activity("p", "review", "Review discussion")
-        with self.assertRaisesRegex(ValueError, "unknown project activity"):
-            self.store.add_discussion_thread("p", "unknown", context)
-        info = self.store.add_discussion_thread("p", "draft", context)
-        self.assertEqual(self.store.add_discussion_thread("p", "draft", context), info)
-        self.store.add_discussion_thread("p", "draft", other)
-        self.store.add_discussion_thread("p", "review", context)
-        expected = [dict(context=x.model_dump(), roles=["discussion"]) for x in (other, context)]
+        self.store.create_activity("p","other","Separate discussion")
+        with self.assertRaisesRegex(ValueError,"purpose differs"):
+            self.store.create_activity("p","other","Conflict")
+        with self.assertRaisesRegex(ValueError,"unknown project activity"):
+            self.store.add_discussion_thread("p","absent",context)
+        info = self.store.add_discussion_thread("p","other",context)
+        self.assertEqual(info,self.store.add_discussion_thread("p","other",context))
         after = self.store.get("p")
-        self.assertEqual(after["activities"], [
-            dict(id="draft", purpose="Draft discussion", threads=expected),
-            dict(id="review", purpose="Review discussion", threads=[expected[1]]),
-        ])
-        self.assertEqual(dict(before, activities=after["activities"]), after)
-        with self.store.transaction() as db:
-            self.assertEqual(tuple(db.execute("SELECT body FROM projects ORDER BY ordinal")), original)
-            self.assertEqual(tuple(db.execute("SELECT spec FROM plans ORDER BY ordinal")), original_plans)
-            self.assertEqual(tuple(db.execute("SELECT body FROM tasks ORDER BY ordinal")), original_tasks)
-            self.assertEqual(db.execute("SELECT count(*) FROM threads").fetchone(), (2,))
-            self.assertEqual(db.execute("SELECT count(*) FROM activity_threads").fetchone(), (3,))
-            # Synthetic repository metadata changes cannot create a new thread.
-            raw = self.store.one(db, "SELECT body FROM projects WHERE id=%s", "p")
-            raw["repositories"].append("extra")
-            db.execute("UPDATE projects SET body=%s WHERE id=%s", (encode(raw), "p"))
-        self.assertEqual(self.store.add_discussion_thread("p", "draft", context)["activities"],
-                         after["activities"])
+        self.assertEqual(dict(before,activities=after["activities"]),after)
         self.review(task)
-        self.store.revise("p", 1)
-        with self.assertRaisesRegex(ValueError, "closed"):
-            self.store.add_discussion_thread("p", "draft", context)
-        with self.assertRaisesRegex(ValueError, "closed"):
-            self.store.create_activity("p", "next", "Closed project")
-        self.assertEqual(self.store.instantiate("pipeline", "empty", "Goal", ROSTER)["activities"], [])
+        self.assertEqual(after["activities"],self.store.get("p")["activities"])
+        self.store.close("p")
+        with self.assertRaisesRegex(ValueError,"closed"):
+            self.store.create_activity("p","more","Closed")
 
-    def test_task_role_membership_is_explicit_and_only_observed_in_its_activity(self):
-        self.start(checkpoint())
-        self.store.create_activity("p", "a", "Explicit activity")
-        self.store.create_activity("p", "b", "Unrelated activity")
-        with self.assertRaisesRegex(ValueError, "unknown project activity"):
-            self.create(activity="missing")
-        self.assertEqual(self.store.get("p")["tasks"], [])
-        # An unassigned task must not guess which of the two activities to use.
-        unassigned = self.create()
-        self.submit(unassigned)
-        self.review(unassigned)
-        self.assertEqual([item["threads"] for item in self.store.get("p")["activities"]], [[], []])
-        task = self.create(activity="a")
-        expected = dict(context=ROUTING.scheduler.model_dump(), roles=["scheduler"])
-        self.assertEqual(self.store.get("p")["activities"][0]["threads"], [expected])
-        self.submit(task)
-        expected["roles"].append("work")
-        self.assertEqual(self.store.get("p")["activities"][0]["threads"], [expected])
-        self.review(task)
-        expected["roles"].append("validation")
-        self.assertEqual(self.store.get("p")["activities"][0]["threads"], [expected])
-        self.assertEqual(self.store.get("p")["activities"][1]["threads"], [])
-
-    def test_concurrent_thread_roles_and_exact_native_identity(self):
-        self.start(checkpoint())
-        self.store.create_activity("p", "a", "First activity")
-        self.store.create_activity("p", "b", "Second activity")
-        other = Store(self.path)
-        ctx = SessionRef(harness="harness", scope="tenant", session="Thread")
-        lower = SessionRef(harness="harness", scope="tenant", session="thread")
-        scoped = SessionRef(harness="harness", scope="Tenant", session="Thread")
-        start = Barrier(4)
-
-        def write(store, activity, role):
-            start.wait(timeout=10)
-            with store.transaction() as db:
-                store.add_thread(db, "p", activity, ctx, role)
-                store.add_thread(db, "p", activity, ctx, role)
-
+    def test_concurrent_discussion_identity(self):
+        self.store.start("p","Goal",ROSTER)
+        for activity in ("a","b"):
+            self.store.create_activity("p",activity,"Topic")
+        ctx = SessionRef(harness="harness",scope="tenant",session="Thread")
         with ThreadPoolExecutor(4) as pool:
-            futures = [pool.submit(write, store, activity, role) for store, activity, role in
-                       [(self.store, "a", "discussion"), (other, "a", "discussion"),
-                        (other, "a", "scheduler"), (self.store, "b", "work")]]
-            for future in futures:
-                future.result(timeout=15)
-        self.store.add_discussion_thread("p", "a", lower)
-        self.store.add_discussion_thread("p", "a", scoped)
-        expected = [
-            dict(id="a", purpose="First activity", threads=[
-                dict(context=scoped.model_dump(), roles=["discussion"]),
-                dict(context=ctx.model_dump(), roles=["discussion", "scheduler"]),
-                dict(context=lower.model_dump(), roles=["discussion"]),
-            ]),
-            dict(id="b", purpose="Second activity", threads=[
-                dict(context=ctx.model_dump(), roles=["work"]),
-            ]),
-        ]
-        self.assertEqual(other.get("p")["activities"], expected)
-        self.store.instantiate("pipeline", "q", "Another project", ROSTER)
-        self.store.create_activity("q", "a", "Another activity")
-        self.store.add_discussion_thread("q", "a", ctx)
-        self.assertEqual(other.get("p")["activities"], expected)
+            futures = [pool.submit(Store(self.path).add_discussion_thread,"p",a,ctx) for a in "aabb"]
+            for f in futures:
+                f.result()
+        for field in ({"session":"thread"},{"scope":"Tenant"}):
+            self.store.add_discussion_thread("p","a",ctx.model_copy(update=field))
+        self.assertEqual([len(a["threads"]) for a in self.store.get("p")["activities"]],[3,1])
         with self.store.transaction() as db:
             self.assertEqual(db.execute("SELECT count(*) FROM threads").fetchone(), (3,))
-            self.assertEqual(db.execute("SELECT count(*) FROM activity_threads").fetchone(), (5,))
-            self.assertEqual(db.execute("SELECT count(*) FROM activity_thread_roles").fetchone(), (6,))
-            # Storage identity is exact (no accent, case, or normalization
-            # folding), even for Unicode supplied outside the ASCII wire model.
-            for name in ("é", "e\u0301"):
-                values = ("harness", "tenant", name)
-                db.execute("INSERT INTO threads VALUES (%s,%s,%s)", values)
-                db.execute("INSERT INTO activity_threads VALUES (%s,%s,%s,%s,%s)", ("p", "a", *values))
-                db.execute("INSERT INTO activity_thread_roles VALUES (%s,%s,%s,%s,%s,%s)",
-                           ("p", "a", *values, "discussion"))
-            self.assertEqual(db.execute("SELECT count(*) FROM threads").fetchone(), (5,))
-            self.assertEqual(db.execute("SELECT count(*) FROM activity_thread_roles").fetchone(), (8,))
+            self.assertEqual(db.execute("SELECT count(*) FROM activity_threads").fetchone(), (4,))
 
     def test_singleton_candidate_metadata_is_not_a_runtime_compatibility_path(self):
         self.start(checkpoint())
         with self.store.transaction() as db:
             body = self.store.one(db, "SELECT body FROM projects WHERE id=%s", "p")
-            db.execute("DROP TABLE activity_thread_roles, activity_threads, threads, activities")
+            db.execute("DROP TABLE plans, activity_threads, threads, activities")
             body["activityFeed"] = None
             db.execute("UPDATE projects SET body=%s WHERE id=%s", (encode(body), "p"))
         with self.assertRaisesRegex(ValueError, "offline migration preflight"):
@@ -243,7 +167,7 @@ class TemporalTests(unittest.TestCase):
     def test_candidate_group_schema_is_not_a_runtime_compatibility_path(self):
         self.start(checkpoint())
         with self.store.transaction() as db:
-            db.execute("DROP TABLE activity_thread_roles, activity_threads, threads, activities")
+            db.execute("DROP TABLE plans, activity_threads, threads, activities")
             db.execute("CREATE TABLE conversation_threads(project TEXT)")
         with self.assertRaisesRegex(ValueError, "offline migration preflight"):
             Store(self.path)
@@ -256,7 +180,7 @@ class TemporalTests(unittest.TestCase):
         def replace(store, criterion):
             start.wait(timeout=10)
             try:
-                store.revise("p", 1, Plan(checkpoints=[checkpoint(criteria=[criterion])]))
+                store.revise("p", "main", 1, Plan(checkpoints=[checkpoint(criteria=[criterion])]))
                 return criterion
             except ValueError as exc:
                 self.assertIn("stale", str(exc))
@@ -267,23 +191,26 @@ class TemporalTests(unittest.TestCase):
             b = pool.submit(replace, other, "second")
             winners = [v for v in (a.result(), b.result()) if v]
         self.assertEqual(len(winners), 1)
-        self.assertEqual(other.get("p")["planVersion"], 2)
-        self.assertEqual(other.get("p")["plan"]["checkpoints"][0]["criteria"], winners)
-        other.promote("p", 2, "portable")
-        self.store.instantiate("portable", "q", "New goal", ROSTER)
-        self.store.revise("p", 2, self.plan)
-        self.assertEqual(other.get("q")["plan"]["checkpoints"][0]["criteria"], winners)
-        with self.assertRaises(ValueError):
-            other.instantiate("portable", "unbound", "No source", ["out"])
-        with self.assertRaises(ValueError):
-            other.get("unbound")
+        self.assertEqual(other.plan_get("p","main")["version"],2)
+        self.assertEqual(other.plan_get("p","main")["plan"]["checkpoints"][0]["criteria"],winners)
+        with self.assertRaisesRegex(ValueError,"approve each"):
+            other.promote("p","main",2,"portable")
+        task=self.create(version=2)
+        self.submit(task)
+        self.review(task)
+        other.promote("p","main",2,"portable")
+        self.store.start("q","New goal",["other"])
+        self.store.create_activity("q","align","Fresh activity")
+        self.store.start_plan("q","align","copy",pipeline="portable")
+        self.store.revise("p","main",2,self.plan)
+        self.assertEqual(other.plan_get("q","copy")["plan"]["checkpoints"][0]["criteria"],winners)
 
     def test_frozen_plan_allows_pending_review_but_rejects_stale_work(self):
         self.start(checkpoint())
         pending, active = self.create(), self.create()
         self.submit(pending)
         earlier = self.proof(self.flow.request("p", active, "work"))
-        self.store.revise("p", 1, Plan(checkpoints=[checkpoint(criteria=["Precise"])]))
+        self.store.revise("p", "main", 1, Plan(checkpoints=[checkpoint(criteria=["Precise"])]))
         with self.assertRaises(ValueError):
             self.create()
         with self.assertRaises(ValueError):
@@ -296,13 +223,13 @@ class TemporalTests(unittest.TestCase):
         approved = self.review(pending)
         self.assertEqual(approved["state"], "approved")
         self.assertEqual(approved["history"][0]["planVersion"], 1)
-        self.assertEqual(self.store.get("p", 1)["plan"], self.plan.model_dump())
+        self.assertEqual(self.store.plan_get("p","main",1)["plan"], self.plan.model_dump())
 
     def test_human_gate_rejection_and_fresh_attempt_after_restart(self):
         self.start(checkpoint(human=True, source=None))
         task = self.create(source=None)
         with self.assertRaises(ValueError):
-            self.store.revise("p", 1, Plan(checkpoints=[checkpoint(source=None)]))
+            self.store.revise("p", "main", 1, Plan(checkpoints=[checkpoint(source=None)]))
         initial = self.flow.request("p", task, "work")
         self.assertEqual(initial.outputs, [SOURCE, DELIVERY])
         submission = self.submit(task)
@@ -335,7 +262,7 @@ class TemporalTests(unittest.TestCase):
     def test_authority_scope_signature_swaps_version_mismatch_and_review_retry(self):
         self.start(checkpoint())
         a, b = self.create(), self.create()
-        req = self.flow.request("p", a, "work")
+        req = self.accepted(a,"work")
         for proof in (
             self.proof(req, signing_key=self.reader),
             self.proof(req, provider="reader", signing_key=self.reader),
@@ -376,17 +303,18 @@ class TemporalTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.create("final", source=DELIVERY, draft=upstream)
         self.review(upstream)
-        with self.assertRaises(ValueError):
-            self.flow.create("p", "final", 1, [ref(DELIVERY, "wrong")], {"draft": upstream})
+        for actual in (ref(DELIVERY,"wrong"),ref(FINAL,"v1")):
+            files=TaskFiles(source=actual.model_dump(exclude={"version"}),inputs={"copy":actual},outputs={"final0":FINAL})
+            with self.assertRaises(ValueError):
+                self.flow.create("p","main","final",1,files,{"draft":upstream})
         self.create("final", source=DELIVERY, draft=upstream)
-        self.store.revise("p", 1, self.plan)
-        with self.assertRaises(ValueError):
-            self.create("final", 2, source=DELIVERY, draft=upstream)
+        self.store.revise("p", "main", 1, self.plan)
+        self.create("final", 2, source=DELIVERY, draft=upstream)
 
     def test_multifile_proofs_require_common_source_and_complete_coverage(self):
         self.start(checkpoint(outputs=[DELIVERY, FINAL]))
         task = self.create()
-        req = self.flow.request("p", task, "work")
+        req = self.accepted(task,"work")
         proof = self.proof(req)
         second = self.proof(req, destination=FINAL)
         for proofs in ([proof], [second, proof], [proof, self.proof(req, destination=FINAL,
@@ -398,35 +326,28 @@ class TemporalTests(unittest.TestCase):
 
     def test_repeated_delivery_can_supply_only_declared_bases(self):
         self.start(checkpoint(source=None))
-        src, base = ref(SOURCE, "save"), ref(DELIVERY, "old")
-        for inputs in [[base], [src, ref(FINAL, "unknown")], [src, base, base]]:
+        src, base = ref(SOURCE,"save"), ref(DELIVERY,"old")
+        for pins in ([base],[src,ref(FINAL,"unknown")],[src,base,base]):
             with self.assertRaises(ValueError):
-                self.flow.create("p", "draft", 1, inputs, {})
-        for inputs in [[src], [base, src]]:
-            task = self.flow.create("p", "draft", 1, inputs, {})
-            req = self.flow.request("p", task["id"], "work")
-            self.assertEqual(req.file, [src, base] if len(inputs) == 2 else [src])
-            self.assertEqual(req.outputs, [DELIVERY])
-        self.store.revise("p", 1, Plan(checkpoints=[checkpoint()]))
-        task = self.flow.create("p", "draft", 2, [base, src], {})
-        self.assertEqual(self.flow.request("p", task["id"], "work").file, [src, base])
-
-    def test_direct_human_decision_cannot_move_to_an_intermediate(self):
-        self.start(checkpoint(human=True))
-        decoy = checkpoint(human=True, outputs=[FINAL])
-        automatic = checkpoint("automatic", dependencies=["draft"])
-        with self.assertRaisesRegex(ValueError, "approval"):
-            self.store.revise("p", 1, Plan(checkpoints=[decoy, automatic]))
+                self.flow.create("p","main","draft",1,bindings(None,bases=pins),{})
+        task=self.flow.create("p","main","draft",1,bindings(None,bases=[base,src]),{})
+        req=self.flow.request("p",task["id"],"work")
+        self.assertEqual(req.file,[src,base])
+        self.assertEqual(req.outputs,[DELIVERY])
 
     def test_revision_must_preserve_transitive_human_gate(self):
-        draft = checkpoint(human=True)
-        final = checkpoint("final", outputs=[FINAL], dependencies=["draft"])
-        self.start(draft, final)
-        with self.assertRaisesRegex(ValueError, "upstream approval"):
-            self.store.revise("p", 1, Plan(checkpoints=[draft, checkpoint("final", outputs=[FINAL])]))
-        with self.assertRaisesRegex(ValueError, "inconsistent approval"):
-            Plan(checkpoints=[draft, checkpoint("alternate")])
-        self.assertEqual(self.store.get("p")["planVersion"], 1)
+        draft=checkpoint(human=True)
+        final=checkpoint("final",outputs=[FINAL],dependencies=["draft"])
+        self.start(draft,final)
+        with self.assertRaisesRegex(ValueError,"upstream approval"):
+            self.store.revise("p","main",1,Plan(checkpoints=[draft,checkpoint("final")]))
+        self.create()
+        self.store.start_plan("p","edit","alternate",Plan(checkpoints=[checkpoint()]))
+        with self.assertRaisesRegex(ValueError,"approval gate"):
+            self.flow.create("p","alternate","draft",1,bindings(),{})
+        altered = draft.model_copy(update={"outputs":checkpoint("other").outputs})
+        with self.assertRaises(ValueError):
+            self.store.revise("p","main",1,Plan(checkpoints=[altered]))
 
     def test_blocked_and_closed_projects_protect_all_pending_actions(self):
         blocked = checkpoint("hold", outputs=[FINAL], blocked="Rebind check")
@@ -434,110 +355,146 @@ class TemporalTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.create("hold")
         with self.assertRaises(ValueError):
-            self.store.revise("p", 1, Plan(checkpoints=[checkpoint()]))
+            self.store.revise("p", "main", 1, Plan(checkpoints=[checkpoint()]))
         task = self.create()
         self.submit(task)
         frozen = self.receipt(task)
         with self.assertRaisesRegex(ValueError, "pending reviews"):
-            self.store.revise("p", 1)
+            self.store.close("p")
         self.review(task)
-        self.store.revise("p", 1)
+        self.store.close("p")
         with self.assertRaises(ValueError):
             self.flow.review("p", task, frozen, decisions(*frozen.request.criteria))
         with self.assertRaises(ValueError):
             self.create()
         self.assertEqual(self.store.get("p")["status"], "closed")
 
+    def test_two_tasks_one_standard_different_repositories_outputs_and_versions(self):
+        self.start(checkpoint())
+        a=self.create()
+        alt=Destination(repository="out",file="b.md")
+        dest=Destination(repository="sources",file="result.md")
+        b=self.flow.create("p","main","draft",1,bindings(alt,"v8",outputs=[dest]),{})["id"]
+        self.assertEqual(self.flow.request("p",a,"work").outputs,[DELIVERY])
+        second=self.accepted(b,"work")
+        self.assertEqual(second.file,[ref(alt,"v8")])
+        self.assertEqual(second.outputs,[dest])
+        proof = ExportProof.model_validate(sign_export(self.worker,"worker",second,ref(dest,"revision"),
+                                                       DATA,source=ref(alt,"actual")))
+        self.flow.submit("p",b,[proof])
+        self.assertEqual(self.review(b)["state"],"approved")
+        self.submit(a)
+        self.assertEqual(self.review(a)["state"],"approved")
+        self.assertNotIn("repository", str(self.store.plan_get("p","main")))
+        for bad in (dict(repository="other",file="a.md"), dict(repository="out",file="a.obj")):
+            with self.assertRaises(ValueError):
+                self.flow.create("p","main","draft",1,bindings(outputs=[Destination(**bad)]),{})
 
-    def test_historical_video_plan_read_protection_and_work_admission(self):
-        legacy = Destination(repository="sources", file="Source/old.DRAFT")
-        native = Destination(repository="sources", file="Source/new.cutlass")
-        movie = Destination(repository="out", file="scene.mp4")
-        interchange = Destination(repository="out", file="scene.fcpxml")
-        final = Destination(repository="out", file="final.mp4")
-        def clip(key, inputs, outputs, validation, *, human=False, after=()):
-            return Checkpoint(
-                id=key, goal="Edit " + key, criteria=["Matches timeline"], human=human,
-                dependsOn=list(after),
-                executionRequirement=dict(file=inputs, ability="video_editing", abilityLevel=2),
-                validationRequirement=dict(file=validation, ability="video_editing", abilityLevel=1),
-                outputs=outputs,
-            )
+    def test_unrelated_edit_does_not_rewrite_signed_work_or_approval(self):
+        self.start(checkpoint(),checkpoint("other"))
+        task=self.create()
+        req=self.accepted(task,"work")
+        proof=self.proof(req)
+        self.store.start_plan("p","edit","parallel",self.plan)
+        changed=Plan(checkpoints=[checkpoint(),checkpoint("other",criteria=["New"])])
+        self.store.revise("p","main",1,changed)
+        self.assertEqual(self.store.plan_get("p","parallel")["version"],1)
+        self.assertEqual(self.flow.request("p",task,"work"),req)
+        entry=self.flow.submit("p",task,[proof])["history"][0]
+        self.assertEqual(entry["planVersion"],2)
+        self.assertEqual(entry["proofs"][0]["request"]["planVersion"],1)
+        self.store.revise("p","main",2,Plan(checkpoints=[checkpoint(criteria=["Changed"])]))
+        self.assertFalse(self.store.get("p")["tasks"][0]["aligned"])
+        self.assertEqual(self.review(task)["history"][0]["planVersion"],2)
 
-        cp = clip("cut", [legacy], [movie, interchange], [movie, interchange], human=True)
-        downstream = clip("final", [legacy], [final], [final], after=["cut"])
-        self.start(cp, downstream)
-        historical = self.plan.model_dump()
-        self.assertEqual(Store(self.path).get("p", 1)["plan"], historical)
-        self.assertEqual(self.plan.protected_outputs(), {
-            movie.key(): {("cut", True)}, interchange.key(): {("cut", True)},
-            final.key(): {("cut", False)},
-        })
-        self.store.promote("p", 1, "historic")
-        self.store.instantiate("historic", "history-template", "Read old", ROSTER)
-        self.assertEqual(self.store.get("history-template")["plan"], historical)
-        error = r"new plan revision using native \.cutlass"
-        with self.assertRaisesRegex(ValueError, error):
-            self.flow.create("p", "cut", 1, [ref(legacy, "v1")], {})
-        self.assertEqual(self.store.get("p")["tasks"], [])
+    def test_protected_upstream_exact_binding_and_transitive_invalidation(self):
+        draft=checkpoint(human=True)
+        final=checkpoint("final",outputs=[FINAL],dependencies=["draft"])
+        self.start(draft,final)
+        task=self.create()
+        entry=self.submit(task)["history"][0]
+        self.review(task)
+        with self.assertRaisesRegex(ValueError,"approved prerequisite"):
+            self.create("final",source=DELIVERY,draft=task)
+        self.flow.operator("p",task,entry["id"],True,"Good")
+        next_id=self.create("final",source=DELIVERY,draft=task)
+        self.store.revise("p","main",1,Plan(checkpoints=[checkpoint(human=True,criteria=["Different"]),final]))
+        with self.assertRaisesRegex(ValueError,"realign"):
+            self.flow.request("p",next_id,"work")
+        with self.assertRaisesRegex(ValueError,"upstream standard"):
+            self.create("final",2,source=DELIVERY,draft=task)
 
-        # Persist an already-existing, non-imported active attempt as the old
-        # runtime did. Not an imported task, which has a separate immutable gate.
-        row = dict(id="T-old", goal=cp.goal, checkpoints=["cut"], state="active",
-                   work="attempt", workVersion=1, history=[], inputs=[ref(legacy, "v1").model_dump()],
-                   prerequisites={}, human=True)
-        with self.store.transaction() as db:
-            db.execute("INSERT INTO tasks(project,id,body) VALUES (%s,%s,%s)", ("p", row["id"], encode(row)))
-        with self.assertRaisesRegex(ValueError, error):
-            self.flow.request("p", "T-old", "work")
-        self.assertEqual(self.store.get("p")["tasks"], [row])
+    def test_decline_failure_no_thread_or_workspace_required(self):
+        self.start(checkpoint())
+        task=self.create()
+        req=self.flow.request("p",task,"work")
+        result=self.flow.respond("p",task,"work",req.attempt,None,"declined",reason="No workspace")
+        self.assertEqual(result["state"],"declined")
+        self.assertEqual(result["history"],[])
+        self.assertNotIn("callerDigest",str(result))
+        task=self.create()
+        req=self.accepted(task,"work")
+        failed=self.flow.respond("p",task,"work",req.attempt,None,"failed",reason="Editor stopped")
+        self.assertEqual(failed["state"],"failed")
+        with self.assertRaises(ValueError):
+            self.flow.submit("p",task,[self.proof(req)])
+        task=self.create()
+        self.submit(task)
+        v=self.flow.request("p",task,"validation")
+        result=self.flow.respond("p",task,"validation",v.attempt,None,"failed",reason="Inspection failed")
+        self.assertEqual(result["history"][-1]["outcome"],"failed")
+        self.assertEqual(result["state"],"failed")
 
-        # Existing pending validation still projects frozen historical output
-        # references. Nothing converts the .draft or re-signs the old receipt.
-        delivered = dict(id="deliver", outputs=[ref(movie, "v1").model_dump(),
-                                               ref(interchange, "v1").model_dump()])
-        self.assertEqual(request_for(row, cp, 1, delivered).file,
-                         [ref(movie, "v1"), ref(interchange, "v1")])
+    def test_unsigned_or_replayed_initialization_cannot_accept_or_deliver(self):
+        self.start(checkpoint())
+        a,b=self.create(),self.create()
+        req=self.flow.request("p",a,"work",ACTOR.context)
+        other=self.flow.request("p",b,"work",ACTOR.context)
+        alien=ACTOR.context.model_copy(update=dict(session="another"))
+        with self.assertRaisesRegex(ValueError,"different initiating"):
+            self.flow.request("p",a,"work",alien)
+        with self.assertRaisesRegex(ValueError,"accepted attempt"):
+            self.flow.submit("p",a,[self.proof(req)])
+        cases=[None,*[Admission.model_validate(sign_admission(key,"worker","lab",r,ctx))
+                      for key,r,ctx in [(self.worker,other,ACTOR.context),(self.reader,req,ACTOR.context),
+                                        (self.worker,req,alien)]]]
+        for admission in cases:
+            with self.assertRaises(ValueError):
+                self.flow.respond("p",a,"work",req.attempt,ACTOR,"accepted",admission)
+        self.assertEqual(self.store.get("p")["tasks"][0]["responses"],{})
 
-        new_cp = clip("cut", [native], [movie, interchange], [movie, interchange], human=True)
-        ungated = clip("final", [native], [final], [final])
-        with self.assertRaisesRegex(ValueError, "upstream approval"):
-            self.store.revise("p", 1, Plan(checkpoints=[new_cp, ungated]))
-        with self.assertRaisesRegex(ValueError, "protected gates"):
-            self.store.revise("p", 1, Plan(checkpoints=[
-                clip("cut", [native], [movie, interchange], [movie, interchange]), downstream]))
-        new_final = clip("final", [native], [final], [final], after=["cut"])
-        self.store.revise("p", 1, Plan(checkpoints=[new_cp, new_final]))
-        self.assertEqual(self.store.get("p", 1)["plan"], historical)
-        work = self.flow.create("p", "cut", 2, [ref(native, "v2")], {})
-        request = self.flow.request("p", work["id"], "work")
-        self.assertEqual(request.file, [ref(native, "v2")])
-        self.assertEqual(request.outputs, [movie, interchange])
-        self.assertEqual(request.planVersion, 2)
+    def test_schema_forbids_binding_and_validation_uses_versioned_reference(self):
+        c=checkpoint().model_dump()
+        for bad in ({"repository":"x"},{"file":"a.md"},{"version":"v1"},{"instance":"x"},{"agent":"x"}):
+            slot=dict(c["outputs"][0],**bad)
+            with self.assertRaises(ValueError):
+                Checkpoint.model_validate(dict(c,outputs=[slot]))
+            with self.assertRaises(ValueError):
+                Checkpoint.model_validate(dict(c,executionRequirement=dict(c["executionRequirement"],inputs=[slot])))
+        c["validationRequirement"]["inputs"]=[dict(slot="guide",purpose="Reference copy")]
+        self.start(Checkpoint.model_validate(c))
+        guide=ref(FINAL,"guide-version")
+        files=bindings().model_copy(update={"references":{"guide":guide}})
+        task=self.flow.create("p","main","draft",1,files,{})["id"]
+        self.submit(task)
+        req=self.flow.request("p",task,"validation")
+        self.assertEqual(req.file,[ref(DELIVERY,"v1"),guide])
+        self.assertEqual(self.review(task)["state"],"approved")
 
-    def test_video_bootstrap_declared_media_and_execution_rejects_legacy_auxiliary(self):
-        media = Destination(repository="sources", file="original.mp4")
-        source = Destination(repository="sources", file="first.cutlass")
-        movie = Destination(repository="out", file="output.mp4")
-        old = Destination(repository="sources", file="old.draft")
-        def cp_for(inputs):
-            return Checkpoint(
-                id="cut", goal="New edit", criteria=["Honest"], human=True,
-                executionRequirement=dict(file=inputs, ability="video_editing", abilityLevel=2),
-                validationRequirement=dict(file=[movie], ability="video_editing", abilityLevel=1),
-                outputs=[source, movie],
-            )
-        cp = cp_for([media])
+    def test_video_source_and_legacy_policy_are_execution_only(self):
+        requirement=dict(ability="video_editing",abilityLevel=1)
+        cp=Checkpoint(id="cut",goal="Cut",criteria=["Ready"],human=False,
+                      executionRequirement=dict(requirement,inputs=[dict(slot="clip",purpose="Media")]),
+                      validationRequirement=requirement,outputs=[dict(slot="movie",purpose="Review")])
         self.start(cp)
-        self.assertEqual(self.plan.protected_outputs(), {movie.key(): {("cut", True)}})
-        task = self.flow.create("p", "cut", 1, [ref(media, "v1")], {})
-        request = self.flow.request("p", task["id"], "work")
-        self.assertEqual(request.file, [ref(media, "v1")])
-        self.assertEqual(request.outputs, [source, movie])
-
-        # Same shape is historically descriptive, but cannot become executable.
-        old_cp = cp_for([media, old])
-        self.store.revise("p", 1, Plan(checkpoints=[old_cp]))
-        self.assertEqual(self.store.get("p")["plan"]["checkpoints"][0], old_cp.model_dump())
-        with self.assertRaisesRegex(ValueError, "new plan revision"):
-            self.flow.create("p", "cut", 2, [ref(media, "v1"), ref(old, "v1")], {})
+        video=Destination(repository="out",file="film.mp4")
+        native=Destination(repository="sources",file="edit.cutlass")
+        media=FileRef(repository="sources",file="raw.mp4",version="v1")
+        files=TaskFiles(source=native,inputs={"clip":media},outputs={"movie":video})
+        task=self.flow.create("p","main","cut",1,files,{})
+        req=self.flow.request("p",task["id"],"work")
+        self.assertEqual(req.file,[media])
+        self.assertEqual(req.outputs,[native,video])
+        with self.assertRaisesRegex(ValueError,"Legacy"):
+            self.flow.create("p","main","cut",1,files.model_copy(update={
+                "source":Destination(repository="sources",file="old.draft")}),{})

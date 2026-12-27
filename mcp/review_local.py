@@ -14,6 +14,7 @@ from temporal.store import Store
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("project")
+    parser.add_argument("--plan-id")
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--task")
     group.add_argument("--replace-plan", type=Path)
@@ -22,16 +23,18 @@ def main():
         parser.error("interactive local operator and private STUDIO_POSTGRES_DSN required")
     try:
         store = Store(os.environ["STUDIO_POSTGRES_DSN"], initialize=False)
-        snapshot = store.get(args.project)
+        if args.replace_plan and not args.plan_id:
+            parser.error("--replace-plan requires --plan-id")
+        snapshot = store.plan_get(args.project, args.plan_id) if args.replace_plan else store.get(args.project)
     except (psycopg.Error, ValueError):
         parser.error("Cannot read project from the configured PostgreSQL target")
     if args.replace_plan:
         plan = Plan.model_validate_json(args.replace_plan.read_bytes())
         print(json.dumps(snapshot["plan"], ensure_ascii=True, indent=2))
         print(plan.model_dump_json(indent=2, ensure_ascii=True))
-        version = snapshot["planVersion"]
+        version = snapshot["version"]
         if input("Confirm gate changes with project ID and current version: ") == f"{args.project} {version}":
-            store.revise(args.project, version, plan, operator=True)
+            store.revise(args.project, args.plan_id, version, plan, operator=True)
             return
     else:
         task = next((t for t in snapshot["tasks"] if t["id"] == args.task), None)

@@ -117,7 +117,12 @@ class TransitionTests(unittest.TestCase):
             for table in ("projects", "plans", "tasks"):
                 self.assertEqual(db.execute(f"SELECT count(*) FROM {table}").fetchone()[0], 0)
 
-    def test_dry_run_atomic_import_frozen_attempts_and_backup(self):
+    def inventory(self):
+        from transition.projection import Mapping, Projection
+        from transition.source import Snapshot
+        return Projection(Snapshot(self.source), Mapping.model_validate(self.config)).prepare()
+
+    def test_dry_run_frozen_attempts_and_refuse_legacy_apply(self):
         old = self.manifest.read_bytes()
         before = versions.git(self.source, "show-ref")
         report = migrate(*self.args)
@@ -126,9 +131,12 @@ class TransitionTests(unittest.TestCase):
         self.assertEqual(report["plans"], 2)
         self.assertFalse(self.backup.exists())
         self.assert_empty()
-        store = Store(self.database)
-        report = migrate(*self.args, apply=True)
-        self.assertTrue(report["applied"])
+        with self.assertRaisesRegex(ValueError,"offline cutover"):
+            migrate(*self.args, apply=True)
+        self.assert_empty()
+        from transition import _backup
+        from transition.source import Snapshot
+        _backup(Snapshot(self.source),self.mapping.read_bytes(),self.database,self.backup)
         self.assertEqual(self.manifest.read_bytes(), old)
         self.assertEqual(versions.git(self.source, "show-ref"), before)
         self.assertEqual((self.backup / "project.json").read_bytes(), old)
@@ -138,10 +146,10 @@ class TransitionTests(unittest.TestCase):
                                            text=True)
         self.assertIn("TABLE DATA", contents)
         self.assertIn("projects", contents)
-        migrated = store.get("project")
-        self.assertNotIn("private", json.dumps(migrated).lower())
+        migrated = self.inventory()
+        self.assertNotIn("private", json.dumps(migrated["tasks"]).lower())
         row, = migrated["tasks"]
-        self.assertTrue(row["imported"] and row["human"])
+        self.assertTrue(row["human"])
         self.assertEqual(row["state"], "published")
         self.assertEqual(row["artifactRevision"], 3)
         self.assertEqual(row["source"]["file"], "Source/model.txt")
@@ -153,21 +161,19 @@ class TransitionTests(unittest.TestCase):
         self.assertEqual(b["reviews"][0]["outputs"], b["outputs"])
         self.assertEqual(b["outputs"][0]["file"], f"Tasks/{TASK}/Output/text/doc.txt")
         self.assertEqual(b["results"][0]["evidence"], b["files"])
-        self.assertTrue(store.get("project", 1)["plan"]["checkpoints"][0]["human"])
-        current = migrated["plan"]["checkpoints"][0]
-        self.assertTrue(current["blockedReason"] and current["human"])
-        self.assertIn("width gte 4", current["criteria"][0])
-        with self.assertRaisesRegex(ValueError, "immutable"), store.transaction() as db:
-            store.task(db, "project", TASK, writing=True)
-        with self.assertRaises(ValueError):
-            migrate(*self.args[:3], self.backup.with_name("duplicate"), apply=True)
-        self.assertEqual(store.get("project"), migrated)
+        self.assertTrue(migrated["plans"][0].checkpoints[0].human)
+        current = migrated["plans"][-1].checkpoints[0]
+        self.assertTrue(current.blockedReason and current.human)
+        self.assertIn("width gte 4", current.criteria[0])
+        self.assert_empty()
 
     def test_backup_failure_leaves_source_and_planner_unchanged(self):
         old = self.manifest.read_bytes()
         with patch("transition._dump_database", side_effect=ValueError("backup failed")):
             with self.assertRaisesRegex(ValueError, "backup failed"):
-                migrate(*self.args, apply=True)
+                from transition import _backup
+                from transition.source import Snapshot
+                _backup(Snapshot(self.source),self.mapping.read_bytes(),self.database,self.backup)
         self.assertEqual(old, self.manifest.read_bytes())
         self.assertFalse(self.backup.exists())
         self.assert_empty()
@@ -177,8 +183,8 @@ class TransitionTests(unittest.TestCase):
         del attempt["planCommit"], attempt["checkpointIds"]
         self.task["pipelineVersion"] = 7
         save(self.manifest, self.project)
-        self.assertEqual(migrate(*self.args, apply=True)["unpinned"], 1)
-        row = Store(self.database).get("project")["tasks"][0]["history"][0]
+        self.assertEqual(migrate(*self.args)["unpinned"], 1)
+        row = self.inventory()["tasks"][0]["history"][0]
         self.assertIsNone(row["planVersion"])
         self.assertTrue(row["human"])
 
@@ -201,11 +207,10 @@ class TransitionTests(unittest.TestCase):
         store(f"Tasks/{TASK}/Work/Saved/other.txt", b"other task")
         last = store(path, b"revised")
         before = versions.git(self.source, "show-ref")
-        result = migrate(*self.args, apply=True)
+        result = migrate(*self.args)
         self.assertEqual(result["savedCandidates"], 3)
         self.assertEqual(versions.git(self.source, "show-ref"), before)
-        row = next(t for t in Store(self.database).get("project")["tasks"] if t["id"] == tid)
-        self.assertTrue(row["imported"])
+        row = next(t for t in self.inventory()["tasks"] if t["id"] == tid)
         self.assertIsNone(row["source"])
         self.assertEqual(row["history"], [])
         self.assertEqual(row["savedCandidates"], [
@@ -229,9 +234,9 @@ class TransitionTests(unittest.TestCase):
             dict(fileId="input", gitCommit=commits[0], previous="0" * 64, sha256="1" * 64, utc="2026-12-24")]
         save(self.manifest, self.project)
         before = versions.git(self.source, "show-ref")
-        self.assertEqual(migrate(*self.args, apply=True)["revisions"], 3)
+        self.assertEqual(migrate(*self.args)["revisions"], 3)
         self.assertEqual(versions.git(self.source, "show-ref"), before)
-        row, = Store(self.database).get("project")["tasks"]
+        row, = self.inventory()["tasks"]
         self.assertEqual(row["source"]["version"], commits[-1])
         self.assertEqual(row["baseline"]["version"], baseline)
         self.assertEqual(row["history"][-1]["source"]["version"], baseline)
@@ -241,17 +246,10 @@ class TransitionTests(unittest.TestCase):
         self.assertEqual([repo.read(x["file"], x["version"]) for x in row["revisions"]],
                          [b"draft", b"draft", b"final"])
 
-    def test_postgres_failure_after_plan_and_task_insert_rolls_back_every_table(self):
-        from transition.projection import Mapping, Projection
-        from transition.source import Snapshot
-        record = Projection(Snapshot(self.source), Mapping.model_validate(self.config)).prepare()
-        store = Store(self.database)
-        record["tasks"].append(deepcopy(record["tasks"][0]))
-        with self.assertRaises(ValueError):
-            store.import_history(**record)
-        with store.transaction() as db:
-            for table in ("projects", "plans", "tasks"):
-                self.assertEqual(db.execute(f"SELECT count(*) FROM {table}").fetchone()[0], 0)
+    def test_dry_run_has_no_runtime_import_path(self):
+        self.assertFalse(hasattr(Store,"import_history"))
+        migrate(*self.args)
+        self.assert_empty()
 
     def test_reject_missing_history_and_unknown_mapping_without_partial_writes(self):
         self.task["validation"]["planCommit"] = "1" * 40
@@ -309,9 +307,8 @@ class TransitionTests(unittest.TestCase):
         self.project["pipeline"]["assetTypes"][0]["components"][0]["checkpoints"][0]["goal"][
             "description"] = "Manual edit"
         save(self.manifest, self.project)
-        migrate(*self.args, apply=True)
-        imported = Store(self.database).get("project")
-        self.assertEqual(imported["planVersion"], 3)
-        self.assertEqual(imported["plan"]["checkpoints"][0]["goal"], "Manual edit")
+        imported = self.inventory()
+        self.assertEqual(len(imported["plans"]), 3)
+        self.assertEqual(imported["plans"][-1].checkpoints[0].goal, "Manual edit")
         self.assertIsNone(imported["provenance"]["plans"][-1]["planCommit"])
         self.assertEqual(imported["tasks"][0]["history"][-1]["planVersion"], 1)

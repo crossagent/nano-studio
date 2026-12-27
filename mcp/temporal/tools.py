@@ -1,13 +1,14 @@
 """Planning endpoints expose no native operations, local operator action or path inputs."""
-from typing import Literal
-from typing import Any
-from exchange import Actor, AgentAttestation, Digest, SessionRef, ExportProof, FileRef, Id, Inspection, Text
-from .models import AgentRouting, Decision, Plan
+from typing import Any, Literal
+from exchange import Admission, Actor, AgentAttestation, Digest, SessionRef, Decision, ExportProof, Id, Inspection, Text
+from .models import Plan, TaskFiles
+from .registry import Registry, Role
 from .lifecycle import Lifecycle
 from .workbench import register as workbench
 
 
-def register(mcp, store, repositories, providers, attestors=None):
+def register(mcp, store, repositories, providers, attestors=None, profiles=None):
+    registry = Registry(profiles or {})
     lifecycle = Lifecycle(store, providers, attestors)
     allowed = set(repositories)
 
@@ -18,16 +19,16 @@ def register(mcp, store, repositories, providers, attestors=None):
             raise ValueError("repository unavailable")
 
     @mcp.tool()
-    def pipeline_create(pipeline: Id, plan: Plan) -> dict[str, Any]:
-        """Register reusable experience independently of any running project."""
-        return store.register(pipeline, plan)
+    def registry_list(role: Role | None = None) -> dict[str, Any]:
+        """Read manual profiles and MCP-backed capabilities. No live status, dispatch or reservation."""
+        return registry.listing(role)
 
     @mcp.tool()
-    def project_start(pipeline: Id, project: Id, goal: Text, repositories: list[Id]) -> dict[str, Any]:
-        """Instantiate a project with a bounded goal and pre-authorized repositories."""
+    def project_start(project: Id, goal: Text, repositories: list[Id]) -> dict[str, Any]:
+        """Open a project with references to existing repositories."""
         if not set(repositories) <= allowed:
             raise ValueError("unknown repository")
-        return store.instantiate(pipeline, project, goal, repositories)
+        return store.start(project, goal, repositories)
 
     @mcp.tool()
     def activity_create(project: Id, activity: Id, purpose: Text) -> dict[str, Any]:
@@ -42,50 +43,71 @@ def register(mcp, store, repositories, providers, attestors=None):
         return store.add_discussion_thread(project, activity, thread)
 
     @mcp.tool()
-    def project_get(project: Id, version: int | None = None) -> dict[str, Any]:
-        """Read current tasks and the current or a numbered historical plan."""
+    def project_get(project: Id) -> dict[str, Any]:
+        """Read the project's activities, independent current plans and tasks."""
         scoped(project)
-        return store.get(project, version)
+        return store.get(project)
 
     @mcp.tool()
-    def plan_replace(project: Id, expected: int, plan: Plan) -> dict[str, Any]:
-        """Create the next plan version, guarded against concurrent replacement."""
+    def plan_start(project: Id, activity: Id, planId: Id, plan: Plan | None = None,
+                   pipeline: Id | None = None) -> dict[str, Any]:
+        """Start a plan from an Activity with an explicit standard or a selected template."""
         scoped(project)
-        return store.revise(project, expected, plan)
+        return store.start_plan(project, activity, planId, plan, pipeline)
 
     @mcp.tool()
-    def plan_promote(project: Id, version: int, pipeline: Id) -> dict[str, Any]:
-        """Freeze a selected plan under a fresh pipeline ID."""
+    def plan_get(project: Id, planId: Id, version: int | None = None) -> dict[str, Any]:
+        """Read a current or historical standard."""
         scoped(project)
-        return store.promote(project, version, pipeline)
+        return store.plan_get(project, planId, version)
 
     @mcp.tool()
-    def project_close(project: Id, expected: int) -> dict[str, Any]:
-        """End project activity. No repository lifecycle action is implied."""
+    def plan_replace(project: Id, planId: Id, expected: int, plan: Plan) -> dict[str, Any]:
+        """Revise one plan, retaining approvals and rejecting stale writers."""
         scoped(project)
-        return store.revise(project, expected)
+        return store.revise(project, planId, expected, plan)
 
     @mcp.tool()
-    def task_create(project: Id, checkpoint: Id, version: int, inputs: list[FileRef],
-                    prerequisites: dict[Id, Id], routing: AgentRouting, activity: Id | None = None) -> dict[str, Any]:
-        """Bind explicit input versions and upstream approvals for one checkpoint."""
+    def plan_promote(project: Id, planId: Id, version: int, pipeline: Id) -> dict[str, Any]:
+        """Select an approved revision to reuse as a template."""
         scoped(project)
-        return lifecycle.create(project, checkpoint, version, inputs, prerequisites, routing, activity)
+        return store.promote(project, planId, version, pipeline)
 
     @mcp.tool()
-    def task_select_agents(project: Id, task: Id, routing: AgentRouting, activity: Id | None = None) -> dict[str, Any]:
-        """Enroll an unfinished legacy task; never change existing selections or past facts."""
-        scoped(project)
-        return lifecycle.select(project, task, routing, activity)
+    def pipeline_get(pipeline: Id) -> dict[str, Any]:
+        """Return a reusable template as JSON. Does not access a repository or write a file."""
+        return store.pipeline_get(pipeline)
 
     @mcp.tool()
-    def task_request(project: Id, task: Id, mode: Literal["work", "validation"]) -> dict[str, Any]:
-        """Project a demand and delivery into a WorkRequest. The caller selects each role; planning neither dispatches nor launches a model."""
+    def project_close(project: Id) -> dict[str, Any]:
+        """Close the project without changing repositories."""
         scoped(project)
-        return lifecycle.request(project, task, mode).model_dump()
+        return store.close(project)
 
     @mcp.tool()
-    def task_prepare_handoff(project: Id, task: Id, mode: Literal["work", "validation"],
+    def task_create(project: Id, planId: Id, checkpoint: Id, version: int, files: TaskFiles,
+                    prerequisites: dict[Id, Id], external: dict[Role, Id] | None = None) -> dict[str, Any]:
+        """Bind actual files and prerequisites. External roles require explicit trusted signers."""
+        scoped(project)
+        return lifecycle.create(project, planId, checkpoint, version, files, prerequisites, external)
+
+    @mcp.tool()
+    def task_respond(project: Id, task: Id, mode: Role, attempt: Id,
+                     outcome: Literal["accepted", "declined", "failed"], actor: Actor | None = None,
+                     admission: Admission | None = None, reason: Text | None = None) -> dict[str, Any]:
+        """Report an attempt after Prepare/Init. Acceptance requires the signed MCP initialization.
+        Report failures or refusals with a short reason, never conversation text or secrets."""
+        scoped(project)
+        return lifecycle.respond(project, task, mode, attempt, actor, outcome, admission, reason)
+
+    @mcp.tool()
+    def task_request(project: Id, task: Id, mode: Role, caller: SessionRef | None = None) -> dict[str, Any]:
+        """Read a WorkRequest. Supply caller before Init or handoff to pin a scoped session digest for verification."""
+        scoped(project)
+        return lifecycle.request(project, task, mode, caller).model_dump()
+
+    @mcp.tool()
+    def task_prepare_handoff(project: Id, task: Id, mode: Role,
                              activity: Id, contextDigest: Digest, threads: list[SessionRef] = []) -> dict[str, Any]:
         """Freeze the direct UTF-8 context digest with this request; optional Threads are provenance only."""
         scoped(project)
@@ -105,4 +127,4 @@ def register(mcp, store, repositories, providers, attestors=None):
         scoped(project)
         return lifecycle.review(project, task, receipt, decisions, actor, attestation)
 
-    workbench(mcp, project_get)
+    workbench(mcp, project_get, lambda: store.projects(allowed), registry.listing)

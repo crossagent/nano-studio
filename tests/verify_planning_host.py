@@ -16,8 +16,12 @@ import time
 MCP = Path(__file__).resolve().parents[1] / "mcp"
 sys.path.insert(0, str(MCP))
 from temporal.models import Plan
-from temporal.store import Store
+from temporal.store import Store, encode
 from pg_fixture import isolated_dsn
+
+
+def profiles():
+    return json.loads((MCP.parent/"ops/cloud/profiles.example.json").read_text(encoding="utf8"))
 
 
 def fixture(dsn):
@@ -27,19 +31,28 @@ def fixture(dsn):
 
     def plan(goal):
         return Plan.model_validate(dict(checkpoints=[dict(
-            id="geometry", goal=goal, criteria=["Only quads."], human=True, outputs=[output],
-            executionRequirement=dict(file=[source], ability="modeling", abilityLevel=3),
-            validationRequirement=dict(file=[output], ability="visual", abilityLevel=2))]))
+            id="geometry", goal=goal, criteria=["Only quads."], human=True, outputs=[dict(slot="mesh",purpose="Geometry")],
+            executionRequirement=dict(inputs=[dict(slot="edit",purpose="Editable")], ability="modeling", abilityLevel=3),
+            validationRequirement=dict(ability="visual", abilityLevel=2))]))
 
     attempts = [
         dict(planVersion=1, outcome="fail", outputs=[], reviews=[]),
         dict(planVersion=2, outcome="pass", outputs=[dict(output, version="b" * 40)],
              reviews=[dict(action="approve", note="NOT_IN_APP")]),
     ]
-    store.import_history("fixture", "Review <img src=x> safely", ["demo"],
-                         [plan("Previous goal"), plan("Current goal")],
-                         [dict(id="T-1", goal="Model the cube", checkpoints=["geometry"],
-                               state="approved", history=attempts)], {"private": "NOT_IN_APP"})
+    store.start("fixture","Review <img src=x> safely",["demo"])
+    store.create_activity("fixture","design","Design <svg onload=bad()>")
+    store.add_discussion_thread("fixture","design",dict(harness="native",scope="example",session="ref-1"))
+    store.create_activity("fixture","check","Review details")
+    store.start_plan("fixture","design","main",plan("Previous goal"))
+    store.revise("fixture","main",1,plan("Current goal"))
+    # Synthetic projection only. Signed submissions are covered by the two transport suites.
+    task = dict(id="T-1",goal="Model the cube",activity="design",planId="main",workVersion=2,
+                state="approved",checkpoint="geometry",prerequisites={},history=attempts,responses={},
+                files=dict(source=dict(repository="demo",file=source["file"]),inputs={"edit":source},
+                           outputs={"mesh":output},references={},bases=[]))
+    with store.transaction() as conn:
+        conn.execute("INSERT INTO tasks(project,id,body) VALUES (%s,%s,%s)",("fixture","T-1",encode(task)))
     return store.get("fixture")
 
 
@@ -50,7 +63,7 @@ def main():
         before = fixture(db)
         config = home / "config.json"
         config.write_text(json.dumps(dict(role="planning", databaseBackend="postgres", repositories=["demo"],
-                                          providers={})), encoding="utf8")
+                                          providers={},**profiles())), encoding="utf8")
         env = {k: v for k, v in os.environ.items() if k.upper() in {
             "SYSTEMROOT", "PATH", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "PATHEXT", "PROGRAMFILES",
             "PROGRAMFILES(X86)", "PROGRAMDATA", "COMMONPROGRAMFILES", "COMMONPROGRAMW6432", "COMMONPROGRAMFILES(X86)", "PROGRAMW6432", "COMPUTERNAME", "PUBLIC", "USERNAME", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "PLAYWRIGHT_MODULE", "CHROME_PATH", "LANG"}}

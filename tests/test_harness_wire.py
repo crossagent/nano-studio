@@ -117,15 +117,18 @@ class HarnessWire(unittest.TestCase):
         from exchange import AgentAttestation
         from temporal.lifecycle import Lifecycle
         att = AgentAttestation.model_validate(self.reply()["attestation"])
-        route = dict(selection="external",provider="agent-signer",harness="real-session-host",scope="workspace")
-        task = dict(routing=dict(scheduler=dict(harness="dot",scope="space",session="source"),
-                           work=route,validation=route),
+        digest = self.actor.context.commitment(self.req.task)
+        task = dict(id=self.req.task, authorization={"callerDigest":"0"*64,"external":{"validation":{
+                        "signer":"agent-signer","harness":"real-session-host","scope":"workspace"}}},
+                    responses={self.req.attempt:dict(outcome="accepted",admission={"callerDigest":digest},
+                                                     provider=self.receipt.provider),
+                               "w":{"admission":{"callerDigest":digest}}},
                     handoffs={"validation":{"review":{"handoff":att.handoff.model_dump()}}},
-                    history=[{"workingAgent":self.actor.model_dump()}])
+                    history=[{"workAttempt":"w"}])
         policy = Lifecycle(None,{},{"agent-signer":(self.agent_key.public_key(),["validation"],"real-session-host","workspace")})
         with self.assertRaisesRegex(ValueError,"distinct native session from work"):
             policy._actor(task,self.req,self.actor,att,receipt=self.receipt,decisions=[self.decision])
-        task["history"][-1]["workingAgent"]["context"]["session"] = "distinct-work-session"
+        task["responses"]["w"]["admission"]["callerDigest"] = "1"*64
         policy._actor(task,self.req,self.actor,att,receipt=self.receipt,decisions=[self.decision])
 
     def test_bad_signature_wrong_receipt_unsigned_actor_or_pending_evidence(self):

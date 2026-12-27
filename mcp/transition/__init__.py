@@ -10,7 +10,6 @@ import psycopg
 from psycopg.conninfo import conninfo_to_dict
 
 from infrastructure.storage.files import safe
-from temporal.store import Store
 from .projection import Mapping, Projection
 from .source import Snapshot, decode
 
@@ -69,8 +68,8 @@ def migrate(source: Path, mapping: Path, dsn: str, backup: Path, *, apply=False)
     snapshot = Snapshot(source)
     projection = Projection(snapshot, Mapping.model_validate(decode(config)))
     record = projection.prepare()
-    store = Store(dsn, initialize=False)
-    store.import_history(**record, dry_run=True)
+    if apply:
+        raise ValueError("V8 import disabled pending offline cutover")
     snapshot.unchanged()
     result = dict(
         applied=apply, project=record["project"], plans=len(record["plans"]), tasks=len(record["tasks"]),
@@ -80,8 +79,4 @@ def migrate(source: Path, mapping: Path, dsn: str, backup: Path, *, apply=False)
         unpinned=sum(a["planVersion"] is None for t in record["tasks"] for a in t["history"]),
         blocked=[c.id for c in record["plans"][-1].checkpoints if c.blockedReason],
     )
-    if apply:
-        _backup(snapshot, config, dsn, backup)
-        snapshot.unchanged()
-        store.import_history(**record)
     return result

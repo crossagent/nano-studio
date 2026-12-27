@@ -12,7 +12,7 @@ import threading
 import uuid
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from exchange import Destination, FileRef, WorkRequest, editable_layout, sign_export, sign_inspection, reject_legacy_draft
+from exchange import SessionRef, sign_admission, Destination, FileRef, WorkRequest, editable_layout, sign_export, sign_inspection, reject_legacy_draft
 from spatial.actions import (Action, AddCube, Inspect, WriteText, CutlassInspect,
                              CutlassLook, CutlassEdit, CutlassImport, CutlassHistory)
 from spatial.cutlass_editor import Cutlass, MEDIA_EXT, verify as verify_cutlass
@@ -250,7 +250,13 @@ class Provider:
         if owner and caller.scope:
             owner += (caller.scope,)
         result = self.open(request, owner)
-        return dict(agent=self.id, status="running", **result) if "status" not in result else result
+        if "status" in result:
+            return result
+        accepted = dict(agent=self.id, status="running", **result)
+        if caller and caller.scope:
+            context = SessionRef(harness=caller.agent, session=caller.session, scope=caller.scope)
+            accepted["admission"] = sign_admission(self.signing_key, self.id, self.environment, request, context)
+        return accepted
 
     def open(self, request: WorkRequest, caller: tuple[str, ...] | None = None):
         with self._exclusive():

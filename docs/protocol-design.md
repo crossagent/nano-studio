@@ -1,10 +1,14 @@
-# 调度、Working Agent 与 Validation Agent
+# 规划、工作和验收协议
+
+PostgreSQL 是 Plan、Pipeline、Checkpoint 与 Task 管理事实的唯一来源。Git / LFS 只保存创作文件与交付物的版本。可通过 `pipeline_get(pipeline)` 读取模板 JSON，按需由调用方导出，无需提交 Git 或同步两份数据。
 
 [架构](studio-design.md) · [共享契约](../mcp/exchange.py) · [相同会话与独立会话](self-agent.md) · [发布与迁移](working-agent-release.md)
 
 ## 启动与信任边界
 
-每个进程仅一个角色、独立令牌与操作员配置。安装 requirements 后，`python -B mcp/server.py --config <absolute-private-config> --port <port>`。Windows 发行目录用 `control/Start-Studio.ps1`。Streamable HTTP 路径为 `http://127.0.0.1:<port>/mcp`，需要专属 32+ 位 bearer，禁止浏览器 Origin 与非预期 Host。一个令牌可使用该端点获准的全部仓库，隔离权限请独立部署。仅调度端允许通过经认证的 HTTPS 部署到云端；见[云端应用与权限](cloud-planning.md)。工作端从不使用此模式。
+使用新建的独立 PostgreSQL 库或 schema。旧库先根据[切换说明](activity-cutover.md)作出离线决定。
+
+每个进程仅一个角色、独立令牌与操作员配置。安装 requirements 后，`python -B mcp/server.py --config <absolute-private-config> --port <port>`。Windows 发行目录用 `control/Start-Studio.ps1`。Streamable HTTP 路径为 `http://127.0.0.1:<port>/mcp`，需要专属 32+ 位 bearer，禁止浏览器 Origin 与非预期 Host。一个令牌可使用该端点获准的全部仓库，隔离权限请独立部署。仅规划端允许通过经认证的 HTTPS 部署到云端；见[云端应用与权限](cloud-planning.md)。工作端从不使用此模式。
 
 规划端（例如 19251；publicKey 为占位，请换为已验证公钥）：
 
@@ -30,35 +34,61 @@
 
 工作端点的 agent 是授权身份／签名者；executor 区分真正的调用方或独立执行者，environment 描述非机密的逻辑工作环境，两者不应互相推断。Self 原会话默认沿用原文；独立交接由调用方直接向选定的接收会话原生发送冻结任务、交接绑定与自包含正文；可附选定 Activity 中的 Thread 来源引用。规划端只保存任务与上下文的摘要绑定、来源引用，不接收或保存正文。接收者不依赖源 Thread 可读性，不代查或转译聊天。没有独立模型执行证据时不能把工具端点说成另一个在推理的 Agent。本机目录只由操作员配置。接收方既有本机 Harness 桥接只使用任务契约、摘要绑定、直接收到的正文、可选 Thread 来源引用、获准仓库名与固定版本，不把映射的本机路径发给工作者；实际工作者须自行配置相同逻辑仓库、取回必要 Git/LFS 实体、保存原生会话／job 映射并独立签名。仅配置端点不意味着接通付费提供商。只读验收端用独立工具型配置，`readOnly:true`，由操作系统进一步限制仓库写入。
 
-## 规划和执行契约
+## 计划与实际文件
 
-| 请求 | 返回/约束 |
+`project_start(project,goal,repositories)` 仅引用获准的仓库。`activity_create(project,activity,purpose)` 登记目的。可调用 `activity_add_thread` 添加原生讨论引用，格式为 `{harness,scope,session}`，不传正文。Thread 不参与选择仓库或创建任务。
+
+用 `plan_start(project,activity,planId,plan)` 启动计划，也可以只提供 `pipeline` 作为模板。一个 Activity 可有多个 Plan。同一个项目内 planId 唯一。以下是可移植的计划示例。
+
+```json
+{
+  "checkpoints": [{
+    "id": "draft", "goal": "改写旁白", "criteria": ["只有一段旁白"], "human": false,
+    "executionRequirement": {"ability":"writing","abilityLevel":1,
+      "inputs":[{"slot":"original","purpose":"原稿","formats":["txt"]}]},
+    "validationRequirement": {"ability":"writing","abilityLevel":1},
+    "outputs":[{"slot":"copy","purpose":"供审核的旁白","formats":["txt"]}]
+  }]
+}
+```
+
+执行与验收的 `inputs` 分别对应 Task 中的 `files.inputs` 和 `files.references`。所有交付物均参与验收。每个输入可声明 `upstream: {"checkpoint":"prior","slot":"approved-copy"}`，此时 `dependsOn` 须包含 prior，实际输入须与其已经批准的对应提交完全一致。格式约束是小写扩展名，不含点。绑定和文件版本只在 Task 中出现。
+
+```json
+{
+  "project":"demo","planId":"script","checkpoint":"draft","version":1,
+  "prerequisites":{},
+  "files":{
+    "source":{"repository":"art","file":"Source/script.txt"},
+    "inputs":{"original":{"repository":"art","file":"Source/script.txt","version":"replace-with-real-version"}},
+    "outputs":{"copy":{"repository":"art","file":"Exports/narration.txt"}}
+  }
+}
+```
+
+`task_create` 采用上面的参数。已有可编辑源必须提供其精确输入版本，新增源由工作端初始化。覆盖已有交付时用 `files.bases` 指定基线，重试可沿用上次提交的版本。源文件与正式交付分开。Task 自动继承 Plan 的 Activity，不接收原生 Thread、Profile 或 Workspace。外部角色通过可选的 `external` 指定允许的签名身份，例如 `{"validation":"trusted-review-signer"}`。未指定的角色只允许 Self。签名身份由私有信任配置校验。
+
+## 执行与单向汇报
+
+| 阶段 | 工具与事实 |
 |---|---|
-| `pipeline_create`, `project_start`, `task_create` | Plan 的 Checkpoint 有 goal、criteria、executionRequirement 和 validationRequirement；需求只有 file、ability、abilityLevel。Task 显式绑定版本和已满足的前置条件 |
-| `activity_create(project,activity,purpose)`, `activity_add_thread(project,activity,thread)` | 在项目中显式创建有明确目的的 Activity，登记原生讨论引用；不关联仓库、不创建 Plan/Task |
-| `task_request(project,task,mode)` | WorkRequest，包括 task/planVersion/attempt/work 或 validation、获准文件/输出、能力等级和目标；没有执行者类型、品牌或账户 |
-| `agent_describe(ability?)` | agent、仓库、能力与等级、支持的用途/格式/可用性。外部 Agent 或人负责匹配；未知不承诺可用 |
-| `task_prepare_handoff(project,task,mode,activity,contextDigest,threads=[])` | 仅外部角色。校验任务关联的 Activity 与任何给定的成员引用，为当前尝试冻结调用方计算的上下文 SHA-256、完整 WorkRequest 的 SHA-256 及可选来源；无效输入明确拒绝；不接收正文、不读取聊天、不启动模型 |
-| `agent_accept(request,caller?,handoff?,context?)` | 本机制作需 caller；外部接收端须带准备好的 handoff 及直接收到的 context，本机验证两项摘要；源 Thread 无需可读；返回活动租约及 revision 或独立 job 的状态。不转移原对话、模型 key 或账单 |
-| `agent_status / agent_cancel / agent_deliver` | 同一请求；操作本机租约还需 instance，取消或交付需最新 revision。独立 job 使用原 request，不接收本机租约。终态工作交付完整签名的 ExportProof；独立验收交付 Inspection |
-| 本机可用的 `agent_call / agent_save / agent_export / agent_release` | inspect/add_cube/write_text；Save 固化源，Export 固化交付并签名；仅通过显式 discard 才能丢弃未保存工作。release 不代替正式交付 |
-| `task_submit`, `task_review` | 比对原请求、完整输出顺序、共同不可变源、签名、授权和逐项判断。提交固定当时 Plan，之后修订不改变旧审核标准或历史审核 |
-| `project_get`, `studio_workbench_open` | 查看计划或任务状态及已有历史；无人工门槛批准权限 |
+| 查阅 | `registry_list(role?)` 返回[手工配置的 Profile](profile-settings.md)。外部总调度者选择调用方式并自行判断资源。 |
+| 取请求 | `task_request(project,task,mode)` 可取工作请求。在承接或交接前通过 `caller={harness,scope,session}` 绑定发起方，规划端仅保存该任务范围的摘要。 |
+| 准备 | 接收者自行核实 `agent_describe`、仓库访问和实际工作区。无能力或排期冲突可直接拒绝。 |
+| 初始化 | 工具端调用 `agent_accept(request,caller={agent,scope,session})`，其中 agent 是原生 harness。成功时本地持有 instance 与 revision，回传签名 admission。只读验收也要传完整 caller。 |
+| 汇报 | `task_respond(project,task,mode,attempt,outcome="accepted",actor,admission)` 检查请求、调用身份与签名。拒绝或失败改用 `declined` 或 `failed` 加简短 reason，无需会话、租约或凭据。 |
+| 制作 | 本机 `agent_call`、`agent_save`、`agent_export`、`agent_deliver` 使用最新 revision 返回固定源及签名导出。 `task_submit` 核对当前标准、顺序、共同源及证明，登记提交版本。 |
+| 验收 | 从 `mode="validation"` 请求重新走准备与初始化，`agent_call` 的 inspect 只读固定交付与参考版本。`task_review` 核验签名、产物字节及逐项决定。通过后依 human 进入人工门槛或批准，未通过可退回。 |
 
-`project_start(..., repositories=[...])` 在创建 Project 时登记获准的逻辑仓库名，可通过 `project_get` 读回。当前 MCP 没有创建后重绑 Project 仓库的操作。仓库绑定属于 Project，不属于 Activity 或 Thread。
+`actor` 为 `{selection,context:{harness,scope,session}}`。Self 必须与发起方一致。调用者声明的会话 ID 本身不构成宿主身份认证。初始化回执签名覆盖完整请求摘要、任务范围调用身份摘要、工具签名身份和环境，不能用配置或空能力报告代替。提交和验收仍须匹配承接的签名者与会话，独立外部签名另验。凭据只证明相应事实，不承诺实时可用性。
 
-无输入时第一个 output 是新源，其余才是导出目标；有输入时第一个 input 是可编辑的精确源，outputs 是导出目标。覆盖已有导出须将旧版本列入 request 并给出匹配的 base。交付引用使用 repository/file/version，不使用工作目录；传输须同步 Git delivery refs 和 LFS 实体。验收只读冻结提交。人工门槛用可信本机 `python mcp/review_local.py <project> --task <id>`，不向模型挂可跳过门槛的工具。
+## 原生交接
 
-## 异常与重试
+对外部角色，先用 `task_prepare_handoff(project,task,mode,activity,contextDigest,threads=[])`。activity 必须与任务所属活动一致，来源引用必须已登记。来源可为空。发方直接对非空自包含正文的原始 UTF-8 字节计算 SHA-256，规划端只收摘要，另行计算完整 WorkRequest 摘要。原生 send 或调用直接向接收方传递 request、handoff 与原文。接收端验证两项摘要，不读取来源会话。原文不进入 Nano 的数据库、Task 或签名。具体交互见[原生交接 v3](self-agent.md)。
 
-断线先用同一 request 和状态/证据查询，不擅自派新任务或发起模型请求。活动租约受 revision 防止重复写。工具端短期保留最近 16 个已完成交付供同句柄重读，重启不保留缓存；不可把它当永久任务存储。若响应不在缓存，从 planning 的 Task 历史和仓库的固定版本核实，而非拿当前分支顶端冒充交付。新任务以已有持久版本为起点。独立 Harness 必须自己按 job 持久去重；起始响应未收到不证明未执行或未计费。审批、付费授权及平台能力不随这份协议转移。
+## 修订、回读与异常处理
 
-## 角色与会话
-
-`project_start(...)` 不登记初始 Thread。调用 `activity_create(project,activity,purpose)` 显式创建一条有明确目的的讨论记录，再用 `activity_add_thread(project,activity,thread)` 登记具体原生会话引用，不接受生产角色、仓库或原聊天；并发重复登记同一成员幂等，不改 Plan 或 Task。Project 可含多个 Activity，同一 Thread 可加入多个 Activity。 `project_get` 与只读工作台返回 `activities:[{id,purpose,threads:[{context:{harness,scope,session},roles:[...]}]}]`。角色按各 Activity 的成员记录：同一原生 Thread 可兼任工作与自检；关联 Activity 的任务中，外部工作/验收参与者只在其新事实通过全部校验后加入。原有讨论不会被任务会话覆盖；讨论引用本身不授予生产角色。
-
-`task_create(...,routing,activity?)` 只针对当前 Plan/Checkpoint，Activity 可省略，仅当显式指定有效 ID 时才关联该 Activity。 `routing.scheduler` 是发起调度的真实原生会话引用。 `work` 与 `validation` 分别是 `{"selection":"self"}` 或 `{"selection":"external","provider":"受信签名身份","harness":"宿主","scope":"私有作用域别名"}`；提交后不可改选。迁移中已开始但尚无选择记录的任务，可在下一次新动作前调用 `task_select_agents(...,activity?)`，仅在显式指定时关联 Activity；不填补或重写旧作者。
-
-外部交接 v3 使用 `task_prepare_handoff(project,task,mode,activity,contextDigest,threads=[])`。调用方先撰写非空、非纯空白、自包含的任务上下文（最长 16384 字符），在发方对实际 UTF-8 正文计算 SHA-256（`contextDigest`）；向规划端只提交摘要，且可选提供 `threads`（默认 `[]`）记录来源。规划端计算规范化完整 WorkRequest 的 SHA-256，返回 `{request,handoff:{requestDigest:"...",contextDigest:"...",threads:[...]}}`。已关联活动的任务只接受该活动；对未绑定的任务，选定来源只固定交接依据，不新增所属活动。给定 Thread 引用必须是该 Activity 的成员，不满足则拒绝。发方通过原生 send／调用把返回的 request、handoff 与独立正文 context 直接交给目标会话；接收方本机 `agent_accept(request,handoff,context)` 在开工前校验两项摘要。结果签名继续覆盖 request 与 handoff（只含绑定，无明文）；Nano 云规划、PG、Task 都不接收或存储正文。源 Thread 不可读不阻碍执行，不允许回退到 v2、另选提供者或代查对话。上下文不改写任务要求或增加授权。先验证 Dot→Codex 与 Codex→Codex，未验的宿主连接与外部在线签名不承诺。
-
-`task_submit(...,actor,proofs,attestation?)`、`task_review(...,actor,receipt,decisions,attestation?)` 的 `actor={selection,context:{harness,scope,session}}` 标识做工作或作判断的会话。Self 由认证调用者声明、须匹配该任务的调度会话；这不是宿主身份认证。外部结果还需所选 attestor 签署原请求、actor 与完整提交/审核事实；工具证明仍按各自 provider 公钥独立校验。外部会话与调度会话不能相同。证据签名不代表已作出判断；Self 自检不等于独立验收；所有人工门槛继续生效。
+- `project_get` 返回独立 plans 和 tasks。 `plan_get(project,planId,version?)` 读取指定标准。 `plan_replace(project,planId,expected,plan)` 使用单计划的乐观锁。执行依据和提交依据可有不同版本号，只有当前检查点及依赖均一致时才能沿用旧请求。
+- `plan_promote(project,planId,version,pipeline)` 显式选取已通过的版本。关闭项目使用 `project_close(project)`，待验收或待人工确认时会拒绝。 `studio_workbench_open(project?)` 只读。
+- 人工确认使用本机 `python mcp/review_local.py <project> --task <id>`，人工修订门槛另需 `--plan-id <id> --replace-plan <file>`。模型端无审批工具。
+- 断线先通过同一请求查询 `agent_status` 或 `agent_deliver`，明确取消使用 `agent_cancel`。工具端缓存有限，重启后以固定交付和 Task 历史为准。跨环境同步 Git delivery refs 及 LFS 实体。重试不可拿当前分支顶端替代指定版本。

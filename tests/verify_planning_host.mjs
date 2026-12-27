@@ -82,7 +82,25 @@ try {
   await see("人工复核 · approve");
   await see("demo / Exports/Cube.obj @ "+"b".repeat(40));
   assert.match(await view.locator("body").innerText(), /Plan v2 · pass/);
-  assert.deepEqual(calls, ["studio_workbench_open"]);
+  await see("Design <svg onload=bad()>");
+  await see("native / example / ref-1 · 讨论");
+  await see("尚未启动计划");
+  await see("已通过 1 / 1");
+  assert.equal(await view.locator("section svg").count(),0);
+  const tab = name => view.getByRole("button",{name,exact:true}).click();
+  await tab("Working Agent");
+  await see("Dot");
+  await see("Codex on Home");
+  assert.equal(await view.getByText("Codex on Mac",{exact:true}).count(),0);
+  await see("可启动工作区 · Home / Mac / Notebook");
+  await tab("Validation Agent");
+  await see("Codex on Mac");
+  await tab("Project Settings");
+  await see("demo");
+  await tab("Projects");
+  await tab("fixture");
+  await see("已通过 1 / 1");
+  assert.deepEqual(calls, ["studio_workbench_open","studio_workbench_open"]);
   assert.deepEqual(errors, []);
   console.log("PASS official Host · isolated read-only planning view · two plan versions · human review");
 } finally {

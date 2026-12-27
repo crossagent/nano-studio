@@ -3,7 +3,6 @@
 import argparse
 import json
 from pathlib import Path
-import os
 import psycopg
 
 from pydantic import ValidationError
@@ -18,8 +17,10 @@ def main():
     mode.add_argument("--dry-run", action="store_true", help="default")
     mode.add_argument("--apply", action="store_true")
     args = parser.parse_args()
+    if args.apply:
+        parser.error("V8 apply disabled. See docs/activity-cutover.md.")
     try:
-        summary = migrate(args.source, args.mapping, os.environ["STUDIO_POSTGRES_DSN"], args.backup,
+        summary = migrate(args.source, args.mapping, None, args.backup,
                           apply=args.apply)
     except ValidationError as exc:
         errors = exc.errors(include_input=False, include_context=False, include_url=False)

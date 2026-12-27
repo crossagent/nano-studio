@@ -1,5 +1,7 @@
 # 云端规划 / 验收（候选部署，尚未实机验证）
 
+> Activity 版须先阅读[数据切换决策](activity-cutover.md)。禁止直接在单 Plan 旧库启动候选。
+
 Render Web Service + Neon 的可选部署适配见 [Render 规划入口](render-planning.md)。
 
 云端只运行原 Planning MCP，保留原有只读 MCP App `studio_workbench_open`，不增加 Web 服务器、浏览器脚本直连数据库、Service 路由、Working Agent、原生编辑器或人工审批 API。外部调用 Agent 仍自行选择 Working Agent。工作端和人工批准依然独立，由操作员保留控制。

@@ -1,8 +1,8 @@
 # Nano Studio 架构检查
 
-[架构设计](../docs/studio-design.md#运行时依赖方向)解释模块职责。[依赖规则](dependencies.toml)声明允许的直接导入。[顶层依赖图](generated/layers.md)、[一级模块图](generated/modules.md)和[V8 历史回归：Service 二级模块图](generated/services.md)展示代码实际使用的依赖。规则变更需要评审，生成器不会根据已有导入自动放宽规则。
+[架构设计](../docs/studio-design.md#标准执行与事实)解释模块职责。[依赖规则](dependencies.toml)声明允许的直接导入。[顶层依赖图](generated/layers.md)、[一级模块图](generated/modules.md)和[V8 历史回归：Service 二级模块图](generated/services.md)展示代码实际使用的依赖。规则变更需要评审，生成器不会根据已有导入自动放宽规则。
 
-[部署和交付](../docs/studio-design.md#部署和交付)说明规划、Working Agent和 Repository 的交互。图中 `Runtime` 展示运行时依赖，`Processes` 展示两个角色如何独立部署，`StoredContracts` 与 `Workspace` 区分时间线和执行者的工作现场。代码模块索引包含 V8 回归库与离线迁移代码，不作为第三个进程部署。
+[部署和交付](../docs/studio-design.md#代码职责)说明规划、Working Agent和 Repository 的交互。图中 `Runtime` 展示运行时依赖，`Processes` 展示两个角色如何独立部署，`StoredContracts` 与 `Workspace` 区分时间线和执行者的工作现场。代码模块索引包含 V8 回归库与离线迁移代码，不作为第三个进程部署。
 
 ## 在仓库根目录运行
 
@@ -56,8 +56,7 @@ docker run --rm --network none -v "${PWD}/architecture:/work:ro" structurizr/str
 
 Project Plan 与跨 Project Review 都通过现有 application.projects 模块实现；Plan 复用 Pipeline Schema 和编译器，Review 投影复用领域层 Task 转移、CheckResult 及依赖解析。Plan 与 Review 本身不依赖运行实例、调度器或资源注册表。
 
-Plan 定义使用既有 infrastructure.storage.versions 的隔离索引和版本引用保存 virtual Plan.json；project_manifest 负责 Plan 归档与当前清单关联，Task 的 Validation 仅记录历史 commit 与 Checkpoint IDs，不增加运行环境或审计账本。
-
+以上仅描述归档的 V8 回归夹具。现行 Plan、Pipeline、Checkpoint 和 Task 的管理事实唯一来源是 PostgreSQL。内容仓库的 Git 版本只标识创作文件和交付物。可选的 Pipeline JSON 快照不会触发双写或同步。
 
 ## Workspace Instance：源码与检查点
 

@@ -173,12 +173,12 @@ class RenderColdRestart(unittest.TestCase):
                 self.assertEqual(status(HOST,None,None),401)
                 src={"repository":"fixture","file":"Source/demo.txt"}
                 out={"repository":"fixture","file":"Exports/demo.txt"}
-                req={"ability":"writing","abilityLevel":1,"file":[]}
+                req={"ability":"writing","abilityLevel":1}
                 cp=dict(id="fixture",goal="Synthetic",criteria=["Readable"],executionRequirement=req,
-                        validationRequirement={**req,"file":[out]},outputs=[src,out],human=False)
-                call("pipeline_create",pipeline="base",plan={"checkpoints":[cp]})
-                call("project_start",project="demo",pipeline="base",goal="Synthetic only",repositories=["fixture"])
+                        validationRequirement=req,outputs=[dict(slot="text",purpose="Copy")],human=False)
+                call("project_start",project="demo",goal="Synthetic only",repositories=["fixture"])
                 call("activity_create",project="demo",activity="qa",purpose="Restart fixture")
+                call("plan_start",project="demo",planId="main",activity="qa",plan={"checkpoints":[cp]})
                 saved=call("project_get",project="demo")
             with planner() as after_pid:
                 self.assertNotEqual(before_pid,after_pid)

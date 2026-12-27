@@ -1,73 +1,51 @@
-"""Time-domain definitions. A plan revision is shared by all its attempts."""
-from typing import Literal
-from pydantic import Field, model_validator
-from exchange import Contract, Decision, NativeId, SessionRef, Destination, FileRef, Id, WorkRequirement, Text, editable_layout
+"""Plan standards are portable. Concrete locations and identities belong to Tasks."""
+from typing import Annotated, Literal
+from pydantic import Field, StringConstraints, model_validator
+from exchange import Contract, Destination, FileRef, Id, Level, SessionRef, Text
+
+
+class FileNeed(Contract):
+    slot: Id
+    purpose: Text
+    formats: list[Annotated[str, StringConstraints(pattern=r"^[a-z0-9]{1,16}$")]] = Field(
+        default_factory=list, max_length=16)
+
+
+class Upstream(Contract):
+    checkpoint: Id
+    slot: Id
+
+
+class InputNeed(FileNeed):
+    upstream: Upstream | None = None
+
+
+class Requirement(Contract):
+    ability: Id
+    abilityLevel: Level
+    # Validation automatically covers all deliverables. Its inputs are extra references.
+    inputs: list[InputNeed] = Field(default_factory=list, max_length=32)
 
 
 class Checkpoint(Contract):
-    """Demand and delivery only: the caller independently chooses an agent."""
     id: Id
     goal: Text
     criteria: list[Text] = Field(min_length=1, max_length=128)
-    executionRequirement: WorkRequirement
-    validationRequirement: WorkRequirement
-    outputs: list[Destination] = Field(min_length=1, max_length=32)
+    executionRequirement: Requirement
+    validationRequirement: Requirement
+    outputs: list[FileNeed] = Field(min_length=1, max_length=32)
     human: bool
     blockedReason: Text | None = None
-    dependsOn: list[Id] = Field(default_factory=list)
+    dependsOn: list[Id] = Field(default_factory=list, max_length=255)
 
     @model_validator(mode="after")
     def distinct(self):
-        for files in (self.executionRequirement.file, self.validationRequirement.file, self.outputs):
-            if len({entry.key() for entry in files}) != len(files):
-                raise ValueError("duplicate file in requirement")
+        for needs in (self.executionRequirement.inputs, self.validationRequirement.inputs, self.outputs):
+            if len({n.slot for n in needs}) != len(needs):
+                raise ValueError("duplicate logical file slot")
         if len(set(self.criteria)) != len(self.criteria) or len(set(self.dependsOn)) != len(self.dependsOn):
             raise ValueError("duplicate criterion or prerequisite")
         return self
-
-    def files(self):
-        return [*self.executionRequirement.file, *self.validationRequirement.file, *self.outputs]
-
-    def deliverables(self):
-        """Interpret only the declared Save/export/review relation, not editor formats.
-
-        A stored Plan is an account of demands, not an executable provider request.
-        Historical projects retain the first-input convention. New video projects
-        can explicitly exclude the first destination (the initial Save) from review
-        outputs while declaring pinned input media.
-        """
-        inputs = self.executionRequirement.file
-        frozen = {x.key() for x in self.validationRequirement.file if not isinstance(x, FileRef)}
-        bootstrap = not inputs or (
-            self.executionRequirement.ability == "video_editing"
-            and frozen == {x.key() for x in self.outputs[1:]}
-        )
-        if bootstrap:
-            return self._validate_layout(self.outputs[0], self.outputs[1:], inputs)
-        # Existing editable project: the source cannot itself be a review output.
-        # Video may declare media before its editable source and existing export
-        # bases. Count all remaining input keys without inferring a native suffix.
-        source = next((x for x in inputs if x.key() not in frozen), inputs[0]) \
-            if self.executionRequirement.ability == "video_editing" else inputs[0]
-        return self._validate_layout(source, self.outputs, [x for x in inputs if x != source])
-
-    def executable(self):
-        source, exports, auxiliary = editable_layout(self.executionRequirement.ability,
-                                                      self.executionRequirement.file, self.outputs)
-        self._validate_layout(source, exports, auxiliary)
-        return exports
-
-    def _validate_layout(self, source, exports, auxiliary):
-        frozen = {x.key() for x in self.validationRequirement.file if not isinstance(x, FileRef)}
-        if not exports or frozen != {x.key() for x in exports}:
-            raise ValueError("validation must cover each exported destination, excluding bootstrap Save")
-        if any(isinstance(x, FileRef) and x.key() in frozen for x in self.validationRequirement.file):
-            raise ValueError("ambiguous validation reference")
-        if source.key() in frozen:
-            raise ValueError("export must be separate from editable source")
-        if len({f.key() for f in [*auxiliary, *exports]}) > 31:
-            raise ValueError("too many files for a resumable request")
-        return exports
 
 
 class Plan(Contract):
@@ -75,8 +53,7 @@ class Plan(Contract):
 
     @model_validator(mode="after")
     def dag(self):
-        for c in self.checkpoints:
-            c.deliverables()
+        index = {c.id: c for c in self.checkpoints}
         edges = {c.id: set(c.dependsOn) for c in self.checkpoints}
         if len(edges) != len(self.checkpoints):
             raise ValueError("duplicate checkpoint")
@@ -88,42 +65,13 @@ class Plan(Contract):
             done.update(ready)
             for key in ready:
                 del edges[key]
-        self.protected_outputs()
-        return self
-
-    def protected_outputs(self):
-        """Effective operator gates follow dependencies to every produced file."""
-        index = {c.id: c for c in self.checkpoints}
-        memo = {}
-
-        def gates(key):
-            if key not in memo:
-                cp = index[key]
-                result = {key} if cp.human or cp.blockedReason else set()
-                for dependency in cp.dependsOn:
-                    result.update(gates(dependency))
-                memo[key] = result
-            return memo[key]
-
-        by_file = {}
         for c in self.checkpoints:
-            for file in c.deliverables():
-                required = {(key, key == c.id) for key in gates(c.id)}
-                if by_file.setdefault(file.key(), required) != required:
-                    raise ValueError("same delivery has inconsistent approval gates")
-        return {key: required for key, required in by_file.items() if required}
-
-    def protect(self, old):
-        for c in old.checkpoints:
-            if c.human or c.blockedReason:
-                replacement = self.at(c.id)
-                if ((c.human and not replacement.human)
-                        or c.blockedReason != replacement.blockedReason):
-                    raise ValueError("operator required to change protected gates")
-        updated = self.protected_outputs()
-        for file, required in old.protected_outputs().items():
-            if not required <= updated.get(file, set()):
-                raise ValueError("operator required to remove an upstream approval gate")
+            for need in c.executionRequirement.inputs + c.validationRequirement.inputs:
+                origin = need.upstream
+                if origin and (origin.checkpoint not in c.dependsOn or
+                               origin.slot not in {o.slot for o in index[origin.checkpoint].outputs}):
+                    raise ValueError("input must refer to a declared prerequisite output")
+        return self
 
     def at(self, checkpoint):
         for c in self.checkpoints:
@@ -131,38 +79,54 @@ class Plan(Contract):
                 return c
         raise ValueError("unknown checkpoint")
 
-    def check_bindings(self, repositories):
-        for c in self.checkpoints:
-            if any(x.repository not in repositories for x in c.files()):
-                raise ValueError("unbound repository")
+    def closure(self, checkpoint):
+        index = {c.id: c for c in self.checkpoints}
+        required = {}
+        todo = [checkpoint]
+        while todo:
+            key = todo.pop()
+            if key not in required:
+                if key not in index:
+                    raise ValueError("unknown checkpoint")
+                required[key] = index[key]
+                todo.extend(index[key].dependsOn)
+        return required
+
+    def compatible(self, old, checkpoint):
+        return (any(c.id == checkpoint for c in self.checkpoints)
+                and self.closure(checkpoint) == old.closure(checkpoint))
+
+    def gates(self, checkpoint):
+        return {key for key, c in self.closure(checkpoint).items() if c.human or c.blockedReason}
+
+    def protect(self, old):
+        for c in old.checkpoints:
+            required = old.gates(c.id)
+            if not required:
+                continue
+            replacement = self.at(c.id)
+            if (c.human and not replacement.human) or c.blockedReason != replacement.blockedReason:
+                raise ValueError("operator required to change protected gates")
+            if (not required <= self.gates(c.id) or
+                    not {x.slot for x in c.outputs} <= {x.slot for x in replacement.outputs}):
+                raise ValueError("operator required to remove an upstream approval gate or protected output")
 
 
-class SelfTarget(Contract):
-    selection: Literal["self"]
-
-
-class ExternalTarget(Contract):
-    selection: Literal["external"]
-    # Pinned before handoff. The actual native session can be learned at completion.
-    provider: Id
-    harness: Id
-    scope: NativeId
-
-
-class AgentRouting(Contract):
-    scheduler: SessionRef
-    work: SelfTarget | ExternalTarget
-    validation: SelfTarget | ExternalTarget
+class TaskFiles(Contract):
+    source: Destination
+    inputs: dict[Id, FileRef] = Field(default_factory=dict, max_length=32)
+    references: dict[Id, FileRef] = Field(default_factory=dict, max_length=32)
+    outputs: dict[Id, Destination] = Field(min_length=1, max_length=32)
+    # Existing editable and delivery versions when explicitly resuming.
+    bases: list[FileRef] = Field(default_factory=list, max_length=32)
 
 
 class ActivityThread(Contract):
-    """A native thread reference and its observed participation in one Activity."""
     context: SessionRef
-    roles: list[Literal["discussion", "scheduler", "work", "validation"]] = Field(min_length=1, max_length=4)
+    roles: list[Literal["discussion"]] = Field(min_length=1, max_length=1)
 
 
 class Activity(Contract):
-    """An explicit communication purpose, independent of repository bindings and plans."""
     id: Id
     purpose: Text
     threads: list[ActivityThread]

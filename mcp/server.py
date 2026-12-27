@@ -19,6 +19,7 @@ try:
     from pydantic import Field, TypeAdapter
     from starlette.responses import Response
 
+    from temporal.registry import Profile
     from exchange import Contract, HarnessConfig, Id, Level, NativeId
 except (ImportError, OSError):
     if __name__ == "__main__":
@@ -45,6 +46,7 @@ class Planning(Contract):
     databaseBackend: Literal["postgres"]
     repositories: list[Id]
     providers: dict[Id, Trust]
+    profiles: dict[Id, Profile] = Field(default_factory=dict, max_length=128)
     attestors: dict[Id, AttestorTrust] = Field(default_factory=dict)
 
 
@@ -193,7 +195,7 @@ def bootstrap(config, port, *, cloud_host=None, cloud_origin=None):
             raise StartupError("stage=db_schema category=unsupported_metadata") from None
         except Exception:
             raise StartupError("stage=db_init") from None
-        register(server, store, config.repositories, trust, attestors)
+        register(server, store, config.repositories, trust, attestors, config.profiles)
     elif isinstance(config, LocalAgent):
         from spatial.provider import Provider
         from spatial.repository import GitRepository

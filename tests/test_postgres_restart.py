@@ -10,7 +10,10 @@ import unittest
 
 import psycopg
 
-from test_temporal import Plan, Store, checkpoint, ROSTER
+from test_temporal import (Plan, Store, checkpoint, ROSTER, ACTOR, Lifecycle, bindings, Admission,
+                           sign_admission, sign_export, sign_inspection, ExportProof, Inspection,
+                           ref, SOURCE, DELIVERY, DATA, decisions, Ed25519PrivateKey)
+import hashlib
 
 
 @unittest.skipUnless(os.getenv("STUDIO_TEST_CRASH_PG") == "1", "opt in to a fresh scratch PG crash test")
@@ -41,8 +44,29 @@ class PostgreSQLRecovery(unittest.TestCase):
             control("-o", opts, "start")
             try:
                 store = Store(dsn)
-                store.register("baseline", Plan(checkpoints=[checkpoint()]))
-                store.instantiate("baseline", "committed", "synthetic", ROSTER)
+                store.start("committed", "synthetic", ROSTER)
+                store.create_activity("committed", "qa", "Recovery")
+                store.start_plan("committed", "qa", "main", Plan(checkpoints=[checkpoint()]))
+                key = Ed25519PrivateKey.generate()
+                flow = Lifecycle(store,{"fixture":(key.public_key(),["work","validation"])})
+                task = flow.create("committed","main","draft",1,bindings(),{})["id"]
+
+                def accept(mode):
+                    request=flow.request("committed",task,mode,ACTOR.context)
+                    fact=Admission.model_validate(sign_admission(key,"fixture","test",request,ACTOR.context))
+                    flow.respond("committed",task,mode,request.attempt,ACTOR,"accepted",fact)
+                    return request
+
+                req=accept("work")
+                proof=sign_export(key,"fixture",req,ref(DELIVERY,"out"),DATA,source=ref(SOURCE,"save"))
+                flow.submit("committed",task,[ExportProof.model_validate(proof)])
+                store.revise("committed","main",1,Plan(checkpoints=[checkpoint(criteria=["New"])]))
+                req=accept("validation")
+                seen=[dict(ref=f,bytes=len(DATA),sha256=hashlib.sha256(DATA).hexdigest()) for f in req.file]
+                receipt=Inspection.model_validate(sign_inspection(key,"fixture",req,seen))
+                flow.review("committed",task,receipt,decisions(*req.criteria))
+                store.promote("committed","main",1,"baseline")
+                original=store.plan_get("committed","main",1)
                 before = store.get("committed")
                 interrupted = psycopg.connect(dsn)
                 try:
@@ -51,8 +75,15 @@ class PostgreSQLRecovery(unittest.TestCase):
                 finally:
                     interrupted.close()
                 control("-o", opts, "start")
-                self.assertEqual(Store(dsn).get("committed"), before)
-                self.assertEqual(store.revise("committed", 1)["status"], "closed")
+                store=Store(dsn)
+                self.assertEqual(store.get("committed"), before)
+                self.assertEqual(store.plan_get("committed","main",1),original)
+                self.assertEqual(store.plan_get("committed","main")["version"],2)
+                self.assertEqual(store.pipeline_get("baseline")["plan"],original["plan"])
+                task=store.get("committed")["tasks"][0]
+                self.assertEqual(task["state"],"approved")
+                self.assertEqual(task["history"][0]["planVersion"],1)
+                self.assertEqual(store.close("committed")["status"], "closed")
             finally:
                 if (data / "postmaster.pid").exists():
                     control("-m", "fast", "stop")
