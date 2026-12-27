@@ -47,7 +47,7 @@ class StudioMCP(FastMCP):
 
 
 def authorize(app, port, token, *, cloud_host=None, cloud_origin=None,
-              viewer=None, view_token=None, view_project=None):
+              landing=None, viewer=None, view_token=None, view_project=None):
     if cloud_origin is not None and (not cloud_host or cloud_origin != "https://" + cloud_host):
         raise ValueError("origin must match the configured cloud service")
     allowed_origin = [cloud_origin.encode("ascii")] if cloud_origin else []
@@ -71,6 +71,12 @@ def authorize(app, port, token, *, cloud_host=None, cloud_origin=None,
             if ((cloud_host is None and scope["client"][0] != "127.0.0.1") or hosts != [host]
                     or (origins and origins != allowed_origin)):
                 return await Response(status_code=403)(scope, receive, send)
+            if cloud_host and landing is not None and scope["path"] == "/":
+                if scope["method"] != "GET" or scope.get("query_string"):
+                    return await Response(status_code=404)(scope, receive, send)
+                if len(auth) > 1:
+                    return await Response(status_code=403)(scope, receive, send)
+                return await landing(scope, receive, send)
             if viewer and scope["path"] == "/workbench":
                 if scope["method"] != "GET" or scope.get("query_string"):
                     return await Response(status_code=404)(scope, receive, send)

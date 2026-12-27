@@ -1,4 +1,6 @@
-"""A read-only MCP App and the same view for authenticated browser views."""
+"""Read-only MCP App, authenticated browser view and static cloud introduction."""
+import base64
+import hashlib
 import json
 import secrets
 from typing import Any
@@ -327,3 +329,223 @@ send({id:1,method:"ui/initialize",params:{appInfo:{name:"Nano Studio",version:"1
   appCapabilities:{},protocolVersion:"2026-01-26"}});
 }
 </script></body></html>"""
+
+
+_LANDING_CSS = """
+:root{--ink:#101918;--sub:#526361;--accent:#066458;--line:#d9e4e1;--wash:#e8f6f2}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);font:15px/1.6 system-ui,"PingFang SC","Microsoft YaHei",sans-serif}
+header,.features,footer{width:min(1200px,90%);margin:auto}
+header,footer,.brand,a,figcaption,.row,.step,.status{display:flex;align-items:center}
+header,footer,figcaption{justify-content:space-between}
+header{height:72px}
+.brand{gap:9px;font-size:19px;font-weight:700;letter-spacing:-.04em}
+a{gap:9px;min-height:44px;color:inherit;text-decoration:none;font-size:14px;font-weight:600}
+a:hover{color:var(--accent)}
+a:focus-visible{outline:3px solid #138572;outline-offset:5px}
+svg{flex:none}
+.hero{text-align:center;position:relative;isolation:isolate;padding:48px 0 64px}
+.wave{position:absolute;z-index:-1;width:100%;height:100%;inset:0;color:#32b59d}
+h1,h2,p,figure,ol{margin:0}
+h1{font-size:clamp(32px,10.4vw,76px);line-height:1.25;padding-left:.75em}
+h1 span{color:#10a388}
+.hero p{font-size:clamp(15px,2vw,19px);max-width:80%;margin:18px auto 26px;color:var(--sub);text-wrap:balance}
+.primary{display:inline-flex;background:var(--ink);color:white;border-radius:10px;padding:0 25px;
+ height:52px;font-size:16px;gap:18px;box-shadow:0 4px 8px #143c3414}
+.primary:hover{background:var(--accent);color:white}
+.features{display:grid;gap:44px;justify-content:center;grid-template-columns:minmax(0,480px)}
+h2{font-size:23px}
+section>p{color:var(--sub);margin:8px 0 20px;font-size:16px}
+.frame{padding:clamp(12px,4vw,24px);border-radius:18px;background:
+ radial-gradient(#a7c9c369 .8px,transparent 1px) 0 0 / 12px 12px,linear-gradient(125deg,#f3f8f7,#e1f3ee)}
+.panel{background:white;border:1px solid var(--line);border-radius:12px;box-shadow:0 6px 16px #09352d0c;
+ padding:16px;font-size:14px}
+figcaption{gap:6px;font-weight:650;padding-bottom:12px;border-bottom:1px solid var(--line)}
+figcaption svg{color:var(--accent)}
+.tag{margin-left:auto;font-size:12px;white-space:nowrap;border-radius:6px;padding:2px 8px;
+ font-weight:500;color:var(--accent);background:var(--wash)}
+.sample,.waiting{color:var(--sub);background:#f2f5f5}
+.content{min-height:228px;display:flex;flex-direction:column;justify-content:space-evenly}
+.row,.step{gap:9px}
+.progress{display:flex;gap:4px}
+.progress i{height:6px;background:#e7eeec;flex:1;border-radius:3px}
+.progress i:nth-child(-n+2){background:#12a48b}
+.status{color:var(--sub);font-size:13px;justify-content:space-between}
+.done,.current,.pending{display:grid;place-items:center;width:17px;height:17px;border-radius:50%}
+.done{background:#098671;color:white;font:bold 12px/1 "Segoe UI Symbol",sans-serif}
+.current{border:2px solid #107d73;background:linear-gradient(90deg,#107d73 50%,transparent 50%)}
+.pending{border:2px dashed #aabbb7}
+.active{background:#edf4ff;color:#335d92}
+ol{padding:0;list-style:none}
+.step{position:relative}
+.step svg{width:32px;height:32px;padding:6px;color:var(--accent);background:var(--wash);border-radius:9px}
+.step:not(:last-child)::after{content:"↓";position:absolute;top:100%;left:9px;color:#61837c;line-height:1.3}
+.step small{margin-left:auto;color:var(--sub);font-size:13px}
+.retry{background:#fff2df;color:#8a500b}
+.step:last-child svg{color:white;background:#098671}
+.parallel{display:grid;grid-template-columns:1fr auto 1fr;align-content:space-evenly;text-align:center;align-items:center}
+.parallel strong{line-height:1.3;font-size:13px;font-weight:600}
+.parallel strong+strong{grid-column:3}
+.parallel span{padding:7px 0;border:1px solid var(--line);border-radius:7px;font-size:13px}
+.parallel b{font-weight:400;min-width:18px;color:#647d79}
+.parallel b+span{background:var(--wash);border-color:#c4e7de;color:var(--accent)}
+footer{border-top:1px solid var(--line);margin-top:56px;padding:18px 0 28px;font-size:13px;color:var(--sub)}
+@media(max-width:369px){
+ .panel{padding:12px;font-size:13px}
+ .brand{font-size:17px;gap:6px}
+ .step small{font-size:12px}
+}
+@media(max-width:699px){
+ .wave{height:58%;top:40%}
+}
+@media(min-width:700px){
+ .hero{padding:52px 0 60px}
+ .hero p{margin:22px auto 32px}
+}
+@media(min-width:960px){
+ header{height:84px}
+ .brand{font-size:22px}
+ .features{grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(16px,2vw,28px)}
+ section{display:grid;grid-template-rows:auto 1fr auto}
+ .frame{padding:clamp(12px,1.6vw,24px)}
+ h2{font-size:clamp(21px,1.9vw,26px)}
+ .parallel b{min-width:24px}
+}
+@media(min-width:960px) and (max-width:1040px){
+ .panel{padding:12px}
+ .step{gap:6px}
+}
+"""
+
+_LANDING_HTML = """<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nano Studio · 让 AI 持续交付。</title>
+<meta name="description" content="在 Nano Studio 跟踪 AI 的工作进度，逐项验收成果，让多个团队并行交付。">
+<style>""" + _LANDING_CSS + """</style></head>
+<body>
+<header>
+  <div class="brand">
+    <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+      <path fill="#0da88b" d="M2 8 10 3v21l-8 5zM22 8l8-5v21l-8 5z"/>
+      <path fill="currentColor" d="M2 8 10 3l20 21-8 5z"/>
+    </svg>Nano Studio
+  </div>
+  <a href="/workbench">进入工作台
+    <svg width="16" height="16" aria-hidden="true"><path d="M3 13 13 3M3 3h10v10" stroke="currentColor" stroke-width="1.7" fill="none"/></svg>
+  </a>
+</header>
+<main>
+  <div class="hero">
+    <svg class="wave" viewBox="0 0 1440 400" preserveAspectRatio="none" aria-hidden="true" fill="none">
+      <defs>
+        <linearGradient id="fade">
+          <stop stop-color="currentColor" stop-opacity=".45"/>
+          <stop offset=".39" stop-color="currentColor" stop-opacity="0"/>
+          <stop offset=".61" stop-color="currentColor" stop-opacity="0"/>
+          <stop offset="1" stop-color="currentColor" stop-opacity=".45"/>
+        </linearGradient>
+      </defs>
+      <g stroke="url(#fade)" stroke-width="1.3">
+        <path d="M0 118C226 118 218 370 625 290H815C1154 340 1164 70 1440 70"/>
+        <path d="M0 134C226 134 218 354 625 290H815C1154 340 1164 90 1440 90"/>
+        <path d="M0 150C226 150 218 338 625 290H815C1154 340 1164 110 1440 110"/>
+        <path d="M0 166C226 166 218 322 625 290H815C1154 340 1164 130 1440 130"/>
+        <path d="M0 182C226 182 218 306 625 290H815C1154 340 1164 150 1440 150"/>
+        <path d="M0 198C226 198 218 290 625 290H815C1154 340 1164 170 1440 170"/>
+        <path d="M0 214C226 214 218 274 625 290H815C1154 340 1164 190 1440 190"/>
+        <path d="M0 230C226 230 218 258 625 290H815C1154 340 1164 210 1440 210"/>
+        <path d="M0 246C226 246 218 242 625 290H815C1154 340 1164 230 1440 230"/>
+        <path d="M0 262C226 262 218 226 625 290H815C1154 340 1164 250 1440 250"/>
+        <path d="M0 278C226 278 218 210 625 290H815C1154 340 1164 270 1440 270"/>
+        <path d="M0 294C226 294 218 194 625 290H815C1154 340 1164 290 1440 290"/>
+      </g>
+    </svg>
+    <h1>让 AI 持续交付<span>。</span></h1>
+    <p>从计划到验收，跟踪 AI 的每一步。</p>
+    <a class="primary" href="/workbench">进入工作台
+      <svg width="20" height="20" aria-hidden="true"><path d="M2 10h16m-7-7 7 7-7 7" stroke="currentColor" stroke-width="1.8" fill="none"/></svg>
+    </a>
+  </div>
+  <div class="features">
+    <section>
+      <h2>过程清晰，一目了然</h2>
+      <p>把计划拆成一个个检查点，<br>随时查看哪些已通过，哪些还在进行。</p>
+      <div class="frame">
+        <figure class="panel">
+          <figcaption>
+            <svg width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6">
+              <path d="m2 6 8-4 8 4-8 4zM2 10l8 4 8-4M2 14l8 4 8-4"/>
+            </svg>Plan · 春日短片<span class="tag sample">示例</span>
+          </figcaption>
+          <div class="content">
+            <div class="status">Checkpoint<span>已通过 2 / 4</span></div>
+            <div class="progress" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+            <div class="row"><span class="done" aria-hidden="true">✓</span>旁白脚本<span class="tag">已通过</span></div>
+            <div class="row"><span class="done" aria-hidden="true">✓</span>分镜设计<span class="tag">已通过</span></div>
+            <div class="row"><span class="current" aria-hidden="true"></span>画面剪辑<span class="tag active">进行中</span></div>
+            <div class="row"><span class="pending" aria-hidden="true"></span>成片输出<span class="tag waiting">未开始</span></div>
+          </div>
+        </figure>
+      </div>
+    </section>
+    <section>
+      <h2>质量可控</h2>
+      <p>每次提交都按标准独立验收。<br>不通过就继续迭代，直到达标。</p>
+      <div class="frame">
+        <figure class="panel">
+          <figcaption>
+            <svg width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6">
+              <path d="m10 2 7 3v5q0 5-7 8-7-3-7-8V5zM6.5 9.5l2.5 2.5 4.5-5"/>
+            </svg>Checkpoint · 字幕<span class="tag sample">示例</span>
+          </figcaption>
+          <ol class="content">
+            <li class="step"><svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6">
+              <path d="m3 13 11-11 4 4L7 17l-5 1zM11 5l4 4"/></svg>工作<small>提交首版字幕</small></li>
+            <li class="step"><svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6">
+              <circle cx="8" cy="8" r="6"/><path d="m12 12 6 6"/></svg>独立验收<span class="tag retry">未通过 · 字幕滞后</span></li>
+            <li class="step"><svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6">
+              <path d="M17 8a7 7 0 0 0-13-2L2 9m0-6v6h6m-5 3a7 7 0 0 0 13 2l2-3m0 6v-6h-6"/></svg>改进<small>对齐旁白，重新提交</small></li>
+            <li class="step"><svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="m3 10 5 5 9-10"/></svg>通过<span class="tag">复验 · 音画同步</span></li>
+          </ol>
+        </figure>
+      </div>
+    </section>
+    <section>
+      <h2>并行生产</h2>
+      <p>剪辑、配音、调色同时推进。<br>每项工作都有独立的制作和验收空间。</p>
+      <div class="frame">
+        <figure class="panel">
+          <figcaption>
+            <svg width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6">
+              <rect x="2" y="3" width="6" height="6" rx="1"/><rect x="12" y="3" width="6" height="6" rx="1"/>
+              <path d="M5 9v4h10V9M10 13v5"/>
+            </svg>并行工作区<span class="tag sample">示例</span>
+          </figcaption>
+          <div class="content parallel">
+            <strong>Working<br>Workspace</strong><strong>Validation<br>Workspace</strong>
+            <span>画面剪辑</span><b aria-hidden="true">→</b><span>检查转场</span>
+            <span>旁白配音</span><b aria-hidden="true">→</b><span>核对读音</span>
+            <span>镜头调色</span><b aria-hidden="true">→</b><span>比对色调</span>
+          </div>
+        </figure>
+      </div>
+    </section>
+  </div>
+</main>
+<footer>Nano Studio<a href="/workbench">进入工作台 <span aria-hidden="true">↗</span></a></footer>
+</body></html>"""
+
+_STYLE_HASH = base64.b64encode(hashlib.sha256(_LANDING_CSS.encode()).digest()).decode("ascii")
+
+
+def landing_page():
+    """Public cloud introduction. No browser snapshot or project access."""
+    return HTMLResponse(_LANDING_HTML, headers={
+        "Content-Security-Policy": (f"default-src 'none'; style-src 'sha256-{_STYLE_HASH}'; "
+                                    "frame-ancestors 'none'; base-uri 'none'; form-action 'none'"),
+        "Referrer-Policy": "no-referrer",
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "no-store",
+    })

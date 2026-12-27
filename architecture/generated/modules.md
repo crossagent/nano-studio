@@ -92,7 +92,7 @@ flowchart TD
 | `planning.tools` | `exchange` |
 | `planning.workbench` | `exchange` |
 | `review_local` | `planning.review_local` |
-| `server` | `planning.config`、`planning.service`、`transport`、`validation.config`、`validation.service`、`working.config`、`working.service` |
+| `server` | `planning.config`、`planning.service`、`planning.workbench`、`transport`、`validation.config`、`validation.service`、`working.config`、`working.service` |
 | `transport` | `exchange` |
 | `validation.config` | `delivery`、`exchange` |
 | `validation.service` | `delivery`、`spatial.repository` |

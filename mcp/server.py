@@ -113,7 +113,12 @@ def main():
     except Exception:
         parser.error("startup failed: stage=runtime_bootstrap")
     try:
+        landing = None
+        if cloud:
+            from planning.workbench import landing_page
+            landing = landing_page()
         endpoint = authorize(app.streamable_http_app(), port, token, cloud_host=cloud_host, cloud_origin=cloud_origin,
+                             landing=landing,
                              viewer=getattr(app, "studio_view", None), view_token=os.environ.pop("STUDIO_VIEW_TOKEN", None),
                              view_project=os.environ.pop("STUDIO_VIEW_PROJECT", None))
     except ValueError:
