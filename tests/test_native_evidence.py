@@ -230,6 +230,86 @@ class NativeEvidence(unittest.TestCase):
                 self.root = Path(tmp)
                 self.check_mux(0,{240:gap})
 
+    @unittest.skipUnless(os.environ.get("STUDIO_TEST_FFMPEG"), "needs CPU FFmpeg for MP4 duration and seek")
+    def test_long_loading_gap_and_three_pcm_jumps_have_seekable_review(self):
+        from io import BytesIO
+        import subprocess
+        from PIL import Image
+        from mux_scoped import mux
+        from movie_audit import playback, validate_movie
+
+        # Laptop B boundaries. Synthetic pictures and packets only, including the three drain receipts.
+        origin = 6357455522120
+        first, stop = origin+83750, origin+900000000
+        gaps = {381:300000, 386:400000, 515:4568047}
+        av, pic, _ = self.packets(gaps, level=1, count=8950, start=first-123313)
+        block = b"\1\0\0\0\xff\xff\0\0"*127+b"\1\0"*5
+        (av / SPEC["pcm"]).write_bytes((block*(8950*1920//len(block)+1))[:8950*1920])
+        index = av / SPEC["index"]
+        rows = index.read_text().splitlines()
+        for i, delta in enumerate((41362,141685,243095), -3):
+            rows[i] = rows[i].rsplit(",",1)[0]+f",{stop+delta}"
+        index.write_text("\n".join(rows)+"\n")
+        (av / "native-clock.txt").write_text(f"32 400 160 96 {origin} {stop}\n")
+        ticks = [0,175970000,178680000,179170000]
+        ticks.extend(179170000+round(720050000*i/2163) for i in range(1,2164))
+        pic.update(qpcOrigin100=origin, qpcEnd100=stop, firstVideoQpc100=first, lastVideoQpc100=first+ticks[-1],
+                   frames=len(ticks), encoderPID=2204, recorderExitQpc100=stop+951179,
+                   audioPacketsSHA256=sha256(index.read_bytes()).hexdigest())
+        (av / "origin.json").write_text(json.dumps(pic))
+        gate = dict(pid=32, hwnd=400, qpcAnchor=[first+200000000,0,0])
+        (self.root / "capture-ready.json").write_text(json.dumps(gate))
+        with (av / "samples.mjpg").open("wb") as raw, (av / "delivered-video.csv").open("w") as ledger:
+            ledger.write("source_qpc100,byte_offset,length\n")
+            for i, tick in enumerate(ticks):
+                buf = BytesIO()
+                Image.new("RGB", (160,96), (i%256,57,84)).save(buf, "JPEG")
+                ledger.write(f"{first+tick},{raw.tell()},{buf.tell()}\n")
+                raw.write(buf.getvalue())
+        before = {p:sha256(p.read_bytes()).digest() for p in av.iterdir()}
+        ffmpeg = Path(os.environ["STUDIO_TEST_FFMPEG"])
+        movie = mux(av, ffmpeg, native=True)
+        audit = json.loads((av / "mux.json").read_bytes())
+        self.assertEqual(audit["preRollAudioGaps"], [[182288,1440],[184688,1920],[246608,21926]])
+        self.assertEqual([d["deltaQpc100"] for d in audit["audio"]["preRollDefects"]], list(gaps.values()))
+        self.assertEqual(len(audit["audio"]["drainPackets"]), 3)
+        self.assertFalse(audit["audio"]["nonSilent"])
+        result = validate_movie(av, movie, ffmpeg, [first+298490000,first+598490000])
+        self.assertEqual((result["videoFrames"],result["audioDecodedFrames"],result["insertedGapFrames"]),
+                         (2167,4294312,0))
+        self.assertLessEqual(result["maxFramePTSErrorSeconds"], .000501)
+        info = result["playback"]
+        self.assertEqual((info["firstVideoDTS"],info["videoDurationSeconds"],info["audioDurationSeconds"],
+                          info["containerDurationSeconds"]), (0,89.923,89.991625,89.991625))
+        self.assertEqual([s["targetSeconds"] for s in info["seeks"]], [29.849,44.849,59.849])
+        for s in info["seeks"]:
+            self.assertTrue(0 <= s["targetSeconds"]-s["keyframeSeconds"] < .534)
+            self.assertTrue(0 <= s["firstAtOrAfterSeconds"]-s["targetSeconds"] <= .034)
+        decoded = subprocess.check_output([ffmpeg,"-nostdin","-v","error","-i",movie,"-map","0:a:0",
+                                           "-c:a","pcm_s16le","-f","s16le","pipe:1"])
+        self.assertEqual(decoded, (av / SPEC["pcm"]).read_bytes()[592*4:-1096*4])
+        self.assertEqual(before, {p:sha256(p.read_bytes()).digest() for p in before})
+
+        # Sequentially readable data alone cannot establish the seek index or the advertised end.
+        frames = [round(t/10000)/1000 for t in ticks]
+        data = movie.read_bytes()
+        broken = av / "broken.mp4"
+        mfra = len(data)-int.from_bytes(data[-4:],"big")
+        broken.write_bytes(data[:mfra])
+        with self.assertRaisesRegex(ValueError, "fragment index"):
+            playback(broken, frames, result["audioPTS"], 29.849, 59.849)
+        offset = mfra+8+24+8
+        broken.write_bytes(data[:offset]+bytes(8)+data[offset+8:])
+        with self.assertRaisesRegex(ValueError, "fragment offset"):
+            playback(broken, frames, result["audioPTS"], 29.849, 59.849)
+        # Inflate only the last video sample's duration in the final fragment's duration/size table.
+        trun = data.index(b"trun", data.rindex(b"moof"))-4
+        last = trun+int.from_bytes(data[trun:trun+4],"big")-8
+        self.assertEqual(int.from_bytes(data[last:last+4],"big"), 16)
+        broken.write_bytes(data[:last]+(16+17868*16).to_bytes(4,"big")+data[last+4:])
+        with self.assertRaisesRegex(ValueError, "duration"):
+            playback(broken, frames, result["audioPTS"], 29.849, 59.849)
+
     def check_mux(self, video_delay_ms, gaps=None):
         from io import BytesIO
         from PIL import Image

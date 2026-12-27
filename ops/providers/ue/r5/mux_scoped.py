@@ -19,6 +19,8 @@ def mux(root,ffmpeg,native=False):
     with (root/'delivered-video.csv').open() as f:rows=list(csv.DictReader(f))
     pts=[int(r['source_qpc100']) for r in rows]
     if len(pts)!=pic['frames'] or len(pts)<2 or any(a>=b for a,b in zip(pts,pts[1:])):raise ValueError('invalid delivered-video timestamps')
+    # Round once from the original epoch. Rounding each VFR interval accumulates drift.
+    ms=[(q-pts[0]+5000)//10000 for q in pts]
     # Physical copies of game/engine/derived-data are never made. Temporary JPEG slices only for this mux.
     media=(root/'samples.mjpg').stat().st_size;span=(pts[-1]-pts[0])/1e7
     if shutil.disk_usage(root).free < media+span*RATE*8+96*1024**2:raise RuntimeError('not enough evidence disk for conform')
@@ -31,7 +33,7 @@ def mux(root,ffmpeg,native=False):
                 if len(b)!=n or not b.startswith(b'\xff\xd8') or not b.endswith(b'\xff\xd9'):raise ValueError('invalid framed JPEG')
                 name=f'f{k:06}.jpg';(tmp/name).write_bytes(b);offset+=n
                 index+='file '+name+'\noption framerate 1000\n'
-                if k+1<len(rows):index+=f'duration {(pts[k+1]-pts[k])/1e7:.7f}\n'
+                if k+1<len(rows):index+=f'duration {ms[k+1]-ms[k]}ms\n'
             if src.read(1):raise ValueError('trailing source JPEGs')
         (tmp/'visual.ffconcat').write_text(index,'ascii');end=(pic['qpcEnd100']-pts[0])*RATE//TICKS
         if end<=0 or end>RATE*605:raise ValueError('invalid native end clock')
@@ -66,9 +68,12 @@ def mux(root,ffmpeg,native=False):
         if at<=missing:raise ValueError('empty aligned audio')
         (tmp/'audio.ffconcat').write_text(audio_list,'ascii')
         tmpout=tmp/'review.mp4'
+        # Reordering would turn a long loading interval into a negative first DTS.
+        # Start an indexed fragment on the next actual frame every half second.
         args=[str(ffmpeg),'-nostdin','-hide_banner','-loglevel','error','-f','concat','-safe','0','-i',str(tmp/'visual.ffconcat'),
               '-itsoffset',f'{lead_us}us','-f','concat','-i',str(tmp/'audio.ffconcat'),'-map','0:v:0','-map','1:a:0',
               '-c:v','libx264','-preset','veryfast','-threads','2','-pix_fmt','yuv420p','-fps_mode','vfr','-enc_time_base:v','1:1000',
+              '-bf','0','-forced-idr','1','-force_key_frames','expr:if(isnan(prev_forced_t),1,gte(t,prev_forced_t+0.5))',
               '-c:a','copy','-movie_timescale',str(RATE),'-movflags','+frag_keyframe+delay_moov',str(tmpout)]
         subprocess.run(args,check=True,timeout=360,cwd=tmp)
         tmpout.rename(output)
