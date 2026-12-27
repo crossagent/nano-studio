@@ -19,6 +19,8 @@ def stage_code(repo, commit, dst):
     files = {}
     for name in names:
         if (name in {"mcp/server.py","mcp/exchange.py","mcp/review_local.py","mcp/delivery.py","mcp/transport.py","requirements.txt"}
+                or (name.startswith(("mcp/planning/app/", "mcp/working/app/", "mcp/validation/app/"))
+                    and name.endswith((".html", ".css", ".js")))
                 or (name.startswith(("mcp/planning/","mcp/working/","mcp/validation/","mcp/spatial/")) and name.endswith(".py"))):
             files[name] = "app/"+name
         if name.startswith("ops/windows/"):

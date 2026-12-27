@@ -7,6 +7,8 @@ import sys
 CORE = ("server", "exchange", "transport")
 PLANNING = ("__init__", "config", "service", "bindings", "registry", "store", "models", "lifecycle", "tools", "workbench")
 FILES = tuple(f"mcp/{m}.py" for m in CORE) + tuple(f"mcp/planning/{m}.py" for m in PLANNING)
+APP_FILES = tuple("mcp/planning/app/" + name for name in
+                  ("index.html", "style.css", "main.js", "landing.html", "landing.css"))
 REQUIREMENTS = "ops/cloud/requirements.txt"
 
 
@@ -16,7 +18,7 @@ def stage(repo, commit, output):
     rev = git("rev-parse", "--verify", "--end-of-options", commit + "^{commit}").decode().strip()
     if commit != rev or not output.is_absolute() or output.exists():
         raise ValueError("specify a full frozen commit ID and a new, absolute staging directory")
-    payloads = {path: git("show", f"{rev}:{path}") for path in (*FILES, REQUIREMENTS)}
+    payloads = {path: git("show", f"{rev}:{path}") for path in (*FILES, *APP_FILES, REQUIREMENTS)}
     output.mkdir(mode=0o700)
     for name, data in payloads.items():
         dest = output / ("requirements.txt" if name == REQUIREMENTS else name)

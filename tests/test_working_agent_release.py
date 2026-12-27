@@ -27,6 +27,8 @@ class ReleaseTest(unittest.TestCase):
                 self.assertEqual(hashlib.sha256((dst / name).read_bytes()).hexdigest(), digest)
             self.assertIn("app/mcp/validation/tools.py", manifest["files"])
             self.assertIn("app/mcp/planning/workbench.py", manifest["files"])
+            for asset in stage_starter.APP_FILES:
+                self.assertIn("app/" + asset, manifest["files"])
             self.assertFalse(any("infrastructure/" in p or "migrate_sqlite" in p for p in manifest["files"]))
             with self.assertRaises(ValueError):
                 release.stage_code(ROOT, commit, dst)
@@ -39,6 +41,8 @@ class ReleaseTest(unittest.TestCase):
             root = Path(folder)
             dst = root / "cloud"
             stage_starter.stage(ROOT, commit, dst)
+            for asset in stage_starter.APP_FILES:
+                self.assertTrue((dst / asset).is_file(), asset)
             modules = {p.relative_to(dst).as_posix() for p in dst.rglob("*.py")}
             self.assertEqual(modules, set(stage_starter.FILES) | {"main.py"})
             self.assertFalse(any(x.startswith(("mcp/working/", "mcp/validation/", "mcp/spatial/")) for x in modules))
