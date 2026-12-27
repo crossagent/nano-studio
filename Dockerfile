@@ -7,4 +7,4 @@ RUN python -m pip install --no-cache-dir -r /app/requirements.txt \
 COPY mcp/server.py mcp/exchange.py /app/mcp/
 COPY mcp/temporal/__init__.py mcp/temporal/store.py mcp/temporal/models.py mcp/temporal/lifecycle.py mcp/temporal/tools.py mcp/temporal/workbench.py /app/mcp/temporal/
 USER studio
-ENTRYPOINT ["python", "-B", "/app/mcp/server.py", "--cloud-run", "--config", "/run/studio/planning.json"]
+CMD ["python", "-B", "/app/mcp/server.py", "--cloud-run", "--config", "/run/studio/planning.json"]

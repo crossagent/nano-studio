@@ -1,4 +1,4 @@
-"""Start one loopback MCP process, or an explicitly configured Cloud Run planner."""
+"""Start one loopback MCP process, or an explicitly configured HTTPS-ingress planner."""
 import argparse
 import asyncio
 import base64
@@ -91,7 +91,10 @@ class StudioMCP(FastMCP):
         return await super().call_tool(name, arguments)
 
 
-def authorize(app, port, token, *, cloud_host=None):
+def authorize(app, port, token, *, cloud_host=None, cloud_origin=None):
+    if cloud_origin is not None and (not cloud_host or cloud_origin != "https://" + cloud_host):
+        raise ValueError("origin must match the configured cloud service")
+    allowed_origin = [cloud_origin.encode("ascii")] if cloud_origin else []
     credential = b"Bearer " + token.encode("ascii")
     host = (cloud_host or f"127.0.0.1:{port}").encode("ascii")
 
@@ -100,8 +103,9 @@ def authorize(app, port, token, *, cloud_host=None):
             headers = scope["headers"]
             auth = [v for k, v in headers if k.lower() == b"authorization"]
             hosts = [v for k, v in headers if k.lower() == b"host"]
+            origins = [v for k, v in headers if k.lower() == b"origin"]
             if ((cloud_host is None and scope["client"][0] != "127.0.0.1") or hosts != [host]
-                    or any(k.lower() == b"origin" for k, _ in headers)):
+                    or (origins and origins != allowed_origin)):
                 return await Response(status_code=403)(scope, receive, send)
             if len(auth) != 1 or not hmac.compare_digest(auth[0], credential):
                 return await Response(status_code=401, headers={"WWW-Authenticate": "Bearer"})(scope, receive, send)
@@ -125,13 +129,13 @@ def validate_cloud_dsn(dsn):
         raise ValueError("cloud PostgreSQL requires sslmode=verify-full")
 
 
-def bootstrap(config, port, *, cloud_host=None):
+def bootstrap(config, port, *, cloud_host=None, cloud_origin=None):
     if cloud_host is not None and not isinstance(config, Planning):
         raise ValueError("cloud mode is planning-only")
     server = StudioMCP("Nano Studio 路 " + config.role, host="127.0.0.1", port=port,
                        stateless_http=True, json_response=True,
                        transport_security=TransportSecuritySettings(
-                           allowed_hosts=[cloud_host or f"127.0.0.1:{port}"], allowed_origins=[]))
+                           allowed_hosts=[cloud_host or f"127.0.0.1:{port}"], allowed_origins=[cloud_origin] if cloud_origin else []))
     if isinstance(config, Planning):
         from temporal.store import Store
         from psycopg import Error
@@ -176,37 +180,53 @@ def bootstrap(config, port, *, cloud_host=None):
     return server
 
 
+def ingress(render, host, origin):
+    label = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+    pattern = (label + r"\.onrender\.com" if render else
+               label + r"(?:\." + label + r")*\.(?:run\.app|cloud\.run)")
+    if not re.fullmatch(pattern, host) or len(host) > 253:
+        raise ValueError("set the exact HTTPS service hostname in STUDIO_CLOUD_HOST")
+    if origin is not None and (not render or origin != "https://" + host):
+        raise ValueError("STUDIO_RENDER_ORIGIN must be absent or the exact service HTTPS origin")
+    return host, origin
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", required=True, type=Path)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--port", type=int, help="loopback port")
     mode.add_argument("--cloud-run", action="store_true", help="HTTPS ingress supplied by Cloud Run; planning only")
+    mode.add_argument("--render", action="store_true", help="Render HTTPS ingress; planning only")
     args = parser.parse_args()
+    cloud = args.cloud_run or args.render
+    cloud_origin = None
     token = os.environ.pop("STUDIO_MCP_TOKEN", "")
     cloud_host = None
     port = args.port
-    if args.cloud_run:
-        cloud_host = os.getenv("STUDIO_CLOUD_HOST", "")
-        if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.(?:run\.app|cloud\.run)", cloud_host):
-            parser.error("cloud mode requires the exact Cloud Run hostname in STUDIO_CLOUD_HOST")
+    if cloud:
+        try:
+            cloud_host, cloud_origin = ingress(args.render, os.getenv("STUDIO_CLOUD_HOST", ""),
+                                                os.getenv("STUDIO_RENDER_ORIGIN"))
+        except ValueError as exc:
+            parser.error(str(exc))
         try:
             port = int(os.getenv("PORT", ""))
         except ValueError:
             parser.error("cloud mode requires PORT")
     if not 1024 <= port <= 65535 or not re.fullmatch(r"[a-zA-Z0-9_=-]{32,}", token):
         parser.error("require a high port and a private 32+ character STUDIO_MCP_TOKEN")
-    if args.cloud_run and any(k in os.environ for k in ("STUDIO_SIGNING_KEY", "STUDIO_HARNESS_TOKEN")):
+    if cloud and any(k in os.environ for k in ("STUDIO_SIGNING_KEY", "STUDIO_HARNESS_TOKEN")):
         parser.error("execution credentials are not allowed in a cloud planner")
     try:
-        adapter = TypeAdapter(Planning) if args.cloud_run else TypeAdapter(Planning | LocalAgent | HarnessAgent)
+        adapter = TypeAdapter(Planning) if cloud else TypeAdapter(Planning | LocalAgent | HarnessAgent)
         config = adapter.validate_json(args.config.read_bytes())
-        app = bootstrap(config, port, cloud_host=cloud_host)
+        app = bootstrap(config, port, cloud_host=cloud_host, cloud_origin=cloud_origin)
     except Exception:
         # Pydantic/DB startup diagnostics can include confidential operator input.
         parser.error("invalid private configuration or unavailable runtime dependency; inspect privately")
-    uvicorn.run(authorize(app.streamable_http_app(), port, token, cloud_host=cloud_host),
-                host="0.0.0.0" if args.cloud_run else "127.0.0.1", port=port,
+    uvicorn.run(authorize(app.streamable_http_app(), port, token, cloud_host=cloud_host, cloud_origin=cloud_origin),
+                host="0.0.0.0" if cloud else "127.0.0.1", port=port,
                 workers=1, proxy_headers=False, access_log=False, ws="none", log_level="warning")
 
 

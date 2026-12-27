@@ -1,0 +1,18 @@
+# Inert example, not render.yaml. Read docs/render-planning.md before using.
+services:
+  - type: web
+    name: nano-planner-example
+    runtime: docker
+    plan: free
+    autoDeployTrigger: "off"
+    numInstances: 1
+    dockerfilePath: ./Dockerfile
+    dockerCommand: python -B /app/mcp/server.py --render --config /etc/secrets/planning.json
+    envVars:
+      - key: STUDIO_CLOUD_HOST
+        sync: false
+      - key: STUDIO_MCP_TOKEN
+        sync: false
+      - key: STUDIO_POSTGRES_DSN
+        sync: false
+# Add private secret file planning.json separately; no HTTP health path/cron/worker/disk.

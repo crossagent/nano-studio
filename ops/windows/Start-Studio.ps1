@@ -21,7 +21,7 @@ foreach ($r in $roles) {
   $cfg=Join-Path $private "$r.json"
   $prefix=Join-Path $root "logs\$r-$time"
   $save=@{}
-  foreach ($n in 'STUDIO_MCP_TOKEN','STUDIO_SIGNING_KEY','STUDIO_HARNESS_TOKEN','STUDIO_POSTGRES_DSN','STUDIO_CLOUD_HOST','PORT','TEMP','TMP','PYTHONPATH','PYTHONHOME','STUDIO_CONFIG') {
+  foreach ($n in 'STUDIO_MCP_TOKEN','STUDIO_SIGNING_KEY','STUDIO_HARNESS_TOKEN','STUDIO_POSTGRES_DSN','STUDIO_CLOUD_HOST','STUDIO_RENDER_ORIGIN','PORT','TEMP','TMP','PYTHONPATH','PYTHONHOME','STUDIO_CONFIG') {
     $save[$n]=[Environment]::GetEnvironmentVariable($n,'Process')
     [Environment]::SetEnvironmentVariable($n,$null,'Process')
   }

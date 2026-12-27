@@ -11,12 +11,15 @@ from mcp.client.stdio import stdio_client
 BASE = Path(__file__).resolve().parents[1]
 
 
-async def main(config, project):
+async def main(config, project, render_host=None):
     entries = tomllib.loads(config.read_text(encoding="utf8"))["mcp_servers"]
     if "studio_service" in entries: raise ValueError("obsolete binding still present")
     for name, role in (("studio","planning"), ("studio_working_agent","working_agent")):
         expected = dict(command=(BASE/"venv/Scripts/python.exe").as_posix(),
                         args=["-B","-I","-X","utf8",(BASE/"control/codex_client.py").as_posix(),role])
+        if role=='planning' and render_host is not None:
+            # The adapter validates the explicitly expected host before opening a socket.
+            expected['args'].extend(['--render-host',render_host])
         if entries.get(name)!=expected: raise ValueError("binding is not the pinned local relay")
         async with stdio_client(StdioServerParameters(**expected)) as (rx,tx):
             async with ClientSession(rx,tx) as client:
@@ -42,5 +45,6 @@ async def main(config, project):
 if __name__=="__main__":
     p = argparse.ArgumentParser()
     p.add_argument("config",type=Path); p.add_argument("--project")
+    p.add_argument("--render-host", help="expect an exact HTTPS planner host; agent remains loopback")
     a = p.parse_args()
-    asyncio.run(main(a.config,a.project))
+    asyncio.run(main(a.config,a.project,a.render_host))
