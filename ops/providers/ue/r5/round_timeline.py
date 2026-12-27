@@ -4,7 +4,7 @@ import re
 TARGETS={'gold':('/CausalStageGoldHeist/L_GoldHeist','challenge.gold-heist.v1'),'glass':('/CausalStageGlassBridge/Environment/L_GlassBridge','challenge.fracture-span.v1')}
 def req(v,txt):
     if not v:raise ValueError(txt)
-def timeline(lines,kind,instance,argv=None):
+def timeline(lines,kind,instance,argv=None,scope=None):
     if kind=='native':
         req(argv and argv[3:5]==['-game','-d3d12'],'expected ordinary UE entry')
         target=argv[2]
@@ -35,7 +35,37 @@ def timeline(lines,kind,instance,argv=None):
             and worlds[0][2][1]==target+'.'+target.rsplit('/',1)[-1] and complete[0][2][1]==target
             and all(row[0]>complete[0][0] for row in loads[1:]+worlds[1:]),'wrong initial map or world')
         order(loads[0],worlds[0],complete[0],leave)
-        return dict(instance=instance,map=target,loadUtc=loads[0][1],loadedUtc=complete[0][1],exitUtc=leave[1])
+        result=dict(instance=instance,map=target,loadUtc=loads[0][1],loadedUtc=complete[0][1],exitUtc=leave[1])
+        # Take event times only from the engine log. Never substitute load, WM_CLOSE or recorder timeout.
+        log=r'^LogTemp: Display: '
+        if scope=='window':
+            seals=all_(log+r'LOBBY_CAST_SEALED\b')
+            if seals:
+                req(len(seals)==1,'ambiguous native window end')
+                order(complete[0],seals[0],leave)
+                result['windowEndUtc']=seals[0][1]
+            return result
+        req(scope=='round' and not all_(log+r'(?:STOCK_REVIEW|CAUSAL_STAGE_INTEGRATION_\w+)\b'),
+            'missing ordinary round scope or controlled run')
+        ident=one(log+r'STAGE_STARTED stage=(\S+) round=([a-fA-F0-9]{32})\b')
+        rid=ident[2][2].lower()
+        req(rid!='0'*32,'missing round identity')
+        if all_(log+r'STOCK_\w+'):
+            # STOCK_START assembles the world. STOCK_OPENING is the first action, before STOCK_READY.
+            born=one(log+r'STOCK_START round=([a-fA-F0-9]{32})\b')
+            first=one(log+r'STOCK_OPENING\b')
+            final=one(log+r'STOCK_FINAL round=([a-fA-F0-9]{32})\b')
+            req(born[2][1].lower()==rid==final[2][1].lower(),'events span different rounds')
+            order(worlds[0],born,first)
+        else:
+            policy=log+r'CAUSAL_STAGE_AGENT_AUTONOMY_POLICY phase=round\.'
+            first=one(policy+r'running enabled=1\b')
+            final=one(policy+r'completed enabled=0\b')
+            req(not all_(policy+r'failed\b'),'failed native round')
+        order(worlds[0],ident,first,final,leave)
+        order(complete[0],first)
+        result.update(roundId=rid,stage=ident[2][1],firstUtc=first[1],programmeEndUtc=final[1])
+        return result
     # Identify the entire authoritative event family before inspecting its values. A second
     # malformed/conflicting event must never disappear merely because its values did not match.
     def fact(marker,body):

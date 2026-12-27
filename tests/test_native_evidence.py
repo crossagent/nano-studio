@@ -1,4 +1,5 @@
 """R5 evidence binding probes. No UE, process recording or real decisions."""
+import os
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -34,7 +35,7 @@ class NativeEvidence(unittest.TestCase):
     def test_zero_position_requires_native_packet_evidence(self):
         from importlib.util import module_from_spec, spec_from_file_location
         import array
-        kit = Path(__file__).resolve().parents[1] / "ops/providers/ue/r5"
+        kit = Path(os.environ.get("STUDIO_TEST_R5", Path(__file__).resolve().parents[1] / "ops/providers/ue/r5"))
         def load(name):
             spec = spec_from_file_location(name, kit / (name + ".py"))
             module = module_from_spec(spec)
@@ -59,6 +60,18 @@ class NativeEvidence(unittest.TestCase):
         for bad in (good.replace("200000", "200001"), good.replace("310000", "200001"),
                     good.replace("480,0", "480,4"), good.replace("1920", "1916")):
             self.assertFalse(verify(bad)["observed"])
+        (self.root / "raw").write_bytes(array.array("h", [1] * 1920).tobytes())
+        for packet in (good, good.replace("200000,0,", "200000,480,")):
+            result = verify(packet)
+            self.assertFalse(result["observed"])
+            self.assertFalse(result["nonSilent"])
+            self.assertEqual(result["peakS16"], 1)
+            self.assertIn("peakS16=1", result["reason"])
+        (self.root / "raw").write_bytes(array.array("h", [250]*960 + [1]*960).tobytes())
+        self.assertTrue(verify(good)["observed"])
+        programme_audio = check_audio(self.root, cfg, pic, [200000,300000])
+        self.assertEqual(programme_audio["peakS16"], 1)
+        self.assertFalse(programme_audio["observed"])
 
     def test_programme(self):
         index = self.root / "qpc-utc.csv"

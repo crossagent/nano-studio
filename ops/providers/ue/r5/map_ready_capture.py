@@ -54,10 +54,13 @@ def main(binary,pid,secs,root,kind,limit,target=None,scope=None):
                 time.sleep(.12)
             armed=dict(instance=instance,pid=pid,hwnd=hw,map=target,qpcAnchor=clock_anchor())
             (root/'capture-armed.json').write_text(json.dumps(armed,indent=2),'utf8')
-            recording=worker.submit(run,binary,pid,secs,root/'av',allow_exit=True)
+            native={}
+            recording=worker.submit(run,binary,pid,secs,root/'av',native=native)
             ready=wait_map(root,kind,pid,until,target)
             if hw!=ready['hwnd']:raise RuntimeError('native viewport changed during load')
-            (root/'map-ready.json').write_text(json.dumps(dict(ready,instance=instance),indent=2),'utf8')
+            ready['instance']=instance
+            (root/'map-ready.json').write_text(json.dumps(ready,indent=2),'utf8')
+            native['mapReady']=ready
             recording.result()
         probe=json.loads((root/'av/origin.json').read_bytes())
         if probe['hwnd']!=hw or probe['pid']!=pid:raise RuntimeError('foreign native capture')

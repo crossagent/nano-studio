@@ -314,12 +314,24 @@ class Provider:
                 return
         if rc is not None and cr is not None:s.update(phase='finished' if rc==0 and cr==0 else 'failed',returncode=rc)
     def _snapshot(self,s):
-        ev=summary(s['run'],s['uepid'],s['phase'] in ('finished','failed'));
+        r=s['run'];ev=summary(r,s['uepid'],s['phase'] in ('finished','failed'))
+        native=self.c['entry']['kind']=='native'
         if s['phase'] in ('finished','failed') and 'picture' in ev:
             from scoped_audio import verify_audio
-            ev['audio']=verify_audio(s['run']/'av',self.c['audio'],ev['picture'])
+            window=None
+            if native:
+                from scoped_capture import native_window
+                try:
+                    timing=ev['cadence']=native_window(r,ev['picture'],self.c['entry'])
+                    window=[timing['readyQpc100'],timing['lastQpc100']]
+                except (OSError,KeyError,ValueError,TypeError) as exc:
+                    ev['mediaError']='invalid native capture: '+str(exc)[:160]
+            ev['audio']=verify_audio(r/'av',self.c['audio'],ev['picture'],window)
         bad=s.get('mediaError') or ev.get('mediaError') or (('scoped audio not verified: '+ev['audio'].get('reason','')) if s['phase']=='finished' and not ev.get('audio',{}).get('observed') else None)
-        return {'state':('evidence_error' if s['phase']=='finished' and bad else s['phase']),'evidenceError':bad,'instance':s['id'],'nativePID':s['uepid'],'returnCode':s.get('returncode'),'evidence':ev,'mapReady':(s['run']/'map-ready.json').is_file(),'captureStage':('recorded' if (s['run']/'av/origin.json').is_file() else 'recording' if (s['run']/'av/native-clock.txt').is_file() else 'waiting_first_render' if (s['run']/'map-ready.json').is_file() else 'waiting_original_map'),'productVerdict':None}
+        mapped=(r/'map-ready.json').is_file()
+        recording=(r/'av/native-clock.txt').is_file() and (not native or mapped and (r/'capture-ready.json').is_file())
+        stage='recorded' if (r/'av/origin.json').is_file() else 'recording' if recording else 'waiting_first_render' if mapped else 'waiting_original_map'
+        return {'state':('evidence_error' if s['phase']=='finished' and bad else s['phase']),'evidenceError':bad,'instance':s['id'],'nativePID':s['uepid'],'returnCode':s.get('returncode'),'evidence':ev,'mapReady':mapped,'captureStage':stage,'productVerdict':None}
     def _release(self,s,why):
         # Closing our private job terminates descendants only, never another game or the desktop.
         j=s['job']
@@ -334,7 +346,7 @@ class Provider:
                 result.update(loaded=s['loaded'],services=s['services'])
             # Verify evidence is confined to this instance. Do not return raw credentials or model logs.
             files={}
-            for n in ('Trip.log','loaded.json','map-ready.json','capture-armed.json','capture-gate-error.txt','native-preroll/origin.json','av/samples.mjpg','av/delivered-video.csv','av/source-video.csv','av/native-clock.txt','av/qpc-utc.csv','av/origin.json','av/capture-error.txt','av/recorder.stderr',*['av/'+self.c['audio'][k] for k in ('pcm','index')],'result.json'):
+            for n in ('Trip.log','loaded.json','map-ready.json','capture-armed.json','capture-ready.json','capture-gate-error.txt','native-preroll/origin.json','av/samples.mjpg','av/delivered-video.csv','av/source-video.csv','av/native-clock.txt','av/qpc-utc.csv','av/origin.json','av/capture-error.txt','av/recorder.stderr',*['av/'+self.c['audio'][k] for k in ('pcm','index')],'result.json'):
                 f=s['run']/n
                 if f.is_file() and f.resolve()==f:files[n]={'path':str(f),'sha256':sha(f),'bytes':f.stat().st_size}
             result['files']=files;write(s['receipt']/'release.json',result)

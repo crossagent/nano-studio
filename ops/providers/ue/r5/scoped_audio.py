@@ -68,7 +68,9 @@ def verify_audio(root,c,pic,window=None):
         tail=max(0.,hi-cursor);gap_total+=tail;gap_max=max(gap_max,tail)
         if not nused or gap_max>PACKET_TOL+1 or overlap_max>PACKET_TOL+1:raise ValueError('programme endpoints not physically covered')
         if (gap_total+overlap_total)>(hi-lo)*.0005+PACKET_TOL:raise ValueError('aggregate packet timing uncertainty outside tolerance')
-        if qpc_only and peak<=80:raise ValueError('no audible-level samples in zero-position capture')
+        if peak<=80:
+            return dict(out,peakS16=peak,nonSilent=False,windowQpc100=[lo,hi],
+                        reason=f'no audible-level samples (peakS16={peak}, required >80)')
         return {'observed':True,'devicePositionVerified':not qpc_only,
                 'continuity':'native QPC + observed QPC + exact PCM offsets' if qpc_only else 'device frames + native QPC',
                 'scope':'programme' if window else 'video-capture intersection','channels':2,'hz':RATE,'sampleFrames':samples,'windowSampleFrames':nused,'windowQpc100':[lo,hi],'firstQpc100':first,'endQpc100':last,

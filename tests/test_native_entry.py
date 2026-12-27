@@ -17,6 +17,7 @@ from validation.artifact_provider import observe as stdio_observe
 KIT = Path(os.environ.get("STUDIO_TEST_R5", stdio.ROOT / "ops/providers/ue/r5")).resolve()
 sys.path.insert(0, str(KIT))
 import native_entry as entry
+import scoped_capture as capture
 import win_owner
 sys.path.insert(0, str(KIT.parent))
 from bind import bind
@@ -258,14 +259,20 @@ class Ordinary(unittest.TestCase):
             with patch.dict(e, extra=[flag]), self.assertRaisesRegex(ValueError, "launch options"):
                 entry.validate(c)
 
-    def sample(self):
+    def sample(self, scope="window", preroll=False):
         c, sid = self.c, "a"*32
         run = Path(c["runs"]) / ("Trip-" + sid)
         ports, = c["portPairs"]
         service = dict(runtimePID=181, runtimeBirth=182, bridgePID=183, bridgeBirth=184)
+        if scope=="round":
+            c["entry"].pop("audience")
+            c["entry"].update(scope=scope, runtime="live")
+            self.t.config["stage"]["controlledFixture"] = False
+            self.t.freeze(c)
+            service = dict(runtimePID=181, runtimeBirth=182)
         args = entry.argv(c, sid, run, ports)
         self.assertEqual(args[2:5], ["/Room/Maps/A", "-game", "-d3d12"])
-        self.assertIn("-AudienceInput", args)
+        self.assertEqual("-AudienceInput" in args, scope=="window")
         start = dict(instance=sid, processPID=220, processBirth=310, argv=args, freeze=c["freeze"], ports=ports,
                      map=c["pins"]["map"]["path"], services=service)
         build = entry.validate(c)
@@ -273,11 +280,27 @@ class Ordinary(unittest.TestCase):
         epoch = 1767225600
         write(run / "av/qpc-utc.csv", ("qpc_hns,utc_epoch_s,qpc_measurement_span_hns\n"
               f"10000000,{epoch},20\n610000000,{epoch+60},20\n").encode())
-        loaded = dict(instance=sid, pid=220, birth=310, modules=entry.loaded(c, build, self.dlls), utc=epoch+9)
+        loaded = dict(instance=sid, pid=220, birth=310, modules=entry.loaded(c, build, self.dlls), utc=epoch+(15 if preroll else 9))
         write(run / "loaded.json", loaded)
         release = dict(loaded=loaded, services=deepcopy(service))
         pic = dict(requestedSeconds=60, reportedDuration=60, qpcOrigin100=10000000, qpcEnd100=610000000,
-                   firstVideoQpc100=15000000, lastVideoQpc100=600000000)
+                   pid=220, hwnd=191)
+        mapped = 148810000 if preroll else 75000000
+        pts = [15000000, *range(235210000 if preroll else 16000000, 600000001, 1000000)]
+        self.ledger(run, pic, pts)
+        anchor = lambda q: [q, epoch-1+q/1e7, 20]
+        gate = dict(instance=sid, pid=220, hwnd=191, map=c["entry"]["map"])
+        write(run / "capture-armed.json", dict(gate, qpcAnchor=anchor(5000000)))
+        ready = dict(gate, originalLoadComplete=True, qpcAnchor=anchor(mapped))
+        write(run / "map-ready.json", ready)
+        first = next(i for i, t in enumerate(pts) if t >= mapped)
+        with patch.object(capture, "clock_anchor", return_value=anchor(pts[first+10]+20000001)):
+            self.assertFalse(capture.signal_ready(run, ready, pts[:first+11], [1]*(first+11)))
+        with patch.object(capture, "clock_anchor", return_value=anchor(pts[first+10]+10000)):
+            self.assertFalse(capture.signal_ready(run, ready, pts[:first+11], [0]*(first+11)))
+            self.assertFalse(capture.signal_ready(run, ready, pts[:first+10], [1]*(first+10)))
+            self.assertTrue(capture.signal_ready(run, ready, pts[:first+11], [1]*(first+11)))
+        release["evidence"] = dict(cadence=capture.native_window(run, pic, c["entry"]))
         lines = ["LogInit: Command Line: " + " ".join(args[2:]), "Chosen D3D12 Adapter Id = 0",
                  "[2026.01.01-00.00.02:100][  0]LogLoad: LoadMap: /Room/Maps/A?Name=Player",
                  "[2026.01.01-00.00.03:100][  0]LogWorld: Bringing World /Room/Maps/A.A up for play",
@@ -285,11 +308,164 @@ class Ordinary(unittest.TestCase):
                  "[2026.01.01-00.01.00:200][400]LogExit: Exiting."]
         return self.t.review().native.stage, c, run, start, release, build, lines, pic
 
+    @staticmethod
+    def ledger(run, pic, pts):
+        write(run / "av/source-video.csv", ("hns,observed_qpc100,emitted,reason\n" +
+              "".join(f"{q},{q+100},1,frame\n" for q in pts)).encode())
+        if pic is None:
+            return
+        pic.update(firstVideoQpc100=pts[0], lastVideoQpc100=pts[-1], frames=len(pts), nonBlackFrames=len(pts))
+        write(run / "av/delivered-video.csv", ("source_qpc100,byte_offset,length,non_black\n" +
+              "".join(f"{q},{i*4},4,1\n" for i,q in enumerate(pts))).encode())
+
+    def test_laptop_load_gap_preserves_raw_frames_and_waits_for_stable_input(self):
+        from ue_workspace import Provider
+        values = self.sample(preroll=True)
+        _, c, run, start, _, _, lines, pic = values
+        raw = {p: entry.sha(p) for p in run.rglob("*") if p.is_file()}
+        timeline, window, _ = evidence.native_evidence(*values)
+        timing = timeline["cadence"]
+        self.assertEqual(timing["firstQpc100"] - pic["firstVideoQpc100"], 220210000)
+        self.assertEqual(timing["mapReadyQpc100"] - pic["firstVideoQpc100"], 133810000)
+        self.assertEqual(timing["prerollFrames"], 1)
+        self.assertEqual(timing["maxGapQpc100"], 1000000)
+        self.assertEqual(window, [245220000, pic["lastVideoQpc100"]])
+        self.assertGreaterEqual(timing["availableSeconds"], 30)
+        self.assertEqual(raw, {p: entry.sha(p) for p in raw})
+        lines.insert(-1, "[2026.01.01-00.00.56:000][300]LogTemp: Display: LOBBY_CAST_SEALED window=sample")
+        self.assertEqual(evidence.native_evidence(*values)[1], [270000000, 570000000])
+        for timestamp in ("52:000", "59:500"):
+            lines[-2] = f"[2026.01.01-00.00.{timestamp}][300]LogTemp: Display: LOBBY_CAST_SEALED window=sample"
+            with self.assertRaisesRegex(ValueError, "window boundary"):
+                evidence.native_evidence(*values)
+        provider = object.__new__(Provider)
+        provider.c = c
+        state = dict(run=run, uepid=220, phase="running", id=start["instance"])
+        write(run / "av/native-clock.txt", b"220 191 1280 720 10000000 610000000")
+        self.assertEqual(provider._snapshot(state)["captureStage"], "recording")
+        (run / "capture-ready.json").unlink()
+        self.assertTrue(provider._snapshot(state)["mapReady"])
+        self.assertNotEqual(provider._snapshot(state)["captureStage"], "recording")
+        with self.assertRaises(ValueError):
+            capture.native_window(run, pic, c["entry"])
+
+    def test_scoped_reader_keeps_preroll_and_legacy_still_checks_all_frames(self):
+        # Simulate only the pipe and codec. Exercise the live gate, raw index and origin writer.
+        from struct import pack
+        from unittest.mock import MagicMock, Mock
+        pts = [15000000, *range(235210000, 600000001, 1000000)]
+        binary = self.root / "cpu"
+        binary.write_bytes(b"cpu")
+        ready = dict(instance="a"*32, pid=220, hwnd=191, map="/Room/Maps/A", qpcAnchor=[148810000,0,0])
+        codec, np = Mock(), MagicMock()
+        codec.imencode.return_value = (True, memoryview(b"CPU"))
+        sig = np.frombuffer.return_value.reshape.return_value.__getitem__.return_value
+        sig.std.return_value, sig.max.return_value = 20, 80
+        def record(root, native):
+            av = root / "av"
+            write(root / "map-ready.json", ready)
+            def pipe(*args, **kwargs):
+                write(av / "native-clock.txt", b"220 191 1280 720 10000000 610000000")
+                self.ledger(root, None, pts)
+                return Mock(pid=221, **{"poll.return_value": 0, "wait.return_value": 0})
+            data = [pack("<4q",1280,720,10000000,60)]
+            for q in pts:
+                data.extend([pack("<q",q), b"raw"])
+            data.append(pack("<q",-610000000))
+            with (patch.dict(sys.modules, cv2=codec, numpy=np), patch.object(capture, "EXPECTED", entry.sha(binary)),
+                  patch.object(capture, "window_for", return_value=191), patch.object(capture, "exact", side_effect=data),
+                  patch.object(capture, "clock_anchor", return_value=(245220000,0,0)),
+                  patch.object(subprocess, "Popen", pipe), patch.object(subprocess, "CREATE_NO_WINDOW", 0, create=True)):
+                capture.run(binary, 220, 60, av, native)
+        root = self.root / "ordinary"
+        record(root, dict(mapReady=ready))
+        pic = entry.read(root / "av/origin.json")
+        self.assertEqual((root / "av/samples.mjpg").read_bytes(), b"CPU"*len(pts))
+        self.assertEqual(pic["frames"], len(pts))
+        self.assertEqual(capture.native_window(root, pic, self.c["entry"])["firstQpc100"], pts[1])
+        with self.assertRaisesRegex(ValueError, "8 fps|gap"):
+            record(self.root / "legacy", None)
+
+    def test_post_map_stalls_short_tail_and_slow_frames_fail(self):
+        _, c, run, _, _, _, _, pic = self.sample()
+        pts = list(range(15000000, 600000001, 1000000))
+        # No later good sequence may hide a post-map gap, even before the first stable prefix.
+        for bad, reason in (([q for q in pts if not 75000000 < q < 96000000], "gap"),
+                            ([q for q in pts if not 95000000 < q < 116000000], "gap"),
+                            (pts[:85]+pts[85::2], "8 fps"), (pts[:-11], "final")):
+            self.ledger(run, pic, bad)
+            with self.assertRaisesRegex(ValueError, reason):
+                capture.native_window(run, pic, c["entry"])
+        # 5 fps inside play, 10 fps elsewhere. The entire post-map average still exceeds 8 fps.
+        self.ledger(run, pic, [q for q in pts if not 120000000 < q < 220000000 or q % 2000000 == 0])
+        self.assertGreater(capture.native_window(run, pic, c["entry"])["fps"], 8)
+        with self.assertRaisesRegex(ValueError, "8 fps"):
+            capture.native_window(run, pic, c["entry"], [120000000,220000000])
+        self.ledger(run, pic, pts)
+        with self.assertRaisesRegex(ValueError, "span"):
+            capture.native_window(run, pic, dict(c["entry"], minSeconds=52))
+        pic["qpcEnd100"] = 380000000
+        self.ledger(run, pic, pts[:366])
+        with self.assertRaisesRegex(ValueError, "span"):
+            capture.native_window(run, pic, dict(c["entry"], minSeconds=1))
+
+    def test_natural_round_first_action_to_settlement_must_be_in_stable_capture(self):
+        values = self.sample("round", preroll=True)
+        _, _, _, _, _, _, lines, pic = values
+        rid = "8"*32
+        def event(stamp, msg):
+            return f"[2026.01.01-00.00.{stamp}:000][  1]LogTemp: Display: {msg}"
+        lines[4:4] = [event("04", f"STOCK_START round={rid} agents=4 bars=24"),
+                      event("05", f"STAGE_STARTED stage=example round={rid} cast=4")]
+        lines[-1:-1] = [event("26", "STOCK_OPENING remaining=60.000"), event("28", "STOCK_READY remaining=59.000"),
+                        event("55", f"STOCK_FINAL round={rid} scores=1,2,3,4")]
+        timeline, period, _ = evidence.native_evidence(*values)
+        self.assertEqual(period, [270000000, 560000000])
+        self.assertEqual(timeline["roundId"], rid)
+        self.assertGreater(period[0], pic["firstVideoQpc100"])
+        original = lines.copy()
+        for i, change in ((-4,event("18","STOCK_OPENING remaining=60")),  # in the loading stall
+                          (-4,event("23","STOCK_OPENING remaining=60")),  # before stability
+                          (-4,event("26","STOCK_READY remaining=60")),
+                          (-2,event("59",f"STOCK_FINAL round={rid}")),
+                          (-2,event("55","STOCK_REVIEW complete=1")),
+                          (-2,event("55","STOCK_FINAL round="+"7"*32)), (-2,"")):
+            lines[:] = original
+            lines[i] = change
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                evidence.native_evidence(*values)
+        lines[:] = [s for s in original if "STOCK_" not in s]
+        with self.assertRaises(ValueError):
+            evidence.native_evidence(*values)
+        policy = "CAUSAL_STAGE_AGENT_AUTONOMY_POLICY phase=round."
+        lines[-1:-1] = [event("26", policy+"running enabled=1 agents=4 owner=ue"),
+                        event("55", policy+"completed enabled=0 agents=4 owner=ue")]
+        self.assertEqual(evidence.native_evidence(*values)[1], period)
+        lines[-2] = event("55", policy+"failed enabled=0 agents=4 owner=ue")
+        with self.assertRaises(ValueError):
+            evidence.native_evidence(*values)
+
+    def test_gate_identity_calibration_and_source_ledger_are_required(self):
+        values = self.sample()
+        run = values[2]
+        for name in ("capture-armed", "capture-ready", "map-ready"):
+            path = run / (name + ".json")
+            row = entry.read(path)
+            for change in (dict(pid=42), dict(hwnd=55), dict(qpcAnchor=[12000000,1767225609,5])):
+                write(path, dict(row, **change))
+                with self.assertRaises(ValueError):
+                    evidence.native_evidence(*values)
+            write(path, row)
+        with (run / "av/source-video.csv").open("a") as f:
+            f.write("600000001,600000002,1,frame\n")
+        with self.assertRaisesRegex(ValueError, "frame clocks"):
+            evidence.native_evidence(*values)
+
     def test_pid_build_and_raw_timeline_cannot_be_relabelled(self):
         values = self.sample()
         _, _, run, start, release, _, lines, pic = values
         timeline, window, facts = evidence.native_evidence(*values)
-        self.assertEqual(window, [15000000, 600000000])
+        self.assertEqual(window, [85010000, 600000000])
         self.assertEqual(timeline["spanSeconds"], 58.5)
         self.assertEqual(facts["loadedModules"]["Play"], entry.sha(self.dlls[1]))
         self.assertNotIn("terminalUtc", timeline)
@@ -302,7 +478,7 @@ class Ordinary(unittest.TestCase):
                         dict(services=dict(start["services"], bridgePID=7))):
             with patch.dict(start, **changes), self.assertRaises(ValueError):
                 evidence.native_evidence(*values)
-        with patch.dict(pic, lastVideoQpc100=290000000), self.assertRaisesRegex(ValueError, "span"):
+        with patch.dict(pic, lastVideoQpc100=290000000), self.assertRaisesRegex(ValueError, "frame clocks"):
             evidence.native_evidence(*values)
         for change in (dict(pid=321), dict(birth=321), dict(modules={}), dict(utc=1),
                        dict(modules=dict(facts["loadedModules"], Play="0"*64))):
@@ -318,20 +494,18 @@ class Ordinary(unittest.TestCase):
         pid, sid = start["processPID"], start["instance"]
         start.update(state="started", nativeMediaDir=str(run / "av"), log=str(run / "Trip.log"))
         av = run / "av"
-        pic.update(pid=pid, hwnd=191, width=1280, height=720, frames=601, nonBlackFrames=544,
+        pic.update(pid=pid, hwnd=191, width=1280, height=720,
                    recorderSHA256=c["pins"]["recorder"]["sha256"])
         write(av / "origin.json", pic)
         write(av / "native-clock.txt", b"220 191 1280 720 10000000 610000000")
-        for name in ("samples.mjpg", "delivered-video.csv", "process-pcm.s16", "audio-packets.csv", "source-video.csv"):
+        for name in ("samples.mjpg", "process-pcm.s16", "audio-packets.csv"):
             write(av / name, b"CPU placeholder, never accepted by a real decoder")
-        gate = dict(instance=sid, pid=pid, hwnd=191, map=c["entry"]["map"])
-        write(run / "capture-armed.json", gate)
-        write(run / "map-ready.json", dict(gate, originalLoadComplete=True))
         write(run / "Trip.log", chr(10).join(lines).encode())
         files = {p.relative_to(run).as_posix(): dict(path=str(p), sha256=entry.sha(p), bytes=p.stat().st_size)
                  for p in run.rglob("*") if p.is_file()}
         release.update(state="finished", released=True, returnCode=0, instance=sid, nativePID=pid,
-                       evidence=dict(picture=pic, audio=dict(observed=True)), files=files)
+                       evidence=dict(release["evidence"], picture=pic,
+                                     audio=dict(observed=True, nonSilent=True, peakS16=500)), files=files)
         records = Path(c["receipts"]) / sid
         write(records / "started.json", start)
         write(records / "release.json", release)
@@ -356,7 +530,7 @@ class Ordinary(unittest.TestCase):
         real = evidence.audit
         def audit(stage, name):
             if name == "scoped_audio":
-                return unittest.mock.Mock(verify_audio=lambda *args: dict(observed=True))
+                return unittest.mock.Mock(verify_audio=lambda *args: dict(observed=True, nonSilent=True, peakS16=500))
             if name == "movie_audit":
                 return unittest.mock.Mock(validate_movie=lambda *args: dict(fullyDecoded=True))
             return real(stage, name)

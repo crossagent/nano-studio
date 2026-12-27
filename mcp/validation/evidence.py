@@ -97,7 +97,7 @@ def native_evidence(stage, profile, run, started, release, build, lines, pic):
             and set(build["required"]) <= modules.keys() <= build["modules"].keys()
             and all(build["modules"][k]["sha256"] == v for k, v in modules.items()),
             "unconfirmed PID or loaded module")
-    timeline = audit(stage, "round_timeline").timeline(lines, "native", instance, expected)
+    timeline = audit(stage, "round_timeline").timeline(lines, "native", instance, expected, entry["scope"])
     offsets = clock_offsets(run / "av")
     lo, hi = pic["firstVideoQpc100"], pic["lastVideoQpc100"]
     first, last = lo / 1e7 + max(offsets), hi / 1e7 + min(offsets)
@@ -105,10 +105,34 @@ def native_evidence(stage, profile, run, started, release, build, lines, pic):
             and pic.get("qpcLimit100", pic["qpcEnd100"]) == pic["qpcOrigin100"] + entry["seconds"] * 10**7
             and pic["qpcOrigin100"] <= lo < hi <= pic["qpcEnd100"]
             and max(first, timeline["loadedUtc"]) <= loaded["utc"] <= last
-            and last - max(first, timeline["loadedUtc"]) >= entry["minSeconds"]
             and last <= timeline["exitUtc"] + .15, "insufficient or inconsistent native capture span")
-    timeline.update(firstUtc=first, lastUtc=last, modulesUtc=loaded["utc"], spanSeconds=(hi-lo)/1e7)
-    return timeline, [lo, hi], dict(processBirth=loaded["birth"], loadedModules=modules,
+    anchors = []
+    for name in ("capture-armed", "map-ready", "capture-ready"):
+        gate = read(run / (name + ".json"))
+        require(gate["instance"] == instance and gate["map"] == timeline["map"]
+                and gate["pid"] == started["processPID"] and gate["hwnd"] == pic["hwnd"]
+                and (name != "map-ready" or gate["originalLoadComplete"] is True), "wrong native gate or HWND")
+        ticks, utc, span = gate["qpcAnchor"]
+        require(type(ticks) is int and ticks > 0 and 0 <= span <= 250000
+                and all(abs(utc - ticks / 1e7 - offset) < .15 for offset in offsets), "invalid native gate clock")
+        anchors.append(ticks)
+    armed, mapped, ready = anchors
+    require(armed <= pic["qpcOrigin100"] and armed <= mapped < ready
+            and timeline["loadedUtc"] - .15 <= mapped/1e7 + min(offsets) <= loaded["utc"] + .15,
+            "wrong map readiness clock")
+    window = [ready, hi]
+    if entry["scope"] == "round":
+        window = programme(run / "av", timeline, pic)
+        require(ready <= window[0] < window[1] <= hi, "stable capture does not span the natural round")
+    elif "windowEndUtc" in timeline:
+        end = timeline["windowEndUtc"]
+        require(ready/1e7 + max(offsets) + 30 <= end <= last, "capture misses the native window boundary")
+        window = [math.floor((end - 30 - max(offsets)) * 1e7), math.ceil((end - min(offsets)) * 1e7)]
+    timing = audit(stage, "scoped_capture").native_window(run, pic, entry, window)
+    require(timing == release["evidence"]["cadence"], "changed native cadence")
+    timeline.update(firstVideoUtc=first, lastUtc=last, modulesUtc=loaded["utc"], spanSeconds=(hi-lo)/1e7,
+                    captureReadyUtc=ready/1e7 + max(offsets), cadence=timing)
+    return timeline, window, dict(processBirth=loaded["birth"], loadedModules=modules,
             buildManifest=build["manifestSHA256"], sourceCommit=build["sourceCommit"], buildId=build["buildId"],
             runtime=entry["runtime"], services=services, audience=entry.get("audience"))
 
@@ -126,7 +150,7 @@ def verify(stage, profile, run, started, release, mux, build=None):
     contents = {}
     for name in ("Trip.log", "map-ready.json", "capture-armed.json", "av/origin.json", "av/samples.mjpg",
                  "av/delivered-video.csv", "av/process-pcm.s16", "av/audio-packets.csv", "av/native-clock.txt",
-                 "av/source-video.csv", "av/qpc-utc.csv") + (("loaded.json",) if build else ()):
+                 "av/source-video.csv", "av/qpc-utc.csv") + (("loaded.json", "capture-ready.json") if build else ()):
         path = run / name
         row = release["files"].get(name)
         require(row and Path(row["path"]) == path and digest(path) == row["sha256"]
@@ -163,13 +187,15 @@ def verify(stage, profile, run, started, release, mux, build=None):
                 and not timeline.get("preview"), "wrong R5 round or entry")
         window = programme(av, timeline, pic)
     require(timeline["map"].rsplit("/", 1)[-1] == Path(started["map"]).stem, "wrong R5 recorded map")
-    for name in ("map-ready.json", "capture-armed.json"):
-        gate = read(run / name)
-        require(gate["instance"] == instance and gate["map"] == timeline["map"] and gate["pid"] == pid
-                and gate["hwnd"] == pic["hwnd"] and (build and name == "capture-armed.json"
-                or gate["originalLoadComplete"] is True), "wrong R5 map or HWND")
+    if not build:
+        for name in ("map-ready.json", "capture-armed.json"):
+            gate = read(run / name)
+            require(gate["instance"] == instance and gate["map"] == timeline["map"] and gate["pid"] == pid
+                    and gate["hwnd"] == pic["hwnd"] and gate["originalLoadComplete"] is True, "wrong R5 map or HWND")
     physical = audit(stage, "scoped_audio").verify_audio(av, profile["audio"], pic, window)
-    require(physical["observed"] and release["evidence"]["audio"]["observed"], "incomplete R5 process audio")
+    require(all(a["observed"] and a.get("nonSilent") is True and a.get("peakS16", 0) > 80
+                for a in (physical, release["evidence"]["audio"])),
+            "incomplete R5 process audio: " + physical.get("reason", "missing audio receipt"))
     ffmpeg = Path(profile["pins"]["ffmpeg"]["path"])
     mux(stage, av, ffmpeg)
     movie = av / "review.mp4"

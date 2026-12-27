@@ -85,9 +85,10 @@ python -B -X utf8 app/mcp/server.py --stdio --config $Grant
 ### 原生入口独验
 
 - Laptop 大厅 CP01 使用 `scope=window`、`runtime=fixture`、`controlledFixture=true`。入口为 `/CausalStageLobby/Environment/L_Lobby -game -d3d12`。不带 LobbyReview、LobbyTestTrip、ExecCmds。端口对依次为回环 TLS、UE MCP，gamePort 为本局 UDP 端口。causal-stage.test 仅指向 127.0.0.1。在 agent_init 前由本机操作员准备既有回环 TLS 服务和 LocalBridge。ca 与 serverCertificate 为公开 PEM，R5 核对对端和监听 PID。需要场内投票时，按 registry 的 room、全新 session 和 port 运行原 `python -m causal_stage_external_input.bridge simulate --room <room> --session <session> --port <port>`，保持 stdin 打开。仅向桥和本次验收进程环境注入同一临时 CAUSAL_EXTERNAL_INPUT_TOKEN，R5 只转交给启用 audience 的 UE。不得把令牌写入日志。外部服务保持到 release，不由 Provider 启停。
-- 在 agent_validate 轮询中看到本次 recording 且 mapReady 为真后，结合 Trip.log 确认普通投票已开放，经桥向当前会话发真实场内事件，保留原输入和接收日志。Agent 核对同一轮实际开放、完整 30 秒窗口、计票和结果。无需等下一场完赛。夹具来源始终保留，不能据此签自主整局。
+- 在 agent_validate 轮询中等到同一实例的 `mapReady=true` 且 `captureStage=recording`，结合 Trip.log 确认普通投票已开放，才能经桥向当前会话发真实场内事件。保留原输入和接收日志。单有 map-ready 或 native-clock 不足以放行输入。稳定后至少实录 30 秒，有封盘时标时须覆盖封盘前完整 30 秒。Agent 核对同一轮实际开放、输入时序、计票和结果。无需等下一场完赛。夹具来源始终保留，不能据此签自主整局。
 - Home 整局将 entry 改为 `scope=round`、`runtime=live`，去掉 audience，设置真实地图、模块、时长和资源，加入 files.runtimePython，指向实际监听进程的 Python 映像，stage.controlledFixture 设为 false。只在另获授权后接入已启动的正式 `python -m causal_stage_runtime.application.main` 回环 TLS 实例。不得为验收自行启动计费服务。Gold 不得用 StockContest.Review 替代真实入口。Minority 缺正式地图时停止。旧 preview 拒签，旧受控入口不能签通过。
-- seconds 是本机已核准的录制上限，5 至 600 秒。minSeconds 是地图加载后所需最低实录跨度，须留开场和结束余量。出现原窗口即录，至进程自然退出或上限后仅关闭自有窗口。在 runs 下按实例读取 Trip.log、loaded.json、原始 av 及审看副本。录制时核对 Job、PID、进程创建时间、模块路径和字节。加载记录须在实际录制时段内，签验前再次核对提交、文件、构建、报告、原始材料和回执。
+- seconds 是本机已核准的录制上限，5 至 600 秒，须给加载、开场和结束留余量。出现原窗口即录，至进程自然退出或上限后仅关闭自有窗口。原片、QPC、capture-armed 和 map-ready 全段保留。从地图就绪后的首帧连续实录至少 1 秒且有可见画面后，写入同一 PID/HWND 的 capture-ready.json。minSeconds 从该信号起算。地图就绪后首帧至末帧及实际节目段均要求至少 8 fps、帧间隔不超过 2 秒，不允许在卡顿后重选起点。整局从原始首个交互事件到同局自然终局必须全在稳定段内。进程音频峰值 S16 不超过 80 时保留实测值并拒绝。
+- 在 runs 下按实例读取 Trip.log、loaded.json、原始 av 及审看副本。录制时核对 Job、PID、进程创建时间、模块路径和字节。加载记录须在实际录制时段内，签验前再次核对提交、文件、构建、报告、原始材料和回执。
 - `agent_review_required` 仅表示整局材料可供独验。Agent 逐项对照原片、原始日志、同一局身份、自主决策执行及自然结算。只看到技术结束、超时关窗或缺少开局、结果、真实自主记录时不得判通过。Provider 不解析关卡业务规则。验证失败不生成通过签名。
 
 单独的 json_review 只测试 UTF-8 JSON，保留原 artifact_review 能力和原验收条件。测试时用 STUDIO_TEST_R5 和 STUDIO_TEST_R5_PYTHON 指定已审目录和解释器，可额外核对真实 CLI 的拒绝路径。再指定 STUDIO_TEST_R5_RECORDER 可核对原录制器摘要，验证源码和地图参考通过静态检查后，真实 CLI 拒绝合成工程。测试不调用真实 workspace_start。
