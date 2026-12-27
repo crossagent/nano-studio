@@ -58,6 +58,13 @@ def fixture(dsn):
                 files=dict(source=dict(repository="demo",file=source["file"]),inputs={"edit":source},
                            outputs={"mesh":output},references={},bases=[]))
     with store.transaction() as conn:
+        # Earlier attempts exercise history, filtering and the second page.
+        for i in range(11):
+            previous = dict(id=f"prior-{i}", goal="Earlier attempt", activity="design",
+                            planId="main", workVersion=1, state="fail", checkpoint="geometry",
+                            prerequisites={}, files=task["files"])
+            conn.execute("INSERT INTO tasks(project,id,body) VALUES (%s,%s,%s)",
+                         ("fixture", previous["id"], encode(previous)))
         conn.execute("INSERT INTO tasks(project,id,body) VALUES (%s,%s,%s)",("fixture","T-1",encode(task)))
     return store.get("fixture")
 

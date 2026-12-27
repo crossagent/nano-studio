@@ -83,6 +83,8 @@ def _asset(name: str) -> str:
 # Both MCP and browser views require a self-contained document.
 _HTML = (_asset("index.html").removesuffix("\n")
          .replace("{{style.css}}", _asset("style.css"))
+         .replace("{{flow.js}}", _asset("flow.js"))
+         .replace("{{tasks.js}}", _asset("tasks.js"))
          .replace("{{main.js}}", _asset("main.js")))
 _LANDING_CSS = "\n" + _asset("landing.css")
 _LANDING_HTML = _asset("landing.html").removesuffix("\n").replace("{{landing.css}}", _LANDING_CSS)
