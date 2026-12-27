@@ -164,6 +164,76 @@ class Ordinary(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "changed R5 repository HEAD"):
             review.native.mounted(rows)
 
+    def test_lobby_redelivery_reuses_nineteen_paths_and_publishes_only_hud(self):
+        from exchange import WorkRequest
+        from working.provider import Provider
+        files = {p: p.encode() for p in LOBBY}
+        hud = next(p for p in LOBBY if p.endswith("/LobbyHUD.cpp"))
+        review, rows, _ = self.linked_outputs(files, ["CausalStageShowSelection", "CausalStageVoting"])
+        repo = review.inputs["code"]
+        tree, git = repo.root, stdio.git
+        original = [r["ref"] for r in rows[:-1]]
+        head = git(tree, "rev-parse", "HEAD")
+        # Reproduce legacy publications with matching entries but no change to their named paths.
+        tip = git(tree, "rev-parse", "studio-deliveries")
+        snapshot = git(tree, "rev-parse", tip + "^{tree}")
+        legacy = deepcopy(original)
+        for ref in legacy:
+            if ref["file"] != hud:
+                tip = ref["version"] = git(tree, "commit-tree", snapshot, "-p", tip, "-m", "Studio delivery")
+        git(tree, "update-ref", "refs/heads/studio-deliveries", tip)
+        for ref, old in zip(legacy, original, strict=True):
+            path, version = ref["file"], ref["version"]
+            self.assertEqual(repo.read(path, version), (tree / path).read_bytes())
+            self.assertEqual(repo.delivered_at(path, version, head), path == hud)
+            self.assertEqual(repo.write(path, files[path], version), old["version"])
+        self.assertEqual(git(tree, "rev-parse", "studio-deliveries"), tip)
+        with patch.dict(self.t.request, outputs=legacy), self.assertRaisesRegex(ValueError, "outside frozen"):
+            self.t.review().preflight()
+        with patch.dict(self.t.config["validationGrant"], proofs=[]), self.assertRaises(ValueError):
+            self.t.review()
+
+        # A new work grant, including an unchanged direct Edit and 19 exports, one actually edited.
+        req = WorkRequest.model_validate(dict(self.t.work["workGrant"], task="retry", attempt="retry",
+                                              source=legacy[0], inputs=[], outputs=legacy))
+        key = stdio.Ed25519PrivateKey.generate()
+        maker = Provider("test", self.root / "edit", {"code": repo}, None, key, {"local_git": 1}, git_grant=req)
+        self.addCleanup(maker.close)
+        init = maker.init(req)
+        stdio.Admission.model_validate(init["admission"]).verify(key.public_key(), req)
+        files[hud] = b"changed HUD"
+        for i, path in enumerate(LOBBY[1:], 1):
+            write(maker.root / init["workspace"] / ".outputs" / str(i), files[path])
+        saved = maker.save(init["instance"], 0)
+        self.assertEqual(saved["saved"], original[0])
+        done = maker.deliver(req, init["instance"], saved["revision"])
+        published = []
+        for old, proof in zip(original, done["proofs"], strict=True):
+            fact = stdio.DeliveryProof.model_validate(proof)
+            fact.verify(key.public_key(), req)
+            ref = fact.output.ref.model_dump()
+            self.assertEqual(fact.source.model_dump(), original[0])
+            self.assertEqual(ref["file"], old["file"])
+            self.assertEqual(ref == old, old["file"] != hud)
+            self.assertEqual(fact.output.sha256, sha256(files[old["file"]]).hexdigest())
+            published.append(ref)
+        self.assertEqual(git(tree, "rev-list", "--count", tip + "..studio-deliveries"), "1")
+        self.assertEqual(git(tree, "diff", "--name-only", tip, "studio-deliveries"), hud)
+        self.assertEqual(git(tree, "rev-parse", "HEAD"), head)
+        self.t.request.update(source=saved["saved"], outputs=published)
+        with self.assertRaisesRegex(ValueError, "outside frozen"):
+            self.t.review().native._pins()
+        write(tree / hud, files[hud])
+        git(tree, "commit", "-qam", "updated candidate")
+        head = git(tree, "rev-parse", "HEAD")
+        self.c["repositories"][-1]["commit"] = self.manifest["base_commit"] = head
+        pin = self.c["pins"]["buildManifest"] = write(self.root / "manifest.json", self.manifest)
+        self.t.config["stage"]["buildManifest"] = pin["sha256"]
+        self.t.freeze(self.c)
+        ready = self.t.review().preflight()
+        self.assertEqual(ready["mountedHeads"]["code"], head)
+        self.assertEqual(ready["map"], self.t.request["references"][0])
+
     def test_gold_three_linked_outputs(self):
         self.c["entry"].pop("audience")
         self.c["entry"].update(scope="round", runtime="live")

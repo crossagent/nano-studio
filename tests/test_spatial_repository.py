@@ -164,6 +164,61 @@ class RepositoryTests(unittest.TestCase):
             self.git("update-ref", "-d", ref)
             self.assertFalse(self.store.exists("Source/素材.txt", new))
 
+    def test_noop_reuses_only_the_path_publication(self):
+        head = self.commit({"one": b"same", "two": b"same"})
+        first = self.store.write("one", b"same", head)
+        second = self.store.write("two", b"same", head)
+        ref = "refs/heads/studio-deliveries"
+        tree = self.git("rev-parse", second + "^{tree}")
+        empty = self.git("commit-tree", tree, "-p", second, "-m", "old empty publication")
+        for check, args in ((self.store.write, ("one", b"same", empty)),
+                            (self.store.delivered_at, ("one", empty, head))):
+            with self.assertRaisesRegex(ValueError, "Unpublished"):
+                check(*args)
+        self.git("update-ref", ref, empty, second)
+        self.assertTrue(self.store.delivered_at("one", first, head))
+        for wrong in (head, second, empty):
+            self.assertFalse(self.store.delivered_at("one", wrong, head))
+        with self.assertRaisesRegex(ValueError, "already exists"):
+            self.store.write("one", b"same", None)
+        with patch.object(self.store, "_git", wraps=self.store._git) as git:
+            for base in (first, second, empty):
+                self.assertEqual(self.store.write("one", b"same", base), first)
+            self.assertEqual(self.store.write("two", b"same", empty), second)
+            self.assertFalse({"commit-tree", "update-ref"} & {c.args[0] for c in git.call_args_list})
+        self.assertEqual(self.git("rev-parse", ref), empty)
+        changed = self.store.write("one", b"different", first)
+        self.assertFalse(self.store.delivered_at("one", changed, head))
+        reverted = self.store.write("one", b"same", changed)
+        with self.assertRaisesRegex(ValueError, "version conflict"):
+            self.store.write("one", b"same", first)
+        self.assertEqual(self.store.write("one", b"same", reverted), reverted)
+
+    def test_noop_rechecks_a_concurrent_delivery(self):
+        first = self.store.write("item", b"first", None)
+        original = self.store._check_base
+        other = GitRepository(self.root)
+        def race(*args):
+            result = original(*args)
+            if args[1] == first:
+                other.write("item", b"second", first)
+            return result
+        with patch.object(self.store, "_check_base", race), self.assertRaisesRegex(ValueError, "version conflict"):
+            self.store.write("item", b"first", first)
+        self.assertEqual(self.store.read("item", self.git("rev-parse", "studio-deliveries")), b"second")
+
+    def test_mode_change_is_not_a_noop(self):
+        first = self.commit({"script": b"same"})
+        self.git("update-ref", "refs/heads/studio-deliveries", first)
+        self.git("update-index", "--chmod=+x", "script")
+        self.git("commit", "-qm", "executable")
+        head = self.git("rev-parse", "HEAD")
+        self.assertFalse(self.store.delivered_at("script", first, head))
+        changed = self.store.write("script", b"same", head)
+        self.assertNotEqual(changed, first)
+        self.assertTrue(self.store.delivered_at("script", changed, head))
+        self.assertEqual(self.store.write("script", b"same", changed), changed)
+
     def test_rejects_paths_links_and_unpublished_commits(self):
         head = self.commit({"tracked": b"yes", "studio.local.json": b"secret"})
         self.assertRaises(ValueError, self.store.write, "tracked", b"x", None)
@@ -199,8 +254,12 @@ class RepositoryTests(unittest.TestCase):
         self.assertRaises(ValueError, limited.read, name, saved)
         self.assertRaises(ValueError, limited.write, name, b"oversized", saved)
         media = self.root / ".git/lfs/objects" / digest[:2] / digest[2:4] / digest
+        with patch.object(self.store, "_store_lfs", side_effect=AssertionError("rewrote LFS object")):
+            self.assertEqual(self.store.write(name, b"scene", saved), saved)
         media.write_bytes(b"wrong")
         self.assertRaises(ValueError, self.store.read, name, saved)
+        self.assertRaises(ValueError, self.store.write, name, b"scene", saved)
+        self.assertEqual(media.read_bytes(), b"wrong")
         media.unlink()
         self.assertFalse(self.store.exists(name, saved))
 

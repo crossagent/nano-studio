@@ -150,7 +150,7 @@ class GitRepository:
         return self._identity("HEAD") == version
 
     def delivered_at(self, file_id, version, head):
-        """Working publishes one commit per output. Match its exact entry in the frozen checkout."""
+        """Match the path-changing publication to its exact entry in the frozen checkout."""
         tip = self._tip(_DELIVERIES)
         if not tip or not self.at_head(head):
             return False
@@ -270,9 +270,11 @@ class GitRepository:
         return _LFS + f"\noid sha256:{digest}\nsize {len(data)}\n".encode()
 
     def _check_base(self, file_id, tip, base):
+        """Return the last path change and current (mode, blob) after checking the caller's base."""
         if not tip:
-            return
-        if not self._entry(file_id, tip):
+            return None, None
+        current = self._entry(file_id, tip)
+        if not current:
             # update-index --index-info can replace an ancestor file silently.
             # Check parents and case aliases before constructing an index.
             tree = tip
@@ -288,7 +290,7 @@ class GitRepository:
                             raise ValueError("Repository path conflict")
                         break
                 else:
-                    return
+                    return None, None
             raise ValueError("Repository path conflict")
         if not base:
             raise ValueError("File already exists")
@@ -296,6 +298,7 @@ class GitRepository:
         last = self._git("rev-list", "-1", tip, "--", file_id).strip().decode()
         if not last or not self._ancestor(last, base):
             raise ValueError("Repository file version conflict")
+        return last, current
 
     def write(self, file_id: str, data: bytes, base_version: str | None) -> str:
         validate_file_id(file_id)
@@ -307,16 +310,26 @@ class GitRepository:
             raise ValueError("The delivery branch is reserved for Service")
         if not base or (head and self._ancestor(base_version, head)):
             self._check_base(file_id, head, base_version)
-        use_lfs = base and self._pointer(base[1])[1]
-        if head and not use_lfs:
-            attrs = self._git("check-attr", f"--source={head}", "-z", "filter", "--", file_id)
-            use_lfs = attrs.endswith(b"\0lfs\0")
-        oid = self._git("hash-object", "-w", "--no-filters", "--stdin",
-                        data=self._store_lfs(data) if use_lfs else data).strip().decode()
+        lfs_digest = base and self._pointer(base[1])[1]
+        if lfs_digest and hashlib.sha256(data).hexdigest() == lfs_digest:
+            self.size(file_id, base_version)  # Verify the existing LFS object without replacing it.
+            oid = base[1]
+        else:
+            use_lfs = bool(lfs_digest)
+            if head and not use_lfs:
+                attrs = self._git("check-attr", f"--source={head}", "-z", "filter", "--", file_id)
+                use_lfs = attrs.endswith(b"\0lfs\0")
+            oid = self._git("hash-object", "-w", "--no-filters", "--stdin",
+                            data=self._store_lfs(data) if use_lfs else data).strip().decode()
         mode = base[0] if base else "100644"
         for _ in range(5):
             parent = self._tip(_DELIVERIES)
-            self._check_base(file_id, parent, base_version)
+            last, current = self._check_base(file_id, parent, base_version)
+            if current == (mode, oid):
+                # A later delivery may have changed another path or nothing at all.
+                if self._tip(_DELIVERIES) == parent:
+                    return last
+                continue
             with tempfile.TemporaryDirectory() as directory:
                 index = Path(directory) / "index"
                 if parent:

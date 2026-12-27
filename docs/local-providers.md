@@ -67,6 +67,10 @@ python -B -X utf8 app/mcp/server.py --stdio --config $Grant
 
 地图、所有参考和普通 Git 文件的版本必须等于对应的冻结 HEAD。Working 在 studio-deliveries 逐文件提交时，非地图交付可各有版本。该提交须可从本地 studio-deliveries 追溯、确实更改该路径，且冻结 HEAD 同路径的 Git blob 和文件模式完全相同。报告的 files 保存交付原版本，mountedHeads 保存各观测仓实际检出版本。验收机需预先同步发布引用与 LFS 实体，备好受审的干净构建。Provider 不切分支、不应用补丁、不编译。补丁交付须另带实际参与编译的对应源文件引用或交付。Agent 仍须核对补丁实际作用。
 
+Working 保存时仍须核对授权和基线。若 studio-deliveries 当前同路径的 Git blob 和文件模式都未变，返回最近一次实际改动该路径的发布提交，不写空提交。首次发布仍须把该路径写入发布分支。
+
+旧空提交不能作为逐文件发布凭据。ValidationGrant 只包含验收请求，不携带已验签的制作回执。由外部调度保留原任务及签名，另建有明确基线的制作任务。核实当前发布历史后，可将既有版本用作新请求的基线。重新执行 Init、Save、Deliver 和 task_submit，按新提交取得验收请求，重新绑定并预检。禁止直接替换旧请求或回执中的版本。
+
 ### 原生录制配套
 
 `ops/providers/ue/clock` 维护原 ClockScoped 与 ClockBeacon 源码。需要复核构建时，在 x64 Native Tools 命令行进入空输出目录，执行 `"<发行目录>\ops\providers\ue\clock\build.cmd" "<本机编辑器目录>\UnrealEditor.exe"`。编辑器绝对路径在编译时固定。校准窗口仅供技术测试。运行时仍要求既有已审二进制及其固定 SHA-256，重编译产物需独立审核，不会自动获准。
