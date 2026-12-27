@@ -85,6 +85,23 @@ chooses graphics and codec backends. Do not infer a CPU-only render from
 `CUDA_VISIBLE_DEVICES=-1`; the current isolated acceptance deliberately did
 not invoke native preview/render on GPU-shared Home.
 
+## Preview and review
+
+The Working MCP workspace provider owns the edit lease. Use its current
+revision, even when Cutlass reports a different native revision. If a change
+loses its response, query the lease with `agent_status` before retrying.
+
+- **Editing.** Compare the same microsecond position with `cutlass_look`
+  before and after a change. For titles, inspect the actual glyphs after
+  reopening on the target machine. The archive does not include system fonts.
+- **Saved source.** The embedded `preview.mp4` belongs to that save. Further
+  edits make it stale. Reopen the pinned source to check the timeline and
+  text placement.
+- **Review.** For video review declare an MP4 output. Inspect the exact
+  delivered version on an authorized read-only endpoint. A source reference
+  alone grants no access to the editable project or its embedded preview.
+  Keep the original inspection tied to that submission across later edits.
+
 ## Verification
 
 `STUDIO_TEST_CUTLASS=<verified local executable>` with

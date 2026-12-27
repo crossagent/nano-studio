@@ -41,11 +41,11 @@ class ReleaseTest(unittest.TestCase):
             root = Path(folder)
             dst = root / "cloud"
             stage_starter.stage(ROOT, commit, dst)
+            files = {p.relative_to(dst).as_posix() for p in dst.rglob("*") if p.is_file()}
+            self.assertEqual(files, {*stage_starter.FILES, *stage_starter.APP_FILES, "main.py", "requirements.txt"})
+            self.assertFalse(any(x.startswith(("mcp/working/", "mcp/validation/", "mcp/spatial/")) for x in files))
             for asset in stage_starter.APP_FILES:
-                self.assertTrue((dst / asset).is_file(), asset)
-            modules = {p.relative_to(dst).as_posix() for p in dst.rglob("*.py")}
-            self.assertEqual(modules, set(stage_starter.FILES) | {"main.py"})
-            self.assertFalse(any(x.startswith(("mcp/working/", "mcp/validation/", "mcp/spatial/")) for x in modules))
+                self.assertEqual((dst / asset).read_bytes(), release.git(ROOT, "show", f"{commit}:{asset}"))
             cfg = root / "config.json"
             cfg.write_text(json.dumps(dict(role="planning", repositories=[], providers={}, databaseBackend="postgres")))
             env = {k:v for k,v in os.environ.items() if not k.startswith(("STUDIO_", "PYTHONPATH"))}
