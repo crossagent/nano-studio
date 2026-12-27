@@ -19,7 +19,7 @@ from mcp.client.stdio import stdio_client
 ROOT = Path(__file__).resolve().parents[1]
 APP = Path(os.environ.get("STUDIO_TEST_PACKAGED_APP", ROOT))
 sys.path.insert(0, str(APP / "mcp"))
-from exchange import Admission, DeliveryProof, Inspection, WorkRequest
+from exchange import Admission, Decision, DeliveryProof, Inspection, WorkRequest
 from spatial.repository import GitRepository
 from validation.config import ReportValidator
 from validation.report import JSON_CRITERION, Review
@@ -181,7 +181,7 @@ class Providers(unittest.IsolatedAsyncioTestCase):
 
     def review(self):
         return Review(ReportValidator.model_validate(self.config),
-                      {self.alias: GitRepository(self.repo), "reports": GitRepository(self.reports)},
+                      {k: GitRepository(Path(v)) for k, v in self.config["repositories"].items()},
                       Ed25519PrivateKey.generate())
 
     def stage_files(self, kit=None):
@@ -239,7 +239,8 @@ class Providers(unittest.IsolatedAsyncioTestCase):
 
     def test_wrong_mount_overlap_and_pin_drift(self):
         c = self.stage_files()
-        with patch("validation.native.audit", TARGETS={"unsupported": ()}, EXPECTED=c["pins"]["recorder"]["sha256"]) as audit:
+        with patch("validation.native.audit", TARGETS={"unsupported": ("/Test/level", "test")},
+                   EXPECTED=c["pins"]["recorder"]["sha256"]) as audit:
             audit.return_value = audit
             p = self.review()
             p.preflight()
@@ -288,12 +289,46 @@ class Providers(unittest.IsolatedAsyncioTestCase):
             self.assertIn("wrong R5 scoped recorder", await call("init", request=self.request, error=True))
         self.assertFalse(git(self.reports, "for-each-ref"))
 
-    def r5_mock(self):
-        c = self.stage_files()
+    @unittest.skipUnless(os.environ.get("STUDIO_TEST_R5") and os.environ.get("STUDIO_TEST_R5_RECORDER"),
+                         "requires local R5 and the original recorder for hashing only")
+    async def test_installed_r5_accepts_static_refs_but_refuses_synthetic_project(self):
+        c = self.stage_files(Path(os.environ["STUDIO_TEST_R5"]).resolve())
+        recorder = Path(os.environ["STUDIO_TEST_R5_RECORDER"]).resolve()
+        c["pins"]["recorder"] = dict(path=str(recorder), sha256=sha256(recorder.read_bytes()).hexdigest())
+        c["entry"]["kind"] = "preview"
+        (self.repo / "Lobby.cpp").write_bytes(b"int seats = 4;\n")
+        path = self.repo / "level.umap"
+        data = path.read_bytes()
+        oid = c["pins"]["map"]["sha256"]
+        obj = self.repo / ".git/lfs/objects" / oid[:2] / oid[2:4] / oid
+        obj.parent.mkdir(parents=True)
+        obj.write_bytes(data)
+        path.write_bytes(f"version https://git-lfs.github.com/spec/v1\noid sha256:{oid}\nsize {len(data)}\n".encode())
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-qm", "source")
+        head = git(self.repo, "rev-parse", "HEAD")
+        c["repositories"][0]["commit"] = head
+        level = dict(self.ref, file="level.umap", version=head)
+        self.request.update(outputs=[dict(self.ref, file="Lobby.cpp", version=head)], references=[level])
+        self.freeze(c)
+        async with self.server(self.config) as (call, _, _):
+            self.assertIn("mounted bytes", await call("preflight", error=True))
+            path.write_bytes(data)
+            status = await call("preflight")
+            self.assertEqual(status["map"], level)
+            self.assertEqual(status["autonomousRound"], "refused")
+            # Real R5 rejects the synthetic editor/project before capacity or launch.
+            self.assertIn("R5 workspace init refused", await call("init", request=self.request, error=True))
+        self.assertFalse(git(self.reports, "for-each-ref"))
+
+    def r5_mock(self, c=None, kind="gold"):
+        c = c or self.stage_files()
+        c["entry"]["kind"] = kind
+        self.freeze(c)
         checker = patch("validation.native.audit")
         api = checker.start().return_value
         self.addCleanup(checker.stop)
-        api.TARGETS = {"unsupported": ()}
+        api.TARGETS = {"gold": ("/Test/level", "test")}
         api.EXPECTED = c["pins"]["recorder"]["sha256"]
         factory = patch("validation.native.Workspace")
         client = factory.start().return_value
@@ -311,6 +346,119 @@ class Providers(unittest.IsolatedAsyncioTestCase):
         client.call.side_effect = lambda op, **kw: self.rows[op]
         self.addCleanup(p.close)
         return p, p.request, client
+
+    async def test_working_source_and_patch_with_frozen_map_reference(self):
+        c = self.stage_files()
+        code = self.base / "code"
+        code.mkdir()
+        git(code, "init", "-q")
+        (code / "Lobby.cpp").write_bytes(b"int seats = 1;\n")
+        git(code, "add", ".")
+        git(code, "commit", "-qm", "seed")
+        source = dict(repository="code", file="Lobby.cpp", version=git(code, "rev-parse", "HEAD"))
+        self.work["repositories"] = {"code": str(code)}
+        w = self.work["workGrant"]
+        w.update(source=source, inputs=[], outputs=[source, dict(repository="code", file="Lobby.patch")])
+        data = [b"int seats = 4;\n", b"--- a/Lobby.cpp\n+++ b/Lobby.cpp\n@@ -1 +1 @@\n-int seats = 1;\n+int seats = 4;\n"]
+        async with self.server(self.work) as (call, _, key):
+            init = await call("init", request=w)
+            slot = Path(self.work["root"]) / init["workspace"]
+            (slot / "Lobby.cpp").write_bytes(data[0])
+            (slot / ".outputs/1").write_bytes(data[1])
+            save = await call("save", instance=init["instance"], revision=0)
+            done = await call("deliver", request=w, instance=init["instance"], revision=save["revision"])
+        outputs = []
+        for proof, raw in zip(done["proofs"], data, strict=True):
+            item = DeliveryProof.model_validate(proof)
+            item.verify(key, WorkRequest.model_validate(w))
+            self.assertEqual(item.output.sha256, sha256(raw).hexdigest())
+            outputs.append(item.output.ref.model_dump())
+        self.assertNotEqual(outputs[0]["version"], outputs[1]["version"])
+        self.config["repositories"]["code"] = str(code)
+        level, = self.request["outputs"]
+        self.request.update(source=save["saved"], outputs=outputs, references=[self.other, level])
+        c["pins"].pop("reference")
+        c["repositories"].append(dict(path=str(code), commit=source["version"]))
+        # Loose files cannot stand in for a reviewed build's tracked HEAD.
+        for ref, raw in zip(outputs, data, strict=True):
+            (code / ref["file"]).write_bytes(raw)
+        p, _, client = self.r5_mock(c)
+        with self.assertRaisesRegex(ValueError, "version"):
+            p.preflight()
+        client.call.assert_not_called()
+        git(code, "add", ".")
+        git(code, "commit", "-qm", "reviewed tree")
+        c["repositories"][-1]["commit"] = git(code, "rev-parse", "HEAD")
+        p, req, client = self.r5_mock(c)
+        # The patch commit contains the same source, but it did not publish that source.
+        with patch.dict(outputs[0], version=outputs[1]["version"]), self.assertRaisesRegex(ValueError, "version"):
+            self.review().preflight()
+        status = p.preflight()
+        self.assertEqual(status["map"], level)
+        self.assertEqual(status["mountedHeads"], {self.alias: self.head, "code": c["repositories"][-1]["commit"]})
+        init = p.invoke(req, "init")
+        Admission.model_validate(init["admission"]).verify(p.key.public_key(), req)
+        self.assertEqual([row["ref"] for row in init["files"]], outputs + [self.other, level])
+        self.assertEqual([row["sha256"] for row in init["files"][:2]], [sha256(b).hexdigest() for b in data])
+        (code / "Lobby.patch").write_bytes(b"drift")
+        with self.assertRaisesRegex(ValueError, "mounted"):
+            p.invoke(req, "validate")
+        self.assertEqual([x.args[0] for x in client.call.call_args_list], ["init", "observe", "release"])
+        self.assertIsNone(p.completed)
+
+    def test_map_must_be_unique_and_pinned_even_when_not_first(self):
+        c = self.stage_files()
+        level, = self.request["outputs"]
+        self.request.update(source=level, outputs=[self.ref], references=[])
+        self.r5_mock(c)
+        for refs in ([], [level, dict(level, file="second.UMAP")]):
+            self.request.update(references=refs)
+            with self.assertRaisesRegex(ValueError, "exactly one"):
+                self.review().preflight()
+        self.request.update(source=None, outputs=[self.ref, level], references=[self.other])
+        self.assertEqual(self.review().preflight()["map"], level)
+        self.request.update(outputs=[self.ref], references=[level, self.other])
+        for pin in ("map", "reference"):
+            old = c["pins"][pin]["sha256"]
+            c["pins"][pin]["sha256"] = "0" * 64
+            self.freeze(c)
+            with self.assertRaisesRegex(ValueError, "mounted"):
+                self.review().preflight()
+            c["pins"][pin]["sha256"] = old
+        c["pins"]["alias"] = dict(c["pins"]["map"], sha256="0" * 64)
+        self.freeze(c)
+        with self.assertRaisesRegex(ValueError, "conflicting"):
+            self.review().preflight()
+
+    def test_identical_bytes_do_not_authorize_another_version(self):
+        c = self.stage_files()
+        level, = self.request["outputs"]
+        self.request.update(outputs=[self.ref], references=[level])
+        p, req, client = self.r5_mock(c)
+        git(self.repo, "commit", "--allow-empty", "-qm", "another revision")
+        with self.assertRaisesRegex(ValueError, "HEAD"):
+            p.invoke(req, "init")
+        client.call.assert_not_called()
+        head = git(self.repo, "rev-parse", "HEAD")
+        c["repositories"][0]["commit"] = head
+        self.freeze(c)
+        for out, ref in ((self.ref, dict(level, version=head)), (dict(self.ref, version=head), level)):
+            self.request.update(outputs=[out], references=[ref])
+            with self.assertRaisesRegex(ValueError, "version"):
+                self.review().preflight()
+
+    def test_preview_is_never_a_round(self):
+        p, req, _ = self.r5_mock(kind="preview")
+        p.invoke(req, "init")
+        p.invoke(req, "validate")
+        self.rows["observe"].update(state="finished", nativePID=123)
+        with patch("validation.native.verify", return_value=dict(contents={}, mode="preview",
+                   controlledFixture=True, autonomousRound="refused")):
+            result = p.invoke(req, "validate")
+        self.assertEqual(result["autonomousRound"], "refused")
+        with self.assertRaisesRegex(ValueError, "preview"):
+            p.invoke(req, "deliver", [Decision(criterion=req.criteria[0], passed=True, reason="attempt")])
+        self.assertIsNone(p.completed)
 
     def test_expired_ready_cannot_sign(self):
         p, req, client = self.r5_mock()
@@ -339,21 +487,31 @@ class Providers(unittest.IsolatedAsyncioTestCase):
         client.close.assert_called_once()
 
     def test_agent_decides_only_after_validated_evidence(self):
-        from exchange import Decision
-        p, req, client = self.r5_mock()
+        c = self.stage_files()
+        level, = self.request["outputs"]
+        self.request.update(outputs=[self.ref], references=[level])
+        p, req, client = self.r5_mock(c)
         decisions = [Decision(criterion=req.criteria[0], passed=False, reason="CPU boundary test")]
         p.invoke(req, "init")
         with self.assertRaises(ValueError):
             p.invoke(req, "deliver", decisions)
         p.invoke(req, "validate")
         self.rows["observe"].update(state="finished", nativePID=123)
-        with patch("validation.native.verify", return_value=dict(contents={}, synthetic=True)):
+        with patch("validation.native.verify", return_value=dict(contents={}, synthetic=True,
+                   mode="controlled-offline-native", controlledFixture=True, autonomousRound="refused")):
             result = p.invoke(req, "validate")
         self.assertEqual(result["decisions"], [])
+        self.assertEqual(result["autonomousRound"], "refused")
         with self.assertRaises(ValueError):
             p.invoke(req, "deliver", [])
         done = p.invoke(req, "deliver", decisions)
-        Inspection.model_validate(done["receipt"]).verify(p.key.public_key(), req)
+        receipt = Inspection.model_validate(done["receipt"])
+        receipt.verify(p.key.public_key(), req)
+        self.assertEqual([x.ref.model_dump() for x in receipt.files], [self.ref, level])
+        report = receipt.artifacts[0].ref
+        facts = json.loads(p.repo.read(report.file, report.version))["observations"]
+        self.assertEqual(facts["mountedHeads"], {self.alias: self.head})
+        self.assertEqual(facts["autonomousRound"], "refused")
         self.assertEqual(p.invoke(req, "deliver", decisions), done)
         with self.assertRaises(ValueError):
             p.invoke(req, "deliver", [decisions[0].model_copy(update={"passed": True})])
@@ -362,7 +520,6 @@ class Providers(unittest.IsolatedAsyncioTestCase):
 
     def test_report_readback_before_signature(self):
         from unittest.mock import patch
-        from exchange import Decision
         self.prepare("epsilon")
         self.config.update(provider="json_review", stage=None)
         self.request.update(outputs=[self.ref], ability="artifact_review", criteria=[JSON_CRITERION])

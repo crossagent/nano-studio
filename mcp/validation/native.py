@@ -18,15 +18,17 @@ class NativeRun:
         self.evidence = evidence
         self.workspace = self.lease = self.started = self.proof = None
 
-    def preflight(self):
+    def preflight(self, files):
         if not self.stage:
-            return dict(kind="cpu_static_only", configured=False, gameplayVerdict=None)
+            return dict(kind="cpu_static_only", configured=False, autonomousRound="refused", gameplayVerdict=None)
         try:
             self._pins()
+            self.mounted(files)
         except (OSError, TypeError, KeyError, AttributeError, IndexError):
             raise ValueError("missing or malformed R5 kit, profile or mounted file") from None
         return dict(kind="cpu_static_only", configured=True, freeze=self.profile["freeze"],
-                    controlledFixture=True, gameplayVerdict=None)
+                    entry=self.profile["entry"]["kind"], map=self.map.model_dump(), mountedHeads=self.heads,
+                    controlledFixture=True, autonomousRound="refused", gameplayVerdict=None)
 
     def _pins(self):
         s = self.stage
@@ -40,6 +42,7 @@ class NativeRun:
         data = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
         require(c["version"] == 1 and sha256(data).hexdigest() == c["freeze"], "wrong R5 freeze")
         repos = {local(r["path"]): r["commit"] for r in c["repositories"]}
+        require(len(repos) == len(c["repositories"]), "ambiguous R5 repository")
         protected = [*repos, *(r.root for r in self.inputs.values())]
         for root in (self.evidence, local(c["runs"]), local(c["receipts"]), local(c["machineBudgetDirectory"])):
             require(root.is_dir() and all(not (root.is_relative_to(p) or p.is_relative_to(root))
@@ -50,33 +53,49 @@ class NativeRun:
         pins = c["pins"]
         require({"map", "editor", "project", "recorder", "capturePython", "ffmpeg"} <= pins.keys(),
                 "incomplete R5 profile pins")
-        paths = {local(v["path"]): v["sha256"] for v in pins.values()}
-        for ref in self.request.observed:
-            repo = self.inputs[ref.repository].root
-            path = repo / validate_file_id(ref.file)
-            require(repos.get(repo) == ref.version and path in paths, "request outside frozen R5 profile")
-        ref = self.request.outputs[0]
-        require(ref.file.endswith(".umap") and self.inputs[ref.repository].root / ref.file == local(pins["map"]["path"]),
-                "wrong R5 map")
-        require(c["entry"]["kind"] == "preview" or c["entry"]["kind"] in audit(s, "round_timeline").TARGETS,
-                "no controlled R5 round driver for this level")
+        paths = {}
+        for pin in pins.values():
+            path = local(pin["path"])
+            require(paths.setdefault(path, pin["sha256"]) == pin["sha256"], "conflicting R5 file pins")
+        maps = [ref for ref in self.request.observed if ref.file.lower().endswith(".umap")]
+        require(len(maps) == 1, "expected exactly one frozen .umap output or reference")
+        self.map, = maps
+        require(self.inputs[self.map.repository].root / validate_file_id(self.map.file)
+                == local(pins["map"]["path"]), "wrong R5 map")
+        kind = c["entry"]["kind"]
+        targets = audit(s, "round_timeline").TARGETS if kind != "preview" else {}
+        require(kind == "preview" or kind in targets,
+                "no controlled R5 round driver for this level. Autonomous round refused")
         require(pins["recorder"]["sha256"] == audit(s, "scoped_capture").EXPECTED,
                 "wrong R5 scoped recorder")
+        if kind != "preview":
+            require(Path(self.map.file).stem == targets[kind][0].rsplit("/", 1)[-1], "wrong R5 map for entry")
         for name in ("recorder", "ffmpeg", "capturePython", "editor", "project"):
             pin = pins[name]
             require(digest(local(pin["path"])) == pin["sha256"], "R5 tool or project pin drift")
+        self.heads = {}
+        for ref in self.request.observed:
+            repo = self.inputs[ref.repository]
+            head = repos.get(repo.root)
+            require(head, "missing R5 repository HEAD")
+            self.heads[ref.repository] = head
+            if ref.version != head:
+                require(ref != self.map and ref in self.request.outputs
+                        and repo.delivered_at(ref.file, ref.version, head), "request outside frozen R5 version")
         self.profile, self.paths = c, paths
 
     def mounted(self, files):
         for row, ref in zip(files, self.request.observed, strict=True):
             repo = self.inputs[ref.repository]
             path = repo.root / validate_file_id(ref.file)
-            require(repo.at_head(ref.version) and self.paths[path] == row["sha256"] == digest(path)
-                    and path.stat().st_size == row["bytes"], "mounted bytes or HEAD differ from R5 request")
+            require(row["ref"] == ref.model_dump() and row["sha256"] == digest(path)
+                    and (path not in self.paths or self.paths[path] == row["sha256"])
+                    and path.stat().st_size == row["bytes"], "mounted bytes differ from R5 request")
+        for name, head in self.heads.items():
+            require(self.inputs[name].at_head(head), "changed R5 repository HEAD")
 
-    def prepare(self, files):
+    def prepare(self):
         require(self.stage, "no approved R5 profile configured")
-        self.mounted(files)
         self.workspace = Workspace(self.stage)
         freeze = self.profile["freeze"]
         before = time.monotonic()
@@ -92,8 +111,7 @@ class NativeRun:
         require(not self.run.exists() and not self.run.is_symlink(), "R5 instance already used")
 
     def check(self, files):
-        self.preflight()
-        self.mounted(files)
+        self.preflight(files)
         if self.proof:
             for name, row in self.proof["contents"].items():
                 require(digest(self.run / name) == row["sha256"], "R5 evidence changed before delivery")

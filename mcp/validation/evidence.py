@@ -99,14 +99,18 @@ def verify(stage, profile, run, started, release, mux):
     if kind == "preview":
         ready = read(run / "map-ready.json")
         target = ready["map"]
-        require(target.rsplit("/", 1)[-1] == Path(started["map"]).stem and ready["registeredBodiesSeen"] is True
+        require(ready["registeredBodiesSeen"] is True
                 and any("LoadMap(" + target + ")" in line or "Load map complete " + target in line for line in lines),
                 "unconfirmed R5 preview map")
         timeline = dict(map=target, preview=True)
         window = [pic["firstVideoQpc100"], pic["lastVideoQpc100"]]
     else:
-        timeline = audit(stage, "round_timeline").timeline(lines, kind, instance)
+        driver = audit(stage, "round_timeline")
+        timeline = driver.timeline(lines, kind, instance)
+        require(timeline["instance"] == instance and timeline["map"] == driver.TARGETS[kind][0]
+                and not timeline.get("preview"), "wrong R5 round or entry")
         window = programme(av, timeline, pic)
+    require(timeline["map"].rsplit("/", 1)[-1] == Path(started["map"]).stem, "wrong R5 recorded map")
     for name in ("map-ready.json", "capture-armed.json"):
         gate = read(run / name)
         require(gate["instance"] == instance and gate["map"] == timeline["map"] and gate["pid"] == pid
@@ -120,6 +124,6 @@ def verify(stage, profile, run, started, release, mux):
     for path in (movie, av / "mux.json"):
         contents["av/" + path.name] = dict(sha256=digest(path), bytes=path.stat().st_size)
     return dict(mode="preview" if kind == "preview" else "controlled-offline-native",
-                controlledFixture=True, productVerdict=None,
+                entry=kind, controlledFixture=True, autonomousRound="refused", productVerdict=None,
                 freeze=profile["freeze"], instance=instance, nativePID=pid, hwnd=pic["hwnd"],
                 nativeLifecycle=timeline, programAudio=physical, decodedMovie=decoded, contents=contents)

@@ -89,6 +89,15 @@ class GitRepository:
     def at_head(self, version):
         return self._tip("HEAD") == version
 
+    def delivered_at(self, file_id, version, head):
+        """Working publishes one commit per output. Match its exact entry in the frozen checkout."""
+        tip = self._tip(_DELIVERIES)
+        if not tip or not self.at_head(head):
+            return False
+        entry = self._blob(file_id, version)
+        return (self._ancestor(version, tip) and self._entry(file_id, head) == entry
+                and self._git("rev-list", "-1", version, "--", file_id).strip().decode() == version)
+
     def _ancestor(self, older, newer):
         return self._git("merge-base", "--is-ancestor", older, newer, absent=(1,)) is not None
 

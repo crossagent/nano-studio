@@ -59,7 +59,11 @@ foreach ($Name in "ue_workspace.py", "fixture_child.py", "map_ready_capture.py",
 python -B -c "from validation.owned import kit_digest; import sys; print(kit_digest(sys.argv[1]))" "X:/example/tools/ue_validation"
 ```
 
-首项 output 必须精确对应 profile.pins.map 的 .umap。repositories 写实际 Git 根，file 取含节目子目录的完整仓内相对路径。每个 output 和 reference 都须有对应的 R5 文件 pin 和 repository commit。核对 HEAD、Git/LFS、实际挂载字节。Working 交付不会自动改变验收机的检出。
+**交付源码或补丁时，把既有地图绑定到验收参考。** 在 Checkpoint 的 validationRequirement.inputs 声明地图槽，在 Task 的 files.references 给出该槽的仓库、完整仓内路径和 Git commit。验收请求保留原序的 outputs 和 references，二者合计必须恰好有一个 .umap。地图本身是交付物时才放入 outputs。source、工作输入和本机默认地图不能替代该引用。已冻结请求缺图时须重新绑定新 Task，不改写请求。
+
+每个观测仓都须在 R5 repositories 中以实际 Git 根和验收机 HEAD 冻结。地图路径和实体摘要必须匹配 pins.map，其他观测文件由 Git/LFS 固定，无需再逐一登记文件 pin。已登记的 pin 仍须相符。预检、准入、录制检查和签验均核对 Git/LFS、挂载字节及 HEAD。
+
+地图、所有参考和普通 Git 文件的版本必须等于对应的冻结 HEAD。Working 在 studio-deliveries 逐文件提交时，非地图交付可各有版本。该提交须可从本地 studio-deliveries 追溯、确实更改该路径，且冻结 HEAD 同路径的 Git blob 和文件模式完全相同。报告的 files 保存交付原版本，mountedHeads 保存各观测仓实际检出版本。验收机需预先同步发布引用与 LFS 实体，备好受审的干净构建。Provider 不切分支、不应用补丁、不编译。补丁在仓库中存在不能证明补丁已生效，仍须独验运行模块与交付源码的对应关系。
 
 ### 原生录制配套
 
@@ -69,11 +73,17 @@ python -B -c "from validation.owned import kit_digest; import sys; print(kit_dig
 
 ### 原有工具与证据
 
-- agent_describe 和 agent_preflight 只读。静态匹配不代表容量、可见窗口、录制或比赛已验证。
+- agent_describe 和 agent_preflight 只读。静态预检回显 entry、地图 FileRef 和 mountedHeads。容量、可见窗口、录制和比赛仍待实测。
 - agent_init 依据操作员配置启动 R5 的 `python -E -s -B -X utf8 server.py --profile <冻结文件>`。仅对同一 freeze 调用 workspace_init，重读输入和 ready 后才签 admission。UE 此时尚未启动。
 - 首次 agent_validate 才触发 workspace_start。R5 自行管理进程、槽位、端口、超时和录制。继续轮询 agent_validate，内部用 workspace_observe 获取现状，再按同一租约 workspace_release。agent_cancel 或关闭只释放当前会话。任何阶段均不接受外传命令、路径、媒体、PID 或租约。
 - 保留 R5 原生 receipts、runs/Trip-实例/Trip.log 与 av 目录。核对原生时间线、窗口 PID/HWND、WGC 帧时钟及程序窗口内 WASAPI 实包，调用原 mux_scoped.py 和 movie_audit 生成并完整解码 av/review.mp4。不切桌面、麦克风、离屏录制或历史录像。缺证和非正常退出不签收。
 - 已登记的 preview 只验证实际窗口和采集，报告标明 preview 且拒绝 agent_deliver。整局必须有真实关卡驱动、完整对局时间线和独立审看。
 - agent_validate 完成时报告写入独立 Git 仓 Reports/请求摘要/实例.json 并回读，受控模式和材料摘要均在报告中。实例名即 R5 实例，供本机授权的 Validation Agent 查阅原片。此时 decisions 为空。独立审看后用原 agent_deliver(request, decisions) 逐项按序提交，复核输入、报告及媒体后签署。报告不评定质量，技术错误不替代拒绝决定。
 
-单独的 json_review 只测试 UTF-8 JSON，保留原 artifact_review 能力和原验收条件。运行测试时可用 STUDIO_TEST_R5 和 STUDIO_TEST_R5_PYTHON 显式指定已审目录和解释器，以额外核对真实 CLI 的拒绝路径。测试不调用真实 workspace_start。
+### 原生入口独验
+
+本版预检、原生报告与验收结果均标明 `autonomousRound="refused"`。预览不能签整局。现有 Gold 会起受控服务并运行 StockContest.Review，Glass 使用集成场景。两者只可签受控检查。不得向受控配置授予自主任务，也不能靠改名、设标志或提交外部文件解锁。
+
+独验时先从正式发布方取得真实地图、挂载、构建和已审入口。缺地图即停止。项目侧须在同版 R5 的 ue_workspace 中用原生入口启动本局，保留原 Job 和实例标识，让 map_ready_capture 在同一 PID/HWND 上覆盖首个有效事件至自然终局。由 round_timeline 从原生日志核对实际关卡、局号、参赛者、决策与执行回执、最终结算和退出，另核自主运行记录，排除受控驱动及测试音。仅有 STOCK_REVIEW、开局、窗口、计时或音画均不足。新入口、验收规则和工具摘要须独验后另行获准，当前候选不签自主局。
+
+单独的 json_review 只测试 UTF-8 JSON，保留原 artifact_review 能力和原验收条件。测试时用 STUDIO_TEST_R5 和 STUDIO_TEST_R5_PYTHON 指定已审目录和解释器，可额外核对真实 CLI 的拒绝路径。再指定 STUDIO_TEST_R5_RECORDER 可核对原录制器摘要，验证源码和地图参考通过静态检查后，真实 CLI 拒绝合成工程。测试不调用真实 workspace_start。

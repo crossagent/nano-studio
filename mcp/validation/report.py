@@ -72,7 +72,7 @@ class Review:
 
     def preflight(self):
         if self.native:
-            return self.native.preflight()
+            return self.native.preflight(observe(self.inputs, self.request))
         if any(self.inputs[x.repository].size(x.file, x.version) > 1024**2 for x in self.request.observed):
             raise ValueError("JSON input exceeds 1 MiB")
         return dict(kind="cpu_json", gameplayVerdict=None)
@@ -93,7 +93,7 @@ class Review:
                 raise ValueError("no approved R5 profile configured")
             self.preflight()
             if self.native:
-                self.native.prepare(list(observe(self.inputs, self.request)))
+                self.native.prepare()
                 self.instance = self.native.instance
             files = self.current()
             self.init_result = dict(files=files, admission=Admission.signed(self.key, self.agent, self.request))
@@ -107,7 +107,8 @@ class Review:
             measured = self.native.poll()
             if measured is None:
                 return dict(state="running")
-            facts, decisions = measured, []  # R5 provides observations. The agent decides at delivery.
+            # Keep the runtime checkout distinct from the signed per-file delivery versions.
+            facts, decisions = dict(measured, mountedHeads=self.native.heads), []
         else:
             facts, decisions = json_review(self.inputs, files, self.request)
         if not self.native and [d.criterion for d in decisions] != self.request.criteria:
@@ -126,11 +127,16 @@ class Review:
             raise ValueError("report readback mismatch")
         artifact = dict(ref=ref.model_dump(), bytes=len(body), sha256=sha256(body).hexdigest())
         self.result = dict(state="finished", decisions=rows, artifacts=[artifact])
+        if self.native:
+            self.result.update({k: facts[k] for k in ("mode", "controlledFixture", "autonomousRound")})
         return self.result
 
     def deliver(self, decisions):
-        if self.native and self.native.profile["entry"]["kind"] == "preview":
-            raise ValueError("preview observations cannot be delivered as a round")
+        if self.native:
+            if self.native.profile["entry"]["kind"] == "preview" or self.result["mode"] == "preview":
+                raise ValueError("preview observations cannot be delivered as a round")
+            if self.result["mode"] != "controlled-offline-native" or self.result["controlledFixture"] is not True:
+                raise ValueError("no verified autonomous round entry")
         artifact, = self.result["artifacts"]
         ref = artifact["ref"]
         body = self.repo.read(ref["file"], ref["version"])
