@@ -391,8 +391,11 @@ class NativeEvidence(unittest.TestCase):
                     table += int.from_bytes(data[table:table+4],"big")
                     slot = table+24+9*19
                     for label,at,value in (("audio offset",slot+8,bytes(8)), ("other moof",slot+8,data[slot-11:slot-3]),
-                                           ("audio timestamp",slot,bytes(8)), ("audio ordinal",slot+18,b"\2")):
+                                           ("audio timestamp",slot,bytes(8)), ("audio ordinal",slot+18,b"\2"),
+                                           ("video traf is not audio",slot+16,b"\1")):
                         reject(label,data[:at]+value+data[at+len(value):],"audio fragment index")
+                off=data.index(b"mehd")+8
+                reject("wrong fragment duration",data[:off]+bytes(4)+data[off+4:],"duration")
                 self.assertEqual(raw, {p:sha256(p.read_bytes()).digest() for p in raw})
 
     def check_mux(self, video_delay_ms, gaps=None):

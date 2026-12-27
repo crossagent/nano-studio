@@ -9,14 +9,35 @@ import av
 def check(x,m):
     if not x:raise ValueError(m)
 
-def fragment_index(movie,v,a,keys):
+def boxes(f,begin,end):
+    while begin<end:
+        f.seek(begin);raw=f.read(8)
+        check(len(raw)==8,'truncated MP4 box')
+        size,tag=struct.unpack('>I4s',raw)
+        check(8<=size<=end-begin,'wrong MP4 box length')
+        yield tag,begin+8,begin+size
+        begin+=size
+
+def movie_duration(f,end,ticks):
+    def one(tag,parent):
+        matches=[(a,b) for name,a,b in boxes(f,*parent) if name==tag]
+        check(len(matches)==1,'missing or duplicate MP4 duration box')
+        return matches[0]
+    moov=one(b'moov',(0,end));mh,_=one(b'mvhd',moov);f.seek(mh)
+    version=f.read(1);check(version in (b'\0',b'\1'),'wrong movie duration header')
+    f.seek(mh+(20 if version==b'\1' else 12))
+    check(f.read(4)==struct.pack('>I',48000),'wrong movie duration scale')
+    a,b=one(b'mehd',one(b'mvex',moov));f.seek(a)
+    check(b-a==8 and f.read(8)==struct.pack('>II',0,ticks),'wrong declared fragment duration')
+
+def fragment_index(movie,v,a,keys,ticks):
     # A scan can hide a broken footer. This FFmpeg mux writes one video run then
     # zero or more PCM packets per mdat. Rebuild the audio tfra from their actual positions.
     with movie.open('rb') as f:
         f.seek(-16,2);footer=f.read(16);size=int.from_bytes(footer[-4:],'big')
         check(footer[:12]==b'\0\0\0\x10mfro\0\0\0\0' and 72+19*len(keys)<=size<=f.tell(),'missing MP4 fragment index')
         f.seek(-size,2)
-        mfra=f.tell()
+        mfra=f.tell();movie_duration(f,mfra,ticks);f.seek(mfra)
         header=struct.pack('>I4sIIII',24+19*len(keys),b'tfra',1<<24,v.id,0,len(keys))
         check(f.read(32)==footer[-4:]+b'mfra'+header,'invalid MP4 fragment index')
         entries=struct.iter_unpack('>QQ3s',f.read(19*len(keys)))
@@ -25,9 +46,16 @@ def fragment_index(movie,v,a,keys):
         for k,(dts,offset,loc) in enumerate(entries):
             i=keys[k]
             item=index[i]
-            check(dts==item.timestamp and offset<item.pos and loc==b'\1\1\1','invalid MP4 keyframe index')
+            check(dts==item.timestamp and offset<item.pos and loc[1:]==b'\1\1','invalid MP4 keyframe index')
             f.seek(offset);box=f.read(8)
             check((not k or offset==end) and box[4:]==b'moof' and offset+int.from_bytes(box[:4],'big')+8==item.pos,'wrong MP4 fragment offset')
+            ids=[]
+            for tag,start,stop in boxes(f,offset+8,item.pos-8):
+                if tag!=b'traf':continue
+                headers=[a for name,a,_ in boxes(f,start,stop) if name==b'tfhd']
+                check(len(headers)==1,'missing MP4 track header')
+                f.seek(headers[0]+4);ids.append(int.from_bytes(f.read(4),'big'))
+            check(len(ids)==len(set(ids)) and v.id in ids and loc[0]==ids.index(v.id)+1,'invalid video traf locator')
             f.seek(item.pos-8);box=f.read(8);end=item.pos-8+int.from_bytes(box[:4],'big')
             check(box[4:]==b'mdat' and item.pos<end<=mfra,'invalid MP4 media data')
             pos=item.pos
@@ -37,7 +65,8 @@ def fragment_index(movie,v,a,keys):
                 pos+=packet.size
             if pos<end:
                 check(j<len(pcm) and pcm[j].timestamp>=0,'missing MP4 audio sample')
-                audio.extend(struct.pack('>QQ3B',pcm[j].timestamp,offset,1,1,1))
+                check(a.id in ids,'missing MP4 audio track fragment')
+                audio.extend(struct.pack('>QQ3B',pcm[j].timestamp,offset,ids.index(a.id)+1,1,1))
             while pos<end:
                 check(j<len(pcm),'missing MP4 audio sample')
                 packet=pcm[j];j+=1
@@ -70,7 +99,7 @@ def playback(movie,frames,cover,lo,hi):
             check(not item.is_discard and round(item.timestamp*v.time_base*av.time_base)==t,'MP4 DTS differs from picture')
             if item.is_keyframe:keys.append(i)
             check(keys and t-times[keys[-1]]<=500000,'MP4 keyframe too far from visible frame')
-        fragment_index(movie,v,a,keys)
+        fragment_index(movie,v,a,keys,round(max(vd,cover[1])*48000))
         v.codec_context.thread_count=1
         for target in (lo,(lo+hi)/2,hi):
             us=min(times[-1],round(target*av.time_base))

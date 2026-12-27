@@ -1,9 +1,74 @@
 """Optional post-release review copy. Original WGC bytes and WASAPI packets stay untouched."""
-import argparse,csv,json,subprocess,tempfile,shutil,wave
+import argparse,csv,json,subprocess,tempfile,shutil,wave,struct
 from contextlib import ExitStack
 from pathlib import Path
 from scoped_audio import RATE,TICKS,verify_audio
 SPEC=dict(pcm='process-pcm.s16',index='audio-packets.csv',format='s16le',channels=2,rate=48000,sampleBits=16,qpcColumn='qpc100',countColumn='frames',offsetColumn='byte_offset',offsetUnit='bytes')
+def child_boxes(data,begin=0,end=None):
+    end=len(data) if end is None else end
+    while begin<end:
+        if end-begin<8:raise ValueError('short MP4 box')
+        size,tag=struct.unpack_from('>I4s',data,begin)
+        if size<8 or size>end-begin:raise ValueError('invalid MP4 box size')
+        yield tag,begin,begin+size
+        begin+=size
+
+def finish_fragments(movie,duration):
+    # Work only on the private, just-muxed temporary file. Reuse the optional
+    # Lavf encoder-tag space: no media, moof, base offset or file length moves.
+    total=movie.stat().st_size;tracks={};header=footer=False
+    with movie.open('r+b') as f:
+        while f.tell()<total:
+            off=f.tell();size,kind=struct.unpack('>I4s',f.read(8))
+            if not 8<=size<=total-off or footer:raise ValueError('unexpected MP4 top-level box')
+            if kind in (b'ftyp',b'mdat'):
+                f.seek(off+size);continue
+            if size>16*1024**2:raise ValueError('unexpected MP4 header size')
+            data=bytearray(f.read(size-8))
+            if kind==b'moov':
+                if header or tracks:raise ValueError('unexpected movie header')
+                children=list(child_boxes(data))
+                [(a,b)]=[(a,b) for tag,a,b in children if tag==b'mvex']
+                [(u,z)]=[(a,b) for tag,a,b in children if tag==b'udta']
+                if u!=b or z-u<24 or any(t==b'mehd' for t,_,_ in child_boxes(data,a+8,b)):
+                    raise ValueError('no space for generated fragment duration')
+                # Do not consume user metadata; accept only FFmpeg's single software tag.
+                [(meta,start,end)]=child_boxes(data,u+8,z)
+                if meta!=b'meta' or data[start+8:start+12]!=bytes(4):raise ValueError('unexpected MP4 metadata')
+                parts=list(child_boxes(data,start+12,end))
+                if [k for k,_,_ in parts]!=[b'hdlr',b'ilst']:raise ValueError('unexpected MP4 metadata list')
+                [tag]=child_boxes(data,parts[1][1]+8,parts[1][2])
+                [item]=child_boxes(data,tag[1]+8,tag[2])
+                if tag[0]!=b'\xa9too' or item[0]!=b'data' or data[item[1]+16:item[1]+20]!=b'Lavf':
+                    raise ValueError('unexpected MP4 software tag')
+                struct.pack_into('>I',data,a,b-a+16)
+                struct.pack_into('>I4sIII4s',data,u,16,b'mehd',0,duration,z-u-16,b'free')
+                header=True
+            elif kind==b'moof':
+                ordinal=0
+                for tag,a,b in child_boxes(data):
+                    if tag!=b'traf':continue
+                    ordinal+=1
+                    [(i,z)]=[(i,z) for tag,i,z in child_boxes(data,a+8,b) if tag==b'tfhd']
+                    tid=struct.unpack_from('>I',data,i+12)[0]
+                    if (off,tid) in tracks:raise ValueError('duplicate track in generated fragment')
+                    tracks[off,tid]=ordinal
+                continue
+            elif kind==b'mfra':
+                for tag,a,b in child_boxes(data):
+                    if tag!=b'tfra':continue
+                    version,tid,width,n=struct.unpack_from('>IIII',data,a+8)
+                    if (version,width,b-a)!=(1<<24,0,24+19*n):raise ValueError('unexpected MP4 fragment locator')
+                    for p in range(a+24,b,19):
+                        old=struct.unpack_from('>Q',data,p+8)[0]
+                        if (old,tid) not in tracks:raise ValueError('missing indexed track fragment')
+                        data[p+16]=tracks.pop((old,tid))
+                if tracks:raise ValueError('incomplete MP4 fragment index')
+                footer=True
+            else:raise ValueError('unexpected box in generated MP4')
+            f.seek(off+8);f.write(data)
+    if not header or not footer:raise ValueError('missing movie header or footer')
+
 def mux(root,ffmpeg,native=False):
     root=root.resolve(strict=True);pic=json.loads((root/'origin.json').read_text())
     window=None
@@ -76,6 +141,7 @@ def mux(root,ffmpeg,native=False):
               '-bf','0','-forced-idr','1','-force_key_frames','expr:if(isnan(prev_forced_t),1,gte(t,prev_forced_t+0.5))',
               '-c:a','copy','-movie_timescale',str(RATE),'-movflags','+frag_keyframe+delay_moov',str(tmpout)]
         subprocess.run(args,check=True,timeout=360,cwd=tmp)
+        finish_fragments(tmpout,max(at,(ms[-1]+1)*48))
         tmpout.rename(output)
         (root/'mux.json').write_text(json.dumps({'method':'QPC video and contiguous PCM runs in fragmented MP4','frames':len(pts),'spanSeconds':span,'audio':audio,'inputPhysicalFrames':audio['sampleFrames'],'conformedAudioFrames':at-missing,'preRollAudioGaps':gaps,'conformInsertedGapFrames':0,'conformSkippedPreRollOrOverlappingFrames':skipped,'excludedTailFrames':audio['sampleFrames']-skipped-(at-missing),'authoritativeSources':['samples.mjpg','delivered-video.csv','audio-packets.csv','process-pcm.s16','native-clock.txt','source-video.csv']},indent=2),'utf8')
     return output
