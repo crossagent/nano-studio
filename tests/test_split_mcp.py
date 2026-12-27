@@ -197,8 +197,9 @@ class Split(unittest.IsolatedAsyncioTestCase):
         src = dict(repository="assets", file="Source/Cube."+("blend" if native else "txt"))
         out = dict(repository="assets", file="Exports/Cube."+("obj" if native else "txt"))
         req = dict(ability=capability, abilityLevel=2)
-        cp = dict(id="first", goal="Make the fixture", criteria=["One cube" if native else "One line"],
-                  executionRequirement=req, validationRequirement=req,
+        cp = dict(id="first", goal="Make the fixture",
+                  executionRequirement=dict(req,criteria=["Use the agreed source"]),
+                  validationRequirement=dict(req,criteria=["One cube" if native else "One line"]),
                   outputs=[dict(slot="result",purpose="Reviewable file")], human=False)
         plan = dict(checkpoints=[cp])
         async with AsyncExitStack() as stack:
@@ -228,8 +229,16 @@ class Split(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("project_bind_feed", planning)
             self.assertNotIn("project_add_discussion_thread", planning)
             self.assertTrue({"activity_create","activity_add_thread"} <= planning)
+            definitions = {t.name:t.inputSchema for t in (await planner.client.list_tools()).tools}
+            for name in ("plan_start","plan_replace"):
+                defs = definitions[name]["$defs"]
+                self.assertNotIn("criteria",defs["Checkpoint"]["properties"])
+                for kind in ("ExecutionRequirement","ValidationRequirement"):
+                    self.assertIn("criteria",defs[kind]["required"])
             for activity in ("production","research"):
                 await planner.call("activity_create", project="demo",activity=activity,purpose=activity+" purpose")
+            await planner.call("plan_start",project="demo",activity="production",planId="old-shape",
+                               plan=dict(checkpoints=[dict(cp,criteria=["Do not reuse"])]),deny=True)
             await planner.call("activity_add_thread", project="demo",activity="research",thread=TEST_SESSION)
             parallel = {"research": [(TEST_SESSION, ["discussion"])]}
             other_thread = dict(TEST_SESSION, harness="fixture-im")
@@ -279,6 +288,8 @@ class Split(unittest.IsolatedAsyncioTestCase):
             assert_threads(self, await planner.call("project_get",project="demo"),
                            [(TEST_SESSION, ["discussion"]), *discussions],other=parallel)
             work = await planner.call("task_request", **target,mode="work")
+            self.assertEqual(work["criteria"], ["Use the agreed source"])
+            self.assertNotIn(cp["validationRequirement"]["criteria"][0],json.dumps(work))
             await a.call("agent_accept",request=dict(work, ability="video_editing"),deny=True)
             await a.call("agent_accept",request=dict(work, abilityLevel=5),deny=True)
             await a.call("agent_accept",request=dict(work, quality=2),deny=True)
@@ -339,10 +350,14 @@ class Split(unittest.IsolatedAsyncioTestCase):
             assert_threads(self, await planner.call("project_get",project="demo"),
                            [(TEST_SESSION, ["discussion"]), *discussions],other=parallel)
             revised = deepcopy(plan)
-            revised["checkpoints"][0]["criteria"]=["Different goal"]
+            revised["checkpoints"][0]["executionRequirement"]["criteria"]=["Make a second edition"]
+            revised["checkpoints"][0]["validationRequirement"]["criteria"]=["Different goal"]
             await planner.call("plan_replace",planId="art",project="demo",expected=1,plan=revised)
             validation = await planner.call("task_request",**target,mode="validation")
-            self.assertEqual(validation["criteria"], cp["criteria"])
+            self.assertEqual(validation["criteria"], cp["validationRequirement"]["criteria"])
+            self.assertEqual(validation["planVersion"],1)
+            self.assertNotIn("Use the agreed source",json.dumps(validation))
+            self.assertNotIn("Make a second edition",json.dumps(validation))
             self.assertEqual(validation["file"],[export["exported"]])
             self.assertNotIn(str(root), json.dumps(validation))
             print("Save",saved,"Export",export["exported"],flush=True)
@@ -358,9 +373,9 @@ class Split(unittest.IsolatedAsyncioTestCase):
                 await remote.connect(stack)
             original = await planner.call("plan_get",project="demo",planId="art",version=1)
             current = await planner.call("plan_get",project="demo",planId="art")
-            self.assertEqual(original["plan"]["checkpoints"][0]["criteria"],cp["criteria"])
+            self.assertEqual(original["plan"]["checkpoints"][0]["validationRequirement"]["criteria"],cp["validationRequirement"]["criteria"])
             self.assertEqual(current["version"],2)
-            self.assertEqual(current["plan"]["checkpoints"][0]["criteria"],["Different goal"])
+            self.assertEqual(current["plan"]["checkpoints"][0]["validationRequirement"]["criteria"],["Different goal"])
             restarted = await planner.call("project_get",project="demo")
             self.assertEqual(restarted["tasks"][0]["history"],concurrent[0]["history"])
             self.assertEqual(await planner.call("task_request",**target,mode="validation"),validation)
@@ -403,7 +418,7 @@ class Split(unittest.IsolatedAsyncioTestCase):
             receipt = result["receipt"]
             self.assertEqual(delivered["receipt"],receipt)
             self.assertEqual(receipt["files"][0]["vertices" if native else "lines"],8 if native else 1)
-            decisions = [dict(criterion=cp["criteria"][0],passed=True,reason="Measured")]
+            decisions = [dict(criterion=cp["validationRequirement"]["criteria"][0],passed=True,reason="Measured")]
             await planner.call("task_review",**target,receipt=dict(receipt, provider="A"),decisions=decisions,deny=True)
             assert_threads(self, await planner.call("project_get",project="demo"),
                            [(TEST_SESSION, ["discussion"]), *discussions],other=parallel)

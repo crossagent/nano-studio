@@ -11,7 +11,11 @@ flowchart TB
     J --> A[Activity · 目的]
     A -.可选讨论来源.-> H[原生 Thread 引用]
     A -->|显式启动多个| P[Plan · 独立版本]
-    P --> C[Checkpoint · 标准 / 用途 / 能力 / 依赖]
+    P --> C[Checkpoint · 目标 / 用途 / 能力 / 依赖]
+    C --> E[executionRequirement.criteria · 制作标准]
+    C --> VCriteria[validationRequirement.criteria · 验收标准]
+    E -->|仅 work| WR[制作请求]
+    VCriteria -->|仅 validation · 提交版本| VR[验收请求]
     P -->|选定已通过的版本| L[Pipeline]
     L -.可选模板.-> P
     T[Task · 状态 / 文件绑定] -->|对齐| C
@@ -27,6 +31,8 @@ flowchart TB
   Planner[Planner] -->|维护标准| P
   D -->|登记事实| T
   D -->|原生调用或直接 send| X[Working / Validation Agent]
+  WR -->|冻结后交付| X
+  VR -->|冻结后交付| X
   X -->|Prepare / Init| W[本机 Workspace Provider]
   W -->|读写固定版本| F[(Git / LFS)]
   W -->|签名回执| X
@@ -51,6 +57,8 @@ flowchart TB
 | 跨端凭据 | `exchange.py` | Init、导出、观察与外部会话声明各自独立验证 |
 
 ## 版本与审批
+
+Planner 和管理工作台查看两组标准。Agent 的 WorkRequest 只有一组 criteria，对其所选角色生效。验收决定逐项匹配提交时的验收标准。修改任一角色的标准会产生新 Plan 版本。旧提交的审核依据和已签证据保持原样。旧记录只有验收标准时，工作台标示缺少制作标准，须通过新版本补齐才能开工。
 
 Task 的工作请求固定创建时版本。提交时在同一事务内比较当前检查点与完整上游依赖的标准。无关修改保留原请求及签名，提交历史另记实际提交版本。相关标准改变后，进行中的原任务不能提交旧证据，工作台提示重新对齐。已经提交的内容继续依据提交版本审核，退回后须重新检查兼容性。
 

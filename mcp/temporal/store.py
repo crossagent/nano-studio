@@ -238,7 +238,7 @@ class Store:
         row = db.execute(sql + " ORDER BY version DESC LIMIT 1", params).fetchone()
         if not row:
             raise ValueError("unknown plan revision")
-        return row[0], row[1], Plan.model_validate_json(row[2])
+        return row[0], row[1], Plan.from_storage(json.loads(row[2]))
 
     def plan_get(self, project, plan_id, version=None):
         with self.transaction() as db:
@@ -271,7 +271,7 @@ class Store:
             self.project(db, project, writing=True)
             self.activity(db, project, activity)
             if pipeline is not None:
-                plan = Plan.model_validate(self.one(db, "SELECT spec FROM pipelines WHERE id=%s", pipeline))
+                plan = Plan.from_storage(self.one(db, "SELECT spec FROM pipelines WHERE id=%s", pipeline))
             return self._append(db, project, activity, plan_id, 1, plan)
 
     @staticmethod
@@ -299,7 +299,7 @@ class Store:
             for plan_id, activity, version, spec in db.execute("""
                     SELECT DISTINCT ON (plan_id) plan_id,activity,version,spec FROM plans
                     WHERE project=%s ORDER BY plan_id,version DESC""", (project,)):
-                plan = Plan.model_validate_json(spec)
+                plan = Plan.from_storage(json.loads(spec))
                 revisions = {version: plan}
                 for task in tasks:
                     if task["planId"] != plan_id:
@@ -314,7 +314,7 @@ class Store:
     def pipeline_get(self, pipeline):
         with self.transaction() as db:
             spec = self.one(db, "SELECT spec FROM pipelines WHERE id=%s", pipeline)
-            return dict(pipeline=pipeline, plan=Plan.model_validate(spec).model_dump())
+            return dict(pipeline=pipeline, plan=Plan.from_storage(spec).model_dump())
 
     def promote(self, project, plan_id, version, pipeline):
         with self.transaction() as db:

@@ -31,9 +31,9 @@ def fixture(dsn):
 
     def plan(goal):
         return Plan.model_validate(dict(checkpoints=[dict(
-            id="geometry", goal=goal, criteria=["Only quads."], human=True, outputs=[dict(slot="mesh",purpose="Geometry")],
-            executionRequirement=dict(inputs=[dict(slot="edit",purpose="Editable")], ability="modeling", abilityLevel=3),
-            validationRequirement=dict(ability="visual", abilityLevel=2))]))
+            id="geometry", goal=goal, human=True, outputs=[dict(slot="mesh",purpose="Geometry")],
+            executionRequirement=dict(criteria=["Keep the original scale."],inputs=[dict(slot="edit",purpose="Editable")], ability="modeling", abilityLevel=3),
+            validationRequirement=dict(criteria=["Only quads."],ability="visual", abilityLevel=2))]))
 
     attempts = [
         dict(planVersion=1, outcome="fail", outputs=[], reviews=[]),
@@ -46,6 +46,9 @@ def fixture(dsn):
     store.create_activity("fixture","check","Review details")
     store.start_plan("fixture","design","main",plan("Previous goal"))
     store.revise("fixture","main",1,plan("Current goal"))
+    missing = plan("Historical source").model_dump()
+    missing["checkpoints"][0]["executionRequirement"]["criteria"] = None
+    store.start_plan("fixture","design","z-history",Plan.model_validate(missing))
     # Synthetic projection only. Signed submissions are covered by the two transport suites.
     task = dict(id="T-1",goal="Model the cube",activity="design",planId="main",workVersion=2,
                 state="approved",checkpoint="geometry",prerequisites={},history=attempts,responses={},

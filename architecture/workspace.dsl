@@ -14,7 +14,7 @@ workspace "Nano Studio" "项目时间线与工作现场分开部署" {
                 profiles = component "Settings" "工作与验收共用静态 Profile"
                 templates = component "Pipeline" "可选模板和 JSON 导出"
                 plan = component "Plan" "PostgreSQL 不可变历史版本"
-                requirements = component "Checkpoint" "目标、标准、能力和文件逻辑用途"
+                requirements = component "Checkpoint" "目标、制作标准、验收标准、能力和文件逻辑用途"
                 tasks = component "Task" "实际文件绑定、提交时计划版本、交付与验收"
                 handoff = component "外部交接（冻结）" "冻结 requestDigest 与 contextDigest；可选 Thread 来源不要求可读；无正文"
             }
@@ -52,7 +52,7 @@ workspace "Nano Studio" "项目时间线与工作现场分开部署" {
         tasks -> activity "通过 Plan 关联目的"
         plan -> requirements "定义"
         tasks -> plan "引用提交时版本"
-        tasks -> requirements "投影 WorkRequest"
+        tasks -> requirements "按角色投影 WorkRequest，工作端仅制作标准，验收端仅提交版本的验收标准"
         tasks -> handoff "外部角色按尝试冻结交接"
         handoff -> membership "可选来源引用须为选定 Activity 成员"
         tasks -> storage "保存审核历史"

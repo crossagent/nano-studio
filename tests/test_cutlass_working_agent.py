@@ -368,9 +368,9 @@ class NativeMCP(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(any(x.startswith("service_") for x in maker_tools))
             need = dict(ability="video_editing",abilityLevel=2)
             outputs = dict(movie=out, xml=xml)
-            cp = dict(id="cut",goal="Cut two true native excerpts",criteria=["Native movie"],human=False,
-                      executionRequirement=dict(need,inputs=[dict(slot="input",purpose="Editing material")]),
-                      validationRequirement=need,outputs=[dict(slot=k,purpose=k) for k in outputs])
+            cp = dict(id="cut",goal="Cut two true native excerpts",human=False,
+                      executionRequirement=dict(need,criteria=["Preserve the source timeline"],inputs=[dict(slot="input",purpose="Editing material")]),
+                      validationRequirement=dict(need,criteria=["Native movie"]),outputs=[dict(slot=k,purpose=k) for k in outputs])
             await planner.call("project_start",project="run",goal="fixture",repositories=["assets"])
             await planner.call("activity_create",project="run",activity="qa",purpose="Native delivery")
             await planner.call("plan_start",project="run",activity="qa",planId="main",plan=dict(checkpoints=[cp]))
@@ -473,9 +473,9 @@ class NativeInterchangeMCP(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(offer["export"],[".mp4",".fcpxml"])
             need = dict(ability="video_editing",abilityLevel=2)
             outputs = dict(xml=out)
-            cp = dict(id="cut",goal="Convert a real native neutral timeline",criteria=["Exact source trims"],human=False,
-                      executionRequirement=dict(need,inputs=[dict(slot="input",purpose="Editing material")]),
-                      validationRequirement=need,outputs=[dict(slot=k,purpose=k) for k in outputs])
+            cp = dict(id="cut",goal="Convert a real native neutral timeline",human=False,
+                      executionRequirement=dict(need,criteria=["Preserve the source timeline"],inputs=[dict(slot="input",purpose="Editing material")]),
+                      validationRequirement=dict(need,criteria=["Exact source trims"]),outputs=[dict(slot=k,purpose=k) for k in outputs])
             await planner.call("project_start",project="run",goal="fixture",repositories=["assets"])
             await planner.call("activity_create",project="run",activity="qa",purpose="Native delivery")
             await planner.call("plan_start",project="run",activity="qa",planId="main",plan=dict(checkpoints=[cp]))
@@ -523,9 +523,9 @@ class NativeInterchangeMCP(unittest.IsolatedAsyncioTestCase):
                     ("Source/new.cutlass","Exports/new.mp4","Exports/new.fcpxml")]
             need = dict(ability="video_editing",abilityLevel=2)
             outputs = dict(movie=dest[1], xml=dest[2])
-            cp = dict(id="initial",goal="Start from pinned original media",criteria=["One editable source"],human=False,
-                      executionRequirement=dict(need,inputs=[dict(slot="input",purpose="Editing material")]),
-                      validationRequirement=need,outputs=[dict(slot=k,purpose=k) for k in outputs])
+            cp = dict(id="initial",goal="Start from pinned original media",human=False,
+                      executionRequirement=dict(need,criteria=["Preserve the source timeline"],inputs=[dict(slot="input",purpose="Editing material")]),
+                      validationRequirement=dict(need,criteria=["One editable source"]),outputs=[dict(slot=k,purpose=k) for k in outputs])
             await planner.call("project_start",project="new",goal="fixture",repositories=["assets"])
             await planner.call("activity_create",project="new",activity="qa",purpose="Native delivery")
             await planner.call("plan_start",project="new",activity="qa",planId="main",plan=dict(checkpoints=[cp]))

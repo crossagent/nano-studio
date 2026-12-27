@@ -72,6 +72,8 @@ def validate_artifacts(cp, files, repositories, upstream):
 def request_for(task, checkpoint, version, attempt=None):
     files = (ArtifactFiles if task["kind"] == "validation" else TaskFiles).model_validate(task["files"])
     reading = attempt is not None
+    if not reading:
+        checkpoint.require_ready()
     req = checkpoint.validationRequirement if reading else checkpoint.executionRequirement
     if reading:
         bound = [FileRef.model_validate(x) for x in attempt["outputs"]]
@@ -99,5 +101,5 @@ def request_for(task, checkpoint, version, attempt=None):
             raise ValueError("source and deliveries do not match the editor request")
     return WorkRequest(
         task=task["id"], planVersion=version, attempt=attempt["id"] if reading else task["work"],
-        goal=task["goal"], criteria=checkpoint.criteria, mode="validation" if reading else "work",
+        goal=task["goal"], criteria=req.criteria, mode="validation" if reading else "work",
         file=bound, ability=req.ability, abilityLevel=req.abilityLevel, outputs=outputs)

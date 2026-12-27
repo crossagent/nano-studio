@@ -174,8 +174,8 @@ class RenderColdRestart(unittest.TestCase):
                 src={"repository":"fixture","file":"Source/demo.txt"}
                 out={"repository":"fixture","file":"Exports/demo.txt"}
                 req={"ability":"writing","abilityLevel":1}
-                cp=dict(id="fixture",goal="Synthetic",criteria=["Readable"],executionRequirement=req,
-                        validationRequirement=req,outputs=[dict(slot="text",purpose="Copy")],human=False)
+                cp=dict(id="fixture",goal="Synthetic",executionRequirement=dict(req,criteria=["Use plain text"]),
+                        validationRequirement=dict(req,criteria=["Readable"]),outputs=[dict(slot="text",purpose="Copy")],human=False)
                 call("project_start",project="demo",goal="Synthetic only",repositories=["fixture"])
                 call("activity_create",project="demo",activity="qa",purpose="Restart fixture")
                 call("plan_start",project="demo",planId="main",activity="qa",plan={"checkpoints":[cp]})

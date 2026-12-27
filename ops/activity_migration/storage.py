@@ -9,7 +9,7 @@ from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict
 
 SOURCE = "e03d97caffd45203fb7f30b3fafd2ead206c5021"
-TARGET = "9da57aaa298a913de28adae9992bd27f40418cf7"
+TARGET = "f6d417f7887a4183f7011c521a55e4103367f6df"
 # Column order is independent of the server's collation. TEXT values remain original strings.
 OLD = dict(projects="id body ordinal", pipelines="id spec ordinal", activities="project id purpose",
            threads="harness scope session", activity_threads="project activity harness scope session",

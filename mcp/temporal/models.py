@@ -27,16 +27,31 @@ class Requirement(Contract):
     inputs: list[InputNeed] = Field(default_factory=list, max_length=32)
 
 
+Criteria = Annotated[list[Text], Field(min_length=1, max_length=128)]
+
+
+class ExecutionRequirement(Requirement):
+    # Null is an explicit missing standard, never permission for validation-only submission.
+    criteria: Criteria | None = Field(description="Production instructions only. Null blocks work until revised.")
+
+
+class ValidationRequirement(Requirement):
+    criteria: Criteria = Field(description="Ordered acceptance criteria used only for validation.")
+
+
 class Checkpoint(Contract):
     id: Id
     goal: Text
-    criteria: list[Text] = Field(min_length=1, max_length=128)
-    executionRequirement: Requirement | None = None
-    validationRequirement: Requirement
+    executionRequirement: ExecutionRequirement | None = None
+    validationRequirement: ValidationRequirement
     outputs: list[FileNeed] = Field(min_length=1, max_length=32)
     human: bool
     blockedReason: Text | None = None
     dependsOn: list[Id] = Field(default_factory=list, max_length=255)
+
+    def require_ready(self):
+        if self.executionRequirement and self.executionRequirement.criteria is None:
+            raise ValueError("missing production criteria: revise the plan before starting work")
 
     def work_inputs(self):
         return self.executionRequirement.inputs if self.executionRequirement else []
@@ -46,13 +61,32 @@ class Checkpoint(Contract):
         for needs in (self.work_inputs(), self.validationRequirement.inputs, self.outputs):
             if len({n.slot for n in needs}) != len(needs):
                 raise ValueError("duplicate logical file slot")
-        if len(set(self.criteria)) != len(self.criteria) or len(set(self.dependsOn)) != len(self.dependsOn):
-            raise ValueError("duplicate criterion or prerequisite")
+        for req in (self.executionRequirement, self.validationRequirement):
+            if req and req.criteria and len(set(req.criteria)) != len(req.criteria):
+                raise ValueError("duplicate criterion in requirement")
+        if len(set(self.dependsOn)) != len(self.dependsOn):
+            raise ValueError("duplicate prerequisite")
         return self
 
 
 class Plan(Contract):
     checkpoints: list[Checkpoint] = Field(min_length=1, max_length=256)
+
+    @classmethod
+    def from_storage(cls, spec):
+        """Read pre-split immutable revisions without changing their bytes or the public input schema."""
+        rows = []
+        for item in spec["checkpoints"]:
+            cp = dict(item)
+            if "criteria" in cp:
+                work, review = cp.get("executionRequirement"), cp["validationRequirement"]
+                if "criteria" in review or (work and "criteria" in work):
+                    raise ValueError("ambiguous stored criteria")
+                cp["validationRequirement"] = dict(review,criteria=cp.pop("criteria"))
+                if work is not None:
+                    cp["executionRequirement"] = dict(work,criteria=None)
+            rows.append(cp)
+        return cls.model_validate(dict(spec,checkpoints=rows))
 
     @model_validator(mode="after")
     def dag(self):

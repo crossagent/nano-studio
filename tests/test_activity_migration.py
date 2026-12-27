@@ -23,7 +23,7 @@ from ops.activity_migration.mapping import template, prepare
 from ops.activity_migration.storage import SOURCE, collect, digest, parse, publish, row_id, use
 from temporal.store import Store
 from temporal.lifecycle import Lifecycle
-from temporal.models import TaskFiles
+from temporal.models import Plan, TaskFiles
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -101,8 +101,8 @@ class OfflineCutover(unittest.TestCase):
         self.assertEqual(store.get("unlinked")["plans"],[])
         project = Store(dsn).get("demo")
         self.assertEqual(project["plans"][0]["version"],2)
-        self.assertEqual(store.plan_get("demo","story",1)["plan"]["checkpoints"][0]["criteria"],["One line"])
-        self.assertEqual(project["plans"][0]["plan"]["checkpoints"][0]["criteria"],["Changed"])
+        self.assertEqual(store.plan_get("demo","story",1)["plan"]["checkpoints"][0]["validationRequirement"]["criteria"],["One line"])
+        self.assertEqual(project["plans"][0]["plan"]["checkpoints"][0]["validationRequirement"]["criteria"],["Changed"])
         self.assertNotIn("draft.txt",json.dumps(project["plans"]))
         self.assertEqual(store.pipeline_get("template")["plan"]["checkpoints"][0]["outputs"][0]["slot"],"copy")
         self.assertEqual(len(project["activities"][0]["threads"]),1)
@@ -127,11 +127,18 @@ class OfflineCutover(unittest.TestCase):
             self.assertIn("PRIVATE-OPERATOR-NOTE",original)
             self.assertIn("signature",original)
         self.assertEqual(self.apply(verify=True),"verified")
-        successor = Lifecycle(store,{}).create("demo","story","draft",2,TaskFiles.model_validate(t["files"]),{})
+        current = store.plan_get("demo","story")["plan"]
+        self.assertIsNone(current["checkpoints"][0]["executionRequirement"]["criteria"])
+        self.assertIsNone(store.pipeline_get("template")["plan"]["checkpoints"][0]["executionRequirement"]["criteria"])
+        with self.assertRaisesRegex(ValueError,"missing production criteria"):
+            Lifecycle(store,{}).create("demo","story","draft",2,TaskFiles.model_validate(t["files"]),{})
+        current["checkpoints"][0]["executionRequirement"]["criteria"]=["Preserve the title"]
+        store.revise("demo","story",2,Plan.model_validate(current))
+        successor = Lifecycle(store,{}).create("demo","story","draft",3,TaskFiles.model_validate(t["files"]),{})
         before = store.get("demo")
         link = storage.crosswalk(self.schema2,t["legacyRef"],"demo",successor["id"])
         self.assertEqual(link["original"]["task"],t["id"])
-        self.assertEqual(link["successor"]["workVersion"],2)
+        self.assertEqual(link["successor"]["workVersion"],3)
         with self.assertRaises(ValueError):
             storage.crosswalk(self.schema2,t["legacyRef"],"unlinked",successor["id"])
         self.assertEqual(store.get("demo"),before)

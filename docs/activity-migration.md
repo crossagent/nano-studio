@@ -1,6 +1,6 @@
 # Activity 版离线历史迁移
 
-源版本为 `e03d97caffd45203fb7f30b3fafd2ead206c5021`，目标核心为 `9da57aaa298a913de28adae9992bd27f40418cf7`。工具位于 `ops/activity_migration`。发布包与 MCP 均不导入它。本次采取**保留原档、显式映射、隔离恢复、核验后另行切换**的方式。下文命令均在装好仓库依赖的 Python 3.13 环境、仓库根目录运行。
+源版本为 `e03d97caffd45203fb7f30b3fafd2ead206c5021`，目标格式为 `role-criteria-v1`，基于 `f6d417f7887a4183f7011c521a55e4103367f6df`。工具位于 `ops/activity_migration`。发布包与 MCP 均不导入它。本次采取**保留原档、显式映射、隔离恢复、核验后另行切换**的方式。下文命令均在装好仓库依赖的 Python 3.13 环境、仓库根目录运行。
 
 ## 数据边界
 
@@ -48,6 +48,12 @@ if ($LASTEXITCODE) { throw "Original export or scratch restore failed" }
 ```
 
 该命令在新建的 nano_restore_* schema 通过固定 e03d97ca DDL 和参数化写入重建旧表。拒绝同名 schema，按八表列和约束逐行重读。JSON 只含记录，没有原库序列、权限、DDL 或未提交写入。下一序号用各表最大 ordinal 加一，报告中写明 `sequenceBasis`。保留服务端原库和备份，不能将 JSON 当作完整物理备份。确认恢复后沿用上面的映射副本步骤。若需重建已核准的快照，保持相同的恢复 schema 名和输入，或使用核准的私有 snapshot 目录。
+
+## 角色标准和历史兼容
+
+旧 Checkpoint 顶层 criteria 只作为原验收标准保留，逐项写入 validationRequirement.criteria。原有制作要求保留能力和输入，executionRequirement.criteria 显式为 null，缺失状态阻止开工。历史确认仍按原提交版本验收。原本只验收的 Checkpoint 保持纯验收。新开工须通过 plan_replace 明确填写真实制作标准，产生新版本，历史任务不会自动复活。
+
+同一 Activity 数据库中已经存在的旧 Plan 和 Pipeline 只在读取时作以上解释，不改写原 JSON TEXT、原签名或历史请求。混合两种字段的歧义记录会报错。新写入只接受分角色结构。重新迁移应复用原始快照和已核实的映射，在新 schema 重新预检、独验并批准新 receipt。旧包、旧 receipt 不能替代新格式的验收。
 
 ## 映射准则
 

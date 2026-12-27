@@ -89,6 +89,7 @@ class Lifecycle:
             if version != current:
                 raise ValueError("stale plan")
             c = plan.at(checkpoint)
+            c.require_ready()
             if c.blockedReason:
                 raise ValueError("checkpoint requires operator resolution")
             if set(prerequisites) != set(c.dependsOn):
@@ -328,7 +329,7 @@ class Lifecycle:
                     item = observed[FileRef.model_validate(ref).key()]
                     if (item.sha256, item.bytes) != (export["sha256"], export["bytes"]):
                         raise ValueError("repository version content differs from export")
-            if [d.criterion for d in decisions] != c.criteria:
+            if [d.criterion for d in decisions] != expected.criteria:
                 raise ValueError("need one decision per frozen criterion in order")
             passed = all(d.passed for d in decisions)
             last.update(outcome="pass" if passed else "fail",

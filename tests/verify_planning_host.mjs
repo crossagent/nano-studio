@@ -78,7 +78,7 @@ try {
                        "需人工确认","Model the cube","approved"]) await see(label);
   assert.equal(await view.locator("img").count(),0);
   await view.locator("summary").first().press("Enter");
-  for (const label of ["Only quads.","执行能力 · modeling · 等级 3","验收能力 · visual · 等级 2"]) await see(label);
+  for (const label of ["制作标准","Keep the original scale.","验收标准","Only quads.","制作能力 · modeling · 等级 3","验收能力 · visual · 等级 2"]) await see(label);
   await view.getByText("验收历史 · 2",{exact:true}).press("Enter");
   await see("Plan v1 · fail");
   await see("人工复核 · approve");
@@ -87,6 +87,7 @@ try {
   await see("Design <svg onload=bad()>");
   await see("native / example / ref-1 · 讨论");
   await see("尚未启动计划");
+  await see("制作标准缺失，补齐前不可开工");
   await see("已通过 1 / 1");
   assert.equal(await view.locator("section svg").count(),0);
   const tab = name => view.getByRole("button",{name,exact:true}).click();

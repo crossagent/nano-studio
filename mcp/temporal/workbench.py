@@ -213,6 +213,7 @@ function render(info,tab=info.project?"overview":"home"){
         const box=add(group,"article");
         row(box,cp.id,cp.human?"需人工确认":"无需人工确认");
         add(box,"p",cp.goal);
+        if(cp.executionRequirement?.criteria===null)add(box,"p","制作标准缺失，补齐前不可开工","tag");
         const counts={};
         for(const task of tasks)counts[phase(task)]=(counts[phase(task)]||0)+1;
         add(box,"small",cp.blockedReason||Object.entries(counts).map(([state,n])=>state+" × "+n).join(" · ")||"未开始");
@@ -222,11 +223,14 @@ function render(info,tab=info.project?"overview":"home"){
           for(const file of Object.values(task.files.artifacts??{}))add(box,"small",formatFile(file));
         }
         const details=add(box,"details");
-        add(details,"summary","验收标准与能力要求");
-        const list=add(details,"ol");
-        for(const text of cp.criteria)add(list,"li",text);
-        for(const [name,req] of [["执行",cp.executionRequirement],["验收",cp.validationRequirement]]){
+        add(details,"summary",cp.executionRequirement?"制作与验收标准":"仅验收已有产物");
+        for(const [name,req] of [["制作",cp.executionRequirement],["验收",cp.validationRequirement]]){
           if(!req)continue;
+          add(details,"h3",name+"标准");
+          if(req.criteria){
+            const list=add(details,"ol");
+            for(const text of req.criteria)add(list,"li",text);
+          }else add(details,"p","尚未声明");
           add(details,"p",name+"能力 · "+req.ability+" · 等级 "+req.abilityLevel,"meta");
           for(const f of req.inputs)need(details,name+"输入",f);
         }

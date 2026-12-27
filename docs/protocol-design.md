@@ -43,14 +43,18 @@ PostgreSQL 是 Plan、Pipeline、Checkpoint 与 Task 管理事实的唯一来源
 ```json
 {
   "checkpoints": [{
-    "id": "draft", "goal": "改写旁白", "criteria": ["只有一段旁白"], "human": false,
-    "executionRequirement": {"ability":"writing","abilityLevel":1,
+    "id": "draft", "goal": "改写旁白", "human": false,
+    "executionRequirement": {"ability":"writing","abilityLevel":1,"criteria":["按原稿事件顺序改写"],
       "inputs":[{"slot":"original","purpose":"原稿","formats":["txt"]}]},
-    "validationRequirement": {"ability":"writing","abilityLevel":1},
+    "validationRequirement": {"ability":"writing","abilityLevel":1,"criteria":["只有一段旁白"]},
     "outputs":[{"slot":"copy","purpose":"供审核的旁白","formats":["txt"]}]
   }]
 }
 ```
+
+制作标准写在 `executionRequirement.criteria`，验收标准写在 `validationRequirement.criteria`。每组为 1 到 128 条非空、有序、不重复的文本。Plan 写入接口拒绝 Checkpoint 顶层的 criteria。制作要求存在但 criteria 明确为 null 时，该检查点不能开工，也不能绕过制作直接验收已有文件。只有省略整个 executionRequirement 或把它设为 null 才是纯验收。
+
+`task_request` 与 `task_prepare_handoff` 保持单个 `WorkRequest.criteria`。work 只投影制作标准，validation 只投影提交版本的验收标准。Self、外部 v3 交接和签名工具共用这个投影。按验收标准原顺序提交 Decision。调用方应只交付该角色的请求及其独立上下文。不要向制作端转发完整 Plan、验收说明、规划令牌或任务历史。直接发送的正文由调用方负责，Nano 看不到正文，无法替调用方剔除其中的验收信息。
 
 执行与验收的 `inputs` 分别对应 Task 中的 `files.inputs` 和 `files.references`。所有交付物均参与验收。每个输入可声明 `upstream: {"checkpoint":"prior","slot":"approved-copy"}`，此时 `dependsOn` 须包含 prior，实际输入须与其已经批准的对应提交完全一致。格式约束是小写扩展名，不含点。绑定和文件版本只在 Task 中出现。
 

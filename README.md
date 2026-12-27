@@ -5,7 +5,7 @@ PostgreSQL 是 Plan、Pipeline、Checkpoint 与 Task 管理事实的唯一来源
 Nano 保存生产标准和交付事实。总调度 Agent 在 Nano 外决定谁来做、何时做、在哪个环境执行。规划端只提供 Streamable HTTP MCP 和只读工作台，工作端使用独立授权的本机工具。
 
 - Project 引用已有 Repository。Activity 有明确目的，可选关联原生讨论 Thread，只保存引用。
-- Activity 启动一个或多个独立版本的 Plan。每个 Checkpoint 声明目标、能力、文件用途、验收标准与依赖。
+- Activity 启动一个或多个独立版本的 Plan。每个 Checkpoint 声明目标、能力、文件用途、制作标准、验收标准与依赖。
 - Task 对齐一个 Checkpoint，绑定实际仓库、文件版本、交付目标和上游结果。提交记录保留当时的 Plan 版本，验收读取指定提交。通过验收的 Plan 可由人或调用者选为 Pipeline。
 - Working Agent 与 Validation Agent 共用静态 Profile。Settings 通过角色筛选同一份配置，实际可用性由外部判断。Self 沿用原生会话，外部交接使用 v3 直接发送和双摘要。
 

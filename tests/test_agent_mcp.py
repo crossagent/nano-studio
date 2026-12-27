@@ -116,8 +116,9 @@ class AgentMCP(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("workModes",await validator.call("agent_describe"))
             src,out = [dict(repository="assets",file=f) for f in ("Source/note.txt","Exports/note.txt")]
             need = dict(ability="writing",abilityLevel=2)
-            cp = dict(id="write",goal="Write a field note",criteria=["Readable text"],
-                      executionRequirement=need,validationRequirement=need,outputs=[dict(slot="text",purpose="Note")],human=False)
+            cp = dict(id="write",goal="Write a field note",
+                      executionRequirement=dict(need,criteria=["Draft in chronological order"]),
+                      validationRequirement=dict(need,criteria=["Readable text"]),outputs=[dict(slot="text",purpose="Note")],human=False)
             await planner.call("project_start",project="run",goal="test",repositories=["assets"])
             assert_threads(self, await planner.call("project_get",project="run"), [], activity=None)
             for activity in ("production","research"):
@@ -146,6 +147,8 @@ class AgentMCP(unittest.IsolatedAsyncioTestCase):
                                threads=[codex_thread],deny=True)
             await planner.call("task_prepare_handoff",**target,mode="work",contextDigest=sha(work_context),threads=selected,deny=True)
             prepared = await planner.call("task_prepare_handoff",**target,mode="work",contextDigest=sha(work_context),activity="production",threads=selected)
+            self.assertEqual(req["criteria"],["Draft in chronological order"])
+            self.assertNotIn("Readable text",json.dumps(prepared))
             self.assertEqual(prepared, dict(request=req,handoff=dict(requestDigest=WorkRequest.model_validate(req).digest(),contextDigest=sha(work_context),threads=selected)))
             self.assertEqual(await planner.call("task_prepare_handoff",**target,mode="work",contextDigest=sha(work_context),activity="production",threads=selected),prepared)
             await planner.call("task_prepare_handoff",**target,mode="work",contextDigest=sha(work_context),activity="production",threads=[],deny=True)
@@ -227,6 +230,8 @@ class AgentMCP(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(subprocess.run(["git","-C",str(relay),"show-ref","--verify","--quiet",
                                              "refs/heads/studio-deliveries"]).returncode, 1)
             work_att = delivery["attestation"]
+            self.assertEqual(work_att["request"]["criteria"],["Draft in chronological order"])
+            self.assertNotIn("Readable text",json.dumps(work_att))
             await accept_task(planner,target,req,delivery,work_att["actor"])
             self.assertEqual(work_att["handoff"],handoff)
             await planner.call("task_submit",**target,proofs=delivery["proofs"],actor=work_att["actor"],deny=True)
@@ -258,6 +263,8 @@ class AgentMCP(unittest.IsolatedAsyncioTestCase):
             review_before = subprocess.check_output(["git","-C",str(read),"rev-parse","refs/heads/studio-deliveries"])
             req_v = await planner.call("task_request",**target,mode="validation",caller=scheduler)
             prepared_v = await planner.call("task_prepare_handoff",**target,mode="validation",contextDigest=sha(review_context),activity="production")
+            self.assertEqual(req_v["criteria"],["Readable text"])
+            self.assertNotIn("Draft in chronological order",json.dumps(prepared_v))
             self.assertEqual(prepared_v["request"],req_v)
             self.assertEqual(prepared_v["handoff"]["threads"],[])
             self.assertTrue((await validator.call("agent_describe"))["readOnly"])
@@ -270,6 +277,8 @@ class AgentMCP(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(verified["receipt"],checked["receipt"])
             self.assertEqual(subprocess.check_output(["git","-C",str(read),"rev-parse","refs/heads/studio-deliveries"]),review_before)
             review_att = verified["attestation"]
+            self.assertEqual(review_att["request"]["criteria"],["Readable text"])
+            self.assertNotIn("Draft in chronological order",json.dumps(review_att))
             await accept_task(planner,target,req_v,verified,review_att["actor"])
             self.assertEqual(review_att["handoff"],prepared_v["handoff"])
             self.assertNotEqual(review_att["actor"],work_att["actor"])

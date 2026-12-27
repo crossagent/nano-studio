@@ -81,7 +81,7 @@ def convert_plan(row, approved, repositories=None):
             spec[prop] = {k:v for k,v in cp[prop].items() if k != "file"}
             spec[prop]["inputs"] = names[role]
         converted.append(spec)
-    plan = Plan.model_validate(dict(checkpoints=converted))
+    plan = Plan.from_storage(dict(checkpoints=converted))
     for cp in plan.checkpoints:
         files = bindings[cp.id]
         for role, needs in (("outputs",cp.outputs), ("inputs",cp.work_inputs()),
@@ -291,7 +291,7 @@ def prepare(source, mapping):
     next_ordinal = {k:max(source["nextOrdinal"][k],max((r["ordinal"] for r in data[k]),default=0)+1)
                     for k in SERIAL}
     archive_only = {k:len(rows)-len(live.get(k,[])) for k,rows in data.items()}
-    report = dict(original=source.get("original"),archivedRows=len(items),archiveOnlyCounts=archive_only,sourceHash=digest(source),targetRevision=TARGET,mappingHash=digest(mapping),ready=not issues,
+    report = dict(original=source.get("original"),archivedRows=len(items),archiveOnlyCounts=archive_only,sourceHash=digest(source),targetBase=TARGET,targetFormat="role-criteria-v1",mappingHash=digest(mapping),ready=not issues,
                   sourceCounts={k:len(rows) for k,rows in data.items()},
                   targetCounts={k:len(rows) for k,rows in live.items()},
                   nextOrdinal=next_ordinal,targetHash=digest(live),items=items,issues=issues)

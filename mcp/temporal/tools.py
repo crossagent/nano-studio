@@ -51,7 +51,7 @@ def register(mcp, store, repositories, providers, attestors=None, profiles=None)
     @mcp.tool()
     def plan_start(project: Id, activity: Id, planId: Id, plan: Plan | None = None,
                    pipeline: Id | None = None) -> dict[str, Any]:
-        """Start a plan from an Activity with an explicit standard or a selected template."""
+        """Start a plan or use a template. Put production criteria under executionRequirement and acceptance criteria under validationRequirement."""
         scoped(project)
         return store.start_plan(project, activity, planId, plan, pipeline)
 
@@ -63,7 +63,7 @@ def register(mcp, store, repositories, providers, attestors=None, profiles=None)
 
     @mcp.tool()
     def plan_replace(project: Id, planId: Id, expected: int, plan: Plan) -> dict[str, Any]:
-        """Revise one plan, retaining approvals and rejecting stale writers."""
+        """Revise role-specific criteria. Existing submissions keep their original validation criteria."""
         scoped(project)
         return store.revise(project, planId, expected, plan)
 
@@ -109,14 +109,14 @@ def register(mcp, store, repositories, providers, attestors=None, profiles=None)
 
     @mcp.tool()
     def task_request(project: Id, task: Id, mode: Role, caller: SessionRef | None = None) -> dict[str, Any]:
-        """Read a WorkRequest. Supply caller before Init or handoff to pin a scoped session digest for verification."""
+        """Read only the selected role’s criteria in a WorkRequest. Supply caller before Init or handoff to pin a scoped session digest for verification."""
         scoped(project)
         return lifecycle.request(project, task, mode, caller).model_dump()
 
     @mcp.tool()
     def task_prepare_handoff(project: Id, task: Id, mode: Role,
                              activity: Id, contextDigest: Digest, threads: list[SessionRef] = []) -> dict[str, Any]:
-        """Freeze the direct UTF-8 context digest with this request; optional Threads are provenance only."""
+        """Freeze a role-specific request and the digest of its direct UTF-8 context. Send only context appropriate for that role."""
         scoped(project)
         return lifecycle.prepare_handoff(project, task, mode, activity, contextDigest, threads)
 

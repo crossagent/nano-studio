@@ -39,15 +39,15 @@ def ref(target, version):
 
 
 def checkpoint(key="draft", *, human=False, source=SOURCE, outputs=(DELIVERY,), dependencies=(),
-               criteria=("Coherent", "Complete"), blocked=None):
+               criteria=("Coherent", "Complete"), production=("Keep original paragraph order",), blocked=None):
     inputs = [dict(slot="copy", purpose="Editable copy")] if source else []
     if dependencies and inputs:
         inputs[0]["upstream"] = dict(checkpoint=dependencies[0], slot="draft0")
     return Checkpoint(
-        id=key, goal="Produce " + key, criteria=list(criteria), human=human,
+        id=key, goal="Produce " + key, human=human,
         dependsOn=list(dependencies), blockedReason=blocked,
-        executionRequirement=dict(inputs=inputs, ability="writing", abilityLevel=3),
-        validationRequirement=dict(ability="writing", abilityLevel=1),
+        executionRequirement=dict(criteria=list(production), inputs=inputs, ability="writing", abilityLevel=3),
+        validationRequirement=dict(criteria=list(criteria), ability="writing", abilityLevel=1),
         outputs=[dict(slot=key+str(i), purpose="Copy for review", formats=["md"]) for i in range(len(outputs))])
 
 
@@ -192,7 +192,7 @@ class TemporalTests(unittest.TestCase):
             winners = [v for v in (a.result(), b.result()) if v]
         self.assertEqual(len(winners), 1)
         self.assertEqual(other.plan_get("p","main")["version"],2)
-        self.assertEqual(other.plan_get("p","main")["plan"]["checkpoints"][0]["criteria"],winners)
+        self.assertEqual(other.plan_get("p","main")["plan"]["checkpoints"][0]["validationRequirement"]["criteria"],winners)
         with self.assertRaisesRegex(ValueError,"approve each"):
             other.promote("p","main",2,"portable")
         task=self.create(version=2)
@@ -203,11 +203,62 @@ class TemporalTests(unittest.TestCase):
         self.store.create_activity("q","align","Fresh activity")
         self.store.start_plan("q","align","copy",pipeline="portable")
         self.store.revise("p","main",2,self.plan)
-        self.assertEqual(other.plan_get("q","copy")["plan"]["checkpoints"][0]["criteria"],winners)
+        self.assertEqual(other.plan_get("q","copy")["plan"]["checkpoints"][0]["validationRequirement"]["criteria"],winners)
+
+    def test_split_criteria_schema_requires_unambiguous_role_standards(self):
+        c = checkpoint().model_dump()
+        self.assertNotIn("criteria",Checkpoint.model_json_schema()["properties"])
+        with self.assertRaises(ValueError):
+            Checkpoint.model_validate(dict(c,criteria=["Ambiguous"]))
+        for field in ("executionRequirement","validationRequirement"):
+            for bad in ([], ["Same","Same"], [" "]):
+                with self.assertRaises(ValueError):
+                    Checkpoint.model_validate(dict(c,**{field:dict(c[field],criteria=bad)}))
+            with self.assertRaises(ValueError):
+                Checkpoint.model_validate(dict(c,**{field:{k:v for k,v in c[field].items() if k != "criteria"}}))
+        with self.assertRaises(ValueError):
+            Checkpoint.model_validate(dict(c,validationRequirement=dict(c["validationRequirement"],criteria=None)))
+        with self.assertRaises(ValueError):
+            Plan.from_storage(dict(checkpoints=[dict(c,criteria=["Ambiguous"])]))
+
+    def test_old_pending_evidence_is_readable_without_rewriting_or_reissuing_work(self):
+        # The pre-split request sent the old list to both roles. Model those actual signed bytes.
+        self.start(checkpoint(production=("Coherent","Complete")))
+        pending,active = self.create(),self.create()
+        original_proof = self.submit(pending)["history"][0]["proofs"][0]
+        old = self.plan.model_dump()
+        cp = old["checkpoints"][0]
+        cp["criteria"] = cp["validationRequirement"].pop("criteria")
+        del cp["executionRequirement"]["criteria"]
+        raw = "  " + encode(old) + "\n"
+        # Seed old rows in the disposable fixture only.
+        with self.store.transaction() as db:
+            db.execute("UPDATE plans SET spec=%s WHERE project='p' AND version=1",(raw,))
+            db.execute("INSERT INTO pipelines(id,spec) VALUES ('old',%s)",(raw,))
+        other = Store(self.path)
+        current = other.plan_get("p","main")["plan"]
+        self.assertEqual(current,other.pipeline_get("old")["plan"])
+        self.assertEqual(current,other.get("p")["plans"][0]["plan"])
+        self.assertIsNone(current["checkpoints"][0]["executionRequirement"]["criteria"])
+        self.assertEqual(current["checkpoints"][0]["validationRequirement"]["criteria"],cp["criteria"])
+        with self.assertRaisesRegex(ValueError,"missing production criteria"):
+            self.flow.request("p",active,"work")
+        with self.assertRaisesRegex(ValueError,"missing production criteria"):
+            self.create()
+        other.revise("p","main",1,Plan(checkpoints=[checkpoint(criteria=["New review"])]))
+        review = self.receipt(pending)
+        self.assertEqual(review.request.criteria,cp["criteria"])
+        result = self.review(pending)
+        self.assertEqual(result["state"],"approved")
+        self.assertEqual(result["history"][0]["proofs"][0],original_proof)
+        with other.transaction() as db:
+            self.assertEqual(db.execute("SELECT spec FROM plans WHERE version=1").fetchone()[0],raw)
+            self.assertEqual(db.execute("SELECT spec FROM pipelines WHERE id='old'").fetchone()[0],raw)
 
     def test_frozen_plan_allows_pending_review_but_rejects_stale_work(self):
         self.start(checkpoint())
         pending, active = self.create(), self.create()
+        self.assertEqual(self.flow.request("p",pending,"work").criteria,["Keep original paragraph order"])
         self.submit(pending)
         earlier = self.proof(self.flow.request("p", active, "work"))
         self.store.revise("p", "main", 1, Plan(checkpoints=[checkpoint(criteria=["Precise"])]))
@@ -220,6 +271,8 @@ class TemporalTests(unittest.TestCase):
         self.assertEqual(receipt.request.criteria, ["Coherent", "Complete"])
         with self.assertRaises(ValueError):
             self.flow.review("p", pending, receipt, decisions("Precise"))
+        with self.assertRaises(ValueError):
+            self.flow.review("p",pending,receipt,decisions("Keep original paragraph order"))
         approved = self.review(pending)
         self.assertEqual(approved["state"], "approved")
         self.assertEqual(approved["history"][0]["planVersion"], 1)
@@ -483,9 +536,9 @@ class TemporalTests(unittest.TestCase):
 
     def test_video_source_and_legacy_policy_are_execution_only(self):
         requirement=dict(ability="video_editing",abilityLevel=1)
-        cp=Checkpoint(id="cut",goal="Cut",criteria=["Ready"],human=False,
-                      executionRequirement=dict(requirement,inputs=[dict(slot="clip",purpose="Media")]),
-                      validationRequirement=requirement,outputs=[dict(slot="movie",purpose="Review")])
+        cp=Checkpoint(id="cut",goal="Cut",human=False,
+                      executionRequirement=dict(requirement,criteria=["Use only the clip"],inputs=[dict(slot="clip",purpose="Media")]),
+                      validationRequirement=dict(requirement,criteria=["Ready"]),outputs=[dict(slot="movie",purpose="Review")])
         self.start(cp)
         video=Destination(repository="out",file="film.mp4")
         native=Destination(repository="sources",file="edit.cutlass")

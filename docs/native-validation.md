@@ -84,8 +84,8 @@ project, activity, plan = "causalstage", "level-review", "review"
 invoke("project_start", project=project, goal="关卡内容验收", repositories=["levels"])
 invoke("activity_create", project=project, activity=activity, purpose="逐关独立核对")
 checks = [dict(id="level-"+k, goal="核对关卡 "+k.upper(), human=False,
-               criteria=["原生加载成功且目标与通关条件一致", "关键交互链条完整"],
-               validationRequirement=dict(ability="ue_level_validation", abilityLevel=1),
+               validationRequirement=dict(ability="ue_level_validation", abilityLevel=1,
+                   criteria=["原生加载成功且目标与通关条件一致", "关键交互链条完整"]),
                outputs=[dict(slot="level",purpose="待验关卡")]) for k in ("a","b")]
 invoke("plan_start",project=project,activity=activity,planId=plan,plan=dict(checkpoints=checks))
 

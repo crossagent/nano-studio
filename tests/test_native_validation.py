@@ -68,8 +68,8 @@ class NativeValidation(unittest.IsolatedAsyncioTestCase):
         planner.view_project = "demo"
         self.addCleanup(planner.stop)
         await planner.start()
-        cp = dict(id="content", goal="Assess the level", criteria=["Clear objective"], human=False,
-                  validationRequirement=dict(ability="artifact_review",abilityLevel=1),
+        cp = dict(id="content", goal="Assess the level", human=False,
+                  validationRequirement=dict(ability="artifact_review",abilityLevel=1,criteria=["Clear objective"]),
                   outputs=[dict(slot="level",purpose="Existing level",formats=["json"])])
         common = dict(project="demo",planId="checks")
         caller = dict(harness="dot",scope="qa",session="PRIVATE-INITIATOR")
@@ -83,7 +83,7 @@ class NativeValidation(unittest.IsolatedAsyncioTestCase):
             await planner.call("project_start",project="demo",goal="QA </script><img src=x>",repositories=["levels"])
             await planner.call("activity_create",project="demo",activity="check",purpose="Review existing levels")
             await planner.call("activity_add_thread",project="demo",activity="check",thread=origin)
-            work = dict(cp,id="production",executionRequirement=dict(ability="writing",abilityLevel=1))
+            work = dict(cp,id="production",executionRequirement=dict(ability="writing",abilityLevel=1,criteria=["Draft a level"]))
             await planner.call("plan_start",**common,activity="check",plan=dict(checkpoints=[cp,work,dict(cp,id="gate",human=True)]))
 
             async def prepare(i):
