@@ -184,7 +184,7 @@ flowchart TD
 | `migrate_validation` | `migrate_editable_sources` |
 | `network` | `infrastructure.storage` |
 | `review_local` | `temporal.lifecycle`、`temporal.models`、`temporal.store` |
-| `server` | `exchange`、`spatial.harness`、`spatial.provider`、`spatial.repository`、`spatial.tools`、`spatial.validator`、`temporal.registry`、`temporal.store`、`temporal.tools` |
+| `server` | `exchange`、`spatial.harness`、`spatial.provider`、`spatial.repository`、`spatial.tools`、`spatial.validator`、`temporal.store`、`temporal.tools` |
 | `spatial.actions` | `exchange` |
 | `spatial.harness` | `exchange` |
 | `spatial.provider` | `exchange` |
@@ -193,7 +193,6 @@ flowchart TD
 | `temporal.bindings` | `exchange` |
 | `temporal.lifecycle` | `exchange` |
 | `temporal.models` | `exchange` |
-| `temporal.registry` | `exchange` |
 | `temporal.store` | `exchange` |
 | `temporal.tools` | `exchange` |
 | `temporal.workbench` | `exchange` |

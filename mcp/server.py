@@ -8,7 +8,7 @@ import os
 import re
 from functools import wraps
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 try:
     import uvicorn
@@ -16,10 +16,9 @@ try:
     from jsonschema import Draft202012Validator
     from mcp.server.fastmcp import FastMCP
     from mcp.server.transport_security import TransportSecuritySettings
-    from pydantic import Field, TypeAdapter
+    from pydantic import Field, StringConstraints, TypeAdapter, model_validator
     from starlette.responses import Response
 
-    from temporal.registry import Profile
     from exchange import Contract, HarnessConfig, HandoffContext, Id, Level, NativeId, SessionRef, WorkRequest
 except (ImportError, OSError):
     if __name__ == "__main__":
@@ -39,6 +38,23 @@ class Trust(Contract):
 class AttestorTrust(Trust):
     harness: Id
     scope: NativeId
+
+
+class Profile(Contract):
+    label: Annotated[str, StringConstraints(pattern=r"^[\w .()-]{1,80}$")]
+    harness: Id
+    scope: NativeId
+    entry: Literal["native_send", "native_call", "current_session"]
+    capabilities: dict[Literal["work", "validation"], dict[Id, Level]] = Field(min_length=1, max_length=2)
+    workspaces: list[Id] = Field(min_length=1, max_length=32)
+
+    @model_validator(mode="after")
+    def distinct(self):
+        if any(not abilities for abilities in self.capabilities.values()):
+            raise ValueError("declare only roles with an installed delivery MCP")
+        if len(set(self.workspaces)) != len(self.workspaces):
+            raise ValueError("duplicate workspace environment")
+        return self
 
 
 class Planning(Contract):
