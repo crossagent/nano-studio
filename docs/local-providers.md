@@ -83,6 +83,8 @@ ClockScoped 先发送视频终点，再等待回环线程退出。读取端对�
 
 审看 MP4 的 H.264 按首帧起算的 QPC 毫秒时间戳编码，关闭 B 帧重排。每隔 0.5 秒在下一张实帧开启可跳转分片，加载停帧原样保留。全量解码后用 PyAV 核对两轨起止、容器时长、首 DTS 和分片索引，从节目起点、中点、终点分别回跳至前一关键帧并解码到目标画面。结果记入 `decodedMovie.playback`，时长误报、缺少索引或跳转解码不符均拒绝。
 
+审看校验从原始包表、PCM、首帧和停止时钟独立重建保留区间，逐块核对 FFmpeg 实际解码的时间和 SHA-256。核对通过后将全部保留 PCM 的 SHA-256记入 `decodedMovie.decodedPCMSHA256`。两轨的索引须对应实际分片和样本字节位置。`visual_only` 下的静音同样逐字节核对，增音、消音和替换均拒绝。
+
 `physicalIntegrity` 表示所查时段的物理完整性，`peakS16`、`nonSilent`、`aboveThresholdWindowFrames` 分别报告峰值、是否超过 80、超过 80 的立体声帧数。一次越阈不能证明事件有声。要求声音时保留默认 `required`，由 Validation Agent 对照录像和日志逐项判断。
 
 仅当[冻结验收要求](protocol-design.md)明确写入 `audioPolicy=visual_only` 且入口为 `native-window`，物理完整的静默节目才可交给 Agent 审看。R5 在整个稳定段静默时报告 `silent_window`。验收端另查实际节目区间，并在 `agent_validate` 和 Git 报告中保留 `audioPolicy`、`programAudio` 及静默时的 `observed=false`、`nonSilent=false`。判定仍由 Agent 提交。`evidence_error`、损坏或缺失的音轨始终拒绝。整局、预览和旧受控入口拒绝 `visual_only`。本机配置、自由文本、夹具和 Agent 决定均不能改写策略。`bind.py` 直接绑定 Planner 导出的完整请求，无独立策略开关。

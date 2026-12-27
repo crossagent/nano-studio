@@ -231,9 +231,13 @@ def verify(stage, profile, run, started, release, mux, build=None, *, request=No
     if build:
         require(read(av / "mux.json")["audio"] == captured, "R5 mux changed the observed audio interval")
     movie = av / "review.mp4"
-    decoded = audit(stage, "movie_audit").validate_movie(av, movie, ffmpeg, window)
     for path in (movie, av / "mux.json"):
         contents["av/" + path.name] = dict(sha256=digest(path), bytes=path.stat().st_size)
+    decoded = audit(stage, "movie_audit").validate_movie(av, movie, ffmpeg, window)
+    # Bind the audit to the released sources and the exact review bytes it examined.
+    for name in ("av/origin.json", "av/native-clock.txt", "av/delivered-video.csv", "av/audio-packets.csv", "av/process-pcm.s16",
+                 "av/mux.json", "av/review.mp4") + (("capture-ready.json",) if build else ()):
+        require(digest(run / name) == contents[name]["sha256"], "R5 evidence changed during movie audit")
     return dict(mode=mode, entry=kind, controlledFixture=controlled, autonomousRound=autonomous, productVerdict=None,
                 freeze=profile["freeze"], instance=instance, nativePID=pid, hwnd=pic["hwnd"],
                 nativeLifecycle=timeline, audioPolicy=policy, programAudio=physical, decodedMovie=decoded,

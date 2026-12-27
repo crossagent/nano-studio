@@ -737,6 +737,8 @@ class Ordinary(unittest.TestCase):
         self.assertTrue(report["observations"]["decodedMovie"]["fullyDecoded"])
         self.assertEqual(report["observations"]["decodedMovie"]["insertedGapFrames"], 0)
         self.assertEqual(report["observations"]["decodedMovie"]["excludedTailFrames"], 720)
+        retained = (av / SPEC["pcm"]).read_bytes()[24000*4:-720*4]
+        self.assertEqual(report["observations"]["decodedMovie"]["decodedPCMSHA256"], sha256(retained).hexdigest())
 
     def test_pid_build_and_raw_timeline_cannot_be_relabelled(self):
         values = self.sample()
@@ -820,6 +822,14 @@ class Ordinary(unittest.TestCase):
             write(av / "mux.json", dict(audio=dict(audio, readyQpc100=1)))
         with patch("validation.evidence.audit", audit), self.assertRaisesRegex(ValueError, "mux changed"):
             evidence.verify(stage, c, run, start, release, wrong_mux, build)
+        pcm = av / "process-pcm.s16"
+        original = pcm.read_bytes()
+        def swapped_pcm(*args):
+            mux(*args)
+            write(pcm, bytes(len(original)))
+        with patch("validation.evidence.audit", audit), self.assertRaisesRegex(ValueError, "changed during movie audit"):
+            evidence.verify(stage, c, run, start, release, swapped_pcm, build)
+        write(pcm, original)
         with patch("validation.evidence.audit", audit), patch("validation.native.mux", mux):
             result = review.invoke(req, "validate")
         self.assertEqual(result["mode"], "native-window")

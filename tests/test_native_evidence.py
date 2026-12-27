@@ -288,6 +288,7 @@ class NativeEvidence(unittest.TestCase):
         decoded = subprocess.check_output([ffmpeg,"-nostdin","-v","error","-i",movie,"-map","0:a:0",
                                            "-c:a","pcm_s16le","-f","s16le","pipe:1"])
         self.assertEqual(decoded, (av / SPEC["pcm"]).read_bytes()[592*4:-1096*4])
+        self.assertEqual(result["decodedPCMSHA256"], sha256(decoded).hexdigest())
         self.assertEqual(before, {p:sha256(p.read_bytes()).digest() for p in before})
 
         # Sequentially readable data alone cannot establish the seek index or the advertised end.
@@ -309,6 +310,90 @@ class NativeEvidence(unittest.TestCase):
         broken.write_bytes(data[:last]+(16+17868*16).to_bytes(4,"big")+data[last+4:])
         with self.assertRaisesRegex(ValueError, "duration"):
             playback(broken, frames, result["audioPTS"], 29.849, 59.849)
+
+    @unittest.skipUnless(os.environ.get("STUDIO_TEST_FFMPEG"), "needs CPU FFmpeg for PCM fault injection")
+    def test_equal_length_pcm_substitutions_and_audio_index(self):
+        from io import BytesIO
+        from PIL import Image
+        import av as player
+        import struct
+        from validation.owned import mux
+        from movie_audit import validate_movie
+
+        ffmpeg = Path(os.environ["STUDIO_TEST_FFMPEG"])
+        for peak in (500,1,8809):
+            # Use the Home preview's first-picture trim, or a native preroll gap and overlap.
+            native = peak != 8809
+            with self.subTest(peak=peak), TemporaryDirectory() as temp:
+                self.root = Path(temp)
+                n = 600 if native else 1200
+                root, pic, window = self.packets({20:5950000,100:-40000} if native else {}, peak, count=n)
+                pcm = root / SPEC["pcm"]
+                packet = b"".join(struct.pack("<hh",peak-i%2,-peak+i%2) for i in range(480))
+                pcm.write_bytes(packet*n)
+                if native:
+                    gate = dict(pid=32, hwnd=400, qpcAnchor=[window[0],0,0])
+                    (self.root / "capture-ready.json").write_text(json.dumps(gate))
+                    expected = packet*100+packet[192*4:]+packet*(n-101)
+                else:
+                    pic["firstVideoQpc100"] += 1042123
+                    window[0] = pic["firstVideoQpc100"]
+                    expected = pcm.read_bytes()[5003*4:]
+                pts = [*range(pic["firstVideoQpc100"], window[1], 1000000),window[1]]
+                (root / "origin.json").write_text(json.dumps(dict(pic, frames=len(pts))))
+                buf = BytesIO()
+                Image.new("RGB", (160,96), "blue").save(buf, "JPEG")
+                (root / "samples.mjpg").write_bytes(buf.getvalue()*len(pts))
+                (root / "delivered-video.csv").write_text("source_qpc100,byte_offset,length\n"+
+                    "".join(f"{t},{i*buf.tell()},{buf.tell()}\n" for i,t in enumerate(pts)))
+                raw = {p:sha256(p.read_bytes()).digest() for p in root.iterdir()}
+                stage = SimpleNamespace(python=SimpleNamespace(path=sys.executable), r5=SimpleNamespace(path=KIT),
+                                        buildManifest=native)
+                mux(stage, root, ffmpeg)
+                movie = root / "review.mp4"
+                result = validate_movie(root, movie, ffmpeg, window)
+                self.assertEqual(result["decodedPCMSHA256"], sha256(expected).hexdigest())
+                self.assertEqual(result["audioDecodedFrames"]*4, len(expected))
+                self.assertEqual(json.loads((root/"mux.json").read_bytes())["audio"]["peakS16"], peak)
+                data = movie.read_bytes()
+                broken = root / "fault.mp4"
+                with player.open(str(movie)) as container:
+                    packets = [(p.pos,p.size,p.pts) for p in container.demux(audio=0) if p.size]
+                def reject(label, changed, message="decoded PCM differs"):
+                    with self.subTest(fault=label):
+                        self.assertEqual(len(changed), len(data))
+                        self.assertNotEqual(changed, data)
+                        broken.write_bytes(changed)
+                        with self.assertRaisesRegex(ValueError, message):
+                            validate_movie(root, broken, ffmpeg, window)
+                changed = bytearray(data)
+                replace = struct.pack("<hh",7000,-7000) if peak==1 else bytes(4)
+                for pos,size,_ in packets:
+                    changed[pos:pos+size] = replace*(size//4)
+                reject("add signal" if peak==1 else "mute", changed)
+                target = 168000 if native else 122882
+                pos,size,t = next(p for p in packets if p[2]<=target<p[2]+p[1]//4)
+                start = pos+4*(target-t)
+                x,y = data[start:start+4],data[start+4:start+8]
+                for label,edit in (("one bit",bytes([x[0]^1])), ("swap channels",x[2:]+x[:2]),
+                                   ("attenuate",struct.pack("<hh",peak//2,-(peak//2))),
+                                   ("reorder",y+x), ("duplicate",x+x)):
+                    reject(label, data[:start]+edit+data[start+len(edit):])
+                if native:
+                    # Corrupt either side of the 595 ms hole and the final partial block.
+                    for sample in (9599,38160,packets[-1][2]+packets[-1][1]//4-1):
+                        pos,_,t = next(p for p in packets if p[2]<=sample<p[2]+p[1]//4)
+                        at = pos+4*(sample-t)
+                        reject(f"edge {sample}",data[:at]+bytes([data[at]^1])+data[at+1:])
+                if not native:
+                    # Entry 9 of the second tfra. A player can recover by scanning this corrupt file.
+                    table = len(data)-int.from_bytes(data[-4:],"big")+8
+                    table += int.from_bytes(data[table:table+4],"big")
+                    slot = table+24+9*19
+                    for label,at,value in (("audio offset",slot+8,bytes(8)), ("other moof",slot+8,data[slot-11:slot-3]),
+                                           ("audio timestamp",slot,bytes(8)), ("audio ordinal",slot+18,b"\2")):
+                        reject(label,data[:at]+value+data[at+len(value):],"audio fragment index")
+                self.assertEqual(raw, {p:sha256(p.read_bytes()).digest() for p in raw})
 
     def check_mux(self, video_delay_ms, gaps=None):
         from io import BytesIO
