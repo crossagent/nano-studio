@@ -130,15 +130,6 @@ class Provider:
         self.closed = False
         atexit.register(self.close)
 
-    def _available(self):
-        if self.closed or self.lock.locked() or self.active is not None:
-            return False
-        try:
-            with _slot(self.root):
-                return True
-        except (ValueError, OSError):
-            return False
-
     def describe(self, requested: str | None = None):
         abilities = []
         for ability, level in self.abilities.items():
@@ -156,8 +147,8 @@ class Provider:
                 "repositories": sorted(self.repositories),
                 "readOnly": self.read_only, "abilities": abilities}
         if not abilities:
-            return dict(info, requestedAbility=requested, available=False, reason="ability_not_provided")
-        return dict(info, available=self._available())
+            return dict(info, requestedAbility=requested, reason="ability_not_provided")
+        return info
 
     def _state(self, lease):
         return dict(environment=self.environment, instance=lease.token, workspace=self.workspace,

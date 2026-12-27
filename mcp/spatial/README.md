@@ -1,6 +1,6 @@
 # 本机制作和验收工具
 
-本机端点按能力和仓库授权。用 agent_describe 确认能力，agent_init 打开精确请求。编辑与检查用 agent_call，保存用 agent_save，交付用 agent_deliver，放弃用 agent_cancel。agent_status 仅用于本机查询。实例句柄、revision 和资源锁不写入 Task。
+本机端点按能力和仓库授权。agent_describe 只列出能力、用途、格式和配置范围，不探测工作槽。由 agent_init 打开精确请求，工作槽已占用时明确报错。编辑与检查用 agent_call，保存用 agent_save，交付用 agent_deliver，放弃用 agent_cancel。agent_status 仅用于本机查询。实例句柄、revision 和资源锁不写入 Task。
 
 工作端支持 UTF-8 文字、本机 Blender 以及显式配置的 [Cutlass](../../docs/cutlass-working-agent.md)。Deliver 从已保存版本生成声明的文件，输出受 Repository 的基线检查保护。原生工具或固定版本不可用时明确失败。单个工作槽有 OS 互斥锁，未活动 3600 秒后退租，热编辑器最多保留 600 秒。
 

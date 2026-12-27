@@ -68,6 +68,7 @@ PostgreSQL 是 Plan、Pipeline、Checkpoint 与 Task 管理事实的唯一来源
 | 操作 | 单向汇报 |
 |---|---|
 | 读取标准 | 外部调用者使用 `task_request(project,task,mode)` 获取 work 或 validation 请求。读取不写入身份或执行历史。 |
+| 能力查询 | 本机 `agent_describe(ability?)` 返回配置的能力、用途和文件格式，未提供的能力返回空列表和 `ability_not_provided`。查询不读取工作槽占用。由调用方处理 `agent_init` 的互斥冲突或其他实际失败。 |
 | Init | 本机 `agent_init(request)` 初始化固定输入，返回 admission。将其原样交给 `task_respond(project,task,mode,attempt=request.attempt,outcome="accepted",admission=...)`。工作区句柄仅留本机。 |
 | 制作 | 在工作端用 `agent_call(instance,action,revision)` 编辑，再 `agent_save(instance,revision)` 固定源版本。使用最新 revision 调用 `agent_deliver(request,instance,revision)` 一次交付所有声明的目标。 |
 | 提交 | `task_submit(project,task,proofs)` 验证 Init、完整文件顺序、共同源版本和签名。若当前检查点及其上游标准仍相容，在同一数据库事务内锁定当前 Plan 版本。 |

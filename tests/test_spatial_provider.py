@@ -4,6 +4,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pydantic import TypeAdapter, ValidationError
@@ -79,6 +80,16 @@ class ProviderTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Unsupported"):
                 service.open(request(abilityLevel=level))
 
+    def test_describe_never_probes_the_workspace(self):
+        with patch("spatial.provider._slot") as slot:
+            for ability in (None, "writing", "unknown"):
+                info = self.service.describe(ability)
+                self.assertNotIn("available", info)
+                if ability == "unknown":
+                    self.assertEqual(info["abilities"], [])
+                    self.assertEqual(info["reason"], "ability_not_provided")
+            slot.assert_not_called()
+
     def test_typed_and_bounded(self):
         for action in [dict(kind="inspect", path="outside"), dict(kind="eval", code="print()"),
                        dict(kind="add_cube", name="A", size=float("inf"))]:
@@ -90,14 +101,13 @@ class ProviderTests(unittest.TestCase):
                 self.service.open(request(**args))
         with self.assertRaises(ValueError):
             self.service.open(request(files=[FileRef(repository="other", file="x.txt", version="1")]))
-        self.assertTrue(self.service.describe()["available"])
+        self.assertIsNone(self.service.active)
 
     def test_lease_rotation_resource_conflicts_and_reset(self):
         service = self.service
         a = service.open(request())
         token = a["instance"]
         for other in [service, self.provider("duplicate", root=service.root)]:
-            self.assertFalse(other.describe()["available"])
             with self.assertRaisesRegex(ValueError, "busy"):
                 other.open(request("B"))
         service.call(token, edit("scratch"), 0)
@@ -115,7 +125,7 @@ class ProviderTests(unittest.TestCase):
             service.call(token, READ, 0)
         self.assertEqual(service.call(b["instance"], READ, 0)["files"][0]["bytes"], 0)
         service.close()
-        self.assertTrue(other.describe()["available"])
+        other.open(request("C"))
 
     def test_lost_lease_expires_without_publishing_or_reusing_dirty_state(self):
         service = self.service
@@ -127,7 +137,7 @@ class ProviderTests(unittest.TestCase):
         timer = service.lease_timer
         if timer:
             timer.join(timeout=5)
-        self.assertTrue(service.describe()["available"])
+        self.assertIsNone(service.active)
         service.lease_seconds = 3600
         new = service.open(request("B"))
         self.assertNotEqual(new["workspace"], state["workspace"])
@@ -275,7 +285,7 @@ class ProviderTests(unittest.TestCase):
         viewer = self.provider("v", read_only=True)
         c = viewer.open(request("C", ability="modeling", files=[exported], outputs=[], mode="validation"))
         self.assertEqual(viewer.call(c["instance"], READ, 0)["files"][0]["vertices"], 8)
-        self.assertTrue(service.describe()["available"])
+        self.assertIsNone(service.active)
         service.close()
         self.assertEqual([p.name for p in service.root.iterdir()], [".slot"])
 

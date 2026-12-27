@@ -109,6 +109,35 @@ class Remote:
 
 
 class Split(unittest.IsolatedAsyncioTestCase):
+    async def test_describe_stays_static_across_processes_while_init_is_exclusive(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        repo = root / "repo"
+        repo.mkdir()
+        git(repo, "init", "-q")
+        config = dict(role="working_agent", root=str(root / "shared"), readOnly=False,
+                      abilities={"writing": 1}, repositories={"assets": str(repo)})
+        a, b = [Remote(root / name, dict(config, agent=name), Ed25519PrivateKey.generate())
+                for name in ("first", "second")]
+        for remote in (a, b):
+            self.addCleanup(remote.stop)
+        await asyncio.gather(a.start(), b.start())
+        self.assertNotEqual(a.proc.pid, b.proc.pid)
+        req = dict(task="T-test", planVersion=1, attempt="T-test", mode="work", file=[],
+                   ability="writing", abilityLevel=1, goal="Draft", criteria=["Write text"],
+                   outputs=[dict(repository="assets", file=f) for f in ("source.txt", "result.txt")])
+        async with AsyncExitStack() as stack:
+            await a.connect(stack)
+            await b.connect(stack)
+            before = await b.call("agent_describe")
+            self.assertNotIn("available", before)
+            first = await a.call("agent_init", request=req)
+            self.assertEqual(await b.call("agent_describe"), before)
+            self.assertIn("busy", await b.call("agent_init", request=req, deny=True))
+            await a.call("agent_cancel", request=req, instance=first["instance"], revision=0)
+            self.assertEqual(await b.call("agent_describe"), before)
+            second = await b.call("agent_init", request=req)
+            await b.call("agent_cancel", request=req, instance=second["instance"], revision=0)
+
     async def test_text(self):
         await self.round_trip(False)
 

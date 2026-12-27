@@ -9,7 +9,7 @@ from spatial.provider import Provider
 def register(mcp, agent: Provider):
     @mcp.tool()
     def agent_describe(ability: Id | None = None) -> dict[str, Any]:
-        """Read local MCP capabilities before opening a workspace."""
+        """Read configured capabilities and formats. Only agent_init checks workspace access."""
         return agent.describe(ability)
 
     @mcp.tool()
