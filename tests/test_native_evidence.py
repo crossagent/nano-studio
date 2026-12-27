@@ -31,6 +31,35 @@ class NativeEvidence(unittest.TestCase):
             with self.assertRaises(ValueError):
                 clock_matches(self.root, self.picture)
 
+    def test_zero_position_requires_native_packet_evidence(self):
+        from importlib.util import module_from_spec, spec_from_file_location
+        import array
+        kit = Path(__file__).resolve().parents[1] / "ops/providers/ue/r5"
+        def load(name):
+            spec = spec_from_file_location(name, kit / (name + ".py"))
+            module = module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return module
+        check_audio = load("scoped_audio").verify_audio
+        pic = dict(self.picture, firstVideoQpc100=100000, lastVideoQpc100=300000,
+                   recorderSHA256=load("scoped_capture").EXPECTED,
+                   source="HWND-only WGC + target-process tree WASAPI loopback")
+        (self.root / "native-clock.txt").write_text("32 400 1280 720 5 12000000\n")
+        (self.root / "raw").write_bytes(array.array("h", [250] * 1920).tobytes())
+        cfg = dict(pcm="raw", index="ix", format="s16le", channels=2, rate=48000, sampleBits=16,
+                   qpcColumn="qpc100", countColumn="frames", offsetColumn="byte_offset")
+        def verify(row):
+            (self.root / "ix").write_text("qpc100,device_frame,frames,flags,byte_offset,observed_qpc100\n"
+                                          "100000,0,480,0,0,210000\n" + row + "\n")
+            return check_audio(self.root, cfg, pic)
+        good = "200000,0,480,0,1920,310000"
+        result = verify(good)
+        self.assertTrue(result["observed"])
+        self.assertFalse(result["devicePositionVerified"])
+        for bad in (good.replace("200000", "200001"), good.replace("310000", "200001"),
+                    good.replace("480,0", "480,4"), good.replace("1920", "1916")):
+            self.assertFalse(verify(bad)["observed"])
+
     def test_programme(self):
         index = self.root / "qpc-utc.csv"
         data = "qpc_measurement_span_hns,utc_epoch_s,qpc_hns\n50,10,0\n100,11,10000000\n"

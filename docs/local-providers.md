@@ -2,7 +2,7 @@
 
 两个角色随同一个 Nano commit 发布。每台机器安装相同的发行包，禁止在现场生成或替换 Python 源码。每关一个精确请求和一份本机配置，同一模板可在两台机器各填两次。模板里的仓库、版本、路径、人数与关卡均为虚构值。机器分工由外部调用方决定。
 
-**原生实机仍为 HOLD。** UE 端直接使用单独安装的 R5 CLI 和原进程录制。仅为明确授权的受控离线关卡配置，不能作为自主玩家实局或质量结论。未配置时保留 `stage: null`。
+**整局验收待独验。** UE 端直接使用单独安装的 R5 CLI 和原进程录制。仅为明确授权的受控离线关卡配置，不能作为自主玩家实局或质量结论。未配置时保留 `stage: null`。
 
 ## 离线安装
 
@@ -27,7 +27,20 @@
 
 ### 本机配置
 
-每台机器在发行包外单独安装并审查 R5 目录及其 Python 环境。使用该版 register_laptop.py 的 `--help` 查看参数，显式填写本机项目、编辑器、原录制器、FFmpeg、采集及受控场解释器、关卡、地图摘要、版本、时长、槽、端口对、GPU、内存、磁盘和证据目录。也可用同版 freeze_profile.py 从已审的私有 registry 生成 profile。保持只读代码、输入检出、报告仓、runs、receipts 和机器预算目录分离。录制解释器须能导入 cv2 和 numpy。原录制程序的 SHA-256 必须匹配该版 scoped_capture 的 EXPECTED。没有对应的关卡驱动、挂载、工具或授权时禁止改名代用。
+使用发行包内的 `ops/providers/ue/r5` 和已审 R5 同版的四个本机项目文件。在包外建全新目录。为下列 PowerShell 变量填写发行目录、本机 R5 项目适配目录及新安装目录的绝对路径。保留现役安装和所有历史文件。
+
+```powershell
+$ErrorActionPreference = "Stop"
+if (Test-Path -LiteralPath $Kit) { throw "Expected a new kit directory" }
+Copy-Item -LiteralPath (Join-Path $Release "ops/providers/ue/r5") -Destination $Kit -Recurse
+foreach ($Name in "ue_workspace.py", "fixture_child.py", "map_ready_capture.py", "round_timeline.py") {
+    Copy-Item -LiteralPath (Join-Path $ProjectR5 $Name) -Destination $Kit
+}
+```
+
+上述四个文件包含项目启动、受控服务、地图和对局标志，须与本机项目版本一起审核。共用部分直接采用 R5 既有 CLI、Job、锁和原始媒体处理。R5 解释器安装 `mcp==1.29.0`，运维父进程应保留 Windows 的 SystemRoot、WINDIR、COMSPEC、ProgramFiles、ProgramData 和 PATH 以运行 GPU 检查。禁止向 R5 透传服务凭证。
+
+使用该版 register_laptop.py 的 `--help` 查看参数，显式填写本机项目、编辑器、原录制器、FFmpeg、采集及受控场解释器、关卡、地图摘要、版本、时长、槽、端口对、GPU、内存、磁盘和证据目录。也可用同版 freeze_profile.py 从已审的私有 registry 生成 profile。保持只读代码、输入检出、报告仓、runs、receipts 和机器预算目录分离。录制解释器须能导入 cv2 和 numpy。原录制程序的 SHA-256 必须匹配该版 scoped_capture 的 EXPECTED。没有对应的关卡驱动、挂载、工具或授权时禁止改名代用。
 
 将本机配置副本中的 stage 换成以下结构。r5.path 指向含 server.py 的受保护目录。python.path 是可运行 R5 stdio 的解释器。profile.path 指向本机冻结的 R5 JSON。只为授权的受控测试设置 controlledFixture。不得将自主验收请求授予该配置。
 
@@ -48,12 +61,19 @@ python -B -c "from validation.owned import kit_digest; import sys; print(kit_dig
 
 首项 output 必须精确对应 profile.pins.map 的 .umap。repositories 写实际 Git 根，file 取含节目子目录的完整仓内相对路径。每个 output 和 reference 都须有对应的 R5 文件 pin 和 repository commit。核对 HEAD、Git/LFS、实际挂载字节。Working 交付不会自动改变验收机的检出。
 
+### 原生录制配套
+
+`ops/providers/ue/clock` 维护原 ClockScoped 与 ClockBeacon 源码。需要复核构建时，在 x64 Native Tools 命令行进入空输出目录，执行 `"<发行目录>\ops\providers\ue\clock\build.cmd" "<本机编辑器目录>\UnrealEditor.exe"`。编辑器绝对路径在编译时固定。校准窗口仅供技术测试。运行时仍要求既有已审二进制及其固定 SHA-256，重编译产物需独立审核，不会自动获准。
+
+在固定的进程回环录制器上，所有设备位置均为零时，必须核对原生 PID、窗口和起止时钟、每包 480 帧、逐包 QPC 与真实字节偏移、递增接收时间、完整画面区间和有效信号。报告明确标注 `devicePositionVerified=false`。缺包、错位、时间戳错误或者无有效信号均拒绝。设备位置可用时继续检查原始帧号。校准音无法证明游戏语音、整局覆盖或质量。
+
 ### 原有工具与证据
 
 - agent_describe 和 agent_preflight 只读。静态匹配不代表容量、可见窗口、录制或比赛已验证。
 - agent_init 依据操作员配置启动 R5 的 `python -E -s -B -X utf8 server.py --profile <冻结文件>`。仅对同一 freeze 调用 workspace_init，重读输入和 ready 后才签 admission。UE 此时尚未启动。
 - 首次 agent_validate 才触发 workspace_start。R5 自行管理进程、槽位、端口、超时和录制。继续轮询 agent_validate，内部用 workspace_observe 获取现状，再按同一租约 workspace_release。agent_cancel 或关闭只释放当前会话。任何阶段均不接受外传命令、路径、媒体、PID 或租约。
 - 保留 R5 原生 receipts、runs/Trip-实例/Trip.log 与 av 目录。核对原生时间线、窗口 PID/HWND、WGC 帧时钟及程序窗口内 WASAPI 实包，调用原 mux_scoped.py 和 movie_audit 生成并完整解码 av/review.mp4。不切桌面、麦克风、离屏录制或历史录像。缺证和非正常退出不签收。
+- 已登记的 preview 只验证实际窗口和采集，报告标明 preview 且拒绝 agent_deliver。整局必须有真实关卡驱动、完整对局时间线和独立审看。
 - agent_validate 完成时报告写入独立 Git 仓 Reports/请求摘要/实例.json 并回读，受控模式和材料摘要均在报告中。实例名即 R5 实例，供本机授权的 Validation Agent 查阅原片。此时 decisions 为空。独立审看后用原 agent_deliver(request, decisions) 逐项按序提交，复核输入、报告及媒体后签署。报告不评定质量，技术错误不替代拒绝决定。
 
 单独的 json_review 只测试 UTF-8 JSON，保留原 artifact_review 能力和原验收条件。运行测试时可用 STUDIO_TEST_R5 和 STUDIO_TEST_R5_PYTHON 显式指定已审目录和解释器，以额外核对真实 CLI 的拒绝路径。测试不调用真实 workspace_start。

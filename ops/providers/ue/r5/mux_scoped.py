@@ -1,0 +1,51 @@
+"""Optional post-release review copy. Original WGC bytes and WASAPI packets stay untouched."""
+import argparse,csv,json,os,struct,subprocess,tempfile,shutil,sys,wave
+from pathlib import Path
+from scoped_audio import verify_audio
+SPEC=dict(pcm='process-pcm.s16',index='audio-packets.csv',format='s16le',channels=2,rate=48000,sampleBits=16,qpcColumn='qpc100',countColumn='frames',offsetColumn='byte_offset',offsetUnit='bytes')
+def mux(root,ffmpeg):
+    root=root.resolve(strict=True);pic=json.loads((root/'origin.json').read_text());audio=verify_audio(root,SPEC,pic)
+    if not audio['observed']:raise RuntimeError(audio['reason'])
+    output=root/'review.mp4'
+    if output.exists():raise FileExistsError('review already exists')
+    rows=list(csv.DictReader((root/'delivered-video.csv').open()))
+    pts=[int(r['source_qpc100']) for r in rows]
+    if len(pts)!=pic['frames'] or len(pts)<2 or any(a>=b for a,b in zip(pts,pts[1:])):raise ValueError('invalid delivered-video timestamps')
+    # Physical copies of game/engine/derived-data are never made. Temporary JPEG slices only for this mux.
+    media=(root/'samples.mjpg').stat().st_size;span=(pts[-1]-pts[0])/1e7
+    if shutil.disk_usage(root).free < media+span*48000*4+96*1024**2:raise RuntimeError('not enough evidence disk for conform')
+    with tempfile.TemporaryDirectory(prefix='mux-',dir=root) as tmp:
+        tmp=Path(tmp);index='ffconcat version 1.0\n';offset=0
+        with (root/'samples.mjpg').open('rb') as src:
+            for k,row in enumerate(rows):
+                if int(row['byte_offset'])!=offset:raise ValueError('invalid JPEG offsets')
+                n=int(row['length']);b=src.read(n)
+                if len(b)!=n or not b.startswith(b'\xff\xd8') or not b.endswith(b'\xff\xd9'):raise ValueError('invalid framed JPEG')
+                name=f'f{k:06}.jpg';(tmp/name).write_bytes(b);offset+=n
+                index+='file '+name+'\noption framerate 1000\n'
+                if k+1<len(rows):index+=f'duration {(pts[k+1]-pts[k])/1e7:.7f}\n'
+            if src.read(1):raise ValueError('trailing source JPEGs')
+        (tmp/'visual.ffconcat').write_text(index,'ascii');end=round((pic['qpcEnd100']-pts[0])*48000/1e7)
+        if end<=0 or end>48000*605:raise ValueError('invalid native end clock')
+        inserted=skipped=at=0;pcm=tmp/'aligned.wav'
+        with (root/SPEC['pcm']).open('rb') as src,(root/SPEC['index']).open(encoding='utf-8-sig') as ix,wave.open(str(pcm),'wb') as w:
+            w.setnchannels(2);w.setsampwidth(2);w.setframerate(48000)
+            for row in csv.DictReader(ix):
+                count=int(row['frames']);b=src.read(count*4);q=int(row['qpc100'])
+                if int(row['flags'])&4:raise ValueError('bad native timestamp flag: raw retained; do not substitute a false sync')
+                where=round((q-pts[0])*48000/1e7)
+                if where>=end:continue
+                if where>at:
+                    pad=where-at;w.writeframesraw(bytes(4*pad));inserted+=pad;at=where
+                trim=max(0,at-where);skipped+=min(trim,count)
+                kept=b[4*trim:4*(trim+min(max(0,count-trim),max(0,end-at)))]
+                if kept:w.writeframesraw(kept);at+=len(kept)//4
+        if not at:raise ValueError('empty aligned audio')
+        tmpout=tmp/'review.mp4'
+        args=[str(ffmpeg),'-nostdin','-hide_banner','-loglevel','error','-f','concat','-safe','0','-i',str(tmp/'visual.ffconcat'),'-i',str(pcm),'-map','0:v:0','-map','1:a:0','-c:v','libx264','-preset','veryfast','-threads','2','-pix_fmt','yuv420p','-fps_mode','vfr','-enc_time_base:v','1:1000','-enc_time_base:a','1:48000','-c:a','aac','-movflags','+faststart',str(tmpout)]
+        subprocess.run(args,check=True,timeout=360,cwd=tmp)
+        tmpout.rename(output)
+        (root/'mux.json').write_text(json.dumps({'method':'QPC timestamps per actual frame, no frame interpolation','frames':len(pts),'spanSeconds':span,'audio':audio,'inputPhysicalFrames':audio['sampleFrames'],'conformedAudioFrames':at,'conformInsertedGapFrames':inserted,'conformSkippedPreRollOrOverlappingFrames':skipped,'authoritativeSources':['samples.mjpg','delivered-video.csv','audio-packets.csv','process-pcm.s16','native-clock.txt','source-video.csv']},indent=2),'utf8')
+    return output
+if __name__=='__main__':
+    p=argparse.ArgumentParser();p.add_argument('--av',type=Path,required=True);p.add_argument('--ffmpeg',type=Path,required=True);a=p.parse_args();print(mux(a.av,a.ffmpeg))
