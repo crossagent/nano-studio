@@ -21,7 +21,12 @@ class NativeEvidence(unittest.TestCase):
         text = "pid hwnd width height zero end\n32 0x190 1280 720 5 12000000\n"
         path.write_text(text)
         clock_matches(self.root, self.picture)
-        for bad in (text.replace("32", "33"), text.replace("0x190", "0x191"), text + text):
+        native = "32 400 1280 720 5 12000000\n"
+        path.write_text(native)
+        clock_matches(self.root, self.picture)
+        for bad in (text.replace("32", "33"), text.replace("0x190", "0x191"), text + text,
+                    native.replace("400", "401"), native.replace("32", "33"), native + native,
+                    native.replace("12000000", "12000001"), native.replace(" 720", "")):
             path.write_text(bad)
             with self.assertRaises(ValueError):
                 clock_matches(self.root, self.picture)

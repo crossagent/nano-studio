@@ -55,9 +55,13 @@ def clock_matches(av, pic):
     text = (av / "native-clock.txt").read_text("utf-8-sig")
     rows = [re.split(r"[\s,]+", line.strip().lower()) for line in text.splitlines() if line.strip()]
     header = ["pid", "hwnd", "width", "height", "zero", "end"]
+    # ClockScoped writes exactly six decimal fields without a header.
+    raw = re.fullmatch(r"[0-9]+(?: [0-9]+){5}\n?", text)
     values = []
     for i, key in enumerate(header):
-        if len(rows) == 2 and rows[0] == header and len(rows[1]) == 6:
+        if raw:
+            value = rows[0][i]
+        elif len(rows) == 2 and rows[0] == header and len(rows[1]) == 6:
             value = rows[1][i]
         else:
             hits = re.findall(r"(?im)(?:^|[\s,;])" + key + r"\s*(?:=|:|\s)\s*(0x[0-9a-f]+|[0-9]+)(?=$|[\s,;])", text)
