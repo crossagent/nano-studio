@@ -75,6 +75,27 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual((self.root / "source").read_bytes(), b"old")
         self.assertTrue(GitRepository(self.linked(relative=True)).at_head(base))
 
+    def test_exact_published_entry_at_actual_head(self):
+        name = "Room.umap"
+        base = self.commit({name: b"map"})
+        self.git("commit", "--allow-empty", "-qm", "freeze")
+        head = self.git("rev-parse", "HEAD")
+        same = self.store.same_entry_at_head
+        self.assertTrue(same(name, base, head))
+        self.assertFalse(same(name, base, base))
+        dangling = self.git("commit-tree", head + "^{tree}", "-m", "unpublished")
+        for version in (dangling, "0" * 40, "HEAD"):
+            with self.subTest(version=version), self.assertRaises(ValueError):
+                same(name, version, head)
+        with self.assertRaises(ValueError):
+            same("Other.umap", base, head)
+        self.git("update-index", "--chmod=+x", "--", name)
+        self.git("commit", "-qm", "different mode, same blob")
+        self.assertFalse(same(name, base, self.git("rev-parse", "HEAD")))
+        self.git("update-index", "--chmod=-x", "--", name)
+        changed = self.commit({name: b"MAP"})
+        self.assertFalse(same(name, base, changed))
+
     def test_gitfile_must_be_registered_to_this_exact_tree(self):
         head = self.commit({"item": b"versioned"})
         a, b = self.linked(), self.linked()

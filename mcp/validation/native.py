@@ -100,8 +100,11 @@ class NativeRun:
             require(head, "missing R5 repository HEAD")
             self.heads[ref.repository] = head
             if ref.version != head:
-                require(ref != self.map and ref in self.request.outputs
-                        and repo.delivered_at(ref.file, ref.version, head), "request outside frozen R5 version")
+                if kind == "native" and ref == self.map and ref in self.request.references:
+                    require(repo.same_entry_at_head(ref.file, ref.version, head), "map outside frozen R5 version")
+                else:
+                    require(ref != self.map and ref in self.request.outputs
+                            and repo.delivered_at(ref.file, ref.version, head), "request outside frozen R5 version")
         if self.build:
             self._build_inputs()
         self.profile, self.paths = c, paths

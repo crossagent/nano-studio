@@ -149,6 +149,61 @@ class Ordinary(unittest.TestCase):
         self.assertEqual(git(main, "rev-parse", "HEAD"), base)
         return review, rows, ready
 
+    def test_same_repository_frozen_reference_and_delivered_script(self):
+        t, c, git = self.t, self.c, stdio.git
+        level, = t.request["references"]
+        # Store a literal LFS pointer in Git and mount the hydrated bytes; no filter or remote.
+        path = t.repo / level["file"]
+        hydrated = path.read_bytes()
+        oid = sha256(hydrated).hexdigest()
+        media = t.repo / ".git/lfs/objects" / oid[:2] / oid[2:4] / oid
+        write(media, hydrated)
+        path.write_bytes(f"version https://git-lfs.github.com/spec/v1\noid sha256:{oid}\nsize {len(hydrated)}\n".encode())
+        git(t.repo, "add", "--", level["file"])
+        git(t.repo, "commit", "-qm", "publish map pointer")
+        level["version"] = git(t.repo, "rev-parse", "HEAD")
+        path.write_bytes(hydrated)
+        repo = stdio.GitRepository(t.repo)
+        script, data = "world/Scripts/round.py", b"# authored candidate\n"
+        published = repo.write(script, data, None)
+        output = dict(t.ref, file=script, version=published)
+        write(t.repo / script, data)
+        git(t.repo, "add", "--", script)
+        git(t.repo, "commit", "-qm", "integration freeze")
+        head = git(t.repo, "rev-parse", "HEAD")
+        self.assertEqual(len({level["version"], published, head}), 3)
+        t.request.update(outputs=[output])
+        c["repositories"][0]["commit"] = self.manifest["base_commit"] = head
+        pin = c["pins"]["buildManifest"] = write(self.root / "manifest.json", self.manifest)
+        t.config["stage"]["buildManifest"] = pin["sha256"]
+        t.freeze(c)
+        review = t.review()
+        ready = review.preflight()
+        self.assertEqual(ready["mountedHeads"], {t.alias: head})
+        self.assertEqual(ready["map"], level)
+        self.assertIsNone(ready["gameplayVerdict"])
+        media.unlink()
+        with self.assertRaisesRegex(ValueError, "local Git LFS object"):
+            review.preflight()
+        write(media, hydrated)
+
+        # The exception is confined to the one map reference, never an output or another reference.
+        with patch.dict(t.request, outputs=[output, level], references=[]), self.assertRaisesRegex(ValueError, "outside frozen"):
+            t.review().preflight()
+        with patch.dict(t.request, references=[level, t.other]), self.assertRaisesRegex(ValueError, "outside frozen"):
+            t.review().preflight()
+        with patch.dict(level, file="level.umap"), self.assertRaisesRegex(ValueError, "wrong R5 map"):
+            t.review().preflight()
+        # Neither a dirty checkout nor a moved HEAD can be authorized by the old matching tree entries.
+        rows = list(stdio_observe(review.inputs, review.request))
+        path.write_bytes(b"bad data")
+        with self.assertRaisesRegex(ValueError, "mounted bytes"):
+            review.native.mounted(rows)
+        path.write_bytes(hydrated)
+        git(t.repo, "commit", "--allow-empty", "-qm", "HEAD moved")
+        with self.assertRaisesRegex(ValueError, "outside frozen"):
+            t.review().preflight()
+
     def test_lobby_twenty_linked_outputs_and_frozen_map(self):
         review, rows, status = self.linked_outputs({p: p.encode() for p in LOBBY},
             ["CausalStageShowSelection", "CausalStageVoting"])

@@ -149,6 +149,10 @@ class GitRepository:
     def at_head(self, version):
         return self._identity("HEAD") == version
 
+    def same_entry_at_head(self, file_id, version, head):
+        """Exact regular-file mode and blob at a published version and the actual pinned HEAD."""
+        return self.at_head(head) and self._blob(file_id, version) == self._entry(file_id, head)
+
     def delivered_at(self, file_id, version, head):
         """Match the path-changing publication to its exact entry in the frozen checkout."""
         tip = self._tip(_DELIVERIES)
