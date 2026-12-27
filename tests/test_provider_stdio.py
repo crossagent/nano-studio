@@ -6,11 +6,11 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
-import socket
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from mcp import ClientSession, StdioServerParameters
@@ -66,16 +66,13 @@ class Providers(unittest.IsolatedAsyncioTestCase):
         self.request = self.config["validationGrant"]["request"]
         self.request.update(source=dict(self.ref, file="unread.json"), outputs=[dict(self.ref, file="level.umap")],
                             references=[self.other])
-        self.config["stage"].update(workRoot=self.work["root"], validationRoot=str(root / "validate"),
-                                    recordingRoot=str(root / "movies"))
 
     @asynccontextmanager
     async def server(self, config):
         key = Ed25519PrivateKey.generate()
         path = self.base / (config["agent"] + ".json")
         path.write_text(json.dumps(config), encoding="utf8")
-        rt = (config.get("stage") or {}).get("runtime")
-        env = {} if rt and rt["purpose"] == "capture" else {
+        env = {
             "STUDIO_SIGNING_KEY": base64.b64encode(key.private_bytes_raw()).decode()}
         params = StdioServerParameters(command=sys.executable, cwd=str(self.base),
                   args=["-B", "-X", "utf8", str(APP / "mcp/server.py"), "--stdio", "--config", str(path)],
@@ -165,24 +162,8 @@ class Providers(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(json.loads(data)["requestDigest"], req.digest())
             self.assertEqual(git(self.repo, "status", "--porcelain"), "")
 
-    def stage_files(self):
-        stage = self.config["stage"]
-        (self.base / "base").mkdir()
-        (self.base / "base/Example.dll").write_bytes(b"synthetic module")
-        manifest = json.dumps({"sha256": {"Example.dll": sha256(b"synthetic module").hexdigest()}}).encode()
-        pin = dict(entry=stage["entry"], digest=sha256(manifest).hexdigest(), game_port=27101,
-                   mcp_port=27102, runtime_port=27103,
-                   shows={stage["entry"]: dict(root=str(self.repo), commit=self.head,
-                                               map_sha256=sha256(b"{}").hexdigest())})
-        for field in ("pin", "stageEntry", "manifest", "engine", "recorder"):
-            path = self.base / Path(stage[field]["path"]).name
-            data = {"pin": json.dumps(pin).encode(), "manifest": manifest}.get(field, b"{}")
-            path.write_bytes(data)
-            stage[field] = dict(path=str(path), sha256=sha256(data).hexdigest())
-
     async def test_native_unbound(self):
         self.prepare("gamma")
-        self.stage_files()
         async with self.server(self.config) as (call, names, _):
             self.assertEqual(names, {"agent_" + name for name in
                              ("describe", "preflight", "init", "validate", "deliver", "cancel")})
@@ -192,7 +173,7 @@ class Providers(unittest.IsolatedAsyncioTestCase):
             await call("init", request=self.request, grant={}, error=True)
             await call("init", request=dict(self.request, mode="work"), error=True)
             await call("validate", request=self.request, result={"passed": True}, error=True)
-            self.assertIn("no approved autonomous", await call("init", request=self.request, error=True))
+            self.assertIn("no approved R5", await call("init", request=self.request, error=True))
             await call("deliver", request=self.request, decisions=[], error=True)
             (self.base / (self.config["agent"] + ".json")).write_text("{}")
             self.assertIn("withdrawn", await call("preflight", error=True))
@@ -203,187 +184,181 @@ class Providers(unittest.IsolatedAsyncioTestCase):
                       {self.alias: GitRepository(self.repo), "reports": GitRepository(self.reports)},
                       Ed25519PrivateKey.generate())
 
-    def driver(self, purpose="capture"):
-        self.prepare("driver")
-        self.stage_files()
-        for name in ("validationRoot", "recordingRoot"):
-            Path(self.config["stage"][name]).mkdir()
-        self.config["stage"]["minFreeMiB"] = 1
-        folder = self.base / "operator files"
-        folder.mkdir()
-        script, profile = folder / "driver.py", folder / "profile.json"
-        profile.write_bytes(b"{}")
-        script.write_text("""import json, os, sys, time
-from pathlib import Path
-assert sys.flags.isolated and sys.flags.no_site and sys.dont_write_bytecode
-assert sys.flags.utf8_mode and len(sys.argv) == 1
-assert not any(k.startswith(('STUDIO_', 'PYTHON')) for k in os.environ)
-launch = json.loads(Path('launch.json').read_bytes())
-assert launch['stage']['runtime']['script']['path'] == __file__
-assert 'workRoot' not in launch['stage']
-Path('entered').touch()
-if launch['binding']['runtime']['purpose'] == 'capture':
-    time.sleep(60)
-""")
+    def stage_files(self, kit=None):
+        from validation.owned import MODULES, kit_digest
+        self.prepare("native")
+        if kit is None:
+            kit = self.base / "test kit"
+            kit.mkdir()
+            for name in MODULES:
+                (kit / (name + ".py")).write_text("# empty, synthetic pin test only")
         def pin(path):
             return dict(path=str(path), sha256=sha256(path.read_bytes()).hexdigest())
-        rt = dict(python=pin(Path(sys._base_executable).resolve()), script=pin(script),
-                  profile=pin(profile), purpose=purpose)
-        self.config["stage"]["runtime"] = rt
-        return rt
+        def root(name):
+            path = self.base / name
+            path.mkdir()
+            return str(path)
+        exe = Path(os.environ.get("STUDIO_TEST_R5_PYTHON", sys.executable)).resolve()
+        files = dict(map=pin(self.repo / "level.umap"), reference=pin(self.repo / "ref.json"))
+        for name in ("recorder", "ffmpeg", "capturePython", "editor", "project"):
+            path = self.base / name
+            path.write_bytes(b"test only")
+            files[name] = pin(path)
+        c = dict(version=1, profile="synthetic", entry=dict(kind="unsupported", seconds=5),
+                 repositories=[dict(path=str(self.repo), commit=self.head)], portPairs=[[27101, 27102]],
+                 audio=dict(pcm="process-pcm.s16", index="audio-packets.csv"), pins=files,
+                 runs=root("runs"), receipts=root("records"), machineBudgetDirectory=root("budget"))
+        self.config["stage"] = dict(python=pin(exe), r5=dict(path=str(kit), sha256=kit_digest(kit)),
+                                    controlledFixture=True)
+        self.freeze(c)
+        return c
+
+    def freeze(self, profile):
+        profile.pop("freeze", None)
+        raw = json.dumps(profile, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+        profile["freeze"] = sha256(raw).hexdigest()
+        path = self.base / "profile.json"
+        path.write_text(json.dumps(profile), encoding="utf8")
+        self.config["stage"]["profile"] = dict(path=str(path), sha256=sha256(path.read_bytes()).hexdigest())
 
     def test_profile_boundaries(self):
-        rt = self.driver()
-        p = self.review()
-        self.assertEqual(p.preflight()["purpose"], "capture")
-        with self.assertRaisesRegex(ValueError, "purpose"):
-            p.invoke(p.request, "init")
-        rt["args"] = ["--unsafe"]
-        with self.assertRaises(ValueError):
-            self.review()
-        del rt["args"]
-        for field in ("script", "profile", "python"):
-            old = rt[field]["sha256"]
-            rt[field]["sha256"] = "0" * 64
+        self.stage_files()
+        stage = self.config["stage"]
+        for change in (dict(command="x"), dict(script={}), dict(controlledFixture=False)):
+            with self.assertRaises(ValueError):
+                ReportValidator.model_validate(dict(self.config, stage=dict(stage, **change)))
+        for key in ("r5", "python", "profile"):
+            old = stage[key]["sha256"]
+            stage[key]["sha256"] = "0" * 64
             with self.assertRaisesRegex(ValueError, "pin drift"):
                 self.review().preflight()
-            rt[field]["sha256"] = old
-        rt["script"] = rt["python"]
-        with self.assertRaisesRegex(ValueError, "expected pinned"):
+            stage[key]["sha256"] = old
+        (Path(stage["r5"]["path"]) / "map_ready_capture.py").write_text("# changed")
+        with self.assertRaisesRegex(ValueError, "pin drift"):
             self.review().preflight()
-
-    def test_nested_show(self):
-        self.prepare("nested")
-        self.stage_files()
-        show = self.repo / "show"
-        show.mkdir()
-        (show / "level.umap").write_bytes(b"{}")
-        git(self.repo, "add", ".")
-        git(self.repo, "commit", "-qm", "nested")
-        head = git(self.repo, "rev-parse", "HEAD")
-        pin = self.config["stage"]["pin"]
-        path = Path(pin["path"])
-        data = json.loads(path.read_bytes())
-        data["shows"]["Example"].update(root=str(show), commit=head)
-        path.write_text(json.dumps(data))
-        pin["sha256"] = sha256(path.read_bytes()).hexdigest()
-        self.request["outputs"][0].update(file="show/level.umap", version=head)
-        self.request["references"] = []
-        self.review().preflight()
-        from validation.artifact_provider import observe
-        p = self.review()
-        p.native.mounted(list(observe(p.inputs, p.request)))
-        self.request["outputs"][0].update(file="level.umap")
-        with self.assertRaisesRegex(ValueError, "wrong pinned map"):
-            self.review().preflight()
-
-    @unittest.skipUnless(os.name == "nt", "Windows Job")
-    async def test_capture_entry(self):
-        rt = self.driver()
-        async with self.server(self.config) as (call, names, _):
-            self.assertEqual(names, {"agent_describe", "agent_preflight", "agent_capture", "agent_cancel"})
-            self.assertFalse((await call("describe"))["abilities"])
-            await call("capture", request=self.request, command="other", error=True)
-            await call("capture", request=dict(self.request, goal="other"), error=True)
-            result = await call("capture", request=self.request)
-            self.assertIsNone(result["gameplayVerdict"])
-            folder = Path(self.config["stage"]["validationRoot"]) / result["instance"]
-            for _ in range(100):
-                if (folder / "entered").exists():
-                    break
-                await asyncio.sleep(.05)
-            self.assertTrue((folder / "entered").exists())
-            with self.assertRaises(PermissionError):
-                Path(rt["script"]["path"]).write_bytes(b"changed")
-            second = self.review()
-            with self.assertRaisesRegex(ValueError, "busy"):
-                second.invoke(second.request, "capture")
-            (folder / "process.json").write_text(json.dumps(dict(instance=result["instance"], pid=os.getpid())))
-            self.assertIn("live owned", await call("capture", request=self.request, error=True))
-        Path(rt["profile"]["path"]).write_bytes(b"changed")
-        self.assertFalse(git(self.reports, "for-each-ref"))
-
-    @unittest.skipUnless(os.name == "nt", "Windows Job")
-    def test_driver_exit_without_ue(self):
-        self.driver("validation")
-        provider = self.review()
-        with self.assertRaisesRegex(ValueError, "failed to prepare"):
-            provider.invoke(provider.request, "init")
-        self.assertTrue((provider.native.root / "entered").exists())
-        self.assertTrue(provider.closed)
-        self.assertIsNone(provider.init_result)
-
-    @unittest.skipUnless(os.name == "nt", "Windows Job")
-    def test_busy_port_cancel_and_release(self):
-        self.driver()
-        p = self.review()
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-            sock.bind(("127.0.0.1", 27101))
-            with self.assertRaisesRegex(ValueError, "port unavailable"):
-                p.invoke(p.request, "capture")
-            self.assertIsNone(p.native.job)
-        for _ in range(2):
-            p = self.review()
-            try:
-                self.assertEqual(p.invoke(p.request, "capture")["state"], "running")
-                p.invoke(p.request, "cancel")
-                self.assertIsNone(p.native.job.proc)
-                self.assertFalse(p.native.job.locks)
-                with self.assertRaisesRegex(ValueError, "outside"):
-                    p.invoke(p.request, "capture")
-            finally:
-                p.close()
-
-    def test_unsigned_record_requires_same_process_and_bytes(self):
-        from unittest.mock import Mock
-        self.driver()
-        p = self.review()
-        n = p.native
-        from validation.artifact_provider import observe
-        files = list(observe(p.inputs, p.request))
-        n.binding = dict(files=files, instance=p.instance)
-        n.job, n.timer = Mock(), Mock()
-        n.job.poll.return_value = n.job.active.return_value = 0
-        n.job.game_succeeded.return_value = True
-        n.job.game_pid = 32
-        n.root.mkdir()
-        n.recording.mkdir()
-        log = n.root / "ue.log"
-        movie = n.recording / "full.mp4"
-        log.write_bytes(b"log")
-        movie.write_bytes(b"synthetic digest test only")
-        record = dict(binding=n.binding, pid=32, log=sha256(log.read_bytes()).hexdigest(),
-                      sha256=sha256(movie.read_bytes()).hexdigest())
-        for change in (dict(pid=31), dict(binding={}), dict(sha256="0" * 64), dict(log="0" * 64)):
-            (n.root / "capture.json").write_text(json.dumps(dict(record, **change)))
-            with self.assertRaisesRegex(ValueError, "digest mismatch"):
-                n.capture(files)
-        (n.root / "capture.json").write_text(json.dumps(record))
-        result = p.invoke(p.request, "capture")
-        self.assertEqual(result["state"], "captured")
-        self.assertIsNone(result["gameplayVerdict"])
-        self.assertIsNone(p.init_result)
-        self.assertIsNone(p.completed)
-        with self.assertRaisesRegex(ValueError, "purpose"):
-            p.invoke(p.request, "deliver", [])
 
     def test_wrong_mount_overlap_and_pin_drift(self):
-        self.prepare("delta")
-        self.stage_files()
-        p = self.review()
-        p.preflight()
-        (self.repo / "level.umap").write_bytes(b"changed")
-        with self.assertRaisesRegex(ValueError, "mounted"):
-            p.current()
-        Path(self.config["stage"]["engine"]["path"]).write_bytes(b"changed")
-        with self.assertRaisesRegex(ValueError, "pin drift"):
+        c = self.stage_files()
+        with patch("validation.native.audit", TARGETS={"unsupported": ()}, EXPECTED=c["pins"]["recorder"]["sha256"]) as audit:
+            audit.return_value = audit
+            p = self.review()
             p.preflight()
-        self.config["stage"]["recordingRoot"] = self.work["root"]
-        with self.assertRaisesRegex(ValueError, "separate"):
-            self.review()
+            (self.repo / "level.umap").write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "mounted"):
+                p.current()
+            c["pins"]["original"] = c["pins"]["map"]
+            c["pins"]["map"] = c["pins"]["reference"]
+            self.freeze(c)
+            with self.assertRaisesRegex(ValueError, "wrong R5 map"):
+                self.review().preflight()
+            c["runs"] = str(self.repo)
+            self.freeze(c)
+            with self.assertRaisesRegex(ValueError, "separate"):
+                self.review().preflight()
         self.request["source"]["repository"] = "reports"
         with self.assertRaisesRegex(ValueError, "separate"):
             self.review()
+
+    @unittest.skipUnless(os.environ.get("STUDIO_TEST_R5"), "requires local R5 release")
+    async def test_installed_r5_refuses_without_start(self):
+        from validation.owned import Workspace
+        c = self.stage_files(Path(os.environ["STUDIO_TEST_R5"]).resolve())
+        # Exercise R5's actual stdio client and server. Deliberately unregistered level, never start.
+        client = Workspace(self.review().native.stage)
+        try:
+            for freeze in ("0" * 64, c["freeze"]):
+                with self.assertRaisesRegex(ValueError, "init refused"):
+                    client.call("init", freeze=freeze)
+            for op in ("observe", "release"):
+                with self.assertRaisesRegex(ValueError, "refused"):
+                    client.call(op, instance="foreign", access="foreign")
+        finally:
+            client.close()
+        async with self.server(self.config) as (call, names, _):
+            self.assertEqual(names, {"agent_" + name for name in
+                             ("describe", "preflight", "init", "validate", "deliver", "cancel")})
+            self.assertIn("no controlled R5", await call("preflight", error=True))
+            await call("init", request=self.request, command="x", error=True)
+            self.assertIn("no controlled R5", await call("init", request=self.request, error=True))
+            await call("deliver", request=self.request, decisions=[], error=True)
+        from validation.evidence import audit
+        c["entry"]["kind"] = next(iter(audit(self.review().native.stage, "round_timeline").TARGETS))
+        self.freeze(c)
+        async with self.server(self.config) as (call, names, _):
+            self.assertIn("wrong R5 scoped recorder", await call("init", request=self.request, error=True))
+        self.assertFalse(git(self.reports, "for-each-ref"))
+
+    def r5_mock(self):
+        c = self.stage_files()
+        checker = patch("validation.native.audit")
+        api = checker.start().return_value
+        self.addCleanup(checker.stop)
+        api.TARGETS = {"unsupported": ()}
+        api.EXPECTED = c["pins"]["recorder"]["sha256"]
+        factory = patch("validation.native.Workspace")
+        client = factory.start().return_value
+        self.addCleanup(factory.stop)
+        p = self.review()
+        sid = "b" * 32
+        run = Path(c["runs"]) / ("Trip-" + sid)
+        self.rows = {
+            "init": dict(state="ready", workspace=dict(mode="Validate", id=sid, access="private",
+                         freeze=c["freeze"], profile=c["profile"], ports=c["portPairs"][0])),
+            "start": dict(instance=sid, state="started", freeze=c["freeze"], processPID=123,
+                          nativeMediaDir=str(run / "av"), log=str(run / "Trip.log"), map=c["pins"]["map"]["path"]),
+            "observe": dict(instance=sid, state="ready"),
+            "release": dict(state="finished", instance=sid)}
+        client.call.side_effect = lambda op, **kw: self.rows[op]
+        self.addCleanup(p.close)
+        return p, p.request, client
+
+    def test_expired_ready_cannot_sign(self):
+        p, req, client = self.r5_mock()
+        self.rows["observe"]["state"] = "interrupted"
+        with self.assertRaisesRegex(ValueError, "expired"):
+            p.invoke(req, "init")
+        self.assertIsNone(p.init_result)
+        self.assertEqual([x.args[0] for x in client.call.call_args_list], ["init", "observe", "release"])
+
+    def test_cancel_and_release(self):
+        p, req, client = self.r5_mock()
+        p.invoke(req, "init")
+        p.invoke(req, "cancel")
+        self.assertEqual([x.args[0] for x in client.call.call_args_list], ["init", "observe", "release"])
+        client.close.assert_called_once()
+        self.assertIsNone(p.completed)
+
+    def test_r5_wrong_process_closes_without_result(self):
+        p, req, client = self.r5_mock()
+        p.invoke(req, "init")
+        self.assertEqual(p.invoke(req, "validate")["state"], "running")
+        self.rows["observe"].update(state="finished", nativePID=777)
+        with self.assertRaisesRegex(ValueError, "foreign"):
+            p.invoke(req, "validate")
+        self.assertIsNone(p.result)
+        client.close.assert_called_once()
+
+    def test_agent_decides_only_after_validated_evidence(self):
+        from exchange import Decision
+        p, req, client = self.r5_mock()
+        decisions = [Decision(criterion=req.criteria[0], passed=False, reason="CPU boundary test")]
+        p.invoke(req, "init")
+        with self.assertRaises(ValueError):
+            p.invoke(req, "deliver", decisions)
+        p.invoke(req, "validate")
+        self.rows["observe"].update(state="finished", nativePID=123)
+        with patch("validation.native.verify", return_value=dict(contents={}, synthetic=True)):
+            result = p.invoke(req, "validate")
+        self.assertEqual(result["decisions"], [])
+        with self.assertRaises(ValueError):
+            p.invoke(req, "deliver", [])
+        done = p.invoke(req, "deliver", decisions)
+        Inspection.model_validate(done["receipt"]).verify(p.key.public_key(), req)
+        self.assertEqual(p.invoke(req, "deliver", decisions), done)
+        with self.assertRaises(ValueError):
+            p.invoke(req, "deliver", [decisions[0].model_copy(update={"passed": True})])
+        self.assertEqual([x.args[0] for x in client.call.call_args_list].count("start"), 1)
+        client.close.assert_called_once()
 
     def test_report_readback_before_signature(self):
         from unittest.mock import patch

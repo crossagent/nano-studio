@@ -1,125 +1,77 @@
-"""Windows Job containment adapted from the native validation process owner."""
-import ctypes
-from ctypes import wintypes as W
-from hashlib import file_digest
+"""Private client of the installed R5 CLI. R5 owns every UE job, recorder and lease."""
+from contextlib import ExitStack, asynccontextmanager
+from datetime import timedelta
+from hashlib import sha256
 import os
-from pathlib import Path
 import subprocess
+from pathlib import Path
+
+from anyio import fail_after
+from anyio.from_thread import start_blocking_portal
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
 
 
-class Limits(ctypes.Structure):
-    _fields_ = [("processTime", ctypes.c_longlong), ("jobTime", ctypes.c_longlong),
-                ("flags", W.DWORD), ("minWS", ctypes.c_size_t), ("maxWS", ctypes.c_size_t),
-                ("active", W.DWORD), ("affinity", ctypes.c_size_t), ("priority", W.DWORD),
-                ("scheduling", W.DWORD), ("io", ctypes.c_ulonglong * 6), ("memory", ctypes.c_size_t * 4)]
+MODULES = ("server", "ue_workspace", "win_owner", "workspace_budget", "fixture_child",
+           "map_ready_capture", "scoped_capture", "scoped_audio", "mux_scoped",
+           "round_timeline", "movie_audit")
 
 
-class Accounting(ctypes.Structure):
-    _fields_ = [("times", ctypes.c_longlong * 4), ("page", W.DWORD), ("total", W.DWORD),
-                ("active", W.DWORD), ("ended", W.DWORD)]
+def kit_digest(directory):
+    """Hash the exact R5 entry and its local launch, recording and audit dependencies."""
+    h = sha256()
+    for name in MODULES:
+        path = Path(directory) / (name + ".py")
+        if path.resolve(strict=True) != path:
+            raise ValueError("redirected R5 module")
+        h.update(sha256(path.read_bytes()).digest())
+    return h.hexdigest()
 
 
-class Job:
-    """The measured runtime must join our kill-on-close job before its first instruction."""
+def environment():
+    return {k: os.environ[k] for k in (
+        "SystemRoot", "WINDIR", "SystemDrive", "COMSPEC", "PATH", "PATHEXT", "LOCALAPPDATA",
+        "APPDATA", "PROGRAMFILES", "PROGRAMW6432", "PROGRAMDATA", "USERPROFILE", "HOMEDRIVE",
+        "HOMEPATH", "COMPUTERNAME", "USERNAME", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS",
+        "PUBLIC", "TEMP", "TMP") if k in os.environ}
 
-    def __init__(self, runtime, cwd):
-        import _winapi as win
-        import msvcrt
-        k = self.kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-        k.CreateJobObjectW.restype = W.HANDLE
-        k.SetInformationJobObject.argtypes = [W.HANDLE, ctypes.c_int, W.LPVOID, W.DWORD]
-        k.QueryInformationJobObject.argtypes = [W.HANDLE, ctypes.c_int, W.LPVOID, W.DWORD, W.LPVOID]
-        k.AssignProcessToJobObject.argtypes = [W.HANDLE, W.HANDLE]
-        k.ResumeThread.argtypes = [W.HANDLE]
-        self.win = win
-        self.proc = None
-        self.game = None
-        self.locks = []
-        self.job = k.CreateJobObjectW(None, None)
-        if not self.job:
-            raise OSError("job unavailable")
-        try:
-            slot = (cwd.parent / ".slot").open("a+b")
-            self.locks.append(slot)
-            slot.seek(0)
-            try:
-                msvcrt.locking(slot.fileno(), msvcrt.LK_NBLCK, 1)
-            except OSError:
-                raise ValueError("validation slot busy") from None
-            # Deny replacement and writes between measurement and interpreter startup.
-            for pin in (runtime.python, runtime.script, runtime.profile):
-                handle = win.CreateFile(pin.path, win.GENERIC_READ, 1, 0,  # FILE_SHARE_READ
-                                        win.OPEN_EXISTING, 0, 0)
-                stream = os.fdopen(msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY), "rb")
-                self.locks.append(stream)
-                if file_digest(stream, "sha256").hexdigest() != pin.sha256:
-                    raise ValueError("runtime pin drift before launch")
-            limits = Limits(flags=0x2000)
-            if not k.SetInformationJobObject(self.job, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
-                raise OSError("process containment unavailable")
-            env = {n: os.environ[n] for n in ("SystemRoot", "SystemDrive", "WINDIR") if n in os.environ}
-            env.update(TEMP=str(cwd), TMP=str(cwd))
-            flags = 0x00000004 | subprocess.CREATE_NO_WINDOW | 0x00000400
-            exe = runtime.python.path
-            cmd = subprocess.list2cmdline([exe, "-I", "-S", "-B", "-X", "utf8", runtime.script.path])
-            self.proc, thread, self.pid, _ = win.CreateProcess(
-                str(exe), cmd, None, None, False, flags, env, str(cwd), subprocess.STARTUPINFO())
-            try:
-                if not k.AssignProcessToJobObject(self.job, self.proc) or k.ResumeThread(thread) == -1:
-                    raise OSError("runtime ownership failure")
-            except BaseException:
-                win.TerminateProcess(self.proc, 1)
-                raise
-            finally:
-                win.CloseHandle(thread)
-        except BaseException:
-            self.close()
-            raise
 
-    def bind_game(self, pid, engine):
-        """Retain the actual UE process handle across exit and PID reuse."""
-        if self.game:
-            return pid == self.game_pid and self.win.WaitForSingleObject(self.game, 0) == 258
-        if type(pid) is not int or not 0 < pid < 2**32 or pid == self.pid:
-            return False
-        k = self.kernel
-        k.OpenProcess.argtypes = [W.DWORD, W.BOOL, W.DWORD]
-        k.OpenProcess.restype = W.HANDLE
-        k.IsProcessInJob.argtypes = [W.HANDLE, W.HANDLE, ctypes.POINTER(W.BOOL)]
-        k.QueryFullProcessImageNameW.argtypes = [W.HANDLE, W.DWORD, W.LPWSTR, ctypes.POINTER(W.DWORD)]
-        self.game = k.OpenProcess(0x101000, False, pid)
-        self.game_pid = pid
-        member, size = W.BOOL(), W.DWORD(32768)
-        name = ctypes.create_unicode_buffer(size.value)
-        return (self.game and k.IsProcessInJob(self.game, self.job, ctypes.byref(member)) and member.value
-                and k.QueryFullProcessImageNameW(self.game, 0, name, ctypes.byref(size))
-                and Path(name.value) == Path(engine) and self.win.WaitForSingleObject(self.game, 0) == 258)
+@asynccontextmanager
+async def session(stage):
+    directory = Path(stage.r5.path)
+    params = StdioServerParameters(command=stage.python.path, cwd=str(directory), env=environment(),
+        args=["-E", "-s", "-B", "-X", "utf8", str(directory / "server.py"), "--profile", stage.profile.path])
+    async with stdio_client(params) as streams, ClientSession(*streams) as client:
+        with fail_after(30):
+            name = (await client.initialize()).serverInfo.name
+            tools = {t.name for t in (await client.list_tools()).tools}
+            if name != "UE Validation Workspace" or tools != {
+                    "workspace_init", "workspace_start", "workspace_observe", "workspace_release"}:
+                raise ValueError("unexpected R5 CLI")
+        yield client
 
-    def game_succeeded(self):
-        return (self.game and self.win.WaitForSingleObject(self.game, 0) == 0
-                and self.win.GetExitCodeProcess(self.game) == 0)
 
-    def poll(self):
-        if self.win.WaitForSingleObject(self.proc, 0) == 258:
-            return None
-        return self.win.GetExitCodeProcess(self.proc)
+class Workspace:
+    """Keep the same private stdio session until release or cancellation."""
+    def __init__(self, stage):
+        with ExitStack() as stack:
+            self.portal = stack.enter_context(start_blocking_portal())
+            self.client = stack.enter_context(self.portal.wrap_async_context_manager(session(stage)))
+            self.stack = stack.pop_all()
 
-    def active(self):
-        data = Accounting()
-        if not self.kernel.QueryInformationJobObject(self.job, 1, ctypes.byref(data), ctypes.sizeof(data), None):
-            raise OSError("process accounting unavailable")
-        return data.active
+    def call(self, action, **params):
+        reply = self.portal.call(self.client.call_tool, "workspace_" + action, params, timedelta(minutes=8))
+        result = reply.structuredContent
+        if reply.isError or not isinstance(result, dict) or result.get("state") in ("refused", "error"):
+            raise ValueError("R5 workspace " + action + " refused or failed")
+        return result
 
     def close(self):
-        if self.game:
-            self.win.CloseHandle(self.game)
-            self.game = None
-        if self.job:
-            self.win.CloseHandle(self.job)
-            self.job = None
-        if self.proc:
-            self.win.WaitForSingleObject(self.proc, 5000)
-            self.win.CloseHandle(self.proc)
-            self.proc = None
-        while self.locks:
-            self.locks.pop().close()
+        self.stack.close()
+
+
+def mux(stage, av, ffmpeg):
+    subprocess.run([stage.python.path, "-E", "-s", "-B", str(Path(stage.r5.path) / "mux_scoped.py"),
+                    "--av", str(av), "--ffmpeg", str(ffmpeg)], env=environment(), cwd=av,
+                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                   check=True, timeout=480)

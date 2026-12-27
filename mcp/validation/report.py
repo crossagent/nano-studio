@@ -53,12 +53,11 @@ class Review:
             if (config.stage or r.ability != "artifact_review" or r.abilityLevel != 1
                     or r.criteria != [JSON_CRITERION] or any(not x.file.endswith(".json") for x in r.observed)):
                 raise ValueError("JSON only")
-        elif r.ability != "ue_level_validation" or not config.stage:
+        elif r.ability != "ue_level_validation":
             raise ValueError("expected a native UE grant")
         else:
-            self.native = NativeRun(config.stage, r, self.instance, repositories, self.repo.root)
+            self.native = NativeRun(config.stage, r, repositories, self.repo.root)
         self.closed = False
-        self.capture_only = bool(self.native and config.stage.runtime and config.stage.runtime.purpose == "capture")
         self.init_result = self.result = self.completed = None
 
     def close(self):
@@ -90,11 +89,12 @@ class Review:
         if self.init_result:
             self.current()
         else:
-            if self.native and not self.native.stage.runtime:
-                raise ValueError("no approved autonomous UE runtime configured")
+            if self.native and not self.native.stage:
+                raise ValueError("no approved R5 profile configured")
             self.preflight()
             if self.native:
                 self.native.prepare(list(observe(self.inputs, self.request)))
+                self.instance = self.native.instance
             files = self.current()
             self.init_result = dict(files=files, admission=Admission.signed(self.key, self.agent, self.request))
         return self.init_result
@@ -107,10 +107,10 @@ class Review:
             measured = self.native.poll()
             if measured is None:
                 return dict(state="running")
-            facts, decisions = measured
+            facts, decisions = measured, []  # R5 provides observations. The agent decides at delivery.
         else:
             facts, decisions = json_review(self.inputs, files, self.request)
-        if [d.criterion for d in decisions] != self.request.criteria:
+        if not self.native and [d.criterion for d in decisions] != self.request.criteria:
             raise ValueError("independent review must decide each criterion in order")
         rows = [d.model_dump() for d in decisions]
         digest = self.request.digest()
@@ -141,11 +141,13 @@ class Review:
     def invoke(self, request, op, decisions=None):
         with self.lock:
             self.check(request)
-            if op != "cancel" and (op == "capture") != self.capture_only:
-                raise ValueError("wrong runtime purpose")
-            if op == "deliver" and (not self.result or
-                                    [d.model_dump() for d in decisions] != self.result["decisions"]):
-                raise ValueError("deliver only the exact completed independent decisions")
+            if op == "deliver":
+                if not self.result or [d.criterion for d in decisions] != request.criteria:
+                    raise ValueError("complete the review and decide each criterion in order")
+                rows = [d.model_dump() for d in decisions]
+                expected = self.completed["receipt"]["decisions"] if self.completed else self.result["decisions"]
+                if (self.completed or not self.native) and rows != expected:
+                    raise ValueError("decisions differ from the completed review")
             if self.completed:
                 if op == "deliver":
                     return deepcopy(self.completed)
@@ -153,16 +155,9 @@ class Review:
             if op == "cancel":
                 self.close()
                 return dict(status="cancelled")
-            if op not in ("init", "capture") and not self.init_result:
+            if op != "init" and not self.init_result:
                 raise ValueError("initialize the exact grant first")
             try:
-                if op == "capture":
-                    if self.result:
-                        return deepcopy(self.result)
-                    result = self.native.capture(list(observe(self.inputs, request)))
-                    if result["state"] == "captured":
-                        self.result = result
-                    return deepcopy(result)
                 if op == "init":
                     return deepcopy(self.init())
                 if op == "validate":
@@ -180,11 +175,11 @@ def register(mcp, review):
     def agent_describe() -> dict[str, Any]:
         """Describe this single read-only grant without launching a process."""
         r = review.request
-        bound = not review.native or review.native.stage.runtime is not None
+        bound = not review.native or review.native.stage is not None
         return dict(agent=review.agent, readOnly=True, configured=bound,
                     ready=bool(review.init_result and not review.closed and not review.completed),
                     abilities=[dict(ability=r.ability, abilityLevel=r.abilityLevel,
-                                    purposes=["validation"])] if bound and not review.capture_only else [])
+                                    purposes=["validation"])] if bound else [])
 
     @mcp.tool()
     def agent_preflight() -> dict[str, Any]:
@@ -195,18 +190,6 @@ def register(mcp, review):
                 return review.preflight()
             except OSError:
                 raise ValueError("preflight: missing or inaccessible local files") from None
-
-    @mcp.tool()
-    def agent_cancel(request: WorkRequest) -> dict[str, Any]:
-        """Close the grant and release only its own process tree."""
-        return review.invoke(request, "cancel")
-
-    if review.capture_only:
-        @mcp.tool()
-        def agent_capture(request: WorkRequest) -> dict[str, Any]:
-            """Start or poll one unsigned capture. No admission, decision or inspection."""
-            return review.invoke(request, "capture")
-        return
 
     @mcp.tool()
     def agent_init(request: WorkRequest) -> dict[str, Any]:
@@ -222,3 +205,8 @@ def register(mcp, review):
     def agent_deliver(request: WorkRequest, decisions: list[Decision]) -> dict[str, Any]:
         """Sign the reviewed decisions and report without accepting evidence from callers."""
         return review.invoke(request, "deliver", decisions)
+
+    @mcp.tool()
+    def agent_cancel(request: WorkRequest) -> dict[str, Any]:
+        """Close the grant and release only its own process tree."""
+        return review.invoke(request, "cancel")

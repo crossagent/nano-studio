@@ -1,76 +1,49 @@
-"""Synthetic rejection probes only. Never launch a runtime or issue a native signature."""
-from copy import deepcopy
+"""R5 evidence binding probes. No UE, process recording or real decisions."""
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
-from types import SimpleNamespace
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp"))
-from validation.evidence import check_capture, check_log, check_round
+from validation.evidence import clock_matches, programme, verify
 
 
 class NativeEvidence(unittest.TestCase):
     def setUp(self):
-        self.stage = SimpleNamespace(level="/Example/Map", stage="example", players=1)
-        self.binding = {"instance": "a" * 32}
-        rid = "b" * 32
-        self.facts = dict(binding=self.binding, round=rid, players=["actor"], runtime="autonomous",
-                          fixture=False, technicalErrors=[], naturalTerminal=True, released=True)
-        row = dict(round=rid, player="actor")
-        self.audit = dict(instance=self.binding["instance"], round=rid, players={"actor": dict(
-            session="first", closed=True, decision=dict(row, command="move", modelTrace="trace"),
-            receipt=dict(row, command="move", terminal=True))})
-        self.results = dict(instance=self.binding["instance"], round=rid, endCause="goal", sealed=True,
-                            players={"actor": dict(row, score=0, outcome="complete")}, mechanismTimeline=[1])
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.picture = dict(pid=32, hwnd=400, width=1280, height=720, qpcOrigin100=5, qpcEnd100=12000000,
+                            firstVideoQpc100=100, lastVideoQpc100=10001000)
 
-    def test_round(self):
-        check_round(self.stage, self.binding, self.facts, self.audit, self.results)
-        for change in (dict(runtime="controlled"), dict(fixture=True), dict(naturalTerminal=False),
-                       dict(binding={}), dict(technicalErrors=["fault"]), dict(round="0" * 32)):
+    def test_clock(self):
+        path = self.root / "native-clock.txt"
+        text = "pid hwnd width height zero end\n32 0x190 1280 720 5 12000000\n"
+        path.write_text(text)
+        clock_matches(self.root, self.picture)
+        for bad in (text.replace("32", "33"), text.replace("0x190", "0x191"), text + text):
+            path.write_text(bad)
             with self.assertRaises(ValueError):
-                check_round(self.stage, self.binding, dict(self.facts, **change), self.audit, self.results)
-        for change in (dict(command="foreign"), dict(round="c" * 32), dict(terminal=False)):
-            audit = deepcopy(self.audit)
-            audit["players"]["actor"]["receipt"].update(change)
-            with self.assertRaises(ValueError):
-                check_round(self.stage, self.binding, self.facts, audit, self.results)
-        with self.assertRaises(ValueError):
-            check_round(self.stage, self.binding, self.facts, self.audit, dict(self.results, sealed=False))
+                clock_matches(self.root, self.picture)
 
-    def test_log(self):
-        with TemporaryDirectory() as folder:
-            path = Path(folder) / "ue.log"
-            data = "\n".join(["LogInit: Command Line: -game -ValidationRun=" + self.binding["instance"],
-                              "LogLoad: LoadMap: /Example/Map",
-                              "LogWorld: Bringing World /Example/Map.Map up for play",
-                              "STAGE_STARTED stage=example round=" + self.facts["round"] + " cast=1",
-                              "LogExit: Exiting."])
-            path.write_text(data)
-            check_log(self.stage, self.facts, path)
-            for bad in (data + "\nSTAGE_STARTED", data.replace("/Example", "/Other", 1),
-                        data.replace("-game", "-game -ExecCmds=QUIT"), data.replace("cast=1", "cast=2")):
-                path.write_text(bad)
-                with self.assertRaises(ValueError):
-                    check_log(self.stage, self.facts, path)
-
-    def test_physical_capture(self):
-        with TemporaryDirectory() as folder:
-            root = Path(folder)
-            (root / "delivered-video.csv").write_text("source_qpc100\n100\n200100\n")
-            pcm = root / "audio.pcm"
-            pcm.write_bytes(b"\x00\x01" * 1920)
-            index = root / "packets.csv"
-            valid = "qpc100,frames,offset,device_frame,flags\n100,480,0,0,0\n100100,480,1920,480,0\n"
-            index.write_text(valid)
-            capture = dict(frames=2, windowQpc100=[100, 200100])
-            self.assertEqual(check_capture(root, capture), [100, 200100])
-            for bad in (valid.replace("100100", "120100"), valid.replace("1920,480", "1920,481"),
-                        valid.replace("1920,480,0", "1920,480,1")):
-                index.write_text(bad)
-                with self.assertRaises(ValueError):
-                    check_capture(root, capture)
-            index.write_text(valid)
-            pcm.write_bytes(bytes(3840))
+    def test_programme(self):
+        index = self.root / "qpc-utc.csv"
+        data = "qpc_measurement_span_hns,utc_epoch_s,qpc_hns\n50,10,0\n100,11,10000000\n"
+        index.write_text(data)
+        event = dict(firstUtc=10.01, programmeEndUtc=11)
+        self.assertEqual(programme(self.root, event, self.picture)[1], 10000000)
+        for change in (dict(firstUtc=9.8), dict(programmeEndUtc=11.5)):
+            with self.assertRaisesRegex(ValueError, "span"):
+                programme(self.root, dict(event, **change), self.picture)
+        for bad in (data.replace("100,11", "100,12"), data.replace("100,11", "250001,11"), data + data):
+            index.write_text(bad)
             with self.assertRaises(ValueError):
-                check_capture(root, capture)
+                programme(self.root, event, self.picture)
+
+    def test_release(self):
+        start = dict(instance="a" * 32, processPID=32)
+        release = dict(state="finished", instance=start["instance"], released=True, nativePID=32, returnCode=0)
+        for change in (dict(state="failed"), dict(released=False), dict(nativePID=33),
+                       dict(instance="b" * 32), dict(returnCode=1)):
+            with self.assertRaisesRegex(ValueError, "unconfirmed"):
+                verify(None, dict(receipts=str(self.root)), self.root, start, dict(release, **change), None)

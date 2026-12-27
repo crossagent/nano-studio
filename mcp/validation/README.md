@@ -1,6 +1,6 @@
 # Validation MCP
 
-The [shared local release](../../docs/local-providers.md) adds the stdio UE grant. `report.py` owns its admission, Git report and signed inspection. `native.py` checks the operator pins and runs the approved fixed entry inside a Windows Job. `evidence.py` checks the observed round and recording. The runtime binding is disabled in the public template. Native acceptance remains on hold pending independent live tests. The CPU JSON probe has a separate artifact_review grant.
+The [shared local release](../../docs/local-providers.md) adds the stdio UE grant. `report.py` owns its admission, Git report and signed inspection. `native.py` uses the installed R5 workspace CLI for controlled offline review. R5 owns the Windows Jobs and process-scoped recording. `evidence.py` checks the original release and media. The local profile is disabled in the public template. Native acceptance remains on hold pending independent live tests. The CPU JSON probe has a separate artifact_review grant.
 
 The role owns grant checks, admission, fixed observations, signed decisions and cancellation in `tools.py`. `artifact_provider.py` performs the built-in provider's Git-backed observations and bounded UTF-8 reads. It cannot save or edit. `config.py` and `service.py` compose it with the configured repositories and signer. The local workspace provider also supports read-only inspection under its existing separate tool surface; it is not this grant-based provider.
 

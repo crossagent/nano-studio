@@ -104,7 +104,6 @@ flowchart TD
 | `server` | `planning.config`、`planning.service`、`planning.workbench`、`transport`、`validation.config`、`validation.service`、`working.config`、`working.service` |
 | `transport` | `exchange` |
 | `validation.config` | `delivery`、`exchange` |
-| `validation.evidence` | `exchange` |
 | `validation.native` | `delivery`、`spatial.repository` |
 | `validation.report` | `exchange` |
 | `validation.service` | `delivery`、`spatial.repository` |

@@ -50,6 +50,7 @@ repository = []
 [public]
 [only]
 [grants]
+"validation.owned" = ["mcp", "mcp.client.stdio"]
 "working.cutlass_editor" = ["mcp", "mcp.client.stdio"]
 
 [forbidden]
