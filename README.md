@@ -15,6 +15,6 @@ MCP App 工作台入口为 `studio_workbench_open()`，也可指定 `project`。
 
 - [领域架构](docs/studio-design.md) · [工具与调用示例](docs/protocol-design.md) · [Settings 范本](docs/profile-settings.md)
 - [角色与签名](docs/protocol-design.md#签名与执行) · [工作端能力](mcp/spatial/README.md) · [架构检查](architecture/README.md)
-- [发布与回滚](docs/working-agent-release.md) · [规划端部署](docs/cloud-planning.md) · [目录](DIRECTORY.md)
+- [发布与回滚](docs/working-agent-release.md) · [规划端部署](docs/cloud-planning.md)
 
 运行环境为 Python 3.13、独立的 [requirements.txt](requirements.txt) 依赖和 PostgreSQL。配置端点专用令牌和私有 DSN 后用 `python -B mcp/server.py --config <私有配置> --port <本机高端口>` 启动对应端点。仓库不包含用户工程、模型账号或服务凭据。

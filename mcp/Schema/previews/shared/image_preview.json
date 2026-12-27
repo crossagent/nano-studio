@@ -1,8 +1,0 @@
-{
-  "payloadKind": "image",
-  "paramsSchema": {
-    "type": "object",
-    "properties": {},
-    "additionalProperties": false
-  }
-}

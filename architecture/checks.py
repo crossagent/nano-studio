@@ -68,13 +68,13 @@ def declarations(rules, modules):
     layers = rules["layers"]
     if set(rules) != {"layers", "siblings", "internal", "public", "only", "forbidden", "grants"}:
         yield "dependencies.toml 需要 layers、siblings、internal、public、only、forbidden 和 grants 区段"
-    if rules["internal"].keys() != rules["public"].keys() or "infrastructure.services" not in rules["internal"]:
-        yield "需要声明 Service 等受限包的内部依赖和公开入口"
+    if rules["internal"].keys() != rules["public"].keys():
+        yield "受限包的内部依赖与公开入口必须对应"
     for group, names in rules["public"].items():
         if not names or not set(names) <= rules["internal"].get(group, {}).keys():
             yield f"无效的公开入口：{group}"
-    if set(rules["siblings"]) != {"application", "domain", "infrastructure", "temporal", "spatial"}:
-        yield "必须声明应用层、生产领域层和基础设施层的一级模块"
+    if set(rules["siblings"]) != {"temporal", "spatial"}:
+        yield "必须声明规划端与工作端的一级模块"
     for name in sorted({layer(m) for m in modules} ^ layers.keys()):
         yield f"顶层模块声明与源码不一致：{name}"
     for group, table in [("layers", layers), *rules["siblings"].items(), *rules["internal"].items()]:
@@ -104,10 +104,9 @@ def declarations(rules, modules):
 
 def violation(source, target, rules):
     a, b = layer(source), layer(target)
-    if b in {"core", "legacy_assets"} or (
-        a == "core" and source != "core.pipeline" and b in rules["layers"]
-    ):
-        return "旧入口只允许外部脚本使用"
+    if b in {"Schema", "application", "compat", "core", "domain", "infrastructure",
+             "network", "tools", "transition", "ui"}:
+        return "禁止依赖已退役的 V8 模块"
     for prefix, blocked in rules["forbidden"].items():
         if within(source, prefix) and any(within(target, p) for p in blocked):
             return f"{prefix} 禁止导入该依赖"

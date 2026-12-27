@@ -1,8 +1,0 @@
-{
-  "payloadKind": "text",
-  "paramsSchema": {
-    "type": "object",
-    "properties": {},
-    "additionalProperties": false
-  }
-}

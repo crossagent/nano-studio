@@ -13,7 +13,6 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp"))
 from temporal.store import Store
-from temporal.migrate_sqlite import migrate
 from pg_fixture import isolated_dsn
 
 
@@ -81,12 +80,6 @@ class PlannerUpgradeTests(unittest.TestCase):
                                  for name in ("pipelines", "projects", "plans", "tasks"))
             original_rows = snapshot()
             dsn = self.enterContext(isolated_dsn())
-            source_bytes = path.read_bytes()
-            for apply in (False,True):
-                with self.assertRaisesRegex(ValueError,"disabled"):
-                    migrate(path,dsn,apply=apply)
-            self.assertEqual(source_bytes,path.read_bytes())
-            self.assertEqual(snapshot(),original_rows)
             store = Store(dsn,initialize=False)
             with store.transaction() as db:
                 db.execute("CREATE TABLE pipelines(id text PRIMARY KEY, spec text NOT NULL)")

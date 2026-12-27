@@ -43,6 +43,10 @@ flowchart TB
 
 **规划、调度、生产分开。** Planner 编辑 Plan 和 Checkpoint。外部总调度 Agent 管理原生会话、实际可用性、资源安排和重试。Nano 不查询其他机器，不分配模型、额度、工作区或会话，不同步 Harness 运行状态。Profile 是操作员维护的能力说明。多个 Thread、多个 Workspace 或多台可达机器都不会生成新 Profile。
 
+## 人机界面归属
+
+规划端的 `studio_workbench_open` 与鉴权 `GET /workbench` 继续展示标准、版本、进度和已登记结果。原生编辑操作及其 EditView 属于 Working MCP；针对固定提交的检查与 ValidationView 属于 Validation MCP。两类界面不是规划端的软件派发入口。本次不新增通用编辑器、验收页面或工具，现有 provider 和本地验收适配器保持原样。
+
 ## 代码职责
 
 | 变化 | 修改位置 | 保持稳定的边界 |

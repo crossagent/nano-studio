@@ -21,72 +21,38 @@ class ArchitectureTests(unittest.TestCase):
             ("exchange", "spatial.tools"),
             ("server", "transition"),
             ("spatial.editor", "infrastructure.services.resources"),
-            ("application.services", "infrastructure.services.resources"),
-            ("infrastructure.services.sessions.capcut", "mcp.temporal"),
-            ("infrastructure.services.sessions.lifecycle", "mcp.client.stdio"),
-            ("domain.tasks.creation", "infrastructure.storage.files"),
-            ("infrastructure.storage", "domain.editable_sources"),
-            ("application.projects", "application.tasks.query"),
-            ("domain.checkpoints.status", "domain.tasks.records"),
-            ("domain.pipelines.targets", "domain.acceptance.policy"),
-            ("application.tasks.lifecycle", "application.previews.views"),
-            ("application.previews.evidence", "application.services"),
-            ("domain.editable_sources.sources", "domain.editable_sources.other"),
-            ("domain.checkpoints.status", "subprocess"),
-            ("tools.tasks", "mcp.domain.tasks"),
-            ("application.projects", "core.pipeline"),
+            ("spatial.provider", "mcp.client.stdio"),
+            ("temporal.tools", "subprocess"),
+            ("exchange", "pathlib"),
+            ("spatial.repository", "spatial.provider"),
         ]:
             with self.subTest(source=source, target=target):
                 self.assertTrue(checks.violation(source, target, self.rules))
-        self.assertIsNone(checks.violation("application.tasks.lifecycle",
-                                           "application.previews.evidence", self.rules))
-        self.assertIsNone(checks.violation("domain.pipelines.targets",
-                                           "domain.acceptance.capabilities", self.rules))
-
-    def test_service_internals_are_private_and_independent(self):
-        group = "infrastructure.services"
-        for caller in ("application.services", "server", "infrastructure.renderers"):
-            for target in ("runs.ledger", "sessions.lifecycle", "adapters.creator", "store", "vault"):
-                self.assertTrue(checks.violation(caller, f"{group}.{target}", self.rules))
-        for entry in ("dispatch", "registry", "credentials"):
-            self.assertIsNone(checks.violation("application.services", f"{group}.{entry}", self.rules))
-        for caller, target in (("runs", "sessions"), ("sessions", "runs"), ("runs", "adapters"),
-                               ("sessions", "adapters"), ("store", "adapters")):
-            self.assertTrue(checks.violation(f"{group}.{caller}.a", f"{group}.{target}.b", self.rules))
-        edges = [(f"{group}.runs.a", f"{group}.sessions.b", 1),
-                 (f"{group}.sessions.c", f"{group}.runs.d", 2)]
-        self.assertIn("二级模块", next(checks.cycles(edges, self.rules)))
-        modules, edges = checks.scan()
-        graphs = diagrams.render(modules, edges, self.rules)
-        self.assertIn("sessions.lifecycle", graphs["services.md"])
-        self.assertIn("runs.queued", graphs["services.md"])
-        self.assertNotIn("infrastructure.services.runs", graphs["modules.md"])
-        modules[group + ".unexpected"] = None
-        self.assertIn("services.unexpected", " ".join(checks.declarations(self.rules, modules)))
+        self.assertIsNone(checks.violation("spatial.cutlass_editor", "mcp.client.stdio", self.rules))
 
     def test_relative_and_local_imports_and_missing_modules(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            for name in ("domain/checkpoints/status", "domain/tasks", "unexpected", "domain/new"):
+            for name in ("temporal/extra/status", "temporal/stray", "unexpected", "temporal/new"):
                 file = root / (name + ".py")
                 file.parent.mkdir(parents=True, exist_ok=True)
                 file.touch()
-            source = root / "domain/checkpoints/status.py"
-            source.write_text("def f():\n    from .. import tasks as other\n", encoding="utf8")
+            source = root / "temporal/extra/status.py"
+            source.write_text("def f():\n    from .. import stray as other\n", encoding="utf8")
             modules, edges = checks.scan(root)
-            self.assertEqual(edges, [("domain.checkpoints.status", "domain.tasks", 2)])
+            self.assertEqual(edges, [("temporal.extra.status", "temporal.stray", 2)])
             errors = "\n".join(checks.check(modules, edges, self.rules))
-            for part in ("status.py:2", "unexpected", "domain.new"):
+            for part in ("status.py:2", "unexpected", "temporal.new"):
                 self.assertIn(part, errors)
 
     def test_aggregate_cycles_are_detected_without_file_cycle(self):
-        edges = [("domain.tasks.a", "domain.pipelines.b", 1),
-                 ("domain.pipelines.c", "domain.tasks.d", 2)]
+        edges = [("temporal.stray.a", "temporal.bindings.b", 1),
+                 ("temporal.bindings.c", "temporal.stray.d", 2)]
         errors = list(checks.cycles(edges, self.rules))
         self.assertEqual(len(errors), 1)
         self.assertIn("一级模块", errors[0])
-        errors = list(checks.cycles([("domain.a", "application.b", 1),
-                                     ("application.c", "domain.d", 2)], self.rules))
+        errors = list(checks.cycles([("spatial.a", "temporal.b", 1),
+                                     ("temporal.c", "spatial.d", 2)], self.rules))
         self.assertEqual(len(errors), 1)
         self.assertIn("层循环", errors[0])
         self.assertTrue(list(checks.cycles([("tools.a", "tools.b", 1),

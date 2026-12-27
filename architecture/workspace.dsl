@@ -5,7 +5,7 @@ workspace "Nano Studio" "项目时间线与工作现场分开部署" {
         native = softwareSystem "本机原生编辑器"
         studio = softwareSystem "Nano Studio" {
             client = container "工作台" "鉴权项目首页、活动、标准和实际结果" "MCP App / HTTPS GET"
-            planning = container "规划与验收 MCP" "管理标准和提交事实，调度在 Nano 外部" "Python / Streamable HTTP" {
+            planning = container "规划 MCP" "管理标准和提交事实，调度在 Nano 外部" "Python / Streamable HTTP" {
                 project = component "Project" "目标、逻辑仓库引用"
                 activity = component "Activity" "明确目的，可启动多个独立计划"
                 membership = component "Activity–Thread 成员" "仅保存显式选择的讨论来源"
@@ -24,7 +24,7 @@ workspace "Nano Studio" "项目时间线与工作现场分开部署" {
                 adapter = component "Repository 端口" "读取固定版本，保存源和交付物的实际版本"
             }
             repository = container "Repository" "仅存创作文件与交付版本" "Git + LFS"
-            api = container "代码模块索引" "用于静态导入检查，含离线迁移与回归库，不单独部署" "Python" {
+            api = container "代码模块索引" "只检查当前源码的显式导入，不单独部署" "Python" {
                 !include generated/components.dsl
             }
         }
@@ -34,6 +34,8 @@ workspace "Nano Studio" "项目时间线与工作现场分开部署" {
         scheduler -> planning "按角色读取标准，登记结果及文件版本" "MCP"
         scheduler -> worker "安排各角色按同一请求协议调用本机工具" "MCP"
         client -> planning "授权范围内的项目快照"
+        operator -> work "使用工作端提供的编辑交互（若有）"
+        operator -> validation "使用验收端提供的核验交互（若有）"
         work -> wi "制作端临时使用"
         validation -> wi "只读使用固定版本"
         planning -> storage "事务保存"

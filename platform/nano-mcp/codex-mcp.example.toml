@@ -1,4 +1,0 @@
-# Copy the entry to your local Codex configuration after inspecting it.
-# Use an already running local Nano process. No public tunnel.
-[mcp_servers.nano]
-url = "http://127.0.0.1:4292/mcp"
