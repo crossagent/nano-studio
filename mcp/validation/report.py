@@ -129,6 +129,8 @@ class Review:
         return self.result
 
     def deliver(self, decisions):
+        if self.native and self.native.profile["entry"]["kind"] == "preview":
+            raise ValueError("preview observations cannot be delivered as a round")
         artifact, = self.result["artifacts"]
         ref = artifact["ref"]
         body = self.repo.read(ref["file"], ref["version"])

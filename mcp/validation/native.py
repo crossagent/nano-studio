@@ -58,7 +58,7 @@ class NativeRun:
         ref = self.request.outputs[0]
         require(ref.file.endswith(".umap") and self.inputs[ref.repository].root / ref.file == local(pins["map"]["path"]),
                 "wrong R5 map")
-        require(c["entry"]["kind"] in audit(s, "round_timeline").TARGETS,
+        require(c["entry"]["kind"] == "preview" or c["entry"]["kind"] in audit(s, "round_timeline").TARGETS,
                 "no controlled R5 round driver for this level")
         require(pins["recorder"]["sha256"] == audit(s, "scoped_capture").EXPECTED,
                 "wrong R5 scoped recorder")

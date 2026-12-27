@@ -96,12 +96,21 @@ def verify(stage, profile, run, started, release, mux):
     clock_matches(av, pic)
     kind = profile["entry"]["kind"]
     lines = (run / "Trip.log").read_text("utf-8-sig", errors="replace").splitlines()
-    timeline = audit(stage, "round_timeline").timeline(lines, kind, instance)
+    if kind == "preview":
+        ready = read(run / "map-ready.json")
+        target = ready["map"]
+        require(target.rsplit("/", 1)[-1] == Path(started["map"]).stem and ready["registeredBodiesSeen"] is True
+                and any("LoadMap(" + target + ")" in line or "Load map complete " + target in line for line in lines),
+                "unconfirmed R5 preview map")
+        timeline = dict(map=target, preview=True)
+        window = [pic["firstVideoQpc100"], pic["lastVideoQpc100"]]
+    else:
+        timeline = audit(stage, "round_timeline").timeline(lines, kind, instance)
+        window = programme(av, timeline, pic)
     for name in ("map-ready.json", "capture-armed.json"):
         gate = read(run / name)
         require(gate["instance"] == instance and gate["map"] == timeline["map"] and gate["pid"] == pid
                 and gate["hwnd"] == pic["hwnd"] and gate["originalLoadComplete"] is True, "wrong R5 map or HWND")
-    window = programme(av, timeline, pic)
     physical = audit(stage, "scoped_audio").verify_audio(av, profile["audio"], pic, window)
     require(physical["observed"] and release["evidence"]["audio"]["observed"], "incomplete R5 process audio")
     ffmpeg = Path(profile["pins"]["ffmpeg"]["path"])
@@ -110,6 +119,7 @@ def verify(stage, profile, run, started, release, mux):
     decoded = audit(stage, "movie_audit").validate_movie(av, movie, ffmpeg, window)
     for path in (movie, av / "mux.json"):
         contents["av/" + path.name] = dict(sha256=digest(path), bytes=path.stat().st_size)
-    return dict(mode="controlled-offline-native", controlledFixture=True, productVerdict=None,
+    return dict(mode="preview" if kind == "preview" else "controlled-offline-native",
+                controlledFixture=True, productVerdict=None,
                 freeze=profile["freeze"], instance=instance, nativePID=pid, hwnd=pic["hwnd"],
                 nativeLifecycle=timeline, programAudio=physical, decodedMovie=decoded, contents=contents)
