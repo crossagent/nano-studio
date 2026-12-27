@@ -531,6 +531,41 @@ class Ordinary(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "frame clocks"):
             evidence.native_evidence(*values)
 
+    def test_silent_native_capture_cannot_be_waived_by_text_or_extra_grant_fields(self):
+        from mux_scoped import SPEC
+        from ue_workspace import Provider
+        _, c, run, start, _, _, _, pic = self.sample(preroll=True)
+        for target in (self.t.request, self.t.config["validationGrant"], self.t.config["stage"]):
+            with patch.dict(target, audioPolicy="visual_only"), self.assertRaises(ValueError):
+                stdio.ReportValidator.model_validate(self.t.config)
+        av = run / "av"
+        pic.update(source="HWND-only WGC + target-process tree WASAPI loopback", recorderSHA256=capture.EXPECTED,
+                   width=1280, height=720)
+        write(av / "origin.json", pic)
+        write(av / "native-clock.txt", b"220 191 1280 720 10000000 610000000")
+        packets = ["qpc100,device_frame,frames,flags,byte_offset,observed_qpc100"]
+        for i in range(5900):
+            t = 10000000 + i*100000 + (5950000 if i>=100 else 0)
+            packets.append(f"{t},0,480,0,{i*1920},{t+100001}")
+        write(av / SPEC["index"], ("\n".join(packets)+"\n").encode())
+        write(av / SPEC["pcm"], b"\x01\x00"*(960*5900))
+        c["audio"] = SPEC
+        provider = object.__new__(Provider)
+        provider.c = c
+        state = dict(run=run, uepid=220, phase="finished", id=start["instance"], returncode=0)
+        reviewer = self.t.review()
+        for scope, criterion in (("window","visual-only"), ("window","audible events"), ("round","visual-only")):
+            with self.subTest(scope=scope, criterion=criterion), patch.dict(c["entry"], scope=scope):
+                with self.assertRaisesRegex(ValueError, "grant"):
+                    reviewer.check(reviewer.request.model_copy(update=dict(criteria=[criterion])))
+                snapshot = provider._snapshot(state)
+                self.assertEqual(snapshot["state"], "evidence_error")
+                self.assertIn("peakS16=1", snapshot["evidenceError"])
+                observed = snapshot["evidence"]["audio"]
+                self.assertTrue(observed["physicalIntegrity"])
+                self.assertFalse(observed["nonSilent"])
+                self.assertEqual(observed["preRollDefects"][0]["deltaQpc100"], 5950000)
+
     def test_pid_build_and_raw_timeline_cannot_be_relabelled(self):
         values = self.sample()
         _, _, run, start, release, _, lines, pic = values
@@ -573,9 +608,11 @@ class Ordinary(unittest.TestCase):
         write(run / "Trip.log", chr(10).join(lines).encode())
         files = {p.relative_to(run).as_posix(): dict(path=str(p), sha256=entry.sha(p), bytes=p.stat().st_size)
                  for p in run.rglob("*") if p.is_file()}
+        audio = dict(physicalIntegrity=True, observed=True, nonSilent=True, peakS16=500, preRollDefects=[],
+                     readyQpc100=release["evidence"]["cadence"]["readyQpc100"],
+                     windowQpc100=[release["evidence"]["cadence"]["readyQpc100"], pic["lastVideoQpc100"]])
         release.update(state="finished", released=True, returnCode=0, instance=sid, nativePID=pid,
-                       evidence=dict(release["evidence"], picture=pic,
-                                     audio=dict(observed=True, nonSilent=True, peakS16=500)), files=files)
+                       evidence=dict(release["evidence"], picture=pic, audio=audio), files=files)
         records = Path(c["receipts"]) / sid
         write(records / "started.json", start)
         write(records / "release.json", release)
@@ -600,13 +637,17 @@ class Ordinary(unittest.TestCase):
         real = evidence.audit
         def audit(stage, name):
             if name == "scoped_audio":
-                return unittest.mock.Mock(verify_audio=lambda *args: dict(observed=True, nonSilent=True, peakS16=500))
+                return unittest.mock.Mock(verify_audio=lambda *args: audio)
             if name == "movie_audit":
                 return unittest.mock.Mock(validate_movie=lambda *args: dict(fullyDecoded=True))
             return real(stage, name)
         def mux(*args):
             write(av / "review.mp4", b"CPU only")
-            write(av / "mux.json", {})
+            write(av / "mux.json", dict(audio=audio))
+        def wrong_mux(*args):
+            write(av / "mux.json", dict(audio=dict(audio, readyQpc100=1)))
+        with patch("validation.evidence.audit", audit), self.assertRaisesRegex(ValueError, "mux changed"):
+            evidence.verify(stage, c, run, start, release, wrong_mux, build)
         with patch("validation.evidence.audit", audit), patch("validation.native.mux", mux):
             result = review.invoke(req, "validate")
         self.assertEqual(result["mode"], "native-window")

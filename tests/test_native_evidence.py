@@ -1,12 +1,20 @@
 """R5 evidence binding probes. No UE, process recording or real decisions."""
+import array
+import json
 import os
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp"))
+ROOT = Path(__file__).resolve().parents[1]
+KIT = Path(os.environ.get("STUDIO_TEST_R5", ROOT / "ops/providers/ue/r5"))
+sys.path[:0] = [str(Path(os.environ.get("STUDIO_TEST_PACKAGED_APP", ROOT)) / "mcp"), str(KIT)]
 from validation.evidence import clock_matches, programme, verify
+from mux_scoped import SPEC
+from scoped_audio import verify_audio
+from scoped_capture import EXPECTED
 
 
 class NativeEvidence(unittest.TestCase):
@@ -33,17 +41,8 @@ class NativeEvidence(unittest.TestCase):
                 clock_matches(self.root, self.picture)
 
     def test_zero_position_requires_native_packet_evidence(self):
-        from importlib.util import module_from_spec, spec_from_file_location
-        import array
-        kit = Path(os.environ.get("STUDIO_TEST_R5", Path(__file__).resolve().parents[1] / "ops/providers/ue/r5"))
-        def load(name):
-            spec = spec_from_file_location(name, kit / (name + ".py"))
-            module = module_from_spec(spec)
-            spec.loader.exec_module(module)
-            return module
-        check_audio = load("scoped_audio").verify_audio
         pic = dict(self.picture, firstVideoQpc100=100000, lastVideoQpc100=300000,
-                   recorderSHA256=load("scoped_capture").EXPECTED,
+                   recorderSHA256=EXPECTED,
                    source="HWND-only WGC + target-process tree WASAPI loopback")
         (self.root / "native-clock.txt").write_text("32 400 1280 720 5 12000000\n")
         (self.root / "raw").write_bytes(array.array("h", [250] * 1920).tobytes())
@@ -52,7 +51,7 @@ class NativeEvidence(unittest.TestCase):
         def verify(row):
             (self.root / "ix").write_text("qpc100,device_frame,frames,flags,byte_offset,observed_qpc100\n"
                                           "100000,0,480,0,0,210000\n" + row + "\n")
-            return check_audio(self.root, cfg, pic)
+            return verify_audio(self.root, cfg, pic)
         good = "200000,0,480,0,1920,310000"
         result = verify(good)
         self.assertTrue(result["observed"])
@@ -69,9 +68,126 @@ class NativeEvidence(unittest.TestCase):
             self.assertIn("peakS16=1", result["reason"])
         (self.root / "raw").write_bytes(array.array("h", [250]*960 + [1]*960).tobytes())
         self.assertTrue(verify(good)["observed"])
-        programme_audio = check_audio(self.root, cfg, pic, [200000,300000])
+        programme_audio = verify_audio(self.root, cfg, pic, [200000,300000])
         self.assertEqual(programme_audio["peakS16"], 1)
         self.assertFalse(programme_audio["observed"])
+
+    def packets(self, gaps, level=250, positioned=False):
+        av = self.root / "av"
+        av.mkdir(exist_ok=True)
+        t = start = 10000000
+        index = ["qpc100,device_frame,frames,flags,byte_offset,observed_qpc100"]
+        for i in range(500):
+            t += gaps.get(i, 0)
+            index.append(f"{t},{i*480 if positioned else 0},480,0,{i*1920},{t+100001}")
+            t += 100000
+        pic = dict(self.picture, width=160, height=96, qpcOrigin100=start, qpcEnd100=t,
+                   firstVideoQpc100=start, lastVideoQpc100=t-1000000, recorderSHA256=EXPECTED,
+                   source="HWND-only WGC + target-process tree WASAPI loopback")
+        (av / "native-clock.txt").write_text(f"32 400 160 96 {start} {t}\n")
+        (av / SPEC["index"]).write_text("\n".join(index)+"\n")
+        (av / SPEC["pcm"]).write_bytes(array.array("h", [level]*960).tobytes()*500)
+        return av, pic, [start+30000000, pic["lastVideoQpc100"]]
+
+    def test_pre_roll_measurements_do_not_hide_silence_or_change_raw_bytes(self):
+        for gap in (5950000, 4570000, 4590000):
+            for positioned in (False, True):
+                av, pic, window = self.packets({20: gap}, 1, positioned)
+                raw = {p: p.read_bytes() for p in av.iterdir()}
+                self.assertFalse(verify_audio(av, SPEC, pic)["physicalIntegrity"])
+                audio = verify_audio(av, SPEC, pic, window)
+                self.assertTrue(audio["physicalIntegrity"])
+                self.assertFalse(audio["observed"])
+                self.assertFalse(audio["nonSilent"])
+                self.assertEqual(audio["peakS16"], 1)
+                self.assertEqual(audio["maxGapQpc100"], 0)
+                self.assertEqual(audio["preRollDefects"], [dict(qpc100=12000000+gap, deltaQpc100=gap,
+                                 byteOffset=20*1920, deviceDeltaFrames=0, flags=0)])
+                self.assertEqual(raw, {p: p.read_bytes() for p in av.iterdir()})
+        data = bytearray((av / SPEC["pcm"]).read_bytes())
+        data[400*1920] = 81
+        (av / SPEC["pcm"]).write_bytes(data)
+        audio = verify_audio(av, SPEC, pic, window)
+        self.assertEqual(audio["peakS16"], 81)
+        self.assertEqual(audio["aboveThresholdWindowFrames"], 1)
+
+    def test_post_ready_gaps_overlap_flags_clock_and_boundaries_fail(self):
+        for delta in (-1, 1, 5950000):
+            av, pic, window = self.packets({20: 4570000, 320: delta})
+            for lo in (window[0], window[0]+15000000):
+                audio = verify_audio(av, SPEC, pic, [lo,window[1]], window[0])
+                self.assertFalse(audio["physicalIntegrity"])
+                self.assertEqual(len(audio["preRollDefects"]), 1)
+        av, pic, window = self.packets({20: 5950000})
+        self.assertTrue(verify_audio(av, SPEC, pic, [17950000,window[1]])["observed"])
+        for bounds in ([17949999,window[1]], [window[0],window[1]+1], window[::-1]):
+            self.assertFalse(verify_audio(av, SPEC, pic, bounds)["physicalIntegrity"])
+        for change in (dict(pid=33), dict(hwnd=401), dict(recorderSHA256="0"*64)):
+            self.assertFalse(verify_audio(av, SPEC, dict(pic, **change), window)["observed"])
+        index = av / SPEC["index"]
+        original = index.read_text().splitlines()
+        flagged = original.copy()
+        flagged[2] = flagged[2].replace(",480,0,", ",480,1,")
+        index.write_text("\n".join(flagged)+"\n")
+        audio = verify_audio(av, SPEC, pic, window)
+        self.assertTrue(audio["observed"])
+        self.assertEqual([d["flags"] for d in audio["preRollDefects"]], [1,0])
+        self.assertFalse(verify_audio(av, SPEC, pic, window, 10150000)["physicalIntegrity"])
+        for packet, column, value in ((1,4,1), (3,5,0), (4,2,479), (5,3,4), (400,3,1),
+                                      (400,3,2), (400,3,4), (400,5,0), (401,1,42)):
+            rows = original.copy()
+            row = rows[packet].split(",")
+            row[column] = str(value)
+            rows[packet] = ",".join(row)
+            index.write_text("\n".join(rows)+"\n")
+            with self.subTest(packet=packet, column=column, value=value):
+                self.assertFalse(verify_audio(av, SPEC, pic, window)["physicalIntegrity"])
+        index.write_text("\n".join(original[:-11])+"\n")
+        pcm = av / SPEC["pcm"]
+        pcm.write_bytes(pcm.read_bytes()[:-11*1920])
+        self.assertFalse(verify_audio(av, SPEC, pic, window)["physicalIntegrity"])
+
+    @unittest.skipUnless(os.environ.get("STUDIO_TEST_FFMPEG"), "needs CPU FFmpeg for decoded QPC audit")
+    def test_native_mux_preserves_sparse_pre_roll_without_filling_audio(self):
+        self.check_mux(0)
+
+    @unittest.skipUnless(os.environ.get("STUDIO_TEST_FFMPEG"), "needs CPU FFmpeg for decoded QPC audit")
+    def test_first_picture_inside_pre_roll_hole(self):
+        self.check_mux(300)
+
+    def check_mux(self, video_delay_ms):
+        from io import BytesIO
+        from PIL import Image
+        from validation.owned import mux
+        from movie_audit import validate_movie
+        av, pic, window = self.packets({20:5950000, 60:4570000, 100:4590000})
+        pic["firstVideoQpc100"] += video_delay_ms * 10000
+        ffmpeg = Path(os.environ["STUDIO_TEST_FFMPEG"])
+        gate = dict(pid=pic["pid"], hwnd=pic["hwnd"], qpcAnchor=[window[0],0,0])
+        (self.root / "capture-ready.json").write_text(json.dumps(gate))
+        pts = [*range(pic["firstVideoQpc100"], window[1], 1000000),window[1]]
+        (av / "origin.json").write_text(json.dumps(dict(pic, frames=len(pts))))
+        b = BytesIO()
+        Image.new("RGB", (160,96), "blue").save(b, "JPEG")
+        jpeg = b.getvalue()
+        (av / "samples.mjpg").write_bytes(jpeg*len(pts))
+        (av / "delivered-video.csv").write_text("source_qpc100,byte_offset,length\n"+
+            "".join(f"{q},{i*len(jpeg)},{len(jpeg)}\n" for i,q in enumerate(pts)))
+        raw = {p:p.read_bytes() for p in av.iterdir()}
+        stage = SimpleNamespace(python=SimpleNamespace(path=sys.executable), r5=SimpleNamespace(path=KIT),
+                                buildManifest="1"*64)
+        mux(stage, av, ffmpeg)
+        audit = json.loads((av / "mux.json").read_bytes())
+        self.assertEqual(audit["audio"], verify_audio(av, SPEC, pic, window))
+        self.assertEqual([n for _,n in audit["preRollAudioGaps"]], [(795-max(200,video_delay_ms))*48,457*48,459*48])
+        result = validate_movie(av, av / "review.mp4", ffmpeg, window)
+        self.assertEqual(result["insertedGapFrames"], 0)
+        self.assertTrue(result["fullyDecoded"])
+        self.assertEqual(raw, {p:p.read_bytes() for p in raw})
+        audit["preRollAudioGaps"].pop()
+        (av / "mux.json").write_text(json.dumps(audit))
+        with self.assertRaisesRegex(ValueError, "decoded audio"):
+            validate_movie(av, av / "review.mp4", ffmpeg, window)
 
     def test_programme(self):
         index = self.root / "qpc-utc.csv"

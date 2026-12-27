@@ -3,8 +3,14 @@ import argparse,csv,json,os,struct,subprocess,tempfile,shutil,sys,wave
 from pathlib import Path
 from scoped_audio import verify_audio
 SPEC=dict(pcm='process-pcm.s16',index='audio-packets.csv',format='s16le',channels=2,rate=48000,sampleBits=16,qpcColumn='qpc100',countColumn='frames',offsetColumn='byte_offset',offsetUnit='bytes')
-def mux(root,ffmpeg):
-    root=root.resolve(strict=True);pic=json.loads((root/'origin.json').read_text());audio=verify_audio(root,SPEC,pic)
+def mux(root,ffmpeg,native=False):
+    root=root.resolve(strict=True);pic=json.loads((root/'origin.json').read_text())
+    window=None
+    if native:
+        gate=json.loads((root.parent/'capture-ready.json').read_bytes())
+        if gate['pid']!=pic['pid'] or gate['hwnd']!=pic['hwnd']:raise ValueError('foreign audio gate')
+        window=[gate['qpcAnchor'][0],pic['lastVideoQpc100']]
+    audio=verify_audio(root,SPEC,pic,window)
     if not audio['observed']:raise RuntimeError(audio['reason'])
     output=root/'review.mp4'
     if output.exists():raise FileExistsError('review already exists')
@@ -27,7 +33,7 @@ def mux(root,ffmpeg):
             if src.read(1):raise ValueError('trailing source JPEGs')
         (tmp/'visual.ffconcat').write_text(index,'ascii');end=round((pic['qpcEnd100']-pts[0])*48000/1e7)
         if end<=0 or end>48000*605:raise ValueError('invalid native end clock')
-        inserted=skipped=at=0;pcm=tmp/'aligned.wav'
+        gaps=[];missing=skipped=at=0;pcm=tmp/'aligned.wav'
         with (root/SPEC['pcm']).open('rb') as src,(root/SPEC['index']).open(encoding='utf-8-sig') as ix,wave.open(str(pcm),'wb') as w:
             w.setnchannels(2);w.setsampwidth(2);w.setframerate(48000)
             for row in csv.DictReader(ix):
@@ -36,16 +42,21 @@ def mux(root,ffmpeg):
                 where=round((q-pts[0])*48000/1e7)
                 if where>=end:continue
                 if where>at:
-                    pad=where-at;w.writeframesraw(bytes(4*pad));inserted+=pad;at=where
+                    if not window or q>window[0]:raise ValueError('audio hole outside pre-roll')
+                    gaps.append((at-missing,where-at));missing+=where-at;at=where
                 trim=max(0,at-where);skipped+=min(trim,count)
                 kept=b[4*trim:4*(trim+min(max(0,count-trim),max(0,end-at)))]
                 if kept:w.writeframesraw(kept);at+=len(kept)//4
         if not at:raise ValueError('empty aligned audio')
         tmpout=tmp/'review.mp4'
-        args=[str(ffmpeg),'-nostdin','-hide_banner','-loglevel','error','-f','concat','-safe','0','-i',str(tmp/'visual.ffconcat'),'-i',str(pcm),'-map','0:v:0','-map','1:a:0','-c:v','libx264','-preset','veryfast','-threads','2','-pix_fmt','yuv420p','-fps_mode','vfr','-enc_time_base:v','1:1000','-enc_time_base:a','1:48000','-c:a','aac','-movflags','+faststart',str(tmpout)]
+        args=[str(ffmpeg),'-nostdin','-hide_banner','-loglevel','error','-f','concat','-safe','0','-i',str(tmp/'visual.ffconcat'),'-i',str(pcm),'-map','0:v:0','-map','1:a:0','-c:v','libx264','-preset','veryfast','-threads','2','-pix_fmt','yuv420p','-fps_mode','vfr','-enc_time_base:v','1:1000','-enc_time_base:a','1:48000','-c:a','aac']
+        if gaps:
+            # Encode elapsed time as timestamp jumps. Never turn absent packets into PCM.
+            args+=['-movie_timescale','48000','-af','asetnsamples=n=1024:p=0,asetpts=PTS'+''.join(f'+{n}*gte(N\\,{i})' for i,n in gaps)]
+        args+=['-movflags','+faststart',str(tmpout)]
         subprocess.run(args,check=True,timeout=360,cwd=tmp)
         tmpout.rename(output)
-        (root/'mux.json').write_text(json.dumps({'method':'QPC timestamps per actual frame, no frame interpolation','frames':len(pts),'spanSeconds':span,'audio':audio,'inputPhysicalFrames':audio['sampleFrames'],'conformedAudioFrames':at,'conformInsertedGapFrames':inserted,'conformSkippedPreRollOrOverlappingFrames':skipped,'authoritativeSources':['samples.mjpg','delivered-video.csv','audio-packets.csv','process-pcm.s16','native-clock.txt','source-video.csv']},indent=2),'utf8')
+        (root/'mux.json').write_text(json.dumps({'method':'QPC timestamps per actual frame, no frame interpolation','frames':len(pts),'spanSeconds':span,'audio':audio,'inputPhysicalFrames':audio['sampleFrames'],'conformedAudioFrames':at-missing,'preRollAudioGaps':gaps,'conformInsertedGapFrames':0,'conformSkippedPreRollOrOverlappingFrames':skipped,'authoritativeSources':['samples.mjpg','delivered-video.csv','audio-packets.csv','process-pcm.s16','native-clock.txt','source-video.csv']},indent=2),'utf8')
     return output
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('--av',type=Path,required=True);p.add_argument('--ffmpeg',type=Path,required=True);a=p.parse_args();print(mux(a.av,a.ffmpeg))
+    p=argparse.ArgumentParser();p.add_argument('--av',type=Path,required=True);p.add_argument('--ffmpeg',type=Path,required=True);p.add_argument('--native',action='store_true');a=p.parse_args();print(mux(a.av,a.ffmpeg,a.native))

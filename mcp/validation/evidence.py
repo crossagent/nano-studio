@@ -192,12 +192,21 @@ def verify(stage, profile, run, started, release, mux, build=None):
             gate = read(run / name)
             require(gate["instance"] == instance and gate["map"] == timeline["map"] and gate["pid"] == pid
                     and gate["hwnd"] == pic["hwnd"] and gate["originalLoadComplete"] is True, "wrong R5 map or HWND")
-    physical = audit(stage, "scoped_audio").verify_audio(av, profile["audio"], pic, window)
-    require(all(a["observed"] and a.get("nonSilent") is True and a.get("peakS16", 0) > 80
-                for a in (physical, release["evidence"]["audio"])),
+    ready = timeline["cadence"]["readyQpc100"] if build else 0
+    physical = audit(stage, "scoped_audio").verify_audio(av, profile["audio"], pic, window, ready)
+    captured = release["evidence"]["audio"]
+    require(all(a.get("physicalIntegrity") is True and a["observed"] and a.get("nonSilent") is True
+                and a.get("peakS16", 0) > 80 for a in (physical, captured)),
             "incomplete R5 process audio: " + physical.get("reason", "missing audio receipt"))
+    if build:
+        require(physical["readyQpc100"] == captured["readyQpc100"] == ready
+                and captured["windowQpc100"] == [ready, pic["lastVideoQpc100"]]
+                and physical["windowQpc100"] == window and physical["preRollDefects"] == captured["preRollDefects"],
+                "inconsistent R5 programme or pre-roll")
     ffmpeg = Path(profile["pins"]["ffmpeg"]["path"])
     mux(stage, av, ffmpeg)
+    if build:
+        require(read(av / "mux.json")["audio"] == captured, "R5 mux changed the observed audio interval")
     movie = av / "review.mp4"
     decoded = audit(stage, "movie_audit").validate_movie(av, movie, ffmpeg, window)
     for path in (movie, av / "mux.json"):

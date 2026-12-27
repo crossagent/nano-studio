@@ -76,6 +76,7 @@ class Workspace:
 
 def mux(stage, av, ffmpeg):
     subprocess.run([stage.python.path, "-E", "-s", "-B", str(Path(stage.r5.path) / "mux_scoped.py"),
-                    "--av", str(av), "--ffmpeg", str(ffmpeg)], env=environment(), cwd=av,
+                    "--av", str(av), "--ffmpeg", str(ffmpeg), *(["--native"] if stage.buildManifest else [])],
+                   env=environment(), cwd=av,
                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                    check=True, timeout=480)
