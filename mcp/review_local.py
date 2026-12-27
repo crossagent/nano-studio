@@ -40,8 +40,8 @@ def main():
         task = next((t for t in snapshot["tasks"] if t["id"] == args.task), None)
         if not task or task["state"] != "human" or task.get("imported"):
             parser.error("no human decision pending")
-        attempt = task["history"][-1]
-        print(json.dumps({"goal": task["goal"], "attempt": attempt}, ensure_ascii=True, indent=2))
+        attempt = task["submission"]
+        print(json.dumps({"goal": task["goal"], "attempt": attempt, "validation": task["validation"]}, ensure_ascii=True, indent=2))
         note = input("Reason: ").strip()
         choice = input("Confirm with approve or reject followed by the attempt ID: ")
         for action in ("approve", "reject"):

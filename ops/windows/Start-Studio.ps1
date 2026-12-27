@@ -31,9 +31,7 @@ foreach ($r in $roles) {
     if ($r -eq 'planning') {
       $env:STUDIO_POSTGRES_DSN=Get-StudioPrivateValue 'postgres'
     } elseif ($r -eq 'working_agent') {
-      $cfgBody=Get-Content -Raw -LiteralPath $cfg | ConvertFrom-Json
-      if ($cfgBody.harness) { $env:STUDIO_HARNESS_TOKEN=Get-StudioPrivateValue 'harness' }
-      else { $env:STUDIO_SIGNING_KEY=Get-StudioPrivateValue 'signing' }
+      $env:STUDIO_SIGNING_KEY=Get-StudioPrivateValue 'signing'
     }
     $child=Start-Process -FilePath $python -WindowStyle Hidden -WorkingDirectory $app -ArgumentList @('-B','-E','-s','-X','utf8',('"'+$server+'"'),'--config',('"'+$cfg+'"'),'--port',"$port") -PassThru -RedirectStandardOutput "$prefix.out" -RedirectStandardError "$prefix.err"
   } finally {

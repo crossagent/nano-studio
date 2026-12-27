@@ -19,7 +19,7 @@ try:
     from pydantic import Field, StringConstraints, TypeAdapter, model_validator
     from starlette.responses import Response
 
-    from exchange import Contract, HarnessConfig, HandoffContext, Id, Level, NativeId, SessionRef, WorkRequest
+    from exchange import Contract, Id, Level, WorkRequest
 except (ImportError, OSError):
     if __name__ == "__main__":
         raise SystemExit("planner startup failed: stage=dependency_import") from None
@@ -35,25 +35,17 @@ class Trust(Contract):
     modes: list[Literal["work", "validation"]] = Field(min_length=1)
 
 
-class AttestorTrust(Trust):
-    harness: Id
-    scope: NativeId
-
-
 class Profile(Contract):
     label: Annotated[str, StringConstraints(pattern=r"^[\w .()-]{1,80}$")]
-    harness: Id
-    scope: NativeId
-    entry: Literal["native_send", "native_call", "current_session"]
+    rules: dict[Literal["work", "validation"], Literal["Preferred", "Allowed", "Forbidden"]]
     capabilities: dict[Literal["work", "validation"], dict[Id, Level]] = Field(min_length=1, max_length=2)
-    workspaces: list[Id] = Field(min_length=1, max_length=32)
 
     @model_validator(mode="after")
     def distinct(self):
         if any(not abilities for abilities in self.capabilities.values()):
             raise ValueError("declare only roles with an installed delivery MCP")
-        if len(set(self.workspaces)) != len(self.workspaces):
-            raise ValueError("duplicate workspace environment")
+        if self.capabilities.keys() != self.rules.keys():
+            raise ValueError("specify one rule for each declared role")
         return self
 
 
@@ -63,7 +55,6 @@ class Planning(Contract):
     repositories: list[Id]
     providers: dict[Id, Trust]
     profiles: dict[Id, Profile] = Field(default_factory=dict, max_length=128)
-    attestors: dict[Id, AttestorTrust] = Field(default_factory=dict)
 
 
 class WorkingAgent(Contract):
@@ -74,10 +65,7 @@ class WorkingAgent(Contract):
 
 
 class ValidationGrant(Contract):
-    signer: Id
-    session: SessionRef
     request: WorkRequest
-    handoff: HandoffContext
 
 
 class NativeValidator(WorkingAgent):
@@ -91,10 +79,6 @@ class LocalAgent(WorkingAgent):
     abilities: dict[Id, Level]
     blender: str | None = None
     cutlass: str | None = None
-
-
-class HarnessAgent(WorkingAgent):
-    harness: HarnessConfig
 
 
 class StudioMCP(FastMCP):
@@ -141,8 +125,9 @@ def authorize(app, port, token, *, cloud_host=None, cloud_origin=None,
     if view_token or view_project:
         if (not viewer or not view_token or not re.fullmatch(r"[a-zA-Z0-9_=-]{32,}", view_token)
                 or token == view_token or not view_project):
-            raise ValueError("require a separate view credential and one project")
-        TypeAdapter(Id).validate_python(view_project)
+            raise ValueError("require a separate view credential and explicit project scope")
+        if view_project != "*":
+            TypeAdapter(Id).validate_python(view_project)
         browser_auth = b"Basic " + base64.b64encode(("studio:" + view_token).encode("ascii"))
 
     async def restricted(scope, receive, send):
@@ -154,14 +139,19 @@ def authorize(app, port, token, *, cloud_host=None, cloud_origin=None,
             if ((cloud_host is None and scope["client"][0] != "127.0.0.1") or hosts != [host]
                     or (origins and origins != allowed_origin)):
                 return await Response(status_code=403)(scope, receive, send)
-            if view_token and scope["path"] == "/workbench":
+            if viewer and scope["path"] == "/workbench":
                 if scope["method"] != "GET" or scope.get("query_string"):
                     return await Response(status_code=404)(scope, receive, send)
-                if len(auth) != 1 or not hmac.compare_digest(auth[0], browser_auth):
+                if len(auth) == 1 and hmac.compare_digest(auth[0], credential):
+                    project = None
+                elif view_token and len(auth) == 1 and hmac.compare_digest(auth[0], browser_auth):
+                    project = None if view_project == "*" else view_project
+                else:
+                    challenge = 'Basic realm="Studio viewer"' if view_token else "Bearer"
                     return await Response(status_code=401, headers={
-                        "WWW-Authenticate": 'Basic realm="Studio viewer"', "Cache-Control":"no-store"})(scope, receive, send)
+                        "WWW-Authenticate": challenge, "Cache-Control": "no-store"})(scope, receive, send)
                 try:
-                    result = await asyncio.to_thread(viewer, view_project)
+                    result = await asyncio.to_thread(viewer, project)
                 except Exception:
                     result = Response(status_code=404, headers={"Cache-Control":"no-store"})
                 return await result(scope, receive, send)
@@ -222,9 +212,6 @@ def bootstrap(config, port, *, cloud_host=None, cloud_origin=None):
                 for signer, spec in specs.items()}
         try:
             trust = trust_roots(config.providers)
-            attestors = {signer: (Ed25519PublicKey.from_public_bytes(
-                base64.b64decode(spec.publicKey, validate=True)),
-                spec.modes, spec.harness, spec.scope) for signer, spec in config.attestors.items()}
         except ValueError:
             raise StartupError("stage=config_trust") from None
         dsn = os.environ.pop("STUDIO_POSTGRES_DSN", "")
@@ -242,18 +229,18 @@ def bootstrap(config, port, *, cloud_host=None, cloud_origin=None):
             raise StartupError("stage=db_schema category=unsupported_metadata") from None
         except Exception:
             raise StartupError("stage=db_init") from None
-        server.studio_view = register(server, store, config.repositories, trust, attestors, config.profiles)
+        server.studio_view = register(server, store, config.repositories, trust, config.profiles)
     elif isinstance(config, NativeValidator):
         from spatial.repository import GitRepository
         from spatial.validator import register
-        keys = [Ed25519PrivateKey.from_private_bytes(base64.b64decode(os.environ.pop(name), validate=True))
-                for name in ("STUDIO_SIGNING_KEY", "STUDIO_VALIDATOR_KEY")]
+        key = Ed25519PrivateKey.from_private_bytes(base64.b64decode(
+            os.environ.pop("STUDIO_SIGNING_KEY"), validate=True))
         repos = {name: GitRepository(local(path)) for name, path in config.repositories.items()}
-        register(server, config, repos, *keys)
+        register(server, config, repos, key)
     elif isinstance(config, LocalAgent):
         from spatial.provider import Provider
         from spatial.repository import GitRepository
-        from spatial.tools import register, register_toolbox
+        from spatial.tools import register
         key = Ed25519PrivateKey.from_private_bytes(base64.b64decode(
             os.environ.pop("STUDIO_SIGNING_KEY"), validate=True))
         root = local(config.root)
@@ -265,13 +252,8 @@ def bootstrap(config, port, *, cloud_host=None, cloud_origin=None):
                          config.readOnly, environment=config.environment,
                          cutlass=local(config.cutlass) if config.cutlass else None)
         register(server, agent)
-        register_toolbox(server, agent)
     else:
-        from spatial.harness import Harness
-        from spatial.tools import register
-        harness = Harness(config.agent, config.harness, config.repositories,
-                          os.environ.pop("STUDIO_HARNESS_TOKEN", ""), environment=config.environment)
-        register(server, harness)
+        raise ValueError("unsupported role")
     return server
 
 
@@ -320,7 +302,7 @@ def main():
     except OSError:
         parser.error("startup failed: stage=config_read")
     try:
-        adapter = TypeAdapter(Planning) if cloud else TypeAdapter(Planning | NativeValidator | LocalAgent | HarnessAgent)
+        adapter = TypeAdapter(Planning) if cloud else TypeAdapter(Planning | NativeValidator | LocalAgent)
         config = adapter.validate_json(raw)
     except Exception:
         parser.error("startup failed: stage=config_parse")

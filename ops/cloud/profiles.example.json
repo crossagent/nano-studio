@@ -2,14 +2,6 @@
   "profiles": {
     "dot": {
       "label": "Dot",
-      "harness": "dot",
-      "scope": "example-personal",
-      "entry": "native_call",
-      "workspaces": [
-        "Home",
-        "Mac",
-        "Notebook"
-      ],
       "capabilities": {
         "work": {
           "writing": 2
@@ -17,16 +9,14 @@
         "validation": {
           "writing": 2
         }
+      },
+      "rules": {
+        "work": "Allowed",
+        "validation": "Forbidden"
       }
     },
     "codex-home": {
       "label": "Codex on Home",
-      "harness": "codex",
-      "scope": "example-home",
-      "entry": "native_send",
-      "workspaces": [
-        "Home"
-      ],
       "capabilities": {
         "work": {
           "writing": 2,
@@ -36,34 +26,32 @@
           "writing": 2,
           "modeling": 1
         }
+      },
+      "rules": {
+        "work": "Preferred",
+        "validation": "Preferred"
       }
     },
     "codex-mac": {
       "label": "Codex on Mac",
-      "harness": "codex",
-      "scope": "example-mac",
-      "entry": "native_send",
-      "workspaces": [
-        "Mac"
-      ],
       "capabilities": {
         "validation": {
           "writing": 2
         }
+      },
+      "rules": {
+        "validation": "Allowed"
       }
     },
     "codex-laptop": {
       "label": "Codex on xicel-laptop",
-      "harness": "codex",
-      "scope": "laptop-review",
-      "entry": "native_send",
-      "workspaces": [
-        "xicel-laptop"
-      ],
       "capabilities": {
         "validation": {
           "artifact_review": 1
         }
+      },
+      "rules": {
+        "validation": "Preferred"
       }
     }
   }

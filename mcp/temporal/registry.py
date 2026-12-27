@@ -15,5 +15,6 @@ class Registry:
                 row = profile.model_dump()
                 if role:
                     row["capabilities"] = {role: profile.capabilities[role]}
+                    row["rules"] = {role: profile.rules[role]}
                 rows.append(dict(id=name, **row))
         return dict(profiles=rows)

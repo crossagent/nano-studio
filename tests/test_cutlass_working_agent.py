@@ -22,7 +22,7 @@ from PIL import Image, ImageDraw, ImageChops, ImageStat
 import av
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp"))
-from exchange import Destination, FileRef, WorkRequest, Inspection, ExportProof
+from exchange import Destination, FileRef, WorkRequest, Inspection, DeliveryProof, Decision
 from spatial.actions import CutlassEdit, CutlassImport, CutlassInspect, CutlassLook, Inspect, CutlassHistory
 from spatial.cutlass_editor import Cutlass, verify, prepare_edits
 from spatial.cutlass_bundle import NATIVE, pack, unpack, measure_mp4
@@ -202,19 +202,12 @@ class CutlassCPU(unittest.TestCase):
         with self.assertRaises(ValueError):
             measure_mp4(b"not MP4")
 
-    def test_legacy_draft_cannot_enter_local_or_external_video_work(self):
-        import base64
-        from unittest.mock import patch
-        from exchange import HandoffContext, HarnessConfig, WorkRequest
-        from spatial.harness import Harness
+    def test_legacy_draft_cannot_enter_video_work(self):
         key = Ed25519PrivateKey.generate()
         source = FileRef(repository="assets", file="Source/old.DRAFT", version="a"*40)
         native = FileRef(repository="assets", file="Source/native.cutlass", version="b"*40)
         out = Destination(repository="assets", file="Output/video.mp4")
         draft = Destination(repository="assets", file="Output/new.draft")
-        config = HarnessConfig(port=19451, publicKey=base64.b64encode(
-            key.public_key().public_bytes_raw()).decode(), abilities={"video_editing":2})
-        harness = Harness("external", config, ["assets"], "a"*32)
         with tempfile.TemporaryDirectory() as tmp:
             provider = Provider("maker", Path(tmp), {"assets":None}, None, key, {"video_editing":2})
             try:
@@ -223,12 +216,7 @@ class CutlassCPU(unittest.TestCase):
                 for files, outputs in [([source], [out]), ([native, source], [out]), ([native], [draft])]:
                     req = WorkRequest(**args, file=files, outputs=outputs)
                     with self.assertRaisesRegex(ValueError, "new plan revision"):
-                        provider.open(req, caller=("caller", "session"))
-                    with patch("spatial.harness.HTTPConnection") as connection:
-                        with self.assertRaisesRegex(ValueError, "new plan revision"):
-                            harness.accept(req, HandoffContext(requestDigest=req.digest(), contextDigest="a"*64, threads=[dict(
-                                harness="fixture", scope="cutlass-test", session="source-discussion")]), "Edit the supplied clip.")
-                        connection.assert_not_called()
+                        provider.init(req)
                     self.assertIsNone(provider.active)
             finally:
                 provider.close()
@@ -261,7 +249,8 @@ class CutlassCPU(unittest.TestCase):
                 state=review.open(req)
                 result=review.call(state["instance"],Inspect(kind="inspect"),0)
                 self.assertEqual(result["files"][0]["frames"],10)
-                receipt=Inspection.model_validate(result["receipt"])
+                decision=Decision(criterion="Real bytes",passed=True,reason="Observed ten frames")
+                receipt=Inspection.model_validate(review.deliver(req,state["instance"],0,[decision])["receipt"])
                 receipt.verify(key.public_key(),req)
                 self.assertEqual(receipt.files[0].sha256,hashlib.sha256(data).hexdigest())
                 review.deliver(req,state["instance"],0)
@@ -323,7 +312,7 @@ class CutlassCPU(unittest.TestCase):
                             ability="video_editing",abilityLevel=2,goal="Native edit only",criteria=["Timeline"],
                             outputs=[Destination(repository="assets",file=x) for x in ("Source/cut.cutlass","Exports/cut.mp4")])
             try:
-                lease=provider.open(req,("self","dot"));token=lease["instance"]
+                lease=provider.open(req);token=lease["instance"]
                 self.assertEqual(provider.describe()["abilities"][0]["work"],[".cutlass"])
                 self.assertNotIn("service",str(provider.describe()))
                 state=provider.call(token,CutlassEdit(kind="cutlass_edit",requests=SETUP,dry_run=True),0)
@@ -331,7 +320,7 @@ class CutlassCPU(unittest.TestCase):
                 state=provider.call(token,CutlassEdit(kind="cutlass_edit",requests=SETUP),0)
                 self.assertEqual(state["revision"],1)
                 with self.assertRaises(ValueError):provider.call(token,Inspect(kind="inspect"),0)
-                with self.assertRaises(ValueError):provider.export(token,1,req.outputs[1])
+                with self.assertRaises(ValueError):provider.deliver(req,token,1)
                 with self.assertRaises(ValueError):provider.release(token,1)
                 provider.release(token,1,discard=True)
                 with self.assertRaises(ValueError):provider.call(token,Inspect(kind="inspect"),1)
@@ -378,7 +367,7 @@ class NativeMCP(unittest.IsolatedAsyncioTestCase):
                 files=dict(source=src,inputs={"input":media.model_dump()},outputs=outputs),prerequisites={})
             target=dict(project="run",task=task["id"])
             req=await planner.call("task_request",**target,mode="work")
-            lease=await maker.call("agent_accept",request=req);token=lease["instance"]
+            lease=await maker.call("agent_init",request=req);token=lease["instance"]
             await accept_task(planner,target,req,lease)
             rev=0
             async def call(action):
@@ -390,12 +379,10 @@ class NativeMCP(unittest.IsolatedAsyncioTestCase):
             await call(dict(kind="cutlass_edit",requests=CUTS))
             frame=(await call(dict(kind="cutlass_look",time_us=0)))["image"]
             saved=await maker.call("agent_save",instance=token,revision=rev);rev=saved["revision"]
-            export=await maker.call("agent_export",instance=token,revision=rev,output=out);rev=export["revision"]
-            interchange=await maker.call("agent_export",instance=token,revision=rev,output=xml);rev=interchange["revision"]
             result=await maker.call("agent_deliver",request=req,instance=token,revision=rev)
             await planner.call("task_submit",**target,proofs=result["proofs"])
             saved_ref=FileRef.model_validate(saved["saved"])
-            export_ref=FileRef.model_validate(export["exported"])
+            export_ref=FileRef.model_validate(result["proofs"][0]["output"]["ref"])
             blob=repo.read(saved_ref.file,saved_ref.version);movie=repo.read(export_ref.file,export_ref.version)
             with ZipFile(io.BytesIO(blob)) as z:self.assertEqual(z.read("preview.mp4"),movie)
             self.assertEqual(measure_mp4(movie)["frames"],6)
@@ -413,15 +400,15 @@ class NativeMCP(unittest.IsolatedAsyncioTestCase):
             finally:reopened.close()
             sync(work,review)
             check=await planner.call("task_request",**target,mode="validation")
-            v=await reader.call("agent_accept",request=check)
+            v=await reader.call("agent_init",request=check)
             await accept_task(planner,target,check,v)
             observed=await reader.call("agent_call",instance=v["instance"],revision=0,action=dict(kind="inspect"))
             self.assertEqual(observed["files"][0]["frames"],6)
             self.assertEqual(observed["files"][1]["cuts"],2)
-            delivered=await reader.call("agent_deliver",request=check,instance=v["instance"],revision=0)
-            approved=await planner.call("task_review",**target,receipt=delivered["receipt"],
-                decisions=[dict(criterion="Native movie",passed=True,reason="Decoded frozen export on independent repo")])
-            self.assertEqual(approved["state"],"approved")
+            delivered=await reader.call("agent_deliver",request=check,instance=v["instance"],revision=0,
+                decisions=[dict(criterion="Native movie",passed=True,reason="Decoded frozen delivery on independent repo")])
+            approved=await planner.call("task_review",**target,receipt=delivered["receipt"])
+            self.assertEqual(approved["state"],"success")
             print("native signed source",saved_ref.model_dump(),"export",export_ref.model_dump(),flush=True)
 
 
@@ -468,9 +455,9 @@ class NativeInterchangeMCP(unittest.IsolatedAsyncioTestCase):
             working=await maker.connect(stack)
             await reader.connect(stack)
             self.assertFalse(tools & working)
-            self.assertTrue({"agent_call","agent_save","agent_export"} <= working)
+            self.assertTrue({"agent_call","agent_save","agent_deliver"} <= working)
             offer=(await maker.call("agent_describe",ability="video_editing"))["abilities"][0]
-            self.assertEqual(offer["export"],[".mp4",".fcpxml"])
+            self.assertEqual(offer["delivery"],[".mp4",".fcpxml"])
             need = dict(ability="video_editing",abilityLevel=2)
             outputs = dict(xml=out)
             cp = dict(id="cut",goal="Convert a real native neutral timeline",human=False,
@@ -483,33 +470,32 @@ class NativeInterchangeMCP(unittest.IsolatedAsyncioTestCase):
                 files=dict(source=source.model_dump(exclude={"version"}),inputs={"input":source.model_dump()},outputs=outputs),prerequisites={})
             target=dict(project="run",task=task["id"])
             req=await planner.call("task_request",**target,mode="work")
-            lease=await maker.call("agent_accept",request=req)
+            lease=await maker.call("agent_init",request=req)
             await accept_task(planner,target,req,lease)
             token=lease["instance"]
             actual=await maker.call("agent_call",instance=token,revision=0,action=dict(kind="cutlass_inspect",query="track main"))
             self.assertIn("one@0+600000 two@600000+600000",actual["timeline"])
             # FCPXML may be exported from a clean pinned source without render.
-            result=await maker.call("agent_export",instance=token,revision=0,output=out)
-            proof=ExportProof.model_validate(result["proof"])
+            done=await maker.call("agent_deliver",request=req,instance=token,revision=0)
+            proof=DeliveryProof.model_validate(done["proofs"][0])
             proof.verify(keys["maker"].public_key(),WorkRequest.model_validate(req))
             self.assertEqual(proof.source,source)
             await maker.call("agent_call",instance=token,revision=0,action=dict(kind="inspect"),deny=True)
-            done=await maker.call("agent_deliver",request=req,instance=token,revision=1)
             await planner.call("task_submit",**target,proofs=done["proofs"])
             sync(work,review)
             validation=await planner.call("task_request",**target,mode="validation")
-            checked=await reader.call("agent_accept",request=validation)
+            checked=await reader.call("agent_init",request=validation)
             await accept_task(planner,target,validation,checked)
             result=await reader.call("agent_call",instance=checked["instance"],revision=0,action=dict(kind="inspect"))
             self.assertEqual(result["files"][0]["cuts"],2)
             self.assertEqual(result["files"][0]["frames"],6)
-            observed=Inspection.model_validate(result["receipt"])
+            done=await reader.call("agent_deliver",request=validation,instance=checked["instance"],revision=0,
+                decisions=[dict(criterion="Exact source trims",passed=True,reason="Checked pinned interchange")])
+            observed=Inspection.model_validate(done["receipt"])
             observed.verify(keys["reviewer"].public_key(),WorkRequest.model_validate(validation))
             self.assertEqual(observed.files[0].sha256,proof.output.sha256)
-            done=await reader.call("agent_deliver",request=validation,instance=checked["instance"],revision=0)
-            task=await planner.call("task_review",**target,receipt=done["receipt"],decisions=[
-                dict(criterion="Exact source trims",passed=True,reason="Parsed actual signed interchange on separate replica")])
-            self.assertEqual(task["state"],"approved")
+            task=await planner.call("task_review",**target,receipt=done["receipt"])
+            self.assertEqual(task["state"],"success")
             print("native FCPXML signed handoff, 6 frames/2 cuts; CPU fixture only, no render",flush=True)
 
             # First production-shaped work request: media only, no mystery
@@ -534,7 +520,7 @@ class NativeInterchangeMCP(unittest.IsolatedAsyncioTestCase):
             req0 = await planner.call("task_request",project="new",task=task["id"],mode="work")
             self.assertEqual(req0["file"],[media.model_dump()])
             self.assertEqual(req0["outputs"],dest)
-            admitted = await maker.call("agent_accept",request=req0)
+            admitted = await maker.call("agent_init",request=req0)
             tok=admitted["instance"]
             self.assertIsNone(admitted["source"])
             await maker.call("agent_call",instance=tok,revision=0,action=dict(kind="cutlass_import",
@@ -549,7 +535,6 @@ class NativeInterchangeMCP(unittest.IsolatedAsyncioTestCase):
             track = await maker.call("agent_call",instance=tok,revision=3,
                                      action=dict(kind="cutlass_inspect",query="track main"))
             self.assertIn("one@0+600000 two@600000+600000",track["timeline"])
-            await maker.call("agent_export",instance=tok,revision=3,output=dest[2],deny=True)
             await maker.call("agent_deliver",request=req0,instance=tok,revision=3,deny=True)
             await maker.call("agent_cancel",request=req0,instance=tok,revision=3)
             self.assertFalse(repo.exists(dest[0]["file"],hidden.version))

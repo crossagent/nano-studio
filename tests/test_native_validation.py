@@ -9,6 +9,7 @@ import os
 from unittest.mock import patch
 import secrets
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -26,21 +27,18 @@ def public(key):
 
 class NativeValidation(unittest.IsolatedAsyncioTestCase):
     def test_operator_keys_and_separate_endpoints(self):
-        keys = [Ed25519PrivateKey.generate() for _ in range(2)]
-        with patch.dict(os.environ, dict(STUDIO_SIGNING_KEY=b64(keys[0].private_bytes_raw()),
-                STUDIO_VALIDATOR_KEY=b64(keys[1].private_bytes_raw()), STUDIO_CLOUD_HOST="test.onrender.com",
+        key = Ed25519PrivateKey.generate()
+        with patch.dict(os.environ, dict(STUDIO_SIGNING_KEY=b64(key.private_bytes_raw()),
+                STUDIO_CLOUD_HOST="test.onrender.com",
                 STUDIO_MCP_TOKEN="planning", STUDIO_LOCAL_TOKEN="local", STUDIO_VALIDATOR_PORT="19290")):
-            self.assertEqual(review_mcp.public_keys(),dict(provider=public(keys[0]),attestor=public(keys[1])))
-            self.assertEqual(review_mcp.endpoint("agent_accept"),("http://127.0.0.1:19290/mcp","local"))
+            self.assertEqual(review_mcp.public_keys(),dict(provider=public(key)))
+            self.assertEqual(review_mcp.endpoint("agent_init"),("http://127.0.0.1:19290/mcp","local"))
             self.assertEqual(review_mcp.endpoint("task_review"),("https://test.onrender.com/mcp","planning"))
             with self.assertRaises(ValueError):
                 review_mcp.endpoint("dispatch")
             os.environ["STUDIO_CLOUD_HOST"]="test.onrender.com@example.invalid"
             with self.assertRaises(ValueError):
                 review_mcp.endpoint("plan_get")
-            os.environ["STUDIO_VALIDATOR_KEY"]=os.environ["STUDIO_SIGNING_KEY"]
-            with self.assertRaises(ValueError):
-                review_mcp.public_keys()
 
     async def test_two_independent_reviews_and_private_view(self):
         root = Path(self.enterContext(TemporaryDirectory()))
@@ -57,12 +55,9 @@ class NativeValidation(unittest.IsolatedAsyncioTestCase):
         # A local dirty working tree must not affect the signed contents.
         (repo/"level-0.json").write_text("DIRTY",encoding="utf8")
         evidence = [Ed25519PrivateKey.generate() for _ in data]
-        keys = [Ed25519PrivateKey.generate() for _ in data]
         trust = {f"reader-{i}":dict(publicKey=public(key),modes=["validation"]) for i,key in enumerate(evidence)}
-        signers = {f"review-{i}":dict(publicKey=public(key),modes=["validation"],harness="codex",scope="lab")
-                   for i,key in enumerate(keys)}
         planner = Remote(root/"planner", dict(role="planning",databaseBackend="postgres",repositories=["levels"],
-                                               providers=trust,attestors=signers))
+                                               providers=trust))
         planner.dsn = self.enterContext(isolated_dsn())
         planner.view_key = secrets.token_hex(32)
         planner.view_project = "demo"
@@ -72,9 +67,7 @@ class NativeValidation(unittest.IsolatedAsyncioTestCase):
                   validationRequirement=dict(ability="artifact_review",abilityLevel=1,criteria=["Clear objective"]),
                   outputs=[dict(slot="level",purpose="Existing level",formats=["json"])])
         common = dict(project="demo",planId="checks")
-        caller = dict(harness="dot",scope="qa",session="PRIVATE-INITIATOR")
         origin = dict(harness="im",scope="fixture",session="PRIVATE-THREAD")
-        contexts = [f"Independent brief {i} 原文\n" for i in range(2)]
         async with AsyncExitStack() as stack:
             tools = await planner.connect(stack)
             self.assertIn("task_submit_artifacts",tools)
@@ -84,100 +77,99 @@ class NativeValidation(unittest.IsolatedAsyncioTestCase):
             await planner.call("activity_create",project="demo",activity="check",purpose="Review existing levels")
             await planner.call("activity_add_thread",project="demo",activity="check",thread=origin)
             work = dict(cp,id="production",executionRequirement=dict(ability="writing",abilityLevel=1,criteria=["Draft a level"]))
-            await planner.call("plan_start",**common,activity="check",plan=dict(checkpoints=[cp,work,dict(cp,id="gate",human=True)]))
-
-            async def prepare(i):
-                files = dict(artifacts={"level":artifacts[i]})
-                args = dict(**common,version=1,prerequisites={},files=files,validator=f"review-{i}")
+            plans = [dict(cp,id=f"stage{i}") for i in range(2)]
+            await planner.call("plan_start",**common,activity="check",plan=dict(checkpoints=[*plans,work]))
+            await planner.call("activity_create",project="other",activity="review",purpose="Different activity")
+            await planner.call("plan_start",project="other",activity="review",planId="second",plan=dict(checkpoints=[cp]))
+            await planner.call("task_submit_artifacts",project="other",planId="second",checkpoint="content",
+                               version=1,files=dict(artifacts={"level":artifacts[0]}),prerequisites={})
+            sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"mcp"))
+            from temporal.store import Store
+            Store(planner.dsn).start("excluded","NO-CROSS-REPO",["locked"])
+            await planner.call("project_get",project="excluded",deny=True)
+            await planner.call("studio_workbench_open",project="excluded",deny=True)
+            clients=[]
+            requests=[]
+            targets=[]
+            for i,item in enumerate(artifacts):
+                args=dict(**common,version=1,prerequisites={},files=dict(artifacts={"level":item}))
                 await planner.call("task_submit_artifacts",**args,checkpoint="production",deny=True)
-                bad_files = dict(artifacts={"level":dict(artifacts[i],version="HEAD")})
-                await planner.call("task_submit_artifacts",**dict(args,files=bad_files),checkpoint="content",deny=True)
-                task = await planner.call("task_submit_artifacts",**args,checkpoint="content")
-                await planner.call("task_submit_artifacts",**args,checkpoint="gate",deny=True)
+                bad=dict(artifacts={"level":dict(item,version="HEAD")})
+                await planner.call("task_submit_artifacts",**dict(args,files=bad),checkpoint=f"stage{i}",deny=True)
+                task=await planner.call("task_submit_artifacts",**args,checkpoint=f"stage{i}")
+                targets.append(dict(project="demo",task=task["id"]))
                 self.assertEqual(task["state"],"pending")
-                self.assertNotIn("source",task["history"][0])
-                self.assertNotIn("proofs",task["history"][0])
-                target = dict(project="demo",task=task["id"])
-                request = await planner.call("task_request",**target,mode="validation",caller=caller)
-                envelope = await planner.call("task_prepare_handoff",**target,mode="validation",activity="check",
-                    contextDigest=hashlib.sha256(contexts[i].encode()).hexdigest())
-                self.assertEqual(request,envelope["request"])
-                grant = dict(**envelope,signer=f"review-{i}",session=dict(harness="codex",scope="lab",session=f"native-{i}"))
-                local = Remote(root/f"local-{i}",dict(role="working_agent",agent=f"reader-{i}",environment="fixture",
-                    repositories={"levels":str(repo)},validationGrant=grant,level=1),evidence[i])
-                local.validator_key = keys[i]
-                self.addCleanup(local.stop)
-                await local.start()
-                return local, target, envelope
-
-            pairs = await asyncio.gather(prepare(0),prepare(1))
-            # MCP clients own their cancellation scopes. Enter each in the stack's own task.
-            for local, _, _ in pairs:
-                self.assertEqual(await local.connect(stack),
-                                 {"agent_describe","agent_accept","agent_read_artifact","agent_deliver"})
-
-            with patch.dict(os.environ, STUDIO_VALIDATOR_PORT=pairs[0][0].url.split(":")[-1].split("/")[0],
-                            STUDIO_LOCAL_TOKEN=pairs[0][0].token):
-                info = await review_mcp.call("agent_describe")
-                self.assertTrue(info["readOnly"])
-                self.assertEqual(info["abilities"][0]["ability"], "artifact_review")
-
-            async def inspect(i):
-                local, target, envelope = pairs[i]
-                req = envelope["request"]
-                await local.call("agent_accept",**pairs[1-i][2],context=contexts[1-i],deny=True)
-                await local.call("agent_accept",**envelope,context=contexts[i].strip(),deny=True)
-                started = await local.call("agent_accept",**envelope,context=contexts[i])
-                await planner.call("task_respond",**target,mode="validation",attempt=req["attempt"],
-                                   outcome="accepted",admission=started["admission"],actor=started["actor"])
-                await local.call("agent_read_artifact",ref=artifacts[1-i],deny=True)
-                text = await local.call("agent_read_artifact",ref=artifacts[i])
-                self.assertEqual(json.loads(text["text"])["goal"],data[i])
-                verdict = [dict(criterion="Clear objective",passed=i==0,reason=f"Measured decision {i}")]
-                await local.call("agent_deliver",request=req,decisions=[],deny=True)
-                result = await local.call("agent_deliver",request=req,decisions=verdict)
-                self.assertEqual(result,await local.call("agent_deliver",request=req,decisions=verdict))
-                await local.call("agent_deliver",request=req,decisions=[dict(verdict[0],passed=i!=0)],deny=True)
-                self.assertEqual(result["receipt"]["files"][0]["sha256"],text["sha256"])
-                return result
-
-            results = await asyncio.gather(inspect(0),inspect(1))
-            await planner.call("task_review",**pairs[0][1],**results[1],deny=True)
-            states = await asyncio.gather(*(planner.call("task_review",**pair[1],**result)
-                                            for pair,result in zip(pairs,results)))
-            self.assertEqual([r["state"] for r in states],["approved","failed"])
-            before = await planner.call("project_get",project="demo")
-            self.assertEqual(len(before["tasks"]),2)
-            self.assertEqual(len(before["activities"][0]["threads"]),1)
-            for marker in contexts + data:
-                self.assertNotIn(marker,json.dumps(before,ensure_ascii=False))
+                self.assertEqual(task["submission"]["outputs"],[item])
+                await planner.call("task_request",**targets[i],mode="work",deny=True)
+                request=await planner.call("task_request",**targets[i],mode="validation")
+                requests.append(request)
+                client=Remote(root/("reader"+str(i)),dict(role="working_agent",agent=f"reader-{i}",
+                              repositories={"levels":str(repo)},level=1,
+                              validationGrant=dict(request=request)),evidence[i])
+                clients.append(client)
+                self.addCleanup(client.stop)
+            await asyncio.gather(*(client.start() for client in clients))
+            for i, client in enumerate(clients):
+                names=await client.connect(stack)
+                self.assertEqual(names,{"agent_describe","agent_init","agent_read_artifact","agent_deliver","agent_cancel"})
+                await client.call("agent_init",request=requests[1-i],deny=True)
+                await client.call("agent_read_artifact",ref=artifacts[i],deny=True)
+            async def init(i):
+                req=requests[i]
+                result=await clients[i].call("agent_init",request=req)
+                item=await clients[i].call("agent_read_artifact",ref=artifacts[i])
+                self.assertIn(data[i],item["text"])
+                await clients[i].call("agent_read_artifact",ref=artifacts[1-i],deny=True)
+                return await planner.call("task_respond",**targets[i],mode="validation",attempt=req["attempt"],
+                                          outcome="accepted",admission=result["admission"])
+            active=await asyncio.gather(init(0),init(1))
+            self.assertEqual([t["state"] for t in active],["validating"]*2)
+            url=planner.url.removesuffix("/mcp")+"/workbench"
+            headers={"Authorization":"Bearer "+planner.token}
+            def snapshot(page):
+                self.assertEqual(page.status_code,200)
+                self.assertIn("no-store",page.headers["cache-control"])
+                self.assertIn("frame-ancestors 'none'",page.headers["content-security-policy"])
+                for secret in data+["PRIVATE-THREAD","NO-CROSS-REPO","<img src=x>",planner.token,planner.view_key]:
+                    self.assertNotIn(secret,page.text)
+                return json.loads(re.search(r'id="snapshot"[^>]*>(.*?)</script>',page.text).group(1))
+            async with httpx.AsyncClient(trust_env=False) as http:
+                page=await http.get(url,headers=headers)
+                home=snapshot(page)
+                by_id={p["project"]:p for p in home["projects"]}
+                self.assertEqual(set(by_id),{"demo","other"})
+                self.assertEqual([t["state"] for t in by_id["demo"]["tasks"]],["validating"]*2)
+                self.assertEqual(by_id["other"]["tasks"][0]["state"],"pending")
+                self.assertNotIn("settings",home)
+                self.assertNotIn("threads",by_id["demo"]["activities"][0])
+                self.assertNotIn("signature",str(home))
+                auth=("studio",planner.view_key)
+                self.assertEqual((await http.get(url)).status_code,401)
+                self.assertEqual((await http.get(url,auth=("studio",planner.token))).status_code,401)
+                self.assertEqual((await http.get(url,headers={"Authorization":"Bearer "+planner.view_key})).status_code,401)
+                self.assertEqual((await http.post(planner.url,auth=auth)).status_code,401)
+                self.assertEqual((await http.get(url+"?project=other",auth=auth)).status_code,404)
+                self.assertEqual((await http.get(url,auth=auth,headers={"Origin":"https://evil.invalid"})).status_code,403)
+                self.assertEqual((await http.post(url,auth=auth)).status_code,404)
+                page=await http.get(url,auth=auth)
+                self.assertNotIn("NOT_IN_VIEW",page.text)
+                self.assertEqual([p["project"] for p in snapshot(page)["projects"]],["demo"])
+                async def deliver(i):
+                    req=requests[i]
+                    result=await clients[i].call("agent_deliver",request=req,decisions=[
+                        dict(criterion="Clear objective",passed=i==0,reason="Read pinned text")])
+                    await clients[i].call("agent_read_artifact",ref=artifacts[i],deny=True)
+                    await planner.call("task_review",**targets[1-i],receipt=result["receipt"],deny=True)
+                    return await planner.call("task_review",**targets[i],receipt=result["receipt"])
+                final=await asyncio.gather(deliver(0),deliver(1))
+                self.assertEqual([t["state"] for t in final],["success","fail"])
+                detail=snapshot(await http.get(url,auth=auth))
+                self.assertEqual([t["state"] for t in detail["tasks"]],["success","fail"])
+                for i,t in enumerate(detail["tasks"]):
+                    self.assertEqual(t["validation"]["observations"][0]["ref"],artifacts[i])
+                    self.assertEqual(t["validation"]["decisions"][0]["passed"],i==0)
         planner.stop()
         await planner.start()
         async with AsyncExitStack() as stack:
             await planner.connect(stack)
-            self.assertEqual(before,await planner.call("project_get",project="demo"))
-            snapshot = await planner.call("studio_workbench_open",project="demo")
-            self.assertEqual(len(snapshot["tasks"]),2)
-            for task in snapshot["tasks"]:
-                self.assertTrue(task["history"][0]["independent"])
-        url = planner.url.removesuffix("/mcp")+"/workbench"
-        async with httpx.AsyncClient(trust_env=False) as http:
-            auth = ("studio",planner.view_key)
-            self.assertEqual((await http.get(url)).status_code,401)
-            self.assertEqual((await http.get(url,auth=("studio",planner.token))).status_code,401)
-            self.assertEqual((await http.post(planner.url,auth=auth)).status_code,401)
-            self.assertEqual((await http.get(url+"?project=other",auth=auth)).status_code,404)
-            self.assertEqual((await http.get(url,auth=auth,headers={"Origin":"https://evil.invalid"})).status_code,403)
-            self.assertEqual((await http.post(url,auth=auth)).status_code,404)
-            page = await http.get(url,auth=auth)
-            self.assertEqual(page.status_code,200)
-            self.assertIn("no-store",page.headers["cache-control"])
-            self.assertIn("frame-ancestors 'none'",page.headers["content-security-policy"])
-            for hidden in data+contexts+[planner.token,planner.view_key,"<img src=x>","PRIVATE-INITIATOR",
-                                         "PRIVATE-THREAD","NOT_IN_VIEW","native-0","native-1","DIRTY"]:
-                self.assertNotIn(hidden,page.text)
-            payload = re.search('id="snapshot" nonce="[^"]+">(.*?)</script>',page.text)
-            view = json.loads(payload[1])
-            self.assertEqual(view["tasks"],snapshot["tasks"])
-            self.assertNotIn("settings",view)
-            self.assertEqual([p["project"] for p in view["projects"]],["demo"])
+            self.assertEqual((await planner.call("studio_workbench_open",project="demo"))["tasks"],detail["tasks"])

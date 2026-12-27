@@ -38,23 +38,20 @@ flowchart TD
   n3["spatial.cutlass_editor"]
   n4["spatial.cutlass_fcpxml"]
   n5["spatial.editor"]
-  n6["spatial.harness"]
-  n7["spatial.provider"]
-  n8["spatial.repository"]
-  n9["spatial.tools"]
-  n10["spatial.validator"]
+  n6["spatial.provider"]
+  n7["spatial.repository"]
+  n8["spatial.tools"]
+  n9["spatial.validator"]
   n3 --> n2
   n4 --> n2
-  n6 --> n8
-  n7 --> n0
-  n7 --> n2
-  n7 --> n3
-  n7 --> n4
-  n7 --> n5
-  n7 --> n8
-  n9 --> n0
-  n9 --> n6
-  n9 --> n7
+  n6 --> n0
+  n6 --> n2
+  n6 --> n3
+  n6 --> n4
+  n6 --> n5
+  n6 --> n7
+  n8 --> n0
+  n8 --> n6
 ```
 
 ## application 层内依赖
@@ -184,9 +181,8 @@ flowchart TD
 | `migrate_validation` | `migrate_editable_sources` |
 | `network` | `infrastructure.storage` |
 | `review_local` | `temporal.lifecycle`、`temporal.models`、`temporal.store` |
-| `server` | `exchange`、`spatial.harness`、`spatial.provider`、`spatial.repository`、`spatial.tools`、`spatial.validator`、`temporal.store`、`temporal.tools` |
+| `server` | `exchange`、`spatial.provider`、`spatial.repository`、`spatial.tools`、`spatial.validator`、`temporal.store`、`temporal.tools` |
 | `spatial.actions` | `exchange` |
-| `spatial.harness` | `exchange` |
 | `spatial.provider` | `exchange` |
 | `spatial.tools` | `exchange` |
 | `spatial.validator` | `exchange` |

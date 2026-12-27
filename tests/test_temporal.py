@@ -9,23 +9,12 @@ import unittest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp"))
-from exchange import (Actor, SessionRef, Destination, ExportProof, FileRef, Inspection, Admission,
-                      sign_admission, sign_export, sign_inspection, Decision)
-from temporal.lifecycle import Lifecycle as ProductionLifecycle
+from exchange import (SessionRef, Destination, DeliveryProof, FileRef, Inspection, Admission,
+                      sign_delivery, sign_inspection, Decision)
+from temporal.lifecycle import Lifecycle
 from temporal.models import TaskFiles, Checkpoint, Plan
 from pg_fixture import isolated_dsn
 from temporal.store import Store, encode
-
-ACTOR = Actor(selection="self", context=SessionRef(harness="test-harness",scope="test",session="main"))
-
-
-class Lifecycle(ProductionLifecycle):
-    def submit(self, project, task, proofs):
-        return super().submit(project, task, proofs, ACTOR)
-
-    def review(self, project, task, receipt, decisions):
-        return super().review(project, task, receipt, decisions, ACTOR)
-
 
 SOURCE = Destination(repository="sources", file="copy.md")
 DELIVERY = Destination(repository="out", file="draft.md")
@@ -85,35 +74,33 @@ class TemporalTests(unittest.TestCase):
         return self.flow.create("p","main",checkpoint_id,version,files,prerequisites)["id"]
 
     def accepted(self, task, mode):
-        req = self.flow.request("p", task, mode, ACTOR.context)
+        req = self.flow.request("p", task, mode)
         key, name = (self.worker,"worker") if mode=="work" else (self.reader,"reader")
-        signed = Admission.model_validate(sign_admission(key,name,"local",req,ACTOR.context))
-        self.flow.respond("p",task,mode,req.attempt,ACTOR,"accepted",signed)
+        signed = Admission.model_validate(Admission.signed(key,name,req))
+        self.flow.respond("p",task,mode,req.attempt,"accepted",signed)
         return req
 
     def proof(self, request, *, provider="worker", signing_key=None, destination=DELIVERY,
               output_version="v1", source_version="save1", data=DATA):
-        row = sign_export(
+        row = sign_delivery(
             signing_key or self.worker, provider, request, ref(destination, output_version), data,
             source=ref(SOURCE, source_version),
         )
-        return ExportProof.model_validate(row)
+        return DeliveryProof.model_validate(row)
 
     def submit(self, task, **kwargs):
         request = self.accepted(task, "work")
         return self.flow.submit("p", task, [self.proof(request, **kwargs)])
 
-    def receipt(self, task, *, provider="reader", signing_key=None, data=DATA):
+    def receipt(self, task, *, provider="reader", signing_key=None, data=DATA, passed=True):
         request = self.accepted(task, "validation")
         observations = [dict(ref=f, bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
                         for f in request.file]
         return Inspection.model_validate(sign_inspection(
-            signing_key or self.reader, provider, request, observations))
+            signing_key or self.reader, provider, request, observations, decisions(*request.criteria,passed=passed)))
 
     def review(self, task, *, passed=True):
-        inspection = self.receipt(task)
-        return self.flow.review("p", task, inspection,
-                                decisions(*inspection.request.criteria, passed=passed))
+        return self.flow.review("p", task, self.receipt(task, passed=passed))
 
     def test_activity_does_not_collect_session_history(self):
         self.start(checkpoint())
@@ -225,7 +212,7 @@ class TemporalTests(unittest.TestCase):
         # The pre-split request sent the old list to both roles. Model those actual signed bytes.
         self.start(checkpoint(production=("Coherent","Complete")))
         pending,active = self.create(),self.create()
-        original_proof = self.submit(pending)["history"][0]["proofs"][0]
+        original_proof = self.submit(pending)["submission"]["proofs"][0]
         old = self.plan.model_dump()
         cp = old["checkpoints"][0]
         cp["criteria"] = cp["validationRequirement"].pop("criteria")
@@ -247,10 +234,10 @@ class TemporalTests(unittest.TestCase):
             self.create()
         other.revise("p","main",1,Plan(checkpoints=[checkpoint(criteria=["New review"])]))
         review = self.receipt(pending)
-        self.assertEqual(review.request.criteria,cp["criteria"])
+        self.assertEqual([d.criterion for d in review.decisions],cp["criteria"])
         result = self.review(pending)
-        self.assertEqual(result["state"],"approved")
-        self.assertEqual(result["history"][0]["proofs"][0],original_proof)
+        self.assertEqual(result["state"],"success")
+        self.assertEqual(result["submission"]["proofs"][0],original_proof)
         with other.transaction() as db:
             self.assertEqual(db.execute("SELECT spec FROM plans WHERE version=1").fetchone()[0],raw)
             self.assertEqual(db.execute("SELECT spec FROM pipelines WHERE id='old'").fetchone()[0],raw)
@@ -267,15 +254,18 @@ class TemporalTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.flow.submit("p", active, [earlier])
         receipt = self.receipt(pending)
-        self.assertEqual(receipt.request.planVersion, 1)
-        self.assertEqual(receipt.request.criteria, ["Coherent", "Complete"])
-        with self.assertRaises(ValueError):
-            self.flow.review("p", pending, receipt, decisions("Precise"))
-        with self.assertRaises(ValueError):
-            self.flow.review("p",pending,receipt,decisions("Keep original paragraph order"))
+        frozen = self.flow.request("p",pending,"validation")
+        self.assertEqual(frozen.planVersion, 1)
+        self.assertEqual(frozen.criteria, ["Coherent", "Complete"])
+        for wrong in ("Precise", "Keep original paragraph order"):
+            forged = Inspection.model_validate(Inspection.signed(
+                self.reader,"reader",frozen,files=receipt.files,decisions=decisions(wrong)))
+            with self.assertRaisesRegex(ValueError,"criterion"):
+                self.flow.review("p", pending, forged)
         approved = self.review(pending)
-        self.assertEqual(approved["state"], "approved")
-        self.assertEqual(approved["history"][0]["planVersion"], 1)
+        self.assertEqual(approved["state"], "success")
+        self.assertEqual(approved["submission"]["planVersion"], 1)
+        self.assertEqual(self.store.get("p")["tasks"][0]["submittedCriteria"],["Coherent","Complete"])
         self.assertEqual(self.store.plan_get("p","main",1)["plan"], self.plan.model_dump())
 
     def test_human_gate_rejection_and_fresh_attempt_after_restart(self):
@@ -286,7 +276,7 @@ class TemporalTests(unittest.TestCase):
         initial = self.flow.request("p", task, "work")
         self.assertEqual(initial.outputs, [SOURCE, DELIVERY])
         submission = self.submit(task)
-        attempt = submission["history"][0]["id"]
+        attempt = submission["submission"]["id"]
         with self.assertRaises(ValueError):
             self.flow.operator("p", task, attempt, True, "Premature")
         review = self.review(task)
@@ -295,22 +285,22 @@ class TemporalTests(unittest.TestCase):
             self.flow.operator("p", task, attempt, True, " ")
         self.flow.operator("p", task, attempt, False, "Revise")
         self.flow = Lifecycle(Store(self.path), self.providers)
-        subsequent = self.flow.request("p", task, "work")
-        self.assertNotEqual(subsequent.attempt, initial.attempt)
-        self.assertEqual(subsequent.file, [ref(SOURCE, "save1"), ref(DELIVERY, "v1")])
-        self.assertEqual(subsequent.outputs, [DELIVERY])
         with self.assertRaises(ValueError):
-            self.flow.submit("p", task, [self.proof(initial)])
-        latest = self.submit(task, output_version="v2", source_version="save2")
-        self.review(task)
+            self.flow.request("p",task,"work")
+        self.assertEqual(self.store.get("p")["tasks"][0]["state"], "fail")
+        fresh = self.create(source=None)
         with self.assertRaises(ValueError):
-            self.flow.operator("p", task, attempt, True, "Stale")
-        current = latest["history"][-1]["id"]
-        outcome = self.flow.operator("p", task, current, True, "Verified")
-        self.assertEqual(outcome["state"], "approved")
-        self.assertEqual([v["reviews"][0]["action"] for v in outcome["history"]], ["reject", "approve"])
+            self.flow.submit("p",fresh,[self.proof(initial)])
+        latest = self.submit(fresh,output_version="v2",source_version="save2")
+        self.review(fresh)
         with self.assertRaises(ValueError):
-            self.flow.operator("p", task, current, False, "Duplicate")
+            self.flow.operator("p", fresh, attempt, True, "Stale")
+        current = latest["submission"]["id"]
+        outcome = self.flow.operator("p", fresh, current, True, "Verified")
+        self.assertEqual(outcome["state"],"success")
+        self.assertTrue(outcome["operator"]["approved"])
+        with self.assertRaises(ValueError):
+            self.flow.operator("p", fresh, current, False, "Duplicate")
 
     def test_authority_scope_signature_swaps_version_mismatch_and_review_retry(self):
         self.start(checkpoint())
@@ -334,17 +324,16 @@ class TemporalTests(unittest.TestCase):
             saved.model_copy(update={"signature": "!"}),
         ):
             with self.assertRaises(ValueError):
-                self.flow.review("p", a, receipt, decisions(*req.criteria))
+                self.flow.review("p", a, receipt)
         with self.assertRaises(ValueError):
-            self.flow.review("p", a, saved, decisions("Coherent"))
-        returned = self.review(a, passed=False)
-        self.assertEqual(returned["state"], "returned")
-        self.submit(a, output_version="v2")
+            self.flow.review("p", a, saved.model_copy(update={"decisions":decisions("Coherent")}))
+        result = self.review(a, passed=False)
+        self.assertEqual(result["state"], "fail")
         with self.assertRaises(ValueError):
-            self.flow.review("p", a, saved, decisions(*req.criteria))
-        final = self.review(a)
-        self.assertEqual([v["outcome"] for v in final["history"]], ["fail", "pass"])
-        self.assertEqual(self.store.get("p")["tasks"][1]["state"], "pending")
+            self.submit(a,output_version="v2")
+        with self.assertRaises(ValueError):
+            self.flow.review("p",a,saved)
+        self.assertEqual(self.store.get("p")["tasks"][1]["state"], "validating")
 
     def test_prerequisites_require_current_approval_and_matching_versions(self):
         downstream = checkpoint("final", source=DELIVERY, outputs=[FINAL], dependencies=["draft"])
@@ -375,7 +364,7 @@ class TemporalTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.flow.submit("p", task, proofs)
         self.flow.submit("p", task, [proof, second])
-        self.assertEqual(self.review(task)["state"], "approved")
+        self.assertEqual(self.review(task)["state"], "success")
 
     def test_repeated_delivery_can_supply_only_declared_bases(self):
         self.start(checkpoint(source=None))
@@ -412,12 +401,12 @@ class TemporalTests(unittest.TestCase):
         task = self.create()
         self.submit(task)
         frozen = self.receipt(task)
-        with self.assertRaisesRegex(ValueError, "pending reviews"):
+        with self.assertRaisesRegex(ValueError, "active tasks"):
             self.store.close("p")
         self.review(task)
         self.store.close("p")
         with self.assertRaises(ValueError):
-            self.flow.review("p", task, frozen, decisions(*frozen.request.criteria))
+            self.flow.review("p", task, frozen)
         with self.assertRaises(ValueError):
             self.create()
         self.assertEqual(self.store.get("p")["status"], "closed")
@@ -432,12 +421,12 @@ class TemporalTests(unittest.TestCase):
         second=self.accepted(b,"work")
         self.assertEqual(second.file,[ref(alt,"v8")])
         self.assertEqual(second.outputs,[dest])
-        proof = ExportProof.model_validate(sign_export(self.worker,"worker",second,ref(dest,"revision"),
+        proof = DeliveryProof.model_validate(sign_delivery(self.worker,"worker",second,ref(dest,"revision"),
                                                        DATA,source=ref(alt,"actual")))
         self.flow.submit("p",b,[proof])
-        self.assertEqual(self.review(b)["state"],"approved")
+        self.assertEqual(self.review(b)["state"],"success")
         self.submit(a)
-        self.assertEqual(self.review(a)["state"],"approved")
+        self.assertEqual(self.review(a)["state"],"success")
         self.assertNotIn("repository", str(self.store.plan_get("p","main")))
         for bad in (dict(repository="other",file="a.md"), dict(repository="out",file="a.obj")):
             with self.assertRaises(ValueError):
@@ -453,19 +442,19 @@ class TemporalTests(unittest.TestCase):
         self.store.revise("p","main",1,changed)
         self.assertEqual(self.store.plan_get("p","parallel")["version"],1)
         self.assertEqual(self.flow.request("p",task,"work"),req)
-        entry=self.flow.submit("p",task,[proof])["history"][0]
+        entry=self.flow.submit("p",task,[proof])["submission"]
         self.assertEqual(entry["planVersion"],2)
-        self.assertEqual(entry["proofs"][0]["request"]["planVersion"],1)
+        self.assertEqual(entry["proofs"][0]["requestDigest"],req.digest())
         self.store.revise("p","main",2,Plan(checkpoints=[checkpoint(criteria=["Changed"])]))
         self.assertFalse(self.store.get("p")["tasks"][0]["aligned"])
-        self.assertEqual(self.review(task)["history"][0]["planVersion"],2)
+        self.assertEqual(self.review(task)["submission"]["planVersion"],2)
 
     def test_protected_upstream_exact_binding_and_transitive_invalidation(self):
         draft=checkpoint(human=True)
         final=checkpoint("final",outputs=[FINAL],dependencies=["draft"])
         self.start(draft,final)
         task=self.create()
-        entry=self.submit(task)["history"][0]
+        entry=self.submit(task)["submission"]
         self.review(task)
         with self.assertRaisesRegex(ValueError,"approved prerequisite"):
             self.create("final",source=DELIVERY,draft=task)
@@ -481,40 +470,37 @@ class TemporalTests(unittest.TestCase):
         self.start(checkpoint())
         task=self.create()
         req=self.flow.request("p",task,"work")
-        result=self.flow.respond("p",task,"work",req.attempt,None,"declined",reason="No workspace")
-        self.assertEqual(result["state"],"declined")
-        self.assertEqual(result["history"],[])
+        result=self.flow.respond("p",task,"work",req.attempt,"declined",reason="No workspace")
+        self.assertEqual(result["state"],"fail")
+        self.assertNotIn("history",result)
         self.assertNotIn("callerDigest",str(result))
         task=self.create()
         req=self.accepted(task,"work")
-        failed=self.flow.respond("p",task,"work",req.attempt,None,"failed",reason="Editor stopped")
-        self.assertEqual(failed["state"],"failed")
+        failed=self.flow.respond("p",task,"work",req.attempt,"failed",reason="Editor stopped")
+        self.assertEqual(failed["state"],"fail")
         with self.assertRaises(ValueError):
             self.flow.submit("p",task,[self.proof(req)])
         task=self.create()
         self.submit(task)
         v=self.flow.request("p",task,"validation")
-        result=self.flow.respond("p",task,"validation",v.attempt,None,"failed",reason="Inspection failed")
-        self.assertEqual(result["history"][-1]["outcome"],"failed")
-        self.assertEqual(result["state"],"failed")
+        result=self.flow.respond("p",task,"validation",v.attempt,"failed",reason="Inspection failed")
+        self.assertEqual(result["failure"]["outcome"],"failed")
+        self.assertEqual(result["state"],"fail")
 
     def test_unsigned_or_replayed_initialization_cannot_accept_or_deliver(self):
         self.start(checkpoint())
         a,b=self.create(),self.create()
-        req=self.flow.request("p",a,"work",ACTOR.context)
-        other=self.flow.request("p",b,"work",ACTOR.context)
-        alien=ACTOR.context.model_copy(update=dict(session="another"))
-        with self.assertRaisesRegex(ValueError,"different initiating"):
-            self.flow.request("p",a,"work",alien)
-        with self.assertRaisesRegex(ValueError,"accepted attempt"):
+        req=self.flow.request("p",a,"work")
+        other=self.flow.request("p",b,"work")
+        with self.assertRaises(ValueError):
+            self.flow.respond("p",a,"work",req.attempt,"accepted")
+        with self.assertRaisesRegex(ValueError,"signed MCP Init"):
             self.flow.submit("p",a,[self.proof(req)])
-        cases=[None,*[Admission.model_validate(sign_admission(key,"worker","lab",r,ctx))
-                      for key,r,ctx in [(self.worker,other,ACTOR.context),(self.reader,req,ACTOR.context),
-                                        (self.worker,req,alien)]]]
-        for admission in cases:
+        for key,r in [(self.worker,other),(self.reader,req)]:
+            admission=Admission.model_validate(Admission.signed(key,"worker",r))
             with self.assertRaises(ValueError):
-                self.flow.respond("p",a,"work",req.attempt,ACTOR,"accepted",admission)
-        self.assertEqual(self.store.get("p")["tasks"][0]["responses"],{})
+                self.flow.respond("p",a,"work",req.attempt,"accepted",admission)
+        self.assertEqual(self.store.get("p")["tasks"][0]["state"],"active")
 
     def test_schema_forbids_binding_and_validation_uses_versioned_reference(self):
         c=checkpoint().model_dump()
@@ -532,7 +518,7 @@ class TemporalTests(unittest.TestCase):
         self.submit(task)
         req=self.flow.request("p",task,"validation")
         self.assertEqual(req.file,[ref(DELIVERY,"v1"),guide])
-        self.assertEqual(self.review(task)["state"],"approved")
+        self.assertEqual(self.review(task)["state"],"success")
 
     def test_video_source_and_legacy_policy_are_execution_only(self):
         requirement=dict(ability="video_editing",abilityLevel=1)

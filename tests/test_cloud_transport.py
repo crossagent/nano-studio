@@ -29,6 +29,9 @@ class FakeStore:
     def transaction(self):
         yield None
 
+    def dashboard(self, allowed):
+        return [self.get("global-only")]
+
     def projects(self, allowed):
         return []
 
@@ -88,21 +91,42 @@ class CloudTransport(unittest.TestCase):
 
     def test_single_viewer_is_opt_in_and_cannot_write(self):
         cfg = Planning(role="planning", databaseBackend="postgres", repositories=["art"], providers={})
-        with patch.dict(os.environ, {"STUDIO_POSTGRES_DSN": DSN}), patch("temporal.store.Store", FakeStore):
-            planner = bootstrap(cfg, 8080, cloud_host=HOST)
-        settings = dict(cloud_host=HOST, viewer=planner.studio_view)
+        def build(**options):
+            with patch.dict(os.environ, {"STUDIO_POSTGRES_DSN": DSN}), patch("temporal.store.Store", FakeStore):
+                planner = bootstrap(cfg, 8080, cloud_host=HOST)
+            return authorize(planner.streamable_http_app(), 8080, TOKEN, cloud_host=HOST,
+                             viewer=planner.studio_view, **options)
+
+        # The existing planner credential sees authorized projects even without a Basic viewer.
+        with TestClient(build(),
+                        base_url="https://"+HOST) as client:
+            endpoint="/workbench"
+            admin={"Authorization":"Bearer "+TOKEN}
+            self.assertEqual(client.get(endpoint).status_code,401)
+            self.assertIn("global-only",client.get(endpoint,headers=admin).text)
+            self.assertEqual(client.get(endpoint+"?project=other",headers=admin).status_code,404)
+            self.assertEqual(client.get(endpoint,headers=list(admin.items())*2).status_code,401)
         for token, project in ((None,"demo"),("y"*48,None),(TOKEN,"demo"),("bad","demo")):
             with self.assertRaises(ValueError):
-                authorize(planner.streamable_http_app(),8080,TOKEN,**settings,view_token=token,view_project=project)
+                build(view_token=token,view_project=project)
         key = "y"*48
-        app = authorize(planner.streamable_http_app(),8080,TOKEN,**settings,view_token=key,view_project="demo")
+        app = build(view_token=key,view_project="demo")
         with TestClient(app, base_url="https://"+HOST) as client:
             auth = ("studio",key)
             self.assertEqual(client.get("/workbench",auth=auth).status_code,200)
             for header in ({"Host":"bad.run.app"},{"Origin":"https://evil.invalid"}):
                 self.assertEqual(client.get("/workbench",headers=header,auth=auth).status_code,403)
-            self.assertEqual(client.get("/workbench",headers={"Authorization":"Bearer "+TOKEN}).status_code,401)
+            admin = client.get("/workbench",headers={"Authorization":"Bearer "+TOKEN})
+            self.assertEqual(admin.status_code,200)
+            self.assertIn("global-only",admin.text)
+            self.assertNotIn("global-only",client.get("/workbench",auth=auth).text)
+            self.assertEqual(client.get("/workbench").status_code,401)
+            self.assertEqual(client.post("/workbench",auth=auth).status_code,404)
             self.assertEqual(client.post("/mcp",headers={"Authorization":"Bearer "+key}).status_code,401)
+
+        app=build(view_token=key,view_project="*")
+        with TestClient(app, base_url="https://"+HOST) as client:
+            self.assertIn("global-only",client.get("/workbench",auth=("studio",key)).text)
 
     def test_postgres_round_trip(self):
         # Real, isolated PG persistence and actual planner transport. The local
@@ -111,9 +135,7 @@ class CloudTransport(unittest.TestCase):
         # TLS enforcement is separately tested; this does not claim TLS QA.
         from pg_fixture import isolated_dsn
         public = base64.b64encode(Ed25519PrivateKey.generate().public_key().public_bytes_raw()).decode("ascii")
-        config = Planning(role="planning", databaseBackend="postgres", repositories=["art"], providers={},
-                          attestors={"external": dict(publicKey=public, modes=["work"],
-                                                      harness="native-host", scope="tenant:one")})
+        config = Planning(role="planning", databaseBackend="postgres", repositories=["art"], providers={})
         session = {"harness": "test", "scope": "fixture:tenant", "session": "original-thread"}
         extra = dict(session, session="second-thread")
         source = {"repository": "art", "file": "source.txt"}
@@ -164,7 +186,7 @@ class CloudTransport(unittest.TestCase):
                 call(client,"plan_start",project="fixture",activity="align",planId="main",plan=plan)
                 args=dict(project="fixture",planId="main",checkpoint="first",version=1,files=files,prerequisites={})
                 rejected=call(client,"task_create",error=True,**args,external={"work":"untrusted"})
-                self.assertIn("not trusted",str(rejected))
+                self.assertIn("invalid arguments",str(rejected))
                 task=call(client,"task_create",**args)
                 self.assertEqual(task["activity"],"align")
                 self.assertNotIn("thread",task)
@@ -213,23 +235,20 @@ class CloudTransport(unittest.TestCase):
             self.assertNotIn("invalid@", res.text)
             self.assertIn("planning database operation failed", res.text)
 
-    def test_attestor_identity_is_configured_separately_from_evidence(self):
+    def test_only_evidence_is_trusted_and_harness_configuration_is_rejected(self):
         raw = Ed25519PrivateKey.generate().public_key().public_bytes_raw()
         public = base64.b64encode(raw).decode("ascii")
         key = dict(publicKey=public, modes=["work"])
         identity = dict(key, harness="native-host", scope="tenant:workspace/one")
         config = Planning(role="planning", databaseBackend="postgres", repositories=["art"],
-                          providers={"evidence": key}, attestors={"external": identity})
+                          providers={"evidence": key})
         with patch.dict(os.environ, {"STUDIO_POSTGRES_DSN": DSN}), \
                 patch("temporal.store.Store", FakeStore), patch("temporal.tools.register") as register:
             bootstrap(config, 8080, cloud_host=HOST)
-        _, _, _, providers, attestors, profiles = register.call_args.args
+        _, _, _, providers, profiles = register.call_args.args
         self.assertEqual(set(providers), {"evidence"})
-        self.assertEqual(set(attestors), {"external"})
         self.assertEqual(providers["evidence"][0].public_bytes_raw(), raw)
         self.assertEqual(providers["evidence"][1:], (["work"],))
-        self.assertEqual(attestors["external"][0].public_bytes_raw(), raw)
-        self.assertEqual(attestors["external"][1:], (["work"], "native-host", "tenant:workspace/one"))
 
         for bad in (key, dict(key, harness="native-host"),
                     dict(key, scope="tenant"),

@@ -35,11 +35,6 @@ def fixture(dsn):
             executionRequirement=dict(criteria=["Keep the original scale."],inputs=[dict(slot="edit",purpose="Editable")], ability="modeling", abilityLevel=3),
             validationRequirement=dict(criteria=["Only quads."],ability="visual", abilityLevel=2))]))
 
-    attempts = [
-        dict(planVersion=1, outcome="fail", outputs=[], reviews=[]),
-        dict(planVersion=2, outcome="pass", outputs=[dict(output, version="b" * 40)],
-             reviews=[dict(action="approve", note="NOT_IN_APP")]),
-    ]
     store.start("fixture","Review <img src=x> safely",["demo"])
     store.create_activity("fixture","design","Design <svg onload=bad()>")
     store.add_discussion_thread("fixture","design",dict(harness="native",scope="example",session="ref-1"))
@@ -51,7 +46,11 @@ def fixture(dsn):
     store.start_plan("fixture","design","z-history",Plan.model_validate(missing))
     # Synthetic projection only. Signed submissions are covered by the two transport suites.
     task = dict(id="T-1",goal="Model the cube",activity="design",planId="main",workVersion=2,
-                state="approved",checkpoint="geometry",prerequisites={},history=attempts,responses={},
+                state="success",checkpoint="geometry",prerequisites={},
+                submission=dict(planVersion=2,submitted="fixture",source=source,outputs=[dict(output,version="b"*40)]),
+                validation=dict(reviewed="fixture",receipt=dict(decisions=[dict(
+                    criterion="Only quads.",passed=True,reason="Checked geometry")],files=[],artifacts=[])),
+                operator=dict(approved=True,note="NOT_IN_APP"),
                 files=dict(source=dict(repository="demo",file=source["file"]),inputs={"edit":source},
                            outputs={"mesh":output},references={},bases=[]))
     with store.transaction() as conn:

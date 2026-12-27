@@ -9,23 +9,24 @@ import tempfile
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"mcp"))
-from exchange import ExportProof, Inspection, WorkRequest
+from exchange import DeliveryProof, Inspection, WorkRequest
 
 
 def verify(folder):
     data = json.loads((folder/"evidence.json").read_text(encoding="utf8"))
     work, proof, receipt = (c.model_validate(data[k]) for c,k in
-                            [(WorkRequest,"request"),(ExportProof,"proof"),(Inspection,"inspection")])
+                            [(WorkRequest,"request"),(DeliveryProof,"proof"),(Inspection,"inspection")])
     task = data["record"]["task"]
+    validation = WorkRequest.model_validate(data["record"]["validation"])
     keys = {n:Ed25519PublicKey.from_public_bytes(base64.b64decode(s,validate=True))
             for n,s in data["record"]["publicKeys"].items()}
     proof.verify(keys[proof.provider],work)
-    receipt.verify(keys[receipt.provider],receipt.request)
-    assert proof.provider != receipt.provider and receipt.request.mode == "validation"
-    assert task["state"] == "approved" and work.task == task["id"] == receipt.request.task
-    last = task["history"][-1]
-    assert work.planVersion == receipt.request.planVersion == last["planVersion"]
-    assert receipt.request.attempt == last["id"] and last["source"] == proof.source.model_dump()
+    receipt.verify(keys[receipt.provider],validation)
+    assert proof.provider != receipt.provider and validation.mode == "validation"
+    assert task["state"] == "success" and work.task == task["id"] == validation.task
+    last = task["submission"]
+    assert work.planVersion == validation.planVersion == last["planVersion"]
+    assert validation.attempt == last["id"] and last["source"] == proof.source.model_dump()
     assert [proof.output.ref.model_dump()] == last["outputs"]
     observed, = receipt.files
     assert observed.ref == proof.output.ref and observed.sha256 == proof.output.sha256
@@ -53,5 +54,4 @@ def verify(folder):
 if __name__ == "__main__":
     if not __debug__:
         sys.exit("Run without -O so evidence assertions execute.")
-    for name in ("local","harness"):
-        verify(Path(sys.argv[1])/name)
+    verify(Path(sys.argv[1])/"local")

@@ -10,8 +10,8 @@ import unittest
 
 import psycopg
 
-from test_temporal import (Plan, Store, checkpoint, ROSTER, ACTOR, Lifecycle, bindings, Admission,
-                           sign_admission, sign_export, sign_inspection, ExportProof, Inspection,
+from test_temporal import (Plan, Store, checkpoint, ROSTER, Lifecycle, bindings, Admission,
+                           sign_delivery, sign_inspection, DeliveryProof, Inspection,
                            ref, SOURCE, DELIVERY, DATA, decisions, Ed25519PrivateKey)
 import hashlib
 
@@ -52,19 +52,19 @@ class PostgreSQLRecovery(unittest.TestCase):
                 task = flow.create("committed","main","draft",1,bindings(),{})["id"]
 
                 def accept(mode):
-                    request=flow.request("committed",task,mode,ACTOR.context)
-                    fact=Admission.model_validate(sign_admission(key,"fixture","test",request,ACTOR.context))
-                    flow.respond("committed",task,mode,request.attempt,ACTOR,"accepted",fact)
+                    request=flow.request("committed",task,mode)
+                    fact=Admission.model_validate(Admission.signed(key,"fixture",request))
+                    flow.respond("committed",task,mode,request.attempt,"accepted",fact)
                     return request
 
                 req=accept("work")
-                proof=sign_export(key,"fixture",req,ref(DELIVERY,"out"),DATA,source=ref(SOURCE,"save"))
-                flow.submit("committed",task,[ExportProof.model_validate(proof)])
+                proof=sign_delivery(key,"fixture",req,ref(DELIVERY,"out"),DATA,source=ref(SOURCE,"save"))
+                flow.submit("committed",task,[DeliveryProof.model_validate(proof)])
                 store.revise("committed","main",1,Plan(checkpoints=[checkpoint(criteria=["New"])]))
                 req=accept("validation")
                 seen=[dict(ref=f,bytes=len(DATA),sha256=hashlib.sha256(DATA).hexdigest()) for f in req.file]
-                receipt=Inspection.model_validate(sign_inspection(key,"fixture",req,seen))
-                flow.review("committed",task,receipt,decisions(*req.criteria))
+                receipt=Inspection.model_validate(sign_inspection(key,"fixture",req,seen,decisions(*req.criteria)))
+                flow.review("committed",task,receipt)
                 store.promote("committed","main",1,"baseline")
                 original=store.plan_get("committed","main",1)
                 before = store.get("committed")
@@ -81,8 +81,8 @@ class PostgreSQLRecovery(unittest.TestCase):
                 self.assertEqual(store.plan_get("committed","main")["version"],2)
                 self.assertEqual(store.pipeline_get("baseline")["plan"],original["plan"])
                 task=store.get("committed")["tasks"][0]
-                self.assertEqual(task["state"],"approved")
-                self.assertEqual(task["history"][0]["planVersion"],1)
+                self.assertEqual(task["state"],"success")
+                self.assertEqual(task["submission"]["planVersion"],1)
                 self.assertEqual(store.close("committed")["status"], "closed")
             finally:
                 if (data / "postmaster.pid").exists():

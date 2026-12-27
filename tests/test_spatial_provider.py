@@ -9,7 +9,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pydantic import TypeAdapter, ValidationError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp"))
-from exchange import Caller, Destination, ExportProof, FileRef, Inspection, WorkRequest
+from exchange import Decision, Destination, DeliveryProof, FileRef, Inspection, WorkRequest
 from spatial.actions import Action, AddCube, Inspect, WriteText
 from spatial.provider import Provider
 
@@ -106,7 +106,7 @@ class ProviderTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "discard"):
             service.release(token, 1)
         with self.assertRaisesRegex(ValueError, "Save"):
-            service.export(token, 1, destination("output.txt"))
+            service.deliver(request(),token,1)
         service.release(token, 1, discard=True)
         b = service.open(request("B"))
         self.assertEqual(a["workspace"], b["workspace"])
@@ -140,176 +140,131 @@ class ProviderTests(unittest.TestCase):
         self.data.write("mesh.obj", b"v nan 1 0\n", None)
         for version in ("1", "missing"):
             ref = FileRef(repository="assets", file="mesh.obj", version=version)
-            state = viewer.open(request("C", ability="modeling", files=[ref], outputs=[], mode="validation"))
+            req = request("C", ability="modeling", files=[ref], outputs=[], mode="validation")
+            if version == "missing":
+                with self.assertRaisesRegex(ValueError,"missing version"):
+                    viewer.init(req)
+                continue
+            state = viewer.open(req)
             with self.assertRaises(ValueError):
                 viewer.call(state["instance"], READ, 0)
             viewer.release(state["instance"], 0)
 
-    def test_export_proofs_read_only_observations_and_races(self):
+    def test_signed_delivery_read_only_observations_and_conflicts(self):
         service = self.service
         req = request()
-        token = service.open(req)["instance"]
+        token = service.init(req)["instance"]
         service.call(token, edit("one\ntwo"), 0)
         first = FileRef.model_validate(service.save(token, 1)["saved"])
+        forged = request(outputs=["source.txt","other.txt"])
         with self.assertRaises(ValueError):
-            service.export(token, 2, destination("source.txt"))
+            service.deliver(forged,token,2)
+        result = service.deliver(req,token,2)
+        proof = DeliveryProof.model_validate(result["proofs"][0])
+        proof.verify(self.key.public_key(),req)
+        self.assertEqual(proof.source,first)
         with self.assertRaises(ValueError):
-            service.export(token, 2, destination("outside.txt"))
-        result = service.export(token, 2, destination("output.txt"))
-        proof = ExportProof.model_validate(result["proof"])
-        proof.verify(self.key.public_key(), req)
-        self.assertEqual(proof.source, first)
-        with self.assertRaises(ValueError):
-            proof.verify(self.key.public_key(), request("other"))
-        last = FileRef.model_validate(result["exported"])
-        service.release(token, 3)
+            proof.verify(self.key.public_key(),request("other"))
+        last = proof.output.ref
         review = request("R", files=[last], outputs=[], mode="validation")
-        validator = self.provider("reader", read_only=True)
-        with self.assertRaisesRegex(ValueError, "Read-only"):
+        validator = self.provider("reader",read_only=True)
+        with self.assertRaisesRegex(ValueError,"Read-only"):
             validator.open(req)
-        read = validator.open(review)["instance"]
-        with self.assertRaisesRegex(ValueError, "read-only"):
-            validator.save(read, 0)
-        with self.assertRaisesRegex(ValueError, "read-only"):
-            validator.export(read, 0, destination("output.txt"))
-        with self.assertRaisesRegex(ValueError, "read-only"):
-            validator.call(read, edit("pass"), 0)
-        response = validator.call(read, READ, 0)
-        receipt = Inspection.model_validate(response["receipt"])
-        receipt.verify(self.key.public_key(), review)
-        self.assertEqual(response["files"][0]["lines"], 2)
-        self.assertEqual(receipt.files[0].lines, 2)
-        self.assertEqual(proof.output.sha256, receipt.files[0].sha256)
-        self.assertNotIn("one\ntwo", str(response))
+        read = validator.init(review)["instance"]
         with self.assertRaises(ValueError):
-            receipt.verify(self.key.public_key(), review.model_copy(update={"attempt": "forged"}))
-        req_b = request("B", files=[first, last], outputs=["output.txt"])
-        token = service.open(req_b)["instance"]
-        other = self.provider("another")
-        conflict = other.open(req_b)["instance"]
-        service.call(token, edit("changed"), 0)
-        service.save(token, 1)
-        other.call(conflict, edit("losing edit"), 0)
-        with self.assertRaisesRegex(ValueError, "version conflict"):
-            other.save(conflict, 1)
-        self.assertTrue(other.call(conflict, READ, 1)["dirty"])
-        with self.assertRaisesRegex(ValueError, "base"):
-            service.export(token, 2, destination("output.txt"))
-        service.export(token, 2, destination("output.txt"), base=last)
-        self.assertEqual(response, validator.call(read, READ, 0))
+            validator.save(read,0)
+        with self.assertRaises(ValueError):
+            validator.call(read,edit("bad"),0)
+        choices = [Decision(criterion="Readable",passed=True,reason="Two lines")]
+        with self.assertRaises(ValueError):
+            validator.deliver(review,read,0,choices)
+        response = validator.call(read,READ,0)
+        self.assertNotIn("receipt",response)
+        with self.assertRaises(ValueError):
+            validator.deliver(review,read,0,[])
+        receipt=Inspection.model_validate(validator.deliver(review,read,0,choices)["receipt"])
+        receipt.verify(self.key.public_key(),review)
+        self.assertEqual(receipt.files[0].lines,2)
+        self.assertEqual(receipt.files[0].sha256,proof.output.sha256)
+        with self.assertRaises(ValueError):
+            receipt.verify(self.key.public_key(),review.model_copy(update={"attempt":"forged"}))
+        with self.assertRaises(ValueError):
+            validator.deliver(review,read,0,[choices[0].model_copy(update={"passed":False})])
+        follow=request("B",files=[first,last],outputs=["output.txt"])
+        token=service.init(follow)["instance"]
+        self.data.write("output.txt",b"unrelated",last.version)
+        with self.assertRaisesRegex(ValueError,"conflict"):
+            service.deliver(follow,token,0)
+        service.cancel(follow,token,0)
 
-    def test_frozen_delivery_and_exact_terminal_replay(self):
-        agent = self.service
-        req = request(outputs=("source.txt", "first.txt", "second.txt"))
-        caller = Caller(agent="driver", session="one")
-        other = Caller(agent="driver", session="two")
-        opened = agent.accept(req, caller)
-        token = opened["instance"]
-        agent.call(token, edit("same source across both exports"), 0)
-        saved = agent.save(token, 1)["saved"]
-        first = agent.export(token, 2, destination("first.txt"))["proof"]
-
-        with self.assertRaisesRegex(ValueError, "frozen"):
-            agent.call(token, edit("not allowed"), 3)
-        with self.assertRaisesRegex(ValueError, "frozen"):
-            agent.save(token, 3)
-        with self.assertRaisesRegex(ValueError, "all declared"):
-            agent.deliver(req, token, 3)
-        with self.assertRaisesRegex(ValueError, "already exported"):
-            agent.export(token, 3, destination("first.txt"))
-        self.assertEqual(3, agent.status(req, token)["revision"])
-        second = agent.export(token, 3, destination("second.txt"))["proof"]
-        self.assertEqual([saved, saved], [first["source"], second["source"]])
-        with self.assertRaisesRegex(ValueError, "revision"):
-            agent.deliver(req, token, 3)
-
-        final = agent.deliver(req, token, 4)
-        self.assertEqual(final["status"], "succeeded")
-        self.assertEqual(final["proofs"], [first, second])
-        self.assertTrue(agent.describe()["available"])
-        self.assertEqual(final, agent.deliver(req, token, 4))
-        self.assertEqual(final, agent.status(req, token))
-        replay = agent.accept(req, caller)
-        self.assertEqual(replay["status"], "succeeded")
-        self.assertEqual(replay["instance"], token)
-        self.assertEqual(replay["proofs"], final["proofs"])
-        self.assertTrue(agent.describe()["available"])
-        for owner in (other, None):
+    def test_terminal_replay_and_no_handle_recovery_by_request(self):
+        req=request(outputs=("source.txt","first.txt","second.txt"))
+        agent=self.service
+        token=agent.init(req)["instance"]
+        with self.assertRaises(ValueError):
+            agent.init(req)
+        agent.call(token,edit("Ready"),0)
+        agent.save(token,1)
+        with self.assertRaises(ValueError):
+            agent.deliver(req,token,1)
+        final=agent.deliver(req,token,2)
+        self.assertEqual([p["output"]["ref"]["file"] for p in final["proofs"]],["first.txt","second.txt"])
+        self.assertEqual(final,agent.status(req,token))
+        self.assertEqual(final,agent.deliver(req,token,2))
+        with self.assertRaises(ValueError):
+            agent.init(req)
+        for bad_req, bad_token, bad_revision in [(request("B"),token,2),(req,"bad",2),(req,token,1)]:
             with self.assertRaises(ValueError):
-                agent.accept(req, owner)
-        for bad_req, bad_token, bad_revision in (
-                (req.model_copy(update={"goal": "different"}), token, 4),
-                (req, "wrong-token", 4),
-                (req, token, 3)):
-            with self.assertRaisesRegex(ValueError, "completed"):
-                agent.deliver(bad_req, bad_token, bad_revision)
-        with self.assertRaisesRegex(ValueError, "lease"):
-            agent.call(token, READ, 4)
-        self.assertEqual(self.data.history["source.txt"], {"1": b"same source across both exports"})
+                agent.deliver(bad_req,bad_token,bad_revision)
 
-    def test_released_partial_export_requires_new_attempt_and_base(self):
-        agent = self.service
-        req = request(outputs=("source.txt", "first.txt", "second.txt"))
-        token = agent.open(req)["instance"]
-        agent.call(token, edit("frozen"), 0)
-        source = FileRef.model_validate(agent.save(token, 1)["saved"])
-        output = FileRef.model_validate(agent.export(token, 2, destination("first.txt"))["exported"])
-        agent.release(token, 3)
-        with self.assertRaisesRegex(ValueError, "new request and baseline"):
-            agent.open(req)
-        new = request("next", files=[source, output], outputs=("first.txt", "second.txt"))
-        reopened = agent.open(new)
-        agent.call(reopened["instance"], edit("new version"), 0)
-        agent.save(reopened["instance"], 1)
-        agent.release(reopened["instance"], 2)
+    def test_partial_publication_resumes_or_cancels_without_reusing_pins(self):
+        req=request(outputs=("source.txt","first.txt","second.txt"))
+        agent=self.service
+        token=agent.init(req)["instance"]
+        agent.call(token,edit("Ready"),0)
+        saved=agent.save(token,1)
+        original=self.data.write
+        def once(name,data,base):
+            if name=="second.txt":
+                raise ValueError("fixture failure")
+            return original(name,data,base)
+        self.data.write=once
+        with self.assertRaisesRegex(ValueError,"fixture failure"):
+            agent.deliver(req,token,2)
+        self.assertEqual(agent.status(req,token)["revision"],3)
+        with self.assertRaises(ValueError):
+            agent.call(token,edit("changed"),3)
+        with self.assertRaises(ValueError):
+            agent.save(token,3)
+        self.data.write=original
+        final=agent.deliver(req,token,3)
+        self.assertEqual(len(self.data.history["first.txt"]),1)
+        self.assertEqual([p["source"] for p in final["proofs"]],[saved["saved"]]*2)
 
-    def test_executor_signer_environment_and_context_are_distinct(self):
-        agent = self.provider("maker", environment="desktop-a")
-        board = agent.describe()
-        self.assertEqual((board["agent"], board["executor"], board["environment"]),
-                         ("maker", None, "desktop-a"))
-        self.assertNotIn("caller", board)
-        req = request()
-        actor = Caller(agent="dot", scope="tenant-A", session="19:test@thread.fixture")
-        live = agent.accept(req, actor)
-        identity = lambda row: (row["agent"], row["executor"], row["environment"])
-        self.assertEqual(identity(live), ("maker", "dot", "desktop-a"))
-        self.assertEqual(live["caller"], actor.model_dump())
-        with self.assertRaisesRegex(ValueError, "busy"):
-            agent.accept(req, actor.model_copy(update={"scope": "tenant-B"}))
-        token = live["instance"]
-        self.assertEqual(identity(agent.status(req, token)), identity(live))
-        agent.call(token, edit("artifact"), 0)
-        agent.save(token, 1)
-        exported = agent.export(token, 2, destination("output.txt"))
-        proof = exported["proof"]
-        self.assertEqual(proof["provider"], "maker")
-        self.assertNotIn("executor", proof)
-        self.assertNotIn("caller", proof)
-        result = agent.deliver(req, token, 3)
-        self.assertEqual(identity(result), identity(live))
-        self.assertNotIn("caller", result)
-        self.assertEqual(agent.deliver(req, token, 3), result)
-        verifier = self.provider("reader", read_only=True)
-        read = request("verify", files=[FileRef.model_validate(exported["exported"])],
-                       outputs=[], mode="validation")
-        lease = verifier.accept(read)
-        self.assertEqual(identity(lease), ("reader", None, "reader"))
-        verifier.call(lease["instance"], READ, 0)
-        receipt = verifier.deliver(read, lease["instance"], 0)
-        self.assertEqual(identity(receipt), ("reader", None, "reader"))
-        self.assertEqual(receipt["receipt"]["provider"], "reader")
+    def test_cancel_discards_only_unsaved_mutations(self):
+        req=request()
+        init=self.service.init(req)
+        self.assertNotIn("caller",init)
+        self.assertNotIn("session",str(init["admission"]))
+        token=init["instance"]
+        self.service.call(token,edit("Saved"),0)
+        self.service.save(token,1)
+        self.service.call(token,edit("Discard"),2)
+        self.assertEqual(self.service.cancel(req,token,3)["status"],"cancelled")
+        self.assertEqual(self.data.history,{"source.txt":{"1":b"Saved"}})
+        with self.assertRaises(ValueError):
+            self.service.deliver(req,token,3)
 
     @unittest.skipUnless(os.environ.get("STUDIO_TEST_BLENDER"), "Set STUDIO_TEST_BLENDER for native CPU test")
     def test_blender_warm_reload_and_independent_inspection(self):
         service = self.provider("modeler", blender=Path(os.environ["STUDIO_TEST_BLENDER"]))
-        a = service.open(request(ability="modeling", outputs=["mesh.blend", "mesh.obj"]))
+        req = request(ability="modeling",outputs=["mesh.blend","mesh.obj"])
+        a = service.open(req)
         token = a["instance"]
         service.call(token, AddCube(kind="add_cube", name="first", size=1.0), 0)
         first = FileRef.model_validate(service.save(token, 1)["saved"])
-        out = service.export(token, 2, destination("mesh.obj"))
-        exported = FileRef.model_validate(out["exported"])
-        service.release(token, 3)
+        out = service.deliver(req,token,2)
+        exported = FileRef.model_validate(out["proofs"][0]["output"]["ref"])
         b = service.open(request("B", ability="modeling", files=[first], outputs=["new.obj"]))
         self.assertTrue(b["reused"])
         self.assertEqual(a["workspace"], b["workspace"])

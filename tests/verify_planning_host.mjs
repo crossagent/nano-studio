@@ -75,15 +75,13 @@ try {
   const view = page.frameLocator("iframe").frameLocator("iframe");
   const see = async text => view.getByText(text,{exact:true}).first().waitFor();
   for (const label of ["fixture","Plan v2","Review <img src=x> safely","Current goal",
-                       "需人工确认","Model the cube","approved"]) await see(label);
+                       "需人工确认","Model the cube","通过 · success"]) await see(label);
   assert.equal(await view.locator("img").count(),0);
   await view.locator("summary").first().press("Enter");
   for (const label of ["制作标准","Keep the original scale.","验收标准","Only quads.","制作能力 · modeling · 等级 3","验收能力 · visual · 等级 2"]) await see(label);
-  await view.getByText("验收历史 · 2",{exact:true}).press("Enter");
-  await see("Plan v1 · fail");
-  await see("人工复核 · approve");
-  await see("demo / Exports/Cube.obj @ "+"b".repeat(40));
-  assert.match(await view.locator("body").innerText(), /Plan v2 · pass/);
+  await see("人工复核通过");
+  await see("交付 · demo / Exports/Cube.obj @ "+"b".repeat(40));
+  await see("通过 · Only quads. · Checked geometry");
   await see("Design <svg onload=bad()>");
   await see("native / example / ref-1 · 讨论");
   await see("尚未启动计划");
@@ -95,7 +93,7 @@ try {
   await see("Dot");
   await see("Codex on Home");
   assert.equal(await view.getByText("Codex on Mac",{exact:true}).count(),0);
-  await see("可启动工作区 · Home / Mac / Notebook");
+  await see("Preferred");
   await tab("Validation Agent");
   await see("Codex on Mac");
   await see("Codex on xicel-laptop");
@@ -119,11 +117,10 @@ try {
   assert.equal(response.status(),200);
   await readPage.getByRole("heading",{name:"fixture",exact:true}).waitFor();
   await readPage.getByText("Activity · design",{exact:true}).waitFor();
-  await readPage.getByText("Plan v2",{exact:true}).waitFor();
-  await readPage.getByRole("link",{name:"T-1 · approved"}).click();
+  await readPage.getByText("Plan v2",{exact:true}).first().waitFor();
+  await readPage.getByRole("link",{name:"T-1 · 通过 · success"}).click();
   assert.equal(await readPage.locator("article:target").count(),1);
-  await readPage.getByText("验收历史 · 2",{exact:true}).press("Enter");
-  await readPage.getByText("人工复核 · approve",{exact:true}).waitFor();
+  await readPage.getByText("人工复核通过",{exact:true}).waitFor();
   assert.equal(await readPage.locator("svg,img").count(),0);
   assert.doesNotMatch(await readPage.content(),/ref-1|NOT_IN_APP|laptop-review/);
   assert.equal(await readPage.evaluate(()=>document.body.scrollWidth<=innerWidth),true);

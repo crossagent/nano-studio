@@ -6,12 +6,12 @@ restore a Service, adapter registry, legacy session business object or global ed
 ```mermaid
 flowchart LR
   P["Planning MCP: Task / Plan / Checkpoint, frozen versions and review gate"]
-  D["Self / Dot: chooses endpoint and operates one lease"]
+  D["External caller selects a local endpoint"]
   W["Working Agent MCP: video_editing, revision + local slot"]
   C["Cutlass 0.9.2: one native stdio MCP session"]
   G["Content repository: immutable .cutlass / MP4 / FCPXML"]
   R["Independent read-only Working Agent: inspect exact bytes"]
-  P -->|WorkRequest| D -->|agent_accept / call / save / export / deliver| W
+  P -->|WorkRequest| D -->|agent_init / call / save / deliver| W
   W -->|native editor commands only| C
   W -->|versioned outputs + signed proof| G
   G -->|separate replica| R
@@ -53,8 +53,7 @@ bases may occur in the declared order. Multiple editable projects or output alia
 The first Save cannot overwrite a preexisting source without a declared base.
 Planning remains purely demand/versions/approval; it never opens the editor.
 
-Self/Dot obtains the exact WorkRequest through Planning, then calls the local
-endpoint's existing `agent_accept` with its agent and session references. Use
+The caller passes the exact WorkRequest to local `agent_init` and reports the signed admission to Planning. Use
 the returned lease and outer revision for every call. Direct semantic actions:
 
 - `{"kind":"cutlass_inspect","query":"ops place trim"}` discovers real native edit
@@ -73,12 +72,12 @@ the returned lease and outer revision for every call. Direct semantic actions:
   and the same-version actual native MP4 into a portable `.cutlass` ZIP. This
   is not a generated CapCut `.draft`. Native render must succeed; a stub or
   CPU test input is never a production preview.
-- `agent_export` produces a distinct declared MP4 (the native video, decoded to
+- `agent_deliver` produces a distinct declared MP4 (the native video, decoded to
   verify frames and audio) or the strict editable [FCPXML interchange subset](cutlass-interchange.md)
   from the exact pinned `.cutlass`. FCPXML is not native Cutlass rendering; unpack
   its same-version source's Media/ directory beside the XML. Unsupported
   timeline features fail instead of silently flattening or dropping edits.
-- `agent_deliver` requires Save and every declared export; Planning verifies
+- Deliver uses the saved version for every declared output. Planning verifies
   signer, same editable version, exact output destinations and later independent
   review. Native mutation after export is refused. Expired, cancelled or released
   Cutlass leases close the process and remove the private editor workspace.

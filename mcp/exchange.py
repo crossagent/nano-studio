@@ -49,70 +49,13 @@ NativeId = Annotated[str, StringConstraints(min_length=1, max_length=512,
                      pattern=r"^[a-zA-Z0-9@!#._:~+=/-]+$"), AfterValidator(_opaque_id)]
 
 
-class Caller(Contract):
-    agent: Id
-    session: NativeId
-    scope: NativeId | None = None
-
-
 class SessionRef(Contract):
-    """Opaque caller/session identity, scoped to its Harness."""
+    """Optional native discussion reference on an Activity."""
     harness: Id
     scope: NativeId
     session: NativeId
 
-    def commitment(self, task):
-        identity = json.dumps([task, self.harness, self.scope, self.session], separators=(",", ":"))
-        return hashlib.sha256(identity.encode()).hexdigest()
-
-
 Digest = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
-HandoffText = Annotated[str, StringConstraints(min_length=1, max_length=16384, pattern=r"\S")]
-
-
-class HandoffContext(Contract):
-    """A commitment, not a transcript. Only these fields may reach planning or a signature."""
-    requestDigest: Digest
-    contextDigest: Digest
-    threads: list[SessionRef] = Field(default_factory=list, max_length=32)
-
-    def verify_request(self, request):
-        if self.requestDigest != request.digest():
-            raise ValueError("handoff differs from frozen request")
-
-    def verify_delivery(self, request, context):
-        self.verify_request(request)
-        if not isinstance(context, str) or not context.strip() or len(context) > 16384:
-            raise ValueError("a nonempty bounded direct handoff is required")
-        if hashlib.sha256(context.encode("utf-8")).hexdigest() != self.contextDigest:
-            raise ValueError("direct handoff differs from frozen context")
-
-    @field_validator("threads")
-    @classmethod
-    def distinct_threads(cls, threads):
-        if len({(t.harness,t.scope,t.session) for t in threads}) != len(threads):
-            raise ValueError("handoff requires distinct native thread references")
-        return threads
-
-
-class Actor(Contract):
-    selection: Literal["self", "external"]
-    context: SessionRef
-
-
-class HarnessConfig(Contract):
-    port: int = Field(ge=1024, le=65535)
-    publicKey: str
-    abilities: dict[Id, Level] = Field(min_length=1)
-    modes: list[Literal["work", "validation"]] = Field(default_factory=lambda: ["work"], min_length=1, max_length=2)
-    evidencePublicKeys: dict[Id, str] = Field(default_factory=dict)
-
-    @field_validator("modes")
-    @classmethod
-    def unique_modes(cls, modes):
-        if len(modes) != len(set(modes)):
-            raise ValueError("Duplicate Harness purpose")
-        return modes
 
 
 class WorkRequest(Contract):
@@ -171,33 +114,6 @@ def editable_layout(ability, files, outputs):
             (outputs[0], list(outputs[1:]), []))
 
 
-class Admission(Contract):
-    """A toolbox initialized this exact request for this caller. No lease or live status."""
-    provider: Id
-    environment: Id
-    requestDigest: Digest
-    callerDigest: Digest
-    signature: str = Field(max_length=128)
-
-    def message(self):
-        return b"nano.init.v1\0" + json.dumps(self.model_dump(exclude={"signature"}),
-                                              sort_keys=True, separators=(",", ":")).encode()
-
-    def verify(self, key, request):
-        if self.requestDigest != request.digest():
-            raise ValueError("initialization belongs to another request")
-        try:
-            key.verify(base64.b64decode(self.signature, validate=True), self.message())
-        except (InvalidSignature, ValueError):
-            raise ValueError("untrusted MCP initialization") from None
-
-
-def sign_admission(key, provider, environment, request, context):
-    fact = Admission(provider=provider, environment=environment, requestDigest=request.digest(),
-                     callerDigest=context.commitment(request.task), signature="")
-    return dict(fact.model_dump(), signature=base64.b64encode(key.sign(fact.message())).decode())
-
-
 class Observation(Contract):
     ref: FileRef
     sha256: Annotated[str, StringConstraints(pattern="^[a-f0-9]{64}$")]
@@ -208,56 +124,6 @@ class Observation(Contract):
     characters: int | None = Field(default=None, ge=0)
 
 
-class Inspection(Contract):
-    provider: Id
-    request: WorkRequest
-    files: list[Observation] = Field(min_length=1, max_length=32)
-    signature: str = Field(max_length=128)
-
-    def message(self):
-        return json.dumps(self.model_dump(exclude={"signature"}), sort_keys=True,
-                          separators=(",", ":")).encode()
-
-    def verify(self, key: Ed25519PublicKey, expected: WorkRequest):
-        if self.request != expected or expected.mode != "validation" or [
-            item.ref for item in self.files
-        ] != expected.file:
-            raise ValueError("inspection does not cover the frozen submission")
-        try:
-            key.verify(base64.b64decode(self.signature, validate=True), self.message())
-        except (InvalidSignature, ValueError):
-            raise ValueError("untrusted inspection") from None
-
-
-def sign_inspection(signing_key, provider_id, request, files):
-    if request.mode != "validation":
-        raise ValueError("only a validation request can produce inspection evidence")
-    receipt = Inspection(provider=provider_id, request=request, signature="", files=[
-        Observation(**{k: row[k] for k in Observation.model_fields if k in row}) for row in files
-    ])
-    return {**receipt.model_dump(), "signature": base64.b64encode(
-        signing_key.sign(receipt.message())).decode()}
-
-
-class ExportProof(Contract):
-    provider: Id
-    request: WorkRequest
-    source: FileRef
-    output: Observation
-    signature: str = Field(max_length=128)
-
-    def message(self):
-        return json.dumps(self.model_dump(exclude={"signature"}), sort_keys=True,
-                          separators=(",", ":")).encode()
-
-    def verify(self, key, expected):
-        if self.request != expected or expected.mode != "work":
-            raise ValueError("export does not match the current work request")
-        try:
-            key.verify(base64.b64decode(self.signature, validate=True), self.message())
-        except (InvalidSignature, ValueError):
-            raise ValueError("untrusted export") from None
-
 
 class Decision(Contract):
     criterion: Text
@@ -265,60 +131,73 @@ class Decision(Contract):
     reason: Text
 
 
-class AgentAttestation(Contract):
-    """An authorized provider attests actual external session activity and its evidence."""
+class Evidence(Contract):
+    """A tool signs facts about one frozen request, never the identity of a human or session."""
     provider: Id
-    request: WorkRequest
-    actor: Actor
-    handoff: HandoffContext  # Bind the direct delivery without retaining its text.
-    proofs: list[ExportProof] = Field(default_factory=list, max_length=32)
-    receipt: Inspection | None = None
-    decisions: list[Decision] = Field(default_factory=list, max_length=128)
+    requestDigest: Digest
     signature: str = Field(max_length=128)
 
     def message(self):
-        return json.dumps(self.model_dump(exclude={"signature"}), sort_keys=True,
-                          separators=(",", ":")).encode()
+        data = json.dumps(self.model_dump(exclude={"signature"}), sort_keys=True, separators=(",", ":"))
+        return b"nano.evidence.v2\0" + type(self).__name__.encode() + b"\0" + data.encode()
 
-    def verify(self, key, expected):
-        self.handoff.verify_request(expected)
-        if self.request != expected or self.actor.selection != "external":
-            raise ValueError("attestation does not match request or external session")
-        if expected.mode == "validation":
-            if (self.proofs or not self.receipt or self.receipt.request != expected
-                    or [o.ref for o in self.receipt.files] != expected.file
-                    or [d.criterion for d in self.decisions] != expected.criteria):
-                raise ValueError("attestation requires exact frozen observations and ordered decisions")
-        elif (not self.proofs or self.receipt is not None or self.decisions
-              or any(p.request != expected for p in self.proofs)):
-            raise ValueError("attestation requires work evidence only")
+    def verify(self, key: Ed25519PublicKey, expected: WorkRequest):
+        if self.requestDigest != expected.digest():
+            raise ValueError("evidence belongs to another request")
         try:
             key.verify(base64.b64decode(self.signature, validate=True), self.message())
         except (InvalidSignature, ValueError):
-            raise ValueError("untrusted agent attestation") from None
+            raise ValueError("untrusted MCP evidence") from None
+
+    @classmethod
+    def signed(cls, key, provider, request, **fields):
+        fact = cls(provider=provider, requestDigest=request.digest(), signature="", **fields)
+        return dict(fact.model_dump(), signature=base64.b64encode(key.sign(fact.message())).decode())
 
 
-def sign_attestation(signing_key, provider, request, actor, *, handoff, proofs=(), receipt=None, decisions=()):
-    attestation = AgentAttestation(provider=provider, request=request, actor=actor, handoff=handoff,
-                                   proofs=list(proofs), receipt=receipt, decisions=list(decisions), signature="")
-    return {**attestation.model_dump(), "signature": base64.b64encode(
-        signing_key.sign(attestation.message())).decode()}
+class Admission(Evidence):
+    """The authorized MCP initialized this exact request."""
 
 
-class HarnessReply(Contract):
-    admission: Admission | None = None
-    job: Id
-    requestDigest: Id
-    status: Literal["queued", "running", "succeeded", "failed", "cancelled"]
-    proofs: list[ExportProof] = Field(default_factory=list, max_length=32)
-    receipt: Inspection | None = None
-    attestation: AgentAttestation | None = None
+class DeliveryProof(Evidence):
+    source: FileRef
+    output: Observation
+
+    def verify(self, key, expected):
+        super().verify(key, expected)
+        if expected.mode != "work":
+            raise ValueError("expected a work request")
 
 
-def sign_export(signing_key, provider_id, request, exported: FileRef, data: bytes, *, source: FileRef):
-    import hashlib
-    proof = ExportProof(source=source, provider=provider_id, request=request, signature="",
-                        output=Observation(ref=exported, sha256=hashlib.sha256(data).hexdigest(),
-                                           bytes=len(data)))
-    return {**proof.model_dump(), "signature": base64.b64encode(
-        signing_key.sign(proof.message())).decode()}
+class Inspection(Evidence):
+    """Immutable observations and the ordered verdict form one signed validation artifact."""
+    files: list[Observation] = Field(min_length=1, max_length=32)
+    decisions: list[Decision] = Field(min_length=1, max_length=128)
+    artifacts: list[Observation] = Field(default_factory=list, max_length=32)
+
+    def check(self, expected):
+        if expected.mode != "validation" or [item.ref for item in self.files] != expected.file:
+            raise ValueError("inspection must cover the exact pinned input versions")
+        if [d.criterion for d in self.decisions] != expected.criteria:
+            raise ValueError("decide each frozen criterion in order")
+        keys = [item.ref.key() for item in self.files + self.artifacts]
+        if len(set(keys)) != len(keys):
+            raise ValueError("validation outputs must be distinct from pinned inputs")
+
+    def verify(self, key, expected):
+        super().verify(key, expected)
+        self.check(expected)
+
+
+def sign_inspection(key, provider, request, files, decisions, artifacts=()):
+    receipt = Inspection.signed(key, provider, request, files=list(files), decisions=list(decisions),
+                                artifacts=list(artifacts))
+    Inspection.model_validate(receipt).check(request)
+    return receipt
+
+
+def sign_delivery(key, provider, request, delivered: FileRef, data: bytes, *, source: FileRef):
+    if request.mode != "work":
+        raise ValueError("expected a work request")
+    output = Observation(ref=delivered, sha256=hashlib.sha256(data).hexdigest(), bytes=len(data))
+    return DeliveryProof.signed(key, provider, request, source=source, output=output)

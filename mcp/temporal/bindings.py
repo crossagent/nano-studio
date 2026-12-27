@@ -53,7 +53,7 @@ def validate_files(cp, files, repositories, upstream):
 
 def validate_artifacts(cp, files, repositories, upstream):
     if cp.executionRequirement:
-        raise ValueError("production checkpoint requires signed work and exports")
+        raise ValueError("production checkpoint requires a signed delivery")
     artifacts = ordered(cp.outputs, files.artifacts)
     pins = artifacts + ordered(cp.validationRequirement.inputs, files.references, upstream)
     if len(pins) > 32 or len({p.key() for p in pins}) != len(pins):
@@ -82,11 +82,6 @@ def request_for(task, checkpoint, version, attempt=None):
     else:
         outputs = ordered(checkpoint.outputs, files.outputs)
         pins = ordered(req.inputs, files.inputs) + files.bases
-        if task["history"]:
-            last = task["history"][-1]
-            resumed = [FileRef.model_validate(x) for x in [last["source"], *last["outputs"]]]
-            seen = {x.key() for x in resumed}
-            pins = resumed + [x for x in pins if x.key() not in seen]
         source = next((x for x in pins if x.key() == files.source.key()), None)
         if source:
             bound = [source, *(x for x in pins if x != source)]
@@ -100,6 +95,6 @@ def request_for(task, checkpoint, version, attempt=None):
         if actual.key() != files.source.key() or exports != ordered(checkpoint.outputs, files.outputs):
             raise ValueError("source and deliveries do not match the editor request")
     return WorkRequest(
-        task=task["id"], planVersion=version, attempt=attempt["id"] if reading else task["work"],
+        task=task["id"], planVersion=version, attempt=attempt["id"] if reading else task["id"],
         goal=task["goal"], criteria=req.criteria, mode="validation" if reading else "work",
         file=bound, ability=req.ability, abilityLevel=req.abilityLevel, outputs=outputs)

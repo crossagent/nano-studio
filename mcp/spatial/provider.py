@@ -12,7 +12,8 @@ import threading
 import uuid
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from exchange import SessionRef, sign_admission, Destination, FileRef, WorkRequest, editable_layout, sign_export, sign_inspection, reject_legacy_draft
+from exchange import (Admission, FileRef, Observation, WorkRequest, editable_layout, sign_delivery,
+                      sign_inspection, reject_legacy_draft)
 from spatial.actions import (Action, AddCube, Inspect, WriteText, CutlassInspect,
                              CutlassLook, CutlassEdit, CutlassImport, CutlassHistory)
 from spatial.cutlass_editor import Cutlass, MEDIA_EXT, verify as verify_cutlass
@@ -51,12 +52,11 @@ class Lease:
     token: str
     locks: ExitStack
     source: FileRef | None
-    caller: tuple[str, ...] | None = None
     text: bytes = b""
     dirty: bool = False
     revision: int = 0
     proofs: dict = field(default_factory=dict)
-    receipt: dict | None = None
+    observations: list[dict] | None = None
 
 
 def observation(ref: FileRef | None, data: bytes):
@@ -150,22 +150,18 @@ class Provider:
             abilities.append({"ability": ability, "abilityLevel": level,
                               "purposes": ["work", "validation"] if work else ["validation"],
                               "work": list(_SOURCE[ability]) if work else [],
-                              "export": list(_EXPORT[ability]) if work else [],
+                              "delivery": list(_EXPORT[ability]) if work else [],
                               "validation": list(_EXPORT[ability])})
-        info = {"agent": self.id, "executor": None, "environment": self.environment,
+        info = {"agent": self.id, "environment": self.environment,
                 "repositories": sorted(self.repositories),
                 "readOnly": self.read_only, "abilities": abilities}
         if not abilities:
             return dict(info, requestedAbility=requested, available=False, reason="ability_not_provided")
         return dict(info, available=self._available())
 
-    def _identity(self, lease):
-        return dict(executor=lease.caller[0] if lease.caller else None, environment=self.environment)
-
     def _state(self, lease):
-        return dict(**self._identity(lease), instance=lease.token, workspace=self.workspace, task=lease.request.task,
-                    **({"caller": dict(agent=lease.caller[0], session=lease.caller[1], **({"scope": lease.caller[2]} if len(lease.caller) == 3 else {}))}
-                       if lease.caller else {}),
+        return dict(environment=self.environment, instance=lease.token, workspace=self.workspace,
+                    task=lease.request.task,
                     revision=lease.revision, dirty=lease.dirty,
                     source=lease.source.model_dump() if lease.source else None)
 
@@ -200,7 +196,7 @@ class Provider:
         source, outputs, auxiliary = editable_layout(req.ability, req.file, req.outputs)
         if not source.file.lower().endswith(_SOURCE[req.ability]):
             raise ValueError("Unsupported editable source")
-        if any(x.key() == source.key() or not x.file.lower().endswith(export_types) for x in outputs):
+        if not outputs or any(x.key() == source.key() or not x.file.lower().endswith(export_types) for x in outputs):
             raise ValueError("Export requires an independent destination in a supported format")
         bases = {o.key() for o in outputs}
         for item in auxiliary:
@@ -243,34 +239,17 @@ class Provider:
     def _attempt_key(request):
         return request.task, request.planVersion, request.attempt, request.mode
 
-    def accept(self, request, caller=None):
-        if request.mode == "work" and caller is None:
-            raise ValueError("Work requires caller agent and session references")
-        owner = (caller.agent, caller.session) if caller else None
-        if owner and caller.scope:
-            owner += (caller.scope,)
-        result = self.open(request, owner)
-        if "status" in result:
-            return result
-        accepted = dict(agent=self.id, status="running", **result)
-        if caller and caller.scope:
-            context = SessionRef(harness=caller.agent, session=caller.session, scope=caller.scope)
-            accepted["admission"] = sign_admission(self.signing_key, self.id, self.environment, request, context)
-        return accepted
+    def init(self, request: WorkRequest):
+        result = self.open(request)
+        return dict(agent=self.id, status="running", **result,
+                    admission=Admission.signed(self.signing_key, self.id, request))
 
-    def open(self, request: WorkRequest, caller: tuple[str, ...] | None = None):
+    def open(self, request: WorkRequest):
         with self._exclusive():
             self._check(request)
-            finished = self.completed.get(self._attempt_key(request))
-            if finished is not None:
-                accepted, owner, token, revision, result = finished
-                if accepted != request or caller != owner or caller is None:
-                    raise ValueError("Attempt has already completed; use exact delivery handle")
-                return dict(result, instance=token, revision=revision, reused=True)
+            if self._attempt_key(request) in self.completed:
+                raise ValueError("Completed request requires its delivery handle")
             if self.active:
-                if caller and self.active.caller == caller and self.active.request == request:
-                    self._renew()
-                    return dict(self._state(self.active), reused=True, leaseSeconds=self.lease_seconds)
                 raise ValueError("Provider busy")
             if self._attempt_key(request) in self.published_attempts:
                 raise ValueError("An export was already published; use a new request and baseline")
@@ -287,7 +266,10 @@ class Provider:
                     target, _, _ = editable_layout(request.ability, request.file, request.outputs)
                     if isinstance(target, FileRef):
                         source = target
-                lease = Lease(request.model_copy(deep=True), secrets.token_hex(24), locks, source, caller)
+                lease = Lease(request.model_copy(deep=True), secrets.token_hex(24), locks, source)
+                for ref in request.file:
+                    if ref != source:
+                        self._read(ref)
                 if request.mode == "work":
                     data = self._read(source) if source else None
                     if request.ability == "modeling":
@@ -338,9 +320,10 @@ class Provider:
                     for ref in req.file:
                         data = self._read(ref)
                         files.append({**observation(ref, data), **measure(req.ability, data, ref.file)})
-                    receipt = sign_inspection(self.signing_key, self.id, req, files)
-                    lease.receipt = receipt
-                    return dict(self._state(lease), files=files, receipt=receipt)
+                    lease.observations = [
+                        {k: v for k, v in row.items() if k in Observation.model_fields}
+                        for row in files]
+                    return dict(self._state(lease), files=files)
                 if isinstance(self.editor, Cutlass):
                     attributes = self.editor.inspect()
                     if not lease.dirty and lease.source:
@@ -414,37 +397,27 @@ class Provider:
             lease.revision += 1
             return dict(self._state(lease), saved=lease.source.model_dump())
 
-    def export(self, instance: str, revision: int, output: Destination, base: FileRef | None = None):
-        with self._exclusive():
-            lease = self._lease(instance, revision)
-            req = lease.request
-            if lease.dirty or not lease.source:
-                raise ValueError("Save editable changes before exporting")
-            if output not in req.outputs or output.key() == lease.source.key():
-                raise ValueError("Export outside declared destinations")
-            declared = next((x for x in req.file if x.key() == output.key()), None)
-            if base != declared:
-                raise ValueError("Expected the declared export base")
-            if output.key() in lease.proofs:
-                raise ValueError("Destination already exported in this lease")
-            if isinstance(self.editor, Cutlass) and output.file.lower().endswith(".fcpxml"):
-                # Cutlass 0.9.2 has no native XML export. Convert *immutable*
-                # source bytes only, with strict neutral-timeline subset and
-                # relative bundled media paths. Never render a replacement.
-                self.editor.assert_saved()
-                data = convert_fcpxml(self._read(lease.source))
-            else:
-                data = self.editor.serialize("export") if self.editor else lease.text
-            measure(req.ability, data, output.file)
-            exported = self._write(output, data, base)
-            lease.revision += 1
-            proof = sign_export(self.signing_key, self.id, req, exported, data, source=lease.source)
-            lease.proofs[output.key()] = proof
-            self.published_attempts[self._attempt_key(req)] = None
-            self.published_attempts.move_to_end(self._attempt_key(req))
-            if len(self.published_attempts) > 1024:
-                self.published_attempts.popitem(last=False)
-            return dict(self._state(lease), exported=exported.model_dump(), proof=proof)
+    def _publish(self, lease, output):
+        """Editor-specific rendering stays inside Deliver. Retry only unfinished destinations."""
+        req = lease.request
+        base = next((x for x in req.file if x.key() == output.key()), None)
+        if isinstance(self.editor, Cutlass) and output.file.lower().endswith(".fcpxml"):
+            # Cutlass 0.9.2 has no native XML export. Convert *immutable*
+            # source bytes only, with strict neutral-timeline subset and
+            # relative bundled media paths. Never render a replacement.
+            self.editor.assert_saved()
+            data = convert_fcpxml(self._read(lease.source))
+        else:
+            data = self.editor.serialize("export") if self.editor else lease.text
+        measure(req.ability, data, output.file)
+        exported = self._write(output, data, base)
+        lease.revision += 1
+        proof = sign_delivery(self.signing_key, self.id, req, exported, data, source=lease.source)
+        lease.proofs[output.key()] = proof
+        self.published_attempts[self._attempt_key(req)] = None
+        self.published_attempts.move_to_end(self._attempt_key(req))
+        if len(self.published_attempts) > 1024:
+            self.published_attempts.popitem(last=False)
 
     def release(self, instance: str, revision: int, discard: bool = False, retire: bool = False):
         with self._exclusive():
@@ -487,7 +460,7 @@ class Provider:
         finished = self.completed.get(self._attempt_key(request))
         if finished is None:
             return None
-        accepted, owner, token, final_revision, result = finished
+        accepted, token, final_revision, result = finished
         if request != accepted or instance != token or (revision is not None and revision != final_revision):
             raise ValueError("Attempt does not match completed workspace lease")
         return result
@@ -504,29 +477,32 @@ class Provider:
             raise ValueError("Expected current workspace revision")
         with self._exclusive():
             lease = self._attempt(request, instance, revision)
-            return dict(self._release(lease, discard=True, retire=True), agent=self.id,
-                        status="cancelled", **self._identity(lease))
+            return dict(self._release(lease, discard=True, retire=True), agent=self.id, status="cancelled")
 
-    def deliver(self, request, instance, revision):
+    def deliver(self, request, instance, revision, decisions=None):
         if revision is None:
             raise ValueError("Expected current workspace revision")
         with self._exclusive():
             if (result := self._completed_result(request, instance, revision)) is not None:
+                if decisions is not None and [d.model_dump() for d in decisions] != result.get("receipt", {}).get("decisions"):
+                    raise ValueError("delivery already frozen")
                 return result
             lease = self._attempt(request, instance, revision)
             if request.mode == "validation":
-                if lease.receipt is None:
-                    raise ValueError("Inspect validation inputs first")
-                evidence = dict(receipt=lease.receipt, proofs=[])
+                if lease.observations is None or not decisions:
+                    raise ValueError("inspect pinned inputs and decide all criteria before delivery")
+                evidence = dict(receipt=sign_inspection(self.signing_key, self.id, request,
+                                                        lease.observations, decisions))
             else:
                 _, outputs, _ = editable_layout(request.ability, request.file, request.outputs)
-                if lease.dirty or not outputs or set(lease.proofs) != {x.key() for x in outputs}:
-                    raise ValueError("Save and export all declared destinations before delivery")
+                if lease.dirty or not lease.source or not outputs or decisions is not None:
+                    raise ValueError("Save changes before delivering work")
+                for output in outputs:
+                    if output.key() not in lease.proofs:
+                        self._publish(lease, output)
                 evidence = dict(proofs=[lease.proofs[x.key()] for x in outputs])
-            result = dict(self._release(lease), agent=self.id, status="succeeded",
-                          **self._identity(lease), **evidence)
-            self.completed[self._attempt_key(request)] = (
-                lease.request, lease.caller, instance, revision, result)
+            result = dict(self._release(lease), agent=self.id, status="succeeded", **evidence)
+            self.completed[self._attempt_key(request)] = (lease.request, instance, revision, result)
             if len(self.completed) > 16:
                 self.completed.popitem(last=False)
             return result

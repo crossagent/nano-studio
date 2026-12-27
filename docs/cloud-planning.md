@@ -4,14 +4,14 @@
 
 Render Web Service + Neon 的可选部署适配见 [Render 规划入口](render-planning.md)。
 
-云端只运行原 Planning MCP，保留原有只读 MCP App `studio_workbench_open`，不增加 Web 服务器、浏览器脚本直连数据库、Service 路由、Working Agent、原生编辑器或人工审批 API。规划服务可选开启[单项目只读进度页](native-validation.md)，单独设置 STUDIO_VIEW_PROJECT 与 STUDIO_VIEW_TOKEN。外部调用 Agent 仍自行选择 Working Agent。工作端和人工批准依然独立，由操作员保留控制。
+云端部署 Planning MCP 与同一进程的只读工作台。通过 `studio_workbench_open` 打开 MCP App。管理员可使用已有规划 bearer 读取 [全局项目进度](native-validation.md)，浏览器只读账号按显式配置的范围查看。工作、验收与临时工作区在本机运行。
 
 ## 必要资源与信任
 
-- PostgreSQL：独立数据库及仅对此库和 schema 有必要 DDL/DML 权限的专属角色；不使用超级用户。运行进程从 `STUDIO_POSTGRES_DSN` 取得连接串，并由 `psycopg` 验证 TLS 主机名、证书链（云端必须指定 `sslmode=verify-full`，由服务商 CA 和 libpq 版本决定 `sslrootcert` 参数；若需专用 CA，通过受控挂载提供）。不要把 DSN 放进规划配置、镜像、命令行或客户端。适用于标准 PostgreSQL 托管服务（如 Neon / Supabase / Cloud SQL）的直接连接；部署前验证可达性、IPv4/IPv6、认证、证书、DDL、事务级 advisory lock、identity 列及 TEXT 原样往返。尤其不要使用 statement-mode pooler；事务池模式也必须在实际服务商独立验证，不假定兼容。
-- 配置文件以 `ops/cloud/planning.example.json` 为模板：`providers` 仍是工作交付/独立验收签名公钥及授权模式，`attestors` 单独保存外部 Agent 执行声明的可信公钥、授权模式，以及必填的 `harness` 和 `scope`。每个外部签名身份绑定到一个经操作员授权的宿主和作用域（scope 使用原生不透明 ID，而非 URL 或文件路径）；调用者不能通过改写会话标识来扩大其权限。两者不能混作身份授权。原 Self 只表示调用者在同一会话中继续工作；它是经过端点认证的调用方声明，不是宿主独立证明。保持原历史公钥与记录，不重签。
+- PostgreSQL：个人环境可沿用原 owner 连接，通过 PGOPTIONS 选定业务 schema。owner 仍有权限读写旧表和原档。运行进程从 `STUDIO_POSTGRES_DSN` 取得连接串，并由 `psycopg` 验证 TLS 主机名、证书链（云端必须指定 `sslmode=verify-full`，由服务商 CA 和 libpq 版本决定 `sslrootcert` 参数；若需专用 CA，通过受控挂载提供）。不要把 DSN 放进规划配置、镜像、命令行或客户端。适用于标准 PostgreSQL 托管服务（如 Neon / Supabase / Cloud SQL）的直接连接；部署前验证可达性、IPv4/IPv6、认证、证书、DDL、事务级 advisory lock、identity 列及 TEXT 原样往返。尤其不要使用 statement-mode pooler；事务池模式也必须在实际服务商独立验证，不假定兼容。
+- 参照 `ops/cloud/planning.example.json`。providers 授权工具公钥与角色，profiles 仅声明能力和使用规则。旧的 attestors 及会话字段从新配置中移除，勿传任何本机签名私钥。
 - 令牌为独立随机 32+ 字符的 bearer，只有授权客户端可见；每个可访问端点的客户端能操作该规划配置的所有授权仓库。若需多租户隔离，为其创建独立端点/库/账户/密钥。保留人工批准的专用操作员数据库渠道，限制到授权操作员，不做远程 MCP 工具。运行容器不持有执行侧签名私钥或 Harness token。
-- Cloud Run：由平台 HTTPS ingress 终止 TLS，将流量转发至容器的 `PORT`。只有精确的 `STUDIO_CLOUD_HOST`（实际服务的 .run.app 或已映射 .cloud.run 主机名，不含协议、端口、路径）被允许。MCP 服务在 `https://<host>/mcp`，每个请求必须有唯一正确的 Authorization bearer；拒绝 Origin、错 Host、重复 Host/Auth，默认拒绝其他路径。显式启用的 GET /workbench 使用独立 Basic 授权，禁止写操作。容器内 HTTP 不是公共 TLS 服务；不要把此模式直接运行在普通可访问 IP、虚拟机裸端口或其他未经审核的反向代理上。原本机 `--port` 模式仍只绑定 127.0.0.1。
+- Cloud Run：由平台 HTTPS ingress 终止 TLS，将流量转发至容器的 `PORT`。只有精确的 `STUDIO_CLOUD_HOST`（实际服务的 .run.app 或已映射 .cloud.run 主机名，不含协议、端口、路径）被允许。管理网页在 `GET /workbench`，MCP 服务在 `https://<host>/mcp`，每个请求必须有唯一正确的 Authorization bearer；拒绝 Origin、错 Host、重复 Host/Auth，默认拒绝其他路径。显式启用的 GET /workbench 使用独立 Basic 授权，禁止写操作。容器内 HTTP 不是公共 TLS 服务；不要把此模式直接运行在普通可访问 IP、虚拟机裸端口或其他未经审核的反向代理上。原本机 `--port` 模式仍只绑定 127.0.0.1。
 
 ## 操作员部署计划（未执行）
 

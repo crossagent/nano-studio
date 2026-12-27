@@ -7,14 +7,14 @@ Nano 保存生产标准和交付事实。总调度 Agent 在 Nano 外决定谁�
 - Project 引用已有 Repository。Activity 有明确目的，可选关联原生讨论 Thread，只保存引用。
 - Activity 启动一个或多个独立版本的 Plan。每个 Checkpoint 声明目标、能力、文件用途、制作标准、验收标准与依赖。
 - Task 对齐一个 Checkpoint，绑定实际仓库、文件版本、交付目标和上游结果。提交记录保留当时的 Plan 版本，验收读取指定提交。通过验收的 Plan 可由人或调用者选为 Pipeline。
-- Working Agent 与 Validation Agent 共用静态 Profile。Settings 通过角色筛选同一份配置，实际可用性由外部判断。Self 沿用原生会话，外部交接使用 v3 直接发送和双摘要。
+- Working Agent 与 Validation Agent 共用静态 Profile。Settings 通过角色筛选同一份配置，声明 Preferred / Allowed / Forbidden 使用规则。上下文和资源由外部总调度安排。
 
-MCP App 工作台入口为 `studio_workbench_open()`，也可指定 `project`。Settings 由操作员在私有配置中手工维护，应用只读。可为单个项目启用同服务的[鉴权进度页和既有产物独验](docs/native-validation.md)。
+MCP App 工作台入口为 `studio_workbench_open()`，也可指定 `project`。Settings 由操作员在私有配置中手工维护，应用只读。同服务提供[管理员全局首页、单项目查看与既有产物验收](docs/native-validation.md)。
 
-**本版使用新数据库结构。** 已有单 Plan 的数据库须先停在原版本。详见[上线前的数据选择](docs/activity-cutover.md)。
+**从 16afa3f 切换**请先做[只读检查](docs/protocol-design.md#上线范围)。已归档历史无需改写。更早的单 Plan 数据库须停在原版本。详见[上线前的数据选择](docs/activity-cutover.md)。
 
 - [领域架构](docs/studio-design.md) · [工具与调用示例](docs/protocol-design.md) · [Settings 范本](docs/profile-settings.md)
-- [Self 和外部交接](docs/self-agent.md) · [工作端能力](mcp/spatial/README.md) · [架构检查](architecture/README.md)
+- [角色与签名](docs/protocol-design.md#签名与执行) · [工作端能力](mcp/spatial/README.md) · [架构检查](architecture/README.md)
 - [发布与回滚](docs/working-agent-release.md) · [规划端部署](docs/cloud-planning.md) · [目录](DIRECTORY.md)
 
 运行环境为 Python 3.13、独立的 [requirements.txt](requirements.txt) 依赖和 PostgreSQL。配置端点专用令牌和私有 DSN 后用 `python -B mcp/server.py --config <私有配置> --port <本机高端口>` 启动对应端点。仓库不包含用户工程、模型账号或服务凭据。

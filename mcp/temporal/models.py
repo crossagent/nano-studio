@@ -1,4 +1,4 @@
-"""Plan standards are portable. Concrete locations and identities belong to Tasks."""
+"""Plan standards are portable. Tasks bind actual files and retain results."""
 from typing import Annotated, Literal
 from pydantic import Field, StringConstraints, model_validator
 from exchange import Contract, Destination, FileRef, Id, Level, SessionRef, Text

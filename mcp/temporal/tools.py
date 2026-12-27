@@ -1,15 +1,15 @@
 """Planning endpoints expose no native operations, local operator action or path inputs."""
 from typing import Any, Literal
-from exchange import Admission, Actor, AgentAttestation, Digest, SessionRef, Decision, ExportProof, Id, Inspection, Text
+from exchange import Admission, DeliveryProof, Id, Inspection, SessionRef, Text
 from .models import ArtifactFiles, Plan, TaskFiles
 from .registry import Registry, Role
 from .lifecycle import Lifecycle
 from .workbench import register as workbench
 
 
-def register(mcp, store, repositories, providers, attestors=None, profiles=None):
+def register(mcp, store, repositories, providers, profiles=None):
     registry = Registry(profiles or {})
-    lifecycle = Lifecycle(store, providers, attestors)
+    lifecycle = Lifecycle(store, providers)
     allowed = set(repositories)
 
     def scoped(project):
@@ -86,52 +86,44 @@ def register(mcp, store, repositories, providers, attestors=None, profiles=None)
 
     @mcp.tool()
     def task_create(project: Id, planId: Id, checkpoint: Id, version: int, files: TaskFiles,
-                    prerequisites: dict[Id, Id], external: dict[Role, Id] | None = None) -> dict[str, Any]:
-        """Bind actual files and prerequisites. External roles require explicit trusted signers."""
+                    prerequisites: dict[Id, Id]) -> dict[str, Any]:
+        """Bind actual files and prerequisites."""
         scoped(project)
-        return lifecycle.create(project, planId, checkpoint, version, files, prerequisites, external)
+        return lifecycle.create(project, planId, checkpoint, version, files, prerequisites)
 
     @mcp.tool()
     def task_submit_artifacts(project: Id, planId: Id, checkpoint: Id, version: int, files: ArtifactFiles,
-                              prerequisites: dict[Id, Id], validator: Id) -> dict[str, Any]:
+                              prerequisites: dict[Id, Id]) -> dict[str, Any]:
         """Submit existing pinned artifacts for independent review only. This cannot satisfy a work requirement."""
         scoped(project)
-        return lifecycle.create(project, planId, checkpoint, version, files, prerequisites, {"validation": validator})
+        return lifecycle.create(project, planId, checkpoint, version, files, prerequisites)
 
     @mcp.tool()
     def task_respond(project: Id, task: Id, mode: Role, attempt: Id,
-                     outcome: Literal["accepted", "declined", "failed"], actor: Actor | None = None,
+                     outcome: Literal["accepted", "declined", "failed"],
                      admission: Admission | None = None, reason: Text | None = None) -> dict[str, Any]:
         """Report an attempt after Prepare/Init. Acceptance requires the signed MCP initialization.
         Report failures or refusals with a short reason, never conversation text or secrets."""
         scoped(project)
-        return lifecycle.respond(project, task, mode, attempt, actor, outcome, admission, reason)
+        return lifecycle.respond(project, task, mode, attempt, outcome, admission, reason)
 
     @mcp.tool()
-    def task_request(project: Id, task: Id, mode: Role, caller: SessionRef | None = None) -> dict[str, Any]:
-        """Read only the selected role’s criteria in a WorkRequest. Supply caller before Init or handoff to pin a scoped session digest for verification."""
+    def task_request(project: Id, task: Id, mode: Role) -> dict[str, Any]:
+        """Read only the selected role’s criteria in a WorkRequest."""
         scoped(project)
-        return lifecycle.request(project, task, mode, caller).model_dump()
+        return lifecycle.request(project, task, mode).model_dump()
 
     @mcp.tool()
-    def task_prepare_handoff(project: Id, task: Id, mode: Role,
-                             activity: Id, contextDigest: Digest, threads: list[SessionRef] = []) -> dict[str, Any]:
-        """Freeze a role-specific request and the digest of its direct UTF-8 context. Send only context appropriate for that role."""
+    def task_submit(project: Id, task: Id, proofs: list[DeliveryProof]) -> dict[str, Any]:
+        """Commit all signed deliveries and pin the current plan version for validation."""
         scoped(project)
-        return lifecycle.prepare_handoff(project, task, mode, activity, contextDigest, threads)
+        return lifecycle.submit(project, task, proofs)
 
     @mcp.tool()
-    def task_submit(project: Id, task: Id, proofs: list[ExportProof], actor: Actor,
-                    attestation: AgentAttestation | None = None) -> dict[str, Any]:
-        """Pin a complete set of signed exports against the submitting plan version."""
+    def task_review(project: Id, task: Id, receipt: Inspection) -> dict[str, Any]:
+        """Verify frozen inputs, signed observations, validation artifacts and ordered decisions."""
         scoped(project)
-        return lifecycle.submit(project, task, proofs, actor, attestation)
+        return lifecycle.review(project, task, receipt)
 
-    @mcp.tool()
-    def task_review(project: Id, task: Id, receipt: Inspection, decisions: list[Decision],
-                    actor: Actor, attestation: AgentAttestation | None = None) -> dict[str, Any]:
-        """Record the selected Validation Agent’s decisions for frozen observed files. Does not grant human approval."""
-        scoped(project)
-        return lifecycle.review(project, task, receipt, decisions, actor, attestation)
-
-    return workbench(mcp, project_get, lambda: store.projects(allowed), registry.listing)
+    return workbench(mcp, project_get, lambda: store.projects(allowed), registry.listing,
+                     lambda: store.dashboard(allowed))

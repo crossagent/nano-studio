@@ -14,21 +14,16 @@ from mcp.client.streamable_http import streamable_http_client
 
 
 PLANNING = {"project_start", "activity_create", "plan_start", "plan_get", "registry_list",
-            "task_submit_artifacts", "task_request", "task_prepare_handoff", "task_respond",
+            "task_submit_artifacts", "task_request", "task_respond",
             "task_review", "studio_workbench_open"}
-LOCAL = {"agent_describe", "agent_accept", "agent_read_artifact", "agent_validate", "agent_deliver"}
+LOCAL = {"agent_describe", "agent_init", "agent_read_artifact", "agent_validate", "agent_cancel", "agent_deliver"}
 
 
 def public_keys():
     """Show only public halves from a local operator's injected signing environment."""
-    keys = []
-    for name in ("STUDIO_SIGNING_KEY", "STUDIO_VALIDATOR_KEY"):
-        raw = base64.b64decode(os.environ[name], validate=True)
-        pub = Ed25519PrivateKey.from_private_bytes(raw).public_key()
-        keys.append(base64.b64encode(pub.public_bytes_raw()).decode("ascii"))
-    if keys[0] == keys[1]:
-        raise ValueError("distinct keys required")
-    return dict(provider=keys[0], attestor=keys[1])
+    raw = base64.b64decode(os.environ["STUDIO_SIGNING_KEY"], validate=True)
+    pub = Ed25519PrivateKey.from_private_bytes(raw).public_key()
+    return dict(provider=base64.b64encode(pub.public_bytes_raw()).decode("ascii"))
 
 
 def endpoint(name):
