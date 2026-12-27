@@ -72,7 +72,8 @@ class CloudTransport(unittest.TestCase):
             res = client.post("/mcp", json=req, headers=headers)
             self.assertEqual(res.status_code, 200, res.text)
             tools = {tool["name"] for tool in res.json()["result"]["tools"]}
-            self.assertEqual(len(tools), 18)
+            self.assertEqual(len(tools), 19)
+            self.assertIn("project_add_repository", tools)
             self.assertTrue({"studio_workbench_open", "project_get", "activity_create", "activity_add_thread"} <= tools)
             self.assertFalse(any(name.startswith(("agent_", "service_", "produce_")) for name in tools))
             self.assertNotIn("task_approve", tools)
@@ -125,6 +126,10 @@ class CloudTransport(unittest.TestCase):
             self.assertNotIn("global-only",client.get("/workbench",auth=auth).text)
             self.assertEqual(client.get("/workbench").status_code,401)
             self.assertEqual(client.post("/workbench",auth=auth).status_code,404)
+            mutation = {"jsonrpc":"2.0", "id":1, "method":"tools/call",
+                        "params":{"name":"project_add_repository",
+                                  "arguments":{"project":"demo","repository":"fixture"}}}
+            self.assertEqual(client.post("/mcp",auth=auth,json=mutation).status_code,401)
             self.assertEqual(client.post("/mcp",headers={"Authorization":"Bearer "+key}).status_code,401)
 
         app=build(view_token=key,view_project="*")
@@ -138,7 +143,7 @@ class CloudTransport(unittest.TestCase):
         # TLS enforcement is separately tested; this does not claim TLS QA.
         from pg_fixture import isolated_dsn
         public = base64.b64encode(Ed25519PrivateKey.generate().public_key().public_bytes_raw()).decode("ascii")
-        config = Planning(role="planning", databaseBackend="postgres", repositories=["art"], providers={})
+        config = Planning(role="planning", databaseBackend="postgres", repositories=["art","evidence"], providers={})
         session = {"harness": "test", "scope": "fixture:tenant", "session": "original-thread"}
         extra = dict(session, session="second-thread")
         source = {"repository": "art", "file": "source.txt"}
@@ -149,9 +154,9 @@ class CloudTransport(unittest.TestCase):
                "validationRequirement": dict(req,criteria=["Line"]), "human": False}]}
         files = dict(source=source,outputs={"text":export})
         with isolated_dsn() as pg:
-            def build():
+            def build(cfg=config):
                 with patch.dict(os.environ, {"STUDIO_POSTGRES_DSN": pg}), patch("planning.service.validate_cloud_dsn") as validate:
-                    planner = bootstrap(config, 8080, cloud_host=HOST)
+                    planner = bootstrap(cfg, 8080, cloud_host=HOST)
                     validate.assert_called_once_with(pg)
                 app = authorize(planner.streamable_http_app(), 8080, TOKEN, cloud_host=HOST)
                 return TestClient(app, base_url="https://"+HOST, headers={
@@ -199,7 +204,17 @@ class CloudTransport(unittest.TestCase):
                 before_metadata = call(client, "project_get", project="fixture")
                 call(client, "activity_add_thread", project="fixture", activity="review", thread=extra)
                 call(client, "activity_add_thread", project="fixture", activity="review", thread=extra)
+                before_add = call(client, "project_get", project="fixture")
+                for args in ({"repository":"unconfigured"}, {"repository":"C:/private"},
+                             {"repository":"evidence", "path":"C:/private"}):
+                    call(client, "project_add_repository", error=True, project="fixture", **args)
+                call(client, "project_add_repository", error=True, project="missing", repository="evidence")
+                self.assertEqual(call(client, "project_get", project="fixture"), before_add)
+                for _ in range(2):
+                    self.assertEqual(call(client, "project_add_repository", project="fixture", repository="evidence"),
+                                     {"project":"fixture", "repositories":["art","evidence"]})
                 snapshot = call(client, "project_get", project="fixture")
+                self.assertEqual(snapshot, dict(before_add, repositories=["art","evidence"]))
                 self.assertEqual(snapshot["plans"], before_metadata["plans"])
                 self.assertEqual(snapshot["tasks"], before_metadata["tasks"])
                 self.assertEqual({a["id"]: a for a in snapshot["activities"]}, {
@@ -210,6 +225,11 @@ class CloudTransport(unittest.TestCase):
                 self.assertEqual([row["id"] for row in snapshot["tasks"]], [task["id"]])
                 self.assertNotIn("activityFeed", snapshot)
                 self.assertNotIn("conversationGroup", snapshot)
+            with build(config.model_copy(update={"repositories":["art"]})) as restricted:
+                for name, fields in (("project_get", {}), ("plan_get", {"planId":"main"}),
+                                     ("project_add_repository", {"repository":"art"})):
+                    failure = call(restricted, name, error=True, project="fixture", **fields)
+                    self.assertIn("repository unavailable", str(failure))
             # Restart the application (mimics no process-local timeline state).
             with build() as client:
                 self.assertEqual(call(client, "project_get", project="fixture"), snapshot)
@@ -217,6 +237,11 @@ class CloudTransport(unittest.TestCase):
                 view = call(client, "studio_workbench_open", project="fixture")
                 self.assertEqual([row["id"] for row in view["tasks"]], [task["id"]])
                 self.assertEqual(view["activities"], snapshot["activities"])
+                call(client, "project_start", project="finished", goal="Fixture", repositories=["art"])
+                call(client, "project_close", project="finished")
+                for ref in ("art", "evidence"):
+                    call(client, "project_add_repository", error=True, project="finished", repository=ref)
+                self.assertEqual(call(client, "project_get", project="finished")["repositories"], ["art"])
 
     def test_driver_errors_do_not_disclose_dsn(self):
         import psycopg

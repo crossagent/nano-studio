@@ -28,7 +28,7 @@ PostgreSQL 是 Plan、Pipeline、Checkpoint 与 Task 管理事实的唯一来源
 
 ## 计划与实际文件
 
-`project_start(project,goal,repositories)` 仅引用获准的仓库。`activity_create(project,activity,purpose)` 登记目的。可调用 `activity_add_thread` 添加原生讨论引用，格式为 `{harness,scope,session}`，不传正文。Thread 不参与选择仓库或创建任务。
+`project_start(project,goal,repositories)` 仅引用获准的仓库。对现有活跃项目，`project_add_repository(project,repository)` 按原顺序追加一个已获准的仓库 ID；重复调用不产生变更，不接受路径、文件或凭据，不改动既有 Plan 或 Task。端点必须获准访问项目的全部仓库；新增 ID 不在其范围内的端点将不再能看到该项目。`activity_create(project,activity,purpose)` 登记目的。可调用 `activity_add_thread` 添加原生讨论引用，格式为 `{harness,scope,session}`，不传正文。Thread 不参与选择仓库或创建任务。
 
 用 `plan_start(project,activity,planId,plan)` 启动计划，也可以只提供 `pipeline` 作为模板。一个 Activity 可有多个 Plan。同一个项目内 planId 唯一。以下是可移植的计划示例。
 

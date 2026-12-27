@@ -1,4 +1,4 @@
-"""Compare every advertised MCP Tool field over HTTP to the pinned pre-layout release."""
+"""Compare every advertised MCP Tool field over HTTP to the pinned release before repository registration."""
 import contextlib
 import os
 from pathlib import Path
@@ -11,7 +11,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pg_fixture import isolated_dsn
 from test_split_mcp import ROOT, Remote
 
-BASE = "666db565aec72819ac2d3202656edb1ccae40c26"
+BASE = "6bc28ddb92d3e7b7f5a64a33dc19f7cd00e1272a"
 
 
 class Roles(unittest.IsolatedAsyncioTestCase):
@@ -22,7 +22,7 @@ class Roles(unittest.IsolatedAsyncioTestCase):
             old = root / "pinned"
             # Read only tracked baseline modules, never the old live installation.
             for name in subprocess.check_output(["git", "ls-tree", "-r", "--name-only", BASE, "mcp"], cwd=ROOT).decode().splitlines():
-                if name.endswith(".py"):
+                if name.endswith(".py") or name.startswith("mcp/planning/app/"):
                     file = old / name
                     file.parent.mkdir(parents=True, exist_ok=True)
                     file.write_bytes(subprocess.check_output(["git", "show", BASE + ":" + name], cwd=ROOT))
@@ -57,5 +57,11 @@ class Roles(unittest.IsolatedAsyncioTestCase):
                             await remote.connect(clients)
                             tools = (await remote.client.list_tools()).tools
                             catalogs.append([t.model_dump(mode="json", by_alias=True) for t in tools])
+                            if label == "candidate" and role != "planning":
+                                await remote.call("project_add_repository", project="demo", repository="demo", deny=True)
+                if role == "planning":
+                    added = [t for t in catalogs[1] if t["name"] == "project_add_repository"]
+                    self.assertEqual(len(added), 1)
+                    catalogs[1].remove(added[0])
                 self.assertEqual(catalogs[0], catalogs[1], role)
                 print(f"real MCP catalog: {role}: {len(catalogs[0])} tools identical", flush=True)

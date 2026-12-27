@@ -531,6 +531,26 @@ class TemporalTests(unittest.TestCase):
         with self.store.transaction(read_only=True) as db:
             self.assertEqual(db.execute("SELECT body FROM tasks WHERE id=%s",(tid,)).fetchone()[0],before)
 
+    def test_register_repository_then_review_same_pending_receipt(self):
+        self.store.repository_scope = frozenset([*ROSTER, "evidence"])
+        self.start(checkpoint())
+        tid = self.create()
+        self.submit(tid)
+        receipt = self.receipt(tid)
+        request = self.flow.request("p", tid, "validation")
+        artifact = dict(receipt.files[0].model_dump(), ref=FileRef(
+            repository="evidence", file="report.json", version="v1"))
+        signed = Inspection.model_validate(sign_inspection(self.reader, "reader", request,
+            receipt.files, receipt.decisions, [artifact]))
+        before = self.store.get("p")
+        with self.assertRaisesRegex(ValueError, "outside project"):
+            self.commit_review(tid, signed)
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(lambda _: self.store.add_repository("p", "evidence"), range(2)))
+        self.assertEqual(results[0], results[1])
+        self.assertEqual(self.store.get("p"), dict(before, repositories=[*ROSTER, "evidence"]))
+        self.assertEqual(self.commit_review(tid, signed)["state"], "success")
+
     def test_validation_report_cannot_replace_edit_even_when_edit_is_not_delivered(self):
         self.start(checkpoint())
         tid=self.create()

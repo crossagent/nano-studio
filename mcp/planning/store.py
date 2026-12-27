@@ -68,6 +68,10 @@ def validate_project(project, goal, repositories):
 
 
 class Store:
+    # Offline stores have no endpoint scope. Each planner owns a dedicated
+    # Store, whose immutable allowlist is installed at tool registration.
+    repository_scope = None
+
     def __init__(self, dsn: str, *, initialize=True):
         if not isinstance(dsn, str) or not dsn.strip():
             raise ValueError("a PostgreSQL DSN is required")
@@ -175,10 +179,16 @@ class Store:
             raise ValueError("unknown record")
         return json.loads(row[0])
 
-    def project(self, db, project, *, writing=False):
+    def _project_body(self, db, project, *, writing=False):
         info = self.one(db, 'SELECT body FROM projects WHERE id COLLATE "C"=%s', project)
+        if self.repository_scope is not None and not set(info["repositories"]) <= self.repository_scope:
+            raise ValueError("repository unavailable")
         if writing and info["status"] != "active":
             raise ValueError("project is closed")
+        return info
+
+    def project(self, db, project, *, writing=False):
+        info = self._project_body(db, project, writing=writing)
         return dict(info, activities=self.activities(db, project))
 
     @staticmethod
@@ -248,6 +258,7 @@ class Store:
 
     def plan_get(self, project, plan_id, version=None):
         with self.transaction(read_only=True) as db:
+            self._project_body(db, project)
             activity, v, plan = self.revision(db, project, plan_id, version)
             return dict(planId=plan_id, activity=activity, version=v, plan=plan.model_dump())
 
@@ -269,6 +280,17 @@ class Store:
             info = dict(project=project, goal=goal, repositories=repositories, status="active", started=now())
             db.execute("INSERT INTO projects(id,body) VALUES (%s,%s)", (project, encode(info)))
             return dict(info, activities=[], plans=[], tasks=[])
+
+    def add_repository(self, project, repository):
+        TypeAdapter(Id).validate_python(repository)
+        with self.transaction() as db:
+            info = self._project_body(db, project, writing=True)
+            if self.repository_scope is None or repository not in self.repository_scope:
+                raise ValueError("unknown repository")
+            if repository not in info["repositories"]:
+                info["repositories"].append(repository)
+                db.execute('UPDATE projects SET body=%s WHERE id COLLATE "C"=%s', (encode(info), project))
+            return dict(project=project, repositories=info["repositories"])
 
     def start_plan(self, project, activity, plan_id, plan=None, pipeline=None):
         if (plan is None) == (pipeline is None):
@@ -337,6 +359,7 @@ class Store:
 
     def promote(self, project, plan_id, version, pipeline):
         with self.transaction() as db:
+            self._project_body(db, project)
             _, _, plan = self.revision(db, project, plan_id, version)
             approved = set()
             for task in self.tasks(db, project):
