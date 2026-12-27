@@ -54,17 +54,16 @@ class PostgreSQLRecovery(unittest.TestCase):
                 def accept(mode):
                     request=flow.request("committed",task,mode)
                     fact=Admission.model_validate(Admission.signed(key,"fixture",request))
-                    flow.respond("committed",task,mode,request.attempt,"accepted",fact)
-                    return request
+                    return request, fact
 
-                req=accept("work")
+                req,init=accept("work")
                 proof=sign_delivery(key,"fixture",req,ref(DELIVERY,"out"),DATA,source=ref(SOURCE,"save"))
-                flow.submit("committed",task,[DeliveryProof.model_validate(proof)])
+                flow.submit("committed",task,[DeliveryProof.model_validate(proof)],init)
                 store.revise("committed","main",1,Plan(checkpoints=[checkpoint(criteria=["New"])]))
-                req=accept("validation")
-                seen=[dict(ref=f,bytes=len(DATA),sha256=hashlib.sha256(DATA).hexdigest()) for f in req.file]
+                req,init=accept("validation")
+                seen=[dict(ref=f,bytes=len(DATA),sha256=hashlib.sha256(DATA).hexdigest()) for f in req.observed]
                 receipt=Inspection.model_validate(sign_inspection(key,"fixture",req,seen,decisions(*req.criteria)))
-                flow.review("committed",task,receipt)
+                flow.review("committed",task,receipt,init)
                 store.promote("committed","main",1,"baseline")
                 original=store.plan_get("committed","main",1)
                 before = store.get("committed")

@@ -39,11 +39,13 @@ def destination(file):
     return Destination(repository="assets", file=file)
 
 
-def request(task="A", files=(), outputs=("source.txt", "output.txt"), **kw):
-    defaults = dict(ability="writing", abilityLevel=1, mode="work")
+def request(task="A", source=None, inputs=(), outputs=("output.txt",), **kw):
+    defaults = dict(ability="writing", abilityLevel=1, mode="work") | kw
+    if defaults["mode"] == "work" and source is None:
+        source=destination("source.txt")
     return WorkRequest(task=task, planVersion=1, attempt=task, goal="Check formatting",
-                          criteria=["Readable"], file=list(files), outputs=list(map(destination, outputs)),
-                          **(defaults | kw))
+                       criteria=["Readable"], source=source, inputs=list(inputs),
+                       outputs=[destination(o) if isinstance(o,str) else o for o in outputs], **defaults)
 
 
 def edit(text):
@@ -95,12 +97,12 @@ class ProviderTests(unittest.TestCase):
                        dict(kind="add_cube", name="A", size=float("inf"))]:
             with self.assertRaises(ValidationError):
                 TypeAdapter(Action).validate_python(action)
-        for args in [dict(ability="unavailable"), dict(abilityLevel=5), dict(outputs=["credentials.json"]),
+        for args in [dict(ability="unavailable"), dict(abilityLevel=5), dict(source=destination("source.exe")),
                      dict(outputs=[]), dict(outputs=["bad.exe"])]:
             with self.assertRaises(ValueError):
                 self.service.open(request(**args))
         with self.assertRaises(ValueError):
-            self.service.open(request(files=[FileRef(repository="other", file="x.txt", version="1")]))
+            self.service.open(request(inputs=[FileRef(repository="other", file="x.txt", version="1")]))
         self.assertIsNone(self.service.active)
 
     def test_lease_rotation_resource_conflicts_and_reset(self):
@@ -150,7 +152,7 @@ class ProviderTests(unittest.TestCase):
         self.data.write("mesh.obj", b"v nan 1 0\n", None)
         for version in ("1", "missing"):
             ref = FileRef(repository="assets", file="mesh.obj", version=version)
-            req = request("C", ability="modeling", files=[ref], outputs=[], mode="validation")
+            req = request("C", ability="modeling", outputs=[ref], mode="validation")
             if version == "missing":
                 with self.assertRaisesRegex(ValueError,"missing version"):
                     viewer.init(req)
@@ -166,7 +168,7 @@ class ProviderTests(unittest.TestCase):
         token = service.init(req)["instance"]
         service.call(token, edit("one\ntwo"), 0)
         first = FileRef.model_validate(service.save(token, 1)["saved"])
-        forged = request(outputs=["source.txt","other.txt"])
+        forged = request(outputs=["other.txt"])
         with self.assertRaises(ValueError):
             service.deliver(forged,token,2)
         result = service.deliver(req,token,2)
@@ -176,7 +178,7 @@ class ProviderTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             proof.verify(self.key.public_key(),request("other"))
         last = proof.output.ref
-        review = request("R", files=[last], outputs=[], mode="validation")
+        review = request("R", outputs=[last], mode="validation")
         validator = self.provider("reader",read_only=True)
         with self.assertRaisesRegex(ValueError,"Read-only"):
             validator.open(req)
@@ -200,15 +202,31 @@ class ProviderTests(unittest.TestCase):
             receipt.verify(self.key.public_key(),review.model_copy(update={"attempt":"forged"}))
         with self.assertRaises(ValueError):
             validator.deliver(review,read,0,[choices[0].model_copy(update={"passed":False})])
-        follow=request("B",files=[first,last],outputs=["output.txt"])
+        follow=request("B",source=first,outputs=[last])
         token=service.init(follow)["instance"]
         self.data.write("output.txt",b"unrelated",last.version)
         with self.assertRaisesRegex(ValueError,"conflict"):
             service.deliver(follow,token,0)
         service.cancel(follow,token,0)
 
+    def test_saved_source_is_delivered_without_second_write_alongside_exports(self):
+        note=FileRef(repository="assets",file="guide.md",version=self.data.write("guide.md",b"not the edit",None))
+        req=request(inputs=[note], outputs=("copy.txt","source.txt","another.txt"))
+        token=self.service.init(req)["instance"]
+        self.service.call(token,edit("edited"),0)
+        saved=FileRef.model_validate(self.service.save(token,1)["saved"])
+        done=self.service.deliver(req,token,2)
+        proofs=list(map(DeliveryProof.model_validate,done["proofs"]))
+        self.assertEqual([p.output.ref.file for p in proofs],["copy.txt","source.txt","another.txt"])
+        self.assertEqual(proofs[1].output.ref,saved)
+        self.assertEqual(proofs[1].output.bytes,6)
+        self.assertEqual(len(self.data.history["source.txt"]),1)
+        for proof in proofs:
+            proof.verify(self.key.public_key(),req)
+            self.assertEqual(proof.source,saved)
+
     def test_terminal_replay_and_no_handle_recovery_by_request(self):
-        req=request(outputs=("source.txt","first.txt","second.txt"))
+        req=request(outputs=("first.txt","second.txt"))
         agent=self.service
         token=agent.init(req)["instance"]
         with self.assertRaises(ValueError):
@@ -228,7 +246,7 @@ class ProviderTests(unittest.TestCase):
                 agent.deliver(bad_req,bad_token,bad_revision)
 
     def test_partial_publication_resumes_or_cancels_without_reusing_pins(self):
-        req=request(outputs=("source.txt","first.txt","second.txt"))
+        req=request(outputs=("first.txt","second.txt"))
         agent=self.service
         token=agent.init(req)["instance"]
         agent.call(token,edit("Ready"),0)
@@ -268,14 +286,14 @@ class ProviderTests(unittest.TestCase):
     @unittest.skipUnless(os.environ.get("STUDIO_TEST_BLENDER"), "Set STUDIO_TEST_BLENDER for native CPU test")
     def test_blender_warm_reload_and_independent_inspection(self):
         service = self.provider("modeler", blender=Path(os.environ["STUDIO_TEST_BLENDER"]))
-        req = request(ability="modeling",outputs=["mesh.blend","mesh.obj"])
+        req = request(ability="modeling",source=destination("mesh.blend"),outputs=["mesh.obj"])
         a = service.open(req)
         token = a["instance"]
         service.call(token, AddCube(kind="add_cube", name="first", size=1.0), 0)
         first = FileRef.model_validate(service.save(token, 1)["saved"])
         out = service.deliver(req,token,2)
         exported = FileRef.model_validate(out["proofs"][0]["output"]["ref"])
-        b = service.open(request("B", ability="modeling", files=[first], outputs=["new.obj"]))
+        b = service.open(request("B", ability="modeling", source=first, outputs=["new.obj"]))
         self.assertTrue(b["reused"])
         self.assertEqual(a["workspace"], b["workspace"])
         self.assertEqual(service.call(b["instance"], READ, 0)["files"][0]["vertices"], 8)
@@ -283,7 +301,7 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(service.call(b["instance"], READ, 1)["files"][0]["vertices"], 16)
         service.release(b["instance"], 1, discard=True)
         viewer = self.provider("v", read_only=True)
-        c = viewer.open(request("C", ability="modeling", files=[exported], outputs=[], mode="validation"))
+        c = viewer.open(request("C", ability="modeling", outputs=[exported], mode="validation"))
         self.assertEqual(viewer.call(c["instance"], READ, 0)["files"][0]["vertices"], 8)
         self.assertIsNone(service.active)
         service.close()

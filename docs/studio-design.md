@@ -45,7 +45,7 @@ flowchart TB
 
 ## 人机界面归属
 
-规划端的 `studio_workbench_open` 与鉴权 `GET /workbench` 继续展示标准、版本、进度和已登记结果。原生编辑操作及其 EditView 属于 Working MCP；针对固定提交的检查与 ValidationView 属于 Validation MCP。两类界面不是规划端的软件派发入口。本次不新增通用编辑器、验收页面或工具，现有 provider 和本地验收适配器保持原样。
+规划端的 `studio_workbench_open` 与鉴权 `GET /workbench` 继续展示标准、版本、进度和已登记结果。原生编辑操作及其 EditView 属于 Working MCP；针对固定提交的检查与 ValidationView 属于 Validation MCP。两类界面不是规划端的软件派发入口。本次不新增通用编辑器、验收页面或工具，编辑、Save、Inspect 与本地验收入口不变；原生适配器须匹配请求契约。
 
 ## 代码职责
 
@@ -76,20 +76,21 @@ Activity 只登记可选讨论引用。总调度者在 Nano 外处理执行者�
 stateDiagram-v2
     [*] --> active: 新制作
     [*] --> pending: 提交已有固定产物
-    active --> working: 签名 Work Init
-    working --> pending: Deliver 锁定提交版本
-    pending --> validating: 签名 Validation Init
-    validating --> success: 全部通过且无需人工
-    validating --> human: 需人工确认
-    human --> success: 批准
-    human --> fail: 拒绝
-    validating --> fail: 验收不通过或中断
-    working --> fail: 制作失败
-    active --> fail: 无法承接
-    pending --> fail: 无法验收
+    active --> pending: 实际 Deliver 与该工具 Init 一起签验
+    pending --> success: 签名通过且无需人工
+    pending --> human: 签名通过，待人工
+    pending --> rejected: 签名不通过
+    human --> success: 人工批准
+    human --> rejected: 人工拒绝
+    active --> fail: 总调度明确终结
+    pending --> fail: 总调度明确终结
+    human --> fail: 总调度明确终结
+    rejected --> fail: 总调度明确终结
     success --> [*]
     fail --> [*]
 ```
+
+工作台和查询使用短时 PostgreSQL REPEATABLE READ READ ONLY 快照，不进入写入方 advisory 锁队列；多次 SELECT 看到同一版本。写入仍在同一互斥事务内核验版本、签名、幂等与审批。只记录结果，不记录 Agent 的接单、换人或实时工作阶段。
 
 管理员以已有规划 bearer 请求 GET /workbench。首页返回授权仓库范围内的所有项目和活动，汇总进行中的任务，可进入各计划、检查点和提交。单项目 Basic 只返回指定项目，网页不包含原生讨论引用、签名原文、配置或操作员备注。刷新重新读取已登记数据。
 

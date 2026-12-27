@@ -55,30 +55,45 @@ PostgreSQL 是 Plan、Pipeline、Checkpoint 与 Task 管理事实的唯一来源
   "project":"demo","planId":"script","checkpoint":"draft","version":1,
   "prerequisites":{},
   "files":{
-    "source":{"repository":"art","file":"Source/script.txt"},
+    "source":{"repository":"art","file":"Source/script.txt","version":"replace-with-real-version"},
     "inputs":{"original":{"repository":"art","file":"Source/script.txt","version":"replace-with-real-version"}},
     "outputs":{"copy":{"repository":"art","file":"Exports/narration.txt"}}
   }
 }
 ```
 
-`task_create` 采用上面的参数。已有可编辑源必须提供其精确输入版本，新增源由工作端初始化。覆盖已有交付时用 `files.bases` 指定基线，重试可沿用上次提交的版本。源文件与正式交付分开。Task 自动继承 Plan 的 Activity，不接收原生 Thread、Profile 或 Workspace。
+`task_create` 采用上面的参数。现有 Edit 在 `source` 上直接绑定精确版本；新建 Edit 只给目的地。制作输入和验收参考按 slot 绑定 FileRef，均须版本；现有输出要更新时在对应 `outputs` 目标上给基线版本，不再传独立 bases。若交付就是编辑文件，把该输出指向 source 的同仓库同路径；Save 后 Deliver 签署该固定版本的真实字节，不另写一份。也可声明多个独立导出或与 Edit 混合交付。文件编码、编辑器能力和导出格式由本机工具决定，规划端不根据第一个输入或扩展名选择 Edit。
+
 ## 签名与执行
 
 | 操作 | 单向汇报 |
 |---|---|
 | 读取标准 | 外部调用者使用 `task_request(project,task,mode)` 获取 work 或 validation 请求。读取不写入身份或执行历史。 |
 | 能力查询 | 本机 `agent_describe(ability?)` 返回配置的能力、用途和文件格式，未提供的能力返回空列表和 `ability_not_provided`。查询不读取工作槽占用。由调用方处理 `agent_init` 的互斥冲突或其他实际失败。 |
-| Init | 本机 `agent_init(request)` 初始化固定输入，返回 admission。将其原样交给 `task_respond(project,task,mode,attempt=request.attempt,outcome="accepted",admission=...)`。工作区句柄仅留本机。 |
+| Init | 本机 `agent_init(request)` 初始化固定输入，返回 admission。由调用方暂存，**不向 Nano 报告接单**。工作区句柄仅留本机。 |
 | 制作 | 在工作端用 `agent_call(instance,action,revision)` 编辑，再 `agent_save(instance,revision)` 固定源版本。使用最新 revision 调用 `agent_deliver(request,instance,revision)` 一次交付所有声明的目标。 |
-| 提交 | `task_submit(project,task,proofs)` 验证 Init、完整文件顺序、共同源版本和签名。若当前检查点及其上游标准仍相容，在同一数据库事务内锁定当前 Plan 版本。 |
+| 提交 | `task_submit(project,task,proofs,admission)` 验证 Init、完整文件顺序、共同源版本和签名。若当前检查点及其上游标准仍相容，在同一数据库事务内锁定当前 Plan 版本。 |
 | 既有交付 | 纯验收检查点通过 `task_submit_artifacts(project,planId,checkpoint,version,files,prerequisites)` 直接提交真实 Git FileRef，不要求制作步骤。 |
-| 验收 | 对 validation 请求重新 Init 并汇报。工具端用 `agent_call` 的 inspect 只读固定版本，在 `agent_deliver` 提供有序 decisions。本机专用验证器只接受其获准的请求。 |
-| 汇报验收 | `task_review(project,task,receipt)` 仅接收整份签名结果。校验精确文件、提交版本、交付字节、各项决定与验收物。人审检查点仍由 `python mcp/review_local.py <project> --task <id>` 确认。 |
+| 验收 | 对 validation 请求重新 Init，保留本次 admission。工具端用 `agent_call` 的 inspect 只读固定版本，在 `agent_deliver` 提供有序 decisions。本机专用验证器只接受其获准的请求。 |
+| 汇报验收 | `task_review(project,task,receipt,admission)` 原子校验本次 Init 与整份签名结果。校验精确文件、提交版本、交付字节、各项决定与验收物。人审检查点仍由 `python mcp/review_local.py <project> --task <id>` 确认。 |
 
 Init、DeliveryProof 与 Inspection 分别签署请求摘要和对应事实。验收结论与报告引用在 Inspection 的签名内。签名者是受信工具，执行者、模型、会话、配额和租约都在 Nano 外部。具体工作者可连续承担两个角色，验收的 Init 和只读约束不会因此省略。不同工具必须先同步 Git refs 和实际 LFS 对象。使用 `agent_status` 与本机句柄恢复丢失的响应，已完成结果按原请求读回。
 
-拒绝接单或工具失败用 `task_respond` 的 declined 或 failed 加简短 reason，勿附日志或正文。取消本机工作用 `agent_cancel`，之后独立汇报失败。已保存的文件版本保留。终态为 success 或 fail，重做请另建任务并显式绑定基线。所有进行中任务须结束才能关闭项目。Plan 修订、上游一致性和人工门槛见[架构图](studio-design.md)。
+拒绝、Init 失败或本机取消都不写 Task；外部调度可将相同冻结请求交给其他获准工具。只有真实交付或验收才提供**产出该结果的工具**签署的 admission；不接受跨工具拼接。验收与人工拒绝保留真实结果，进入 rejected，不批准上游，也不覆盖原提交。需重做时另建 Task 显式给定基线；只有调度者调用 `task_fail(project,task,expectedState,reason)` 明确终结原 Task，不能把一次工具失败直接映射为该调用。进行中或未处置的任务阻止关闭项目。
+
+## 从 3badae69 切换：先做离线检查
+
+没有 SQL 表结构迁移；**有请求契约切换**。服务不改写旧 body、历史签名、公钥、Git/LFS 对象或终态。下列只读查询在停写后的隔离备份副本上运行（search_path 仅指向待验业务 schema）：
+
+```sql
+SELECT body::jsonb->>'state' AS state, count(*) FROM tasks
+WHERE body::jsonb->>'state' NOT IN ('success','fail','historical')
+AND body::jsonb->>'fileContract' IS DISTINCT FROM '2' GROUP BY 1;
+```
+
+空结果：经备份恢复演练、对比历史行数和原文哈希后可原样保留终态与只读历史，不转换签名。非空：新版拒绝启动。先在旧版完成真正可收尾的工作；无法收尾的保留原库只读归档。若继续生产，离线在独立空库按经批准的标准和明确 slot 重新绑定新 Task、固定 Git/LFS 版本与审批依赖，不继承旧授权、签名、通过状态或遗留的执行句柄。核验新旧任务对应关系、版本与文件哈希，保留原库及旧验证器供审计，切换失败则恢复原部署与原备份。禁止事后补签或就地删字段。
+
+新 WorkRequest 的 source、inputs、outputs、references 是签名摘要的一部分；旧请求和旧证据只可用其原版契约、公钥和原始字节离线核验，不能当作新请求结果。生产模式 source 是可写 Edit；验收模式 source 若存在仅标记**禁止另写验收物的 Edit 版本**，不授予读取或编辑权；观测顺序是 outputs 后接 references。与规划端一起升级在用 Working/Validation MCP、调用方和本机授权。外置 UE R5 的旧 grant 不是新版凭证：新契约适配、真实 UE 原生固定版本验收与新签名独验通过后才可上线，不能用库内通用验证器替代。
 
 ## 上线范围
 

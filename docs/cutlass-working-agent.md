@@ -45,15 +45,9 @@ No actual deployment configuration is modified by this candidate.
 
 ## First production request and subsequent saves
 
-A fresh video checkpoint can reference any explicitly granted original media
-versions and list a new `.cutlass` destination **first**, followed by independent
-export destination(s). If a task resumes a native source, exactly one pinned
-`.cutlass` FileRef identifies the source; auxiliary media and pinned export
-bases may occur in the declared order. Multiple editable projects or output aliases are refused.
-The first Save cannot overwrite a preexisting source without a declared base.
-Planning remains purely demand/versions/approval; it never opens the editor.
+The request explicitly names the `.cutlass` source (with a version when resuming), pinned inputs and ordered outputs. An existing export target needs its own version. Only this local editor enforces the native source/media formats. The first Save cannot overwrite an existing source without a base.
 
-The caller passes the exact WorkRequest to local `agent_init` and reports the signed admission to Planning. Use
+The caller keeps the signed Init admission for submission with the actual result. Use
 the returned lease and outer revision for every call. Direct semantic actions:
 
 - `{"kind":"cutlass_inspect","query":"ops place trim"}` discovers real native edit

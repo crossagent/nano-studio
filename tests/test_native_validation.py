@@ -120,10 +120,8 @@ class NativeValidation(unittest.IsolatedAsyncioTestCase):
                 item=await clients[i].call("agent_read_artifact",ref=artifacts[i])
                 self.assertIn(data[i],item["text"])
                 await clients[i].call("agent_read_artifact",ref=artifacts[1-i],deny=True)
-                return await planner.call("task_respond",**targets[i],mode="validation",attempt=req["attempt"],
-                                          outcome="accepted",admission=result["admission"])
-            active=await asyncio.gather(init(0),init(1))
-            self.assertEqual([t["state"] for t in active],["validating"]*2)
+                return result["admission"]
+            admissions=await asyncio.gather(init(0),init(1))
             url=planner.url.removesuffix("/mcp")+"/workbench"
             headers={"Authorization":"Bearer "+planner.token}
             def snapshot(page):
@@ -138,7 +136,7 @@ class NativeValidation(unittest.IsolatedAsyncioTestCase):
                 home=snapshot(page)
                 by_id={p["project"]:p for p in home["projects"]}
                 self.assertEqual(set(by_id),{"demo","other"})
-                self.assertEqual([t["state"] for t in by_id["demo"]["tasks"]],["validating"]*2)
+                self.assertEqual([t["state"] for t in by_id["demo"]["tasks"]],["pending"]*2)
                 self.assertEqual(by_id["other"]["tasks"][0]["state"],"pending")
                 self.assertNotIn("settings",home)
                 self.assertNotIn("threads",by_id["demo"]["activities"][0])
@@ -159,12 +157,12 @@ class NativeValidation(unittest.IsolatedAsyncioTestCase):
                     result=await clients[i].call("agent_deliver",request=req,decisions=[
                         dict(criterion="Clear objective",passed=i==0,reason="Read pinned text")])
                     await clients[i].call("agent_read_artifact",ref=artifacts[i],deny=True)
-                    await planner.call("task_review",**targets[1-i],receipt=result["receipt"],deny=True)
-                    return await planner.call("task_review",**targets[i],receipt=result["receipt"])
+                    await planner.call("task_review",**targets[1-i],admission=admissions[i],receipt=result["receipt"],deny=True)
+                    return await planner.call("task_review",**targets[i],admission=admissions[i],receipt=result["receipt"])
                 final=await asyncio.gather(deliver(0),deliver(1))
-                self.assertEqual([t["state"] for t in final],["success","fail"])
+                self.assertEqual([t["state"] for t in final],["success","rejected"])
                 detail=snapshot(await http.get(url,auth=auth))
-                self.assertEqual([t["state"] for t in detail["tasks"]],["success","fail"])
+                self.assertEqual([t["state"] for t in detail["tasks"]],["success","rejected"])
                 for i,t in enumerate(detail["tasks"]):
                     self.assertEqual(t["validation"]["observations"][0]["ref"],artifacts[i])
                     self.assertEqual(t["validation"]["decisions"][0]["passed"],i==0)

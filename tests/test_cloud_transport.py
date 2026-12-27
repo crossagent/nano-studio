@@ -26,7 +26,7 @@ class FakeStore:
         self.dsn = dsn
 
     @contextmanager
-    def transaction(self):
+    def transaction(self, *, read_only=False):
         yield None
 
     def dashboard(self, allowed):

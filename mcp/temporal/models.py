@@ -158,12 +158,10 @@ class ArtifactFiles(Contract):
 
 
 class TaskFiles(Contract):
-    source: Destination
+    source: FileRef | Destination
     inputs: dict[Id, FileRef] = Field(default_factory=dict, max_length=32)
     references: dict[Id, FileRef] = Field(default_factory=dict, max_length=32)
-    outputs: dict[Id, Destination] = Field(min_length=1, max_length=32)
-    # Existing editable and delivery versions when explicitly resuming.
-    bases: list[FileRef] = Field(default_factory=list, max_length=32)
+    outputs: dict[Id, FileRef | Destination] = Field(min_length=1, max_length=32)
 
 
 class ActivityThread(Contract):

@@ -155,10 +155,10 @@ function settings(info,role){
     add(box,"small",p.rules[role]);
   }
 }
-const active=t=>["active","working","pending","validating","human"].includes(t.state);
+const active=t=>["active","pending","human","rejected"].includes(t.state);
 function phase(task){
-  const names={active:"待制作",working:"制作中",pending:"待验收",validating:"验收中",human:"待人工确认",
-               success:"通过",fail:"未通过",historical:"历史记录"};
+  const names={active:"待制作",pending:"待验收",human:"待人工确认",
+               rejected:"未获批准，待调度决定",success:"通过",fail:"未通过",historical:"历史记录"};
   return (names[task.state]||task.state)+" · "+task.state;
 }
 function render(info,tab=info.project?"overview":"home"){
@@ -264,8 +264,8 @@ function render(info,tab=info.project?"overview":"home"){
     row(box,task.id,phase(task));
     add(box,"p",task.goal);
     add(box,"small",[task.activity,task.planId,task.checkpoint,"Plan v"+task.workVersion].join(" / "));
-    if(!task.aligned)add(box,"small",["active","working"].includes(task.state)?"标准已变，需重新对齐":"历史标准");
-    if(task.failure)add(box,"p",labels[task.failure.mode]+" · "+task.failure.reason);
+    if(!task.aligned)add(box,"small",task.state==="active"?"标准已变，需重新对齐":"历史标准");
+    if(task.failure)add(box,"p",task.failure.reason);
     const bindings=add(box,"details");
     if(task.files.artifacts)bindings.open=true;
     add(bindings,"summary","实际文件与版本");

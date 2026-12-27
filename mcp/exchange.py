@@ -63,12 +63,14 @@ class WorkRequest(Contract):
     planVersion: int = Field(ge=1)
     attempt: Id
     mode: Literal["work", "validation"]
-    file: list[FileRef] = Field(max_length=32)
+    source: FileRef | Destination | None = None
+    inputs: list[FileRef] = Field(default_factory=list, max_length=32)
+    references: list[FileRef] = Field(default_factory=list, max_length=32)
     ability: Id
     abilityLevel: Level
     goal: Text
     criteria: list[Text] = Field(min_length=1, max_length=128)
-    outputs: list[Destination] = Field(max_length=32)
+    outputs: list[FileRef | Destination] = Field(min_length=1, max_length=32)
 
     def digest(self):
         return hashlib.sha256(json.dumps(self.model_dump(), sort_keys=True,
@@ -76,42 +78,34 @@ class WorkRequest(Contract):
 
     @model_validator(mode="after")
     def scope(self):
-        if self.mode == "validation" and (self.outputs or not self.file):
-            raise ValueError("validation requires frozen inputs only")
-        for group in (self.file, self.outputs):
-            if len({x.key() for x in group}) != len(group):
-                raise ValueError("ambiguous repository file")
+        if self.mode == "validation":
+            if (self.source is not None and not isinstance(self.source, FileRef) or self.inputs
+                    or not all(isinstance(x, FileRef) for x in self.outputs)):
+                raise ValueError("validation requires fixed deliveries and references only")
+            groups = [self.observed]
+        else:
+            if not self.source or self.references:
+                raise ValueError("work requires an explicit editable source")
+            groups = [self.inputs, self.outputs]
+            for item in self.inputs:
+                if item.key() == self.source.key() and item != self.source:
+                    raise ValueError("input disagrees with source version")
+                if any(x.key() == item.key() and x.key() != self.source.key() for x in self.outputs):
+                    raise ValueError("delivery cannot overwrite an auxiliary input")
+            for out in self.outputs:
+                if out.key() == self.source.key() and isinstance(out, FileRef) and out != self.source:
+                    raise ValueError("direct delivery disagrees with source version")
+        for group in groups:
+            if len(group) > 32 or len({x.key() for x in group}) != len(group):
+                raise ValueError("ambiguous or excessive repository files")
         return self
 
-
-def reject_legacy_draft(ability, files, outputs=()):
-    """Execution admission only; never applied to persisted plans or signed receipts."""
-    if ability == "video_editing" and any(item.file.lower().endswith(".draft")
-                                          for item in (*files, *outputs)):
-        raise ValueError("Legacy .draft is not executable; create a new plan revision using native .cutlass")
-
-
-def editable_layout(ability, files, outputs):
-    """Pure request metadata: immutable editable input (or bootstrap Save),
-    independent exports, and explicitly pinned auxiliary inputs.
-
-    Existing text/model requests keep their original first-input convention.
-    Video may have original media before its first native project exists.
-    """
-    reject_legacy_draft(ability, files, outputs)
-    if ability == "video_editing":
-        native = [item for item in files if item.file.lower().endswith(".cutlass")]
-        if len(native) > 1:
-            raise ValueError("Expected at most one editable Cutlass source")
-        if native:
-            return native[0], list(outputs), [item for item in files if item != native[0]]
-        if not outputs or not outputs[0].file.lower().endswith(".cutlass"):
-            raise ValueError("First new destination must be the native .cutlass source")
-        return outputs[0], list(outputs[1:]), list(files)
-    if not files and not outputs:
-        raise ValueError("Missing source destination")
-    return ((files[0], list(outputs), list(files[1:])) if files else
-            (outputs[0], list(outputs[1:]), []))
+    @property
+    def observed(self):
+        """Ordered validation subjects followed by independent pinned references."""
+        if self.mode != "validation":
+            raise ValueError("not a validation request")
+        return [*self.outputs, *self.references]
 
 
 class Observation(Contract):
@@ -176,10 +170,12 @@ class Inspection(Evidence):
     artifacts: list[Observation] = Field(default_factory=list, max_length=32)
 
     def check(self, expected):
-        if expected.mode != "validation" or [item.ref for item in self.files] != expected.file:
+        if expected.mode != "validation" or [item.ref for item in self.files] != expected.observed:
             raise ValueError("inspection must cover the exact pinned input versions")
         if [d.criterion for d in self.decisions] != expected.criteria:
             raise ValueError("decide each frozen criterion in order")
+        if expected.source and any(item.ref.key() == expected.source.key() for item in self.artifacts):
+            raise ValueError("validation artifact cannot replace the editable source")
         keys = [item.ref.key() for item in self.files + self.artifacts]
         if len(set(keys)) != len(keys):
             raise ValueError("validation outputs must be distinct from pinned inputs")

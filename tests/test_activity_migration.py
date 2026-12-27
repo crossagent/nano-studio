@@ -130,11 +130,17 @@ class OfflineCutover(unittest.TestCase):
         current = store.plan_get("demo","story")["plan"]
         self.assertIsNone(current["checkpoints"][0]["executionRequirement"]["criteria"])
         self.assertIsNone(store.pipeline_get("template")["plan"]["checkpoints"][0]["executionRequirement"]["criteria"])
+        # A successor is a new, explicitly bound contract, never a replay of archived files.
+        with self.assertRaises(ValueError):
+            TaskFiles.model_validate(t["files"])
+        legacy=t["files"]
+        successor_files=TaskFiles(source=legacy["inputs"]["editable"],inputs=legacy["inputs"],
+                                  references=legacy["references"],outputs=legacy["outputs"])
         with self.assertRaisesRegex(ValueError,"missing production criteria"):
-            Lifecycle(store,{}).create("demo","story","draft",2,TaskFiles.model_validate(t["files"]),{})
+            Lifecycle(store,{}).create("demo","story","draft",2,successor_files,{})
         current["checkpoints"][0]["executionRequirement"]["criteria"]=["Preserve the title"]
         store.revise("demo","story",2,Plan.model_validate(current))
-        successor = Lifecycle(store,{}).create("demo","story","draft",3,TaskFiles.model_validate(t["files"]),{})
+        successor = Lifecycle(store,{}).create("demo","story","draft",3,successor_files,{})
         before = store.get("demo")
         link = storage.crosswalk(self.schema2,t["legacyRef"],"demo",successor["id"])
         self.assertEqual(link["original"]["task"],t["id"])

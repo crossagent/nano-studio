@@ -11,6 +11,8 @@ Nano 保存生产标准和交付事实。总调度 Agent 在 Nano 外决定谁�
 
 MCP App 工作台入口为 `studio_workbench_open()`，也可指定 `project`。Settings 由操作员在私有配置中手工维护，应用只读。同服务提供[管理员全局首页、单项目查看与既有产物验收](docs/native-validation.md)。
 
+从 3badae69 升级前，请先核查[未结任务、历史签名和外置验收器](docs/protocol-design.md#从-3badae69-切换先做离线检查)。
+
 **从 16afa3f 切换**请先做[只读检查](docs/protocol-design.md#上线范围)。已归档历史无需改写。更早的单 Plan 数据库须停在原版本。详见[上线前的数据选择](docs/activity-cutover.md)。
 
 - [领域架构](docs/studio-design.md) · [工具与调用示例](docs/protocol-design.md) · [Settings 范本](docs/profile-settings.md)

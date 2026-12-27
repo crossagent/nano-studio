@@ -13,7 +13,7 @@ def register(mcp, store, repositories, providers, profiles=None):
     allowed = set(repositories)
 
     def scoped(project):
-        with store.transaction() as db:
+        with store.transaction(read_only=True) as db:
             repositories = store.project(db, project)["repositories"]
         if not set(repositories) <= allowed:
             raise ValueError("repository unavailable")
@@ -99,13 +99,11 @@ def register(mcp, store, repositories, providers, profiles=None):
         return lifecycle.create(project, planId, checkpoint, version, files, prerequisites)
 
     @mcp.tool()
-    def task_respond(project: Id, task: Id, mode: Role, attempt: Id,
-                     outcome: Literal["accepted", "declined", "failed"],
-                     admission: Admission | None = None, reason: Text | None = None) -> dict[str, Any]:
-        """Report an attempt after Prepare/Init. Acceptance requires the signed MCP initialization.
-        Report failures or refusals with a short reason, never conversation text or secrets."""
+    def task_fail(project: Id, task: Id, expectedState: Literal["active", "pending", "human", "rejected"],
+                  reason: Text) -> dict[str, Any]:
+        """External scheduler's explicit final failure decision; not an Init or refusal callback."""
         scoped(project)
-        return lifecycle.respond(project, task, mode, attempt, outcome, admission, reason)
+        return lifecycle.fail(project, task, expectedState, reason)
 
     @mcp.tool()
     def task_request(project: Id, task: Id, mode: Role) -> dict[str, Any]:
@@ -114,16 +112,16 @@ def register(mcp, store, repositories, providers, profiles=None):
         return lifecycle.request(project, task, mode).model_dump()
 
     @mcp.tool()
-    def task_submit(project: Id, task: Id, proofs: list[DeliveryProof]) -> dict[str, Any]:
+    def task_submit(project: Id, task: Id, proofs: list[DeliveryProof], admission: Admission) -> dict[str, Any]:
         """Commit all signed deliveries and pin the current plan version for validation."""
         scoped(project)
-        return lifecycle.submit(project, task, proofs)
+        return lifecycle.submit(project, task, proofs, admission)
 
     @mcp.tool()
-    def task_review(project: Id, task: Id, receipt: Inspection) -> dict[str, Any]:
+    def task_review(project: Id, task: Id, receipt: Inspection, admission: Admission) -> dict[str, Any]:
         """Verify frozen inputs, signed observations, validation artifacts and ordered decisions."""
         scoped(project)
-        return lifecycle.review(project, task, receipt)
+        return lifecycle.review(project, task, receipt, admission)
 
     return workbench(mcp, project_get, lambda: store.projects(allowed), registry.listing,
                      lambda: store.dashboard(allowed))

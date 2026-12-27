@@ -1,7 +1,7 @@
 """Translate Task-bound files to editor requests. Plan validation never imports this module."""
 import re
 
-from exchange import FileRef, WorkRequest, editable_layout, reject_legacy_draft
+from exchange import FileRef, WorkRequest
 from .models import ArtifactFiles, TaskFiles
 
 
@@ -25,23 +25,12 @@ def validate_files(cp, files, repositories, upstream):
     inputs = ordered(cp.executionRequirement.inputs, files.inputs, upstream)
     refs = ordered(cp.validationRequirement.inputs, files.references, upstream)
     outputs = ordered(cp.outputs, files.outputs)
-    pins = inputs + files.bases
-    all_refs = pins + refs
+    all_refs = inputs + refs + [f for f in [files.source, *outputs] if isinstance(f, FileRef)]
     if any(f.repository not in repositories for f in [*all_refs, *outputs, files.source]):
         raise ValueError("repository outside project")
-    if len({f.key() for f in pins}) != len(pins):
-        raise ValueError("ambiguous input version")
-    destinations = {f.key() for f in outputs}
-    if len(destinations) != len(outputs) or files.source.key() in destinations:
-        raise ValueError("separate editable source and distinct deliveries required")
-    if any(f.key() not in destinations | {files.source.key()} for f in files.bases):
-        raise ValueError("unexpected base")
-    if any(f.key() in destinations for f in inputs):
-        raise ValueError("declare existing deliveries as bases")
-    if len(destinations | {f.key() for f in refs}) != len(outputs) + len(refs):
-        raise ValueError("duplicate validation file")
-    if len(outputs) + len(refs) > 32 or len(destinations | {f.key() for f in pins + [files.source]}) > 32:
-        raise ValueError("too many files for validation or retry")
+    if (len(outputs) + len(refs) > 32 or len({r.key() for r in refs}) != len(refs)
+            or {r.key() for r in refs} & {o.key() for o in outputs}):
+        raise ValueError("duplicate or excessive validation files")
     approved = {}
     for prior in upstream.values():
         for ref in prior.values():
@@ -76,25 +65,12 @@ def request_for(task, checkpoint, version, attempt=None):
         checkpoint.require_ready()
     req = checkpoint.validationRequirement if reading else checkpoint.executionRequirement
     if reading:
-        bound = [FileRef.model_validate(x) for x in attempt["outputs"]]
-        bound.extend(ordered(req.inputs, files.references))
-        outputs = []
+        fields = dict(source=attempt.get("source"), outputs=[FileRef.model_validate(x) for x in attempt["outputs"]],
+                      references=ordered(req.inputs, files.references))
     else:
-        outputs = ordered(checkpoint.outputs, files.outputs)
-        pins = ordered(req.inputs, files.inputs) + files.bases
-        source = next((x for x in pins if x.key() == files.source.key()), None)
-        if source:
-            bound = [source, *(x for x in pins if x != source)]
-        else:
-            if files.bases:
-                raise ValueError("an existing export requires an editable source")
-            bound = pins
-            outputs = [files.source, *outputs]
-        reject_legacy_draft(req.ability, bound, outputs)
-        actual, exports, _ = editable_layout(req.ability, bound, outputs)
-        if actual.key() != files.source.key() or exports != ordered(checkpoint.outputs, files.outputs):
-            raise ValueError("source and deliveries do not match the editor request")
+        fields = dict(source=files.source, inputs=ordered(req.inputs, files.inputs),
+                      outputs=ordered(checkpoint.outputs, files.outputs))
     return WorkRequest(
         task=task["id"], planVersion=version, attempt=attempt["id"] if reading else task["id"],
         goal=task["goal"], criteria=req.criteria, mode="validation" if reading else "work",
-        file=bound, ability=req.ability, abilityLevel=req.abilityLevel, outputs=outputs)
+        ability=req.ability, abilityLevel=req.abilityLevel, **fields)

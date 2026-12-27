@@ -14,7 +14,7 @@ from mcp.client.streamable_http import streamable_http_client
 
 
 PLANNING = {"project_start", "activity_create", "plan_start", "plan_get", "registry_list",
-            "task_submit_artifacts", "task_request", "task_respond",
+            "task_submit_artifacts", "task_request", "task_fail",
             "task_review", "studio_workbench_open"}
 LOCAL = {"agent_describe", "agent_init", "agent_read_artifact", "agent_validate", "agent_cancel", "agent_deliver"}
 

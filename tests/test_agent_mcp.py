@@ -70,7 +70,7 @@ class SignedReview(unittest.TestCase):
 
     def init(self):
         init=Admission.model_validate(Admission.signed(self.key,"reader",self.req))
-        self.flow.respond("p",self.tid,"validation",self.req.attempt,"accepted",init)
+        self.admission=init
 
     def receipt(self,**changes):
         data=dict(files=[self.obs],decisions=self.decisions)
@@ -78,22 +78,23 @@ class SignedReview(unittest.TestCase):
                                                           **dict(data,**changes)))
 
     def test_signed_artifact_order_scope_and_immutable_pin(self):
+        self.admission=None
         with self.assertRaises(ValueError):
-            self.flow.review("p",self.tid,self.receipt())
+            self.flow.review("p",self.tid,self.receipt(),self.admission)
         self.init()
         other=dict(self.obs,ref=dict(self.item,version="2"*40))
         bad=dict(self.obs,ref=dict(self.item,repository="other",file="report.txt"))
         for r in (self.receipt(provider="alias"),self.receipt(files=[other]),self.receipt(artifacts=[other]),
                   self.receipt(artifacts=[bad]),self.receipt(decisions=self.decisions[::-1])):
             with self.assertRaises(ValueError):
-                self.flow.review("p",self.tid,r)
+                self.flow.review("p",self.tid,r,self.admission)
         output=dict(self.obs,ref=dict(self.item,file="reports/result.txt",version="2"*40))
         receipt=Inspection.model_validate(sign_inspection(self.key,"reader",self.req,[self.obs],self.decisions,[output]))
         forged=receipt.model_copy(deep=True)
         forged.artifacts.clear()
         with self.assertRaisesRegex(ValueError,"untrusted"):
-            self.flow.review("p",self.tid,forged)
-        outcome=self.flow.review("p",self.tid,receipt)
+            self.flow.review("p",self.tid,forged,self.admission)
+        outcome=self.flow.review("p",self.tid,receipt,self.admission)
         self.assertEqual(outcome["state"],"success")
         self.assertEqual(outcome["submission"]["outputs"],[self.item])
         self.assertEqual(Store(self.dsn).get("p")["tasks"][0]["validation"]["receipt"],receipt.model_dump())

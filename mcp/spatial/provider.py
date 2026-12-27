@@ -12,8 +12,8 @@ import threading
 import uuid
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from exchange import (Admission, FileRef, Observation, WorkRequest, editable_layout, sign_delivery,
-                      sign_inspection, reject_legacy_draft)
+from exchange import (Admission, FileRef, Observation, WorkRequest, sign_delivery,
+                      sign_inspection)
 from spatial.actions import (Action, AddCube, Inspect, WriteText, CutlassInspect,
                              CutlassLook, CutlassEdit, CutlassImport, CutlassHistory)
 from spatial.cutlass_editor import Cutlass, MEDIA_EXT, verify as verify_cutlass
@@ -166,14 +166,15 @@ class Provider:
     def _check(self, req):
         if req.abilityLevel > self.abilities.get(req.ability, 0):
             raise ValueError("Unsupported ability or ability level")
-        for item in [*req.file, *req.outputs]:
+        for item in (req.observed if req.mode == "validation" else [req.source, *req.inputs, *req.outputs]):
+            if req.ability == "video_editing" and item.file.lower().endswith(".draft"):
+                raise ValueError("Legacy .draft is not executable; select a native .cutlass project")
             validate_file_id(item.file)
             if item.repository not in self.repositories:
                 raise ValueError("Repository not bound to this provider")
-        reject_legacy_draft(req.ability, req.file, req.outputs)
         export_types = _EXPORT[req.ability]
         if req.mode == "validation":
-            if not all(x.file.lower().endswith(export_types) for x in req.file):
+            if not all(x.file.lower().endswith(export_types) for x in req.observed):
                 raise ValueError("Unsupported validation format")
             return
         if self.read_only:
@@ -182,19 +183,13 @@ class Provider:
             raise ValueError("No local modeling editor")
         if req.ability == "video_editing" and self.cutlass is None:
             raise ValueError("No locally provisioned Cutlass editor")
-        if not req.file and not req.outputs:
-            raise ValueError("Missing source destination")
-        source, outputs, auxiliary = editable_layout(req.ability, req.file, req.outputs)
-        if not source.file.lower().endswith(_SOURCE[req.ability]):
+        if not req.source.file.lower().endswith(_SOURCE[req.ability]):
             raise ValueError("Unsupported editable source")
-        if not outputs or any(x.key() == source.key() or not x.file.lower().endswith(export_types) for x in outputs):
-            raise ValueError("Export requires an independent destination in a supported format")
-        bases = {o.key() for o in outputs}
-        for item in auxiliary:
-            if item.key() in bases:
-                continue
-            if req.ability != "video_editing" or Path(item.file).suffix.lower() not in MEDIA_EXT:
-                raise ValueError("Only one editable source plus explicit export bases or pinned video media supported")
+        if any(o.key() != req.source.key() and not o.file.lower().endswith(export_types) for o in req.outputs):
+            raise ValueError("Unsupported export format")
+        if req.ability == "video_editing" and any(item.key() != req.source.key()
+                and Path(item.file).suffix.lower() not in MEDIA_EXT for item in req.inputs):
+            raise ValueError("Unsupported pinned video media")
 
     @contextmanager
     def _exclusive(self):
@@ -252,13 +247,11 @@ class Provider:
                     self._stop()
                     self.workspace = uuid.uuid4().hex
                     self.mode = mode
-                source = None
-                if request.mode == "work":
-                    target, _, _ = editable_layout(request.ability, request.file, request.outputs)
-                    if isinstance(target, FileRef):
-                        source = target
+                source = request.source if request.mode == "work" and isinstance(request.source, FileRef) else None
                 lease = Lease(request.model_copy(deep=True), secrets.token_hex(24), locks, source)
-                for ref in request.file:
+                pins = (request.observed if request.mode == "validation" else
+                        [*request.inputs, *(o for o in request.outputs if isinstance(o, FileRef))])
+                for ref in pins:
                     if ref != source:
                         self._read(ref)
                 if request.mode == "work":
@@ -308,7 +301,7 @@ class Provider:
             if isinstance(action, Inspect):
                 if req.mode == "validation":
                     files = []
-                    for ref in req.file:
+                    for ref in req.observed:
                         data = self._read(ref)
                         files.append({**observation(ref, data), **measure(req.ability, data, ref.file)})
                     lease.observations = [
@@ -343,8 +336,7 @@ class Provider:
                     return dict(self._state(lease), result=editor.edit(action.requests, dry=True))
                 if isinstance(action, CutlassImport):
                     source = action.source
-                    _, _, auxiliary = editable_layout(req.ability, req.file, req.outputs)
-                    if source not in auxiliary or source.key() in {o.key() for o in req.outputs}:
+                    if source not in req.inputs or source.key() == req.source.key():
                         raise ValueError("Import requires an independently pinned media input")
                     data = self._read(source)
                 # A native mutation may have reached the editor despite a lost
@@ -383,7 +375,7 @@ class Provider:
             if not lease.dirty:
                 raise ValueError("No pending edits")
             data = self.editor.serialize("save") if self.editor else lease.text
-            lease.source = self._write(lease.source or lease.request.outputs[0], data, lease.source)
+            lease.source = self._write(lease.source or lease.request.source, data, lease.source)
             lease.dirty = False
             lease.revision += 1
             return dict(self._state(lease), saved=lease.source.model_dump())
@@ -391,17 +383,17 @@ class Provider:
     def _publish(self, lease, output):
         """Editor-specific rendering stays inside Deliver. Retry only unfinished destinations."""
         req = lease.request
-        base = next((x for x in req.file if x.key() == output.key()), None)
-        if isinstance(self.editor, Cutlass) and output.file.lower().endswith(".fcpxml"):
-            # Cutlass 0.9.2 has no native XML export. Convert *immutable*
-            # source bytes only, with strict neutral-timeline subset and
-            # relative bundled media paths. Never render a replacement.
-            self.editor.assert_saved()
-            data = convert_fcpxml(self._read(lease.source))
+        if output.key() == lease.source.key():
+            exported = lease.source
+            data = self._read(exported)
         else:
-            data = self.editor.serialize("export") if self.editor else lease.text
-        measure(req.ability, data, output.file)
-        exported = self._write(output, data, base)
+            if isinstance(self.editor, Cutlass) and output.file.lower().endswith(".fcpxml"):
+                self.editor.assert_saved()
+                data = convert_fcpxml(self._read(lease.source))
+            else:
+                data = self.editor.serialize("export") if self.editor else lease.text
+            measure(req.ability, data, output.file)
+            exported = self._write(output, data, output if isinstance(output, FileRef) else None)
         lease.revision += 1
         proof = sign_delivery(self.signing_key, self.id, req, exported, data, source=lease.source)
         lease.proofs[output.key()] = proof
@@ -485,7 +477,7 @@ class Provider:
                 evidence = dict(receipt=sign_inspection(self.signing_key, self.id, request,
                                                         lease.observations, decisions))
             else:
-                _, outputs, _ = editable_layout(request.ability, request.file, request.outputs)
+                outputs = request.outputs
                 if lease.dirty or not lease.source or not outputs or decisions is not None:
                     raise ValueError("Save changes before delivering work")
                 for output in outputs:

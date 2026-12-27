@@ -8,10 +8,10 @@ from pydantic import TypeAdapter
 from .storage import NEW, SERIAL, TARGET, digest, encode, ordered, parse, require, row_id, validate_snapshot
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "mcp"))
-from exchange import Destination, FileRef, Id, SessionRef, Text, editable_layout
+from exchange import Destination, FileRef, Id, SessionRef, Text
 from temporal.bindings import ordered as bind_slots
-from temporal.bindings import validate_files
-from temporal.models import Plan, TaskFiles
+from .legacy_files import TaskFiles, editable_layout, validate_files
+from temporal.models import Plan
 from temporal.store import validate_project
 
 
