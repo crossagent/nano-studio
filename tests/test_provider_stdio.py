@@ -460,6 +460,18 @@ class Providers(unittest.IsolatedAsyncioTestCase):
             p.invoke(req, "deliver", [Decision(criterion=req.criteria[0], passed=True, reason="attempt")])
         self.assertIsNone(p.completed)
 
+    def test_stock_review_cannot_pass_as_ordinary_gameplay(self):
+        p, req, _ = self.r5_mock(kind="gold")
+        p.invoke(req, "init")
+        p.invoke(req, "validate")
+        self.rows["observe"].update(state="finished", nativePID=123)
+        with patch("validation.native.verify", return_value=dict(contents={}, mode="controlled-offline-native",
+                   controlledFixture=True, autonomousRound="refused")):
+            p.invoke(req, "validate")
+        with self.assertRaisesRegex(ValueError, "controlled review"):
+            p.invoke(req, "deliver", [Decision(criterion=req.criteria[0], passed=True, reason="attempt")])
+        self.assertIsNone(p.completed)
+
     def test_expired_ready_cannot_sign(self):
         p, req, client = self.r5_mock()
         self.rows["observe"]["state"] = "interrupted"

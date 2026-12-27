@@ -106,7 +106,9 @@ class Review:
         if self.native:
             measured = self.native.poll()
             if measured is None:
-                return dict(state="running")
+                return dict(state="running", instance=self.instance, nativePID=self.native.started["processPID"],
+                            captureStage=getattr(self.native, "capture", "starting"),
+                            mapReady=getattr(self.native, "map_ready", False))
             # Keep the runtime checkout distinct from the signed per-file delivery versions.
             facts, decisions = dict(measured, mountedHeads=self.native.heads), []
         else:
@@ -129,14 +131,26 @@ class Review:
         self.result = dict(state="finished", decisions=rows, artifacts=[artifact])
         if self.native:
             self.result.update({k: facts[k] for k in ("mode", "controlledFixture", "autonomousRound")})
+            if self.native.build:
+                self.result.update(instance=self.instance, nativePID=facts["nativePID"], hwnd=facts["hwnd"],
+                                   run=self.native.run.name, timeline=facts["nativeLifecycle"],
+                                   loadedModules=facts["loadedModules"], productVerdict=None)
         return self.result
 
     def deliver(self, decisions):
         if self.native:
             if self.native.profile["entry"]["kind"] == "preview" or self.result["mode"] == "preview":
                 raise ValueError("preview observations cannot be delivered as a round")
-            if self.result["mode"] != "controlled-offline-native" or self.result["controlledFixture"] is not True:
-                raise ValueError("no verified autonomous round entry")
+            if self.native.build:
+                entry = self.native.profile["entry"]
+                if (self.result["mode"] != "native-" + entry["scope"]
+                        or self.result["controlledFixture"] != self.native.stage.controlledFixture
+                        or self.native.proof["buildManifest"] != self.native.stage.buildManifest):
+                    raise ValueError("wrong native evidence scope")
+            elif self.result["mode"] != "controlled-offline-native" or self.result["controlledFixture"] is not True:
+                raise ValueError("no verified native entry")
+            elif any(d.passed for d in decisions):
+                raise ValueError("controlled review cannot certify ordinary gameplay")
         artifact, = self.result["artifacts"]
         ref = artifact["ref"]
         body = self.repo.read(ref["file"], ref["version"])

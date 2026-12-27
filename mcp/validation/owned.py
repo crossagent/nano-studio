@@ -14,7 +14,7 @@ from mcp.client.stdio import stdio_client
 
 MODULES = ("server", "ue_workspace", "win_owner", "workspace_budget", "fixture_child",
            "map_ready_capture", "scoped_capture", "scoped_audio", "mux_scoped",
-           "round_timeline", "movie_audit")
+           "round_timeline", "movie_audit", "native_entry")
 
 
 def kit_digest(directory):
@@ -39,7 +39,10 @@ def environment():
 @asynccontextmanager
 async def session(stage):
     directory = Path(stage.r5.path)
-    params = StdioServerParameters(command=stage.python.path, cwd=str(directory), env=environment(),
+    env = environment()
+    if stage.buildManifest and stage.controlledFixture and "CAUSAL_EXTERNAL_INPUT_TOKEN" in os.environ:
+        env["CAUSAL_EXTERNAL_INPUT_TOKEN"] = os.environ["CAUSAL_EXTERNAL_INPUT_TOKEN"]
+    params = StdioServerParameters(command=stage.python.path, cwd=str(directory), env=env,
         args=["-E", "-s", "-B", "-X", "utf8", str(directory / "server.py"), "--profile", stage.profile.path])
     async with stdio_client(params) as streams, ClientSession(*streams) as client:
         with fail_after(30):
@@ -63,7 +66,8 @@ class Workspace:
         reply = self.portal.call(self.client.call_tool, "workspace_" + action, params, timedelta(minutes=8))
         result = reply.structuredContent
         if reply.isError or not isinstance(result, dict) or result.get("state") in ("refused", "error"):
-            raise ValueError("R5 workspace " + action + " refused or failed")
+            reason = result.get("reason") if isinstance(result, dict) and result.get("state") == "refused" else None
+            raise ValueError("R5 workspace " + action + " refused or failed" + (" (" + reason + ")" if reason else ""))
         return result
 
     def close(self):

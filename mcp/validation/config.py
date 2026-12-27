@@ -1,4 +1,5 @@
 from typing import Literal
+from pydantic import model_validator
 
 from delivery import WorkingAgent
 from exchange import Contract, Digest, Id, Level, WorkRequest
@@ -22,7 +23,14 @@ class Stage(Contract):
     python: Pin
     r5: Pin
     profile: Pin
-    controlledFixture: Literal[True]
+    controlledFixture: bool
+    buildManifest: Digest | None = None
+
+    @model_validator(mode="after")
+    def require_build(self):
+        if not self.controlledFixture and not self.buildManifest:
+            raise ValueError("native grant requires a trusted build digest")
+        return self
 
 
 class ReportValidator(NativeValidator):

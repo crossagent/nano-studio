@@ -23,6 +23,10 @@ def main(args=None):
     for k,h in expected.items():
         if c['pins'][k]['sha256']!=h:raise RuntimeError('registered bytes do not match authorized '+k)
     if 'recorder' not in expected or 'map' not in expected:raise ValueError('operator must pin known actual recorder and candidate map identities')
+    if c['entry']['kind']=='native':
+        from native_entry import validate
+        if 'buildManifest' not in expected:raise ValueError('missing trusted build manifest digest')
+        validate(c)
     c['freeze']=freeze(c)
     with a.out.open('x',encoding='utf-8') as f:json.dump(c,f,ensure_ascii=False,indent=2)
     print(c['freeze'])

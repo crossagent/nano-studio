@@ -37,13 +37,18 @@ def audit(stage, name):
     return module
 
 
-def programme(av, timeline, picture):
+def clock_offsets(av):
     with (av / "qpc-utc.csv").open(encoding="utf-8-sig") as f:
         rows = list(csv.DictReader(f))
     require(len(rows) == 2 and all(0 <= float(r["qpc_measurement_span_hns"]) <= 250000 for r in rows),
             "missing R5 clock calibration")
     offsets = [float(r["utc_epoch_s"]) - int(r["qpc_hns"]) / 1e7 for r in rows]
     require(all(map(math.isfinite, offsets)) and abs(offsets[0] - offsets[1]) < .15, "unstable R5 clock")
+    return offsets
+
+
+def programme(av, timeline, picture):
+    offsets = clock_offsets(av)
     first = math.floor((timeline["firstUtc"] - max(offsets)) * 1e7)
     end = math.ceil((timeline["programmeEndUtc"] - min(offsets)) * 1e7)
     require(picture["firstVideoQpc100"] <= first + 20000 and picture["lastVideoQpc100"] >= end - 20000
@@ -68,22 +73,60 @@ def clock_matches(av, pic):
             require(len(hits) == 1, "missing or duplicate R5 native clock field")
             value = hits[0]
         values.append(int(value, 16 if value.lower().startswith("0x") else 10))
-    require(values == [pic[k] for k in ("pid", "hwnd", "width", "height", "qpcOrigin100", "qpcEnd100")],
+    limit = pic.get("qpcLimit100", pic["qpcEnd100"])
+    require(values == [pic[k] for k in ("pid", "hwnd", "width", "height", "qpcOrigin100")] + [limit]
+            and pic["qpcEnd100"] <= limit,
             "R5 native clock or owner mismatch")
 
 
-def verify(stage, profile, run, started, release, mux):
+def native_evidence(stage, profile, run, started, release, build, lines, pic):
+    entry, instance = profile["entry"], started["instance"]
+    ports, = profile["portPairs"]
+    expected = audit(stage, "native_entry").argv(profile, instance, run, ports)
+    services = started["services"]
+    keys = {"runtimePID", "runtimeBirth"}
+    if "audience" in entry:
+        keys.update(("bridgePID", "bridgeBirth"))
+    require(started["ports"] == ports and started["freeze"] == profile["freeze"]
+            and started["argv"] == expected and services == release["services"] and keys == services.keys()
+            and all(type(v) is int and v > 0 for v in services.values()), "foreign R5 entry or service")
+    loaded = read(run / "loaded.json")
+    modules = loaded["modules"]
+    require(loaded == release["loaded"] and loaded["instance"] == instance
+            and loaded["pid"] == started["processPID"] and loaded["birth"] == started["processBirth"] > 0
+            and set(build["required"]) <= modules.keys() <= build["modules"].keys()
+            and all(build["modules"][k]["sha256"] == v for k, v in modules.items()),
+            "unconfirmed PID or loaded module")
+    timeline = audit(stage, "round_timeline").timeline(lines, "native", instance, expected)
+    offsets = clock_offsets(run / "av")
+    lo, hi = pic["firstVideoQpc100"], pic["lastVideoQpc100"]
+    first, last = lo / 1e7 + max(offsets), hi / 1e7 + min(offsets)
+    require(pic["requestedSeconds"] == pic["reportedDuration"] == entry["seconds"]
+            and pic.get("qpcLimit100", pic["qpcEnd100"]) == pic["qpcOrigin100"] + entry["seconds"] * 10**7
+            and pic["qpcOrigin100"] <= lo < hi <= pic["qpcEnd100"]
+            and max(first, timeline["loadedUtc"]) <= loaded["utc"] <= last
+            and last - max(first, timeline["loadedUtc"]) >= entry["minSeconds"]
+            and last <= timeline["exitUtc"] + .15, "insufficient or inconsistent native capture span")
+    timeline.update(firstUtc=first, lastUtc=last, modulesUtc=loaded["utc"], spanSeconds=(hi-lo)/1e7)
+    return timeline, [lo, hi], dict(processBirth=loaded["birth"], loadedModules=modules,
+            buildManifest=build["manifestSHA256"], sourceCommit=build["sourceCommit"], buildId=build["buildId"],
+            runtime=entry["runtime"], services=services, audience=entry.get("audience"))
+
+
+def verify(stage, profile, run, started, release, mux, build=None):
     instance, pid = started["instance"], started["processPID"]
     receipt = Path(profile["receipts"]) / instance
     require(release["state"] == "finished" and release["released"] is True and release["returnCode"] == 0
             and release["instance"] == instance and release["nativePID"] == pid and pid > 0
             and read(receipt / "started.json") == started and read(receipt / "release.json") == release,
             "unconfirmed R5 release")
+    kind = profile["entry"]["kind"]
+    require((kind == "native") == bool(build), "native build evidence required")
     av = run / "av"
     contents = {}
     for name in ("Trip.log", "map-ready.json", "capture-armed.json", "av/origin.json", "av/samples.mjpg",
                  "av/delivered-video.csv", "av/process-pcm.s16", "av/audio-packets.csv", "av/native-clock.txt",
-                 "av/source-video.csv", "av/qpc-utc.csv"):
+                 "av/source-video.csv", "av/qpc-utc.csv") + (("loaded.json",) if build else ()):
         path = run / name
         row = release["files"].get(name)
         require(row and Path(row["path"]) == path and digest(path) == row["sha256"]
@@ -94,9 +137,18 @@ def verify(stage, profile, run, started, release, mux):
             and pic["recorderSHA256"] == profile["pins"]["recorder"]["sha256"]
             and pic["nonBlackFrames"] >= 2 and pic["frames"] >= 2, "wrong R5 capture owner or empty frames")
     clock_matches(av, pic)
-    kind = profile["entry"]["kind"]
+    require(build or "qpcLimit100" not in pic, "unexpected short capture")
+    extra = {}
+    mode = "preview" if kind == "preview" else "controlled-offline-native"
+    controlled, autonomous = True, "refused"
     lines = (run / "Trip.log").read_text("utf-8-sig", errors="replace").splitlines()
-    if kind == "preview":
+    if build:
+        timeline, window, extra = native_evidence(stage, profile, run, started, release, build, lines, pic)
+        mode = "native-" + profile["entry"]["scope"]
+        controlled = profile["entry"]["runtime"] == "fixture"
+        if mode == "native-round" and not controlled:
+            autonomous = "agent_review_required"
+    elif kind == "preview":
         ready = read(run / "map-ready.json")
         target = ready["map"]
         require(ready["registeredBodiesSeen"] is True
@@ -114,7 +166,8 @@ def verify(stage, profile, run, started, release, mux):
     for name in ("map-ready.json", "capture-armed.json"):
         gate = read(run / name)
         require(gate["instance"] == instance and gate["map"] == timeline["map"] and gate["pid"] == pid
-                and gate["hwnd"] == pic["hwnd"] and gate["originalLoadComplete"] is True, "wrong R5 map or HWND")
+                and gate["hwnd"] == pic["hwnd"] and (build and name == "capture-armed.json"
+                or gate["originalLoadComplete"] is True), "wrong R5 map or HWND")
     physical = audit(stage, "scoped_audio").verify_audio(av, profile["audio"], pic, window)
     require(physical["observed"] and release["evidence"]["audio"]["observed"], "incomplete R5 process audio")
     ffmpeg = Path(profile["pins"]["ffmpeg"]["path"])
@@ -123,7 +176,6 @@ def verify(stage, profile, run, started, release, mux):
     decoded = audit(stage, "movie_audit").validate_movie(av, movie, ffmpeg, window)
     for path in (movie, av / "mux.json"):
         contents["av/" + path.name] = dict(sha256=digest(path), bytes=path.stat().st_size)
-    return dict(mode="preview" if kind == "preview" else "controlled-offline-native",
-                entry=kind, controlledFixture=True, autonomousRound="refused", productVerdict=None,
+    return dict(mode=mode, entry=kind, controlledFixture=controlled, autonomousRound=autonomous, productVerdict=None,
                 freeze=profile["freeze"], instance=instance, nativePID=pid, hwnd=pic["hwnd"],
-                nativeLifecycle=timeline, programAudio=physical, decodedMovie=decoded, contents=contents)
+                nativeLifecycle=timeline, programAudio=physical, decodedMovie=decoded, contents=contents, **extra)

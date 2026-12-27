@@ -26,9 +26,14 @@ class NativeRun:
             self.mounted(files)
         except (OSError, TypeError, KeyError, AttributeError, IndexError):
             raise ValueError("missing or malformed R5 kit, profile or mounted file") from None
+        entry = self.profile["entry"]
         return dict(kind="cpu_static_only", configured=True, freeze=self.profile["freeze"],
-                    entry=self.profile["entry"]["kind"], map=self.map.model_dump(), mountedHeads=self.heads,
-                    controlledFixture=True, autonomousRound="refused", gameplayVerdict=None)
+                    entry=entry["kind"], map=self.map.model_dump(), mountedHeads=self.heads,
+                    controlledFixture=self.stage.controlledFixture, gameplayVerdict=None,
+                    autonomousRound="agent_review_required" if self.build and entry["scope"] == "round" else "refused",
+                    buildManifest=self.stage.buildManifest,
+                    scope=entry.get("scope"), requiredModules=self.build["required"] if self.build else [],
+                    sourceCommit=self.build["sourceCommit"] if self.build else None)
 
     def _pins(self):
         s = self.stage
@@ -63,12 +68,19 @@ class NativeRun:
         require(self.inputs[self.map.repository].root / validate_file_id(self.map.file)
                 == local(pins["map"]["path"]), "wrong R5 map")
         kind = c["entry"]["kind"]
-        targets = audit(s, "round_timeline").TARGETS if kind != "preview" else {}
-        require(kind == "preview" or kind in targets,
+        targets = audit(s, "round_timeline").TARGETS if kind not in ("native", "preview") else {}
+        require(kind in ("native", "preview") or kind in targets,
                 "no controlled R5 round driver for this level. Autonomous round refused")
         require(pins["recorder"]["sha256"] == audit(s, "scoped_capture").EXPECTED,
                 "wrong R5 scoped recorder")
-        if kind != "preview":
+        self.build = None
+        if kind == "native":
+            require(s.buildManifest and s.buildManifest == pins["buildManifest"]["sha256"]
+                    and s.controlledFixture == (c["entry"]["runtime"] == "fixture"), "wrong native build or grant")
+            self.build = audit(s, "native_entry").validate(c)
+        elif s.buildManifest or not s.controlledFixture:
+            raise ValueError("native grant cannot run a controlled or preview entry")
+        elif kind != "preview":
             require(Path(self.map.file).stem == targets[kind][0].rsplit("/", 1)[-1], "wrong R5 map for entry")
         for name in ("recorder", "ffmpeg", "capturePython", "editor", "project"):
             pin = pins[name]
@@ -82,7 +94,23 @@ class NativeRun:
             if ref.version != head:
                 require(ref != self.map and ref in self.request.outputs
                         and repo.delivered_at(ref.file, ref.version, head), "request outside frozen R5 version")
+        if self.build:
+            self._build_inputs()
         self.profile, self.paths = c, paths
+
+    def _build_inputs(self):
+        # A patch alone does not identify any compiled translation unit.
+        sources = []
+        for ref in self.request.observed:
+            path = Path(ref.file)
+            if path.suffix.lower() in (".cpp", ".h", ".hpp", ".inl", ".cc", ".c", ".cs"):
+                require(self.heads[ref.repository] == self.build["sourceCommit"], "wrong build input version")
+                require("Source" in path.parts, "compiled source must identify a UBT module")
+                module = path.parts[path.parts.index("Source") + 1]
+                require(module in self.build["required"], "source module missing from required loaded set")
+                sources.append(ref)
+        require(sources or not any(r.file.lower().endswith((".patch", ".diff")) for r in self.request.outputs),
+                "patch requires the compiled source as a frozen output or reference")
 
     def mounted(self, files):
         for row, ref in zip(files, self.request.observed, strict=True):
@@ -115,6 +143,10 @@ class NativeRun:
         if self.proof:
             for name, row in self.proof["contents"].items():
                 require(digest(self.run / name) == row["sha256"], "R5 evidence changed before delivery")
+            if self.build:
+                receipt = local(self.profile["receipts"]) / self.instance
+                require(read(receipt / "started.json") == self.started and read(receipt / "release.json") == self.release,
+                        "native process receipts changed before delivery")
         elif not self.started:
             state = self.workspace.call("observe", **self.lease)
             require(state["instance"] == self.instance and state["state"] == "ready"
@@ -133,12 +165,15 @@ class NativeRun:
         require(state["instance"] == self.instance and state["nativePID"] == self.started["processPID"],
                 "foreign R5 observation")
         if state["state"] == "running":
+            self.capture = state.get("captureStage")
+            self.map_ready = state.get("mapReady", False)
             return None
         release = self.workspace.call("release", **self.lease)
         self.lease = None
         self.close()
-        require(state["state"] == "finished", "R5 capture or game did not complete")
-        self.proof = verify(self.stage, self.profile, self.run, self.started, release, mux)
+        require(state["state"] == "finished", state.get("evidenceError") or "R5 capture or game did not complete")
+        self.release = release
+        self.proof = verify(self.stage, self.profile, self.run, self.started, release, mux, self.build)
         return self.proof
 
     def close(self):

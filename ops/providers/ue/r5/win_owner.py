@@ -1,6 +1,21 @@
 """Windows-only resource ownership. A child cannot execute before membership in its lease's job."""
 import contextlib,ctypes,os,subprocess,sys
+from pathlib import Path
 from ctypes import wintypes as W
+
+def process_info(pid, live=False):
+    # Query only the selected PID. Never export a service command line or environment.
+    ps=Path(os.environ['SystemRoot'])/'System32/WindowsPowerShell/v1.0/powershell.exe'
+    script="$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; $p=Get-Process -Id "+str(int(pid))+";"
+    if live:
+        script+=r"""$cmd=(Get-CimInstance Win32_Process -Filter ("ProcessId="+$p.Id)).CommandLine
+        if ($cmd -notmatch '^\s*(?:"[^"]*python\.exe"|\S*python\.exe)\s+(?:-[BuEs]\s+)*-m\s+causal_stage_runtime\.application\.main\s') {exit 2}
+        $p.Path"""
+    else:
+        script+="$p.Modules | ForEach-Object { $_.FileName }"
+    data=subprocess.check_output([str(ps),'-NoProfile','-NonInteractive','-Command',script],
+             stdin=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=12,creationflags=subprocess.CREATE_NO_WINDOW)
+    return data.decode('utf-8-sig').splitlines()
 
 def _win():
     if os.name!='nt':raise RuntimeError('Windows UE workspace required')

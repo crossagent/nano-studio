@@ -35,7 +35,7 @@ def exact(stream,n):
         data.extend(piece)
     return data
 
-def run(binary,pid,secs,out):
+def run(binary,pid,secs,out,allow_exit=False):
     import cv2,numpy as np
     if not valid_seconds(secs):raise ValueError('invalid recording duration')
     if hashlib.sha256(binary.read_bytes()).hexdigest()!=EXPECTED:raise RuntimeError('unexpected ClockScoped build')
@@ -74,6 +74,8 @@ def run(binary,pid,secs,out):
             span=(times[-1]-times[0])/1e7
             if span<=0 or (count-1)/span<8 or max(b-a for a,b in zip(times,times[1:]))>2e7:raise RuntimeError('scoped capture cadence insufficient')
             item={'source':'HWND-only WGC + target-process tree WASAPI loopback','pid':pid,'hwnd':hw,'encoderPID':p.pid,'recorderSHA256':EXPECTED,'reportedDuration':reported,'requestedSeconds':secs,'qpcOrigin100':origin,'qpcEnd100':end,'firstVideoQpc100':times[0],'lastVideoQpc100':times[-1],'frames':count,'nonBlackFrames':vis,'width':w,'height':h,'spanSeconds':span}
+            if allow_exit and end<origin+secs*10000000:
+                item['qpcLimit100']=origin+secs*10000000  # ClockScoped header is planned, stream trailer is actual.
             with (out/'qpc-utc.csv').open('x',encoding='ascii',newline='') as clock:
                 writer=csv.writer(clock);writer.writerow(('qpc_hns','utc_epoch_s','qpc_measurement_span_hns'));writer.writerow(begin_clock);writer.writerow(clock_anchor())
             (out/'origin.json').write_text(json.dumps(item,indent=2),'utf8')

@@ -25,11 +25,11 @@ def verify_audio(root,c,pic,window=None):
                 or pic.get('recorderSHA256')!='854bee724d76db48c61ded2c5b379f6c59661dbed560dabb7f970131f8835f00'):
                 raise ValueError('unrecognized process loopback recorder')
             native=(root/'native-clock.txt').read_text('utf-8-sig').split()
-            fields=('pid','hwnd','width','height','qpcOrigin100','qpcEnd100')
+            fields=('pid','hwnd','width','height','qpcOrigin100','qpcLimit100' if 'qpcLimit100' in pic else 'qpcEnd100')
             if native!=[str(pic[k]) for k in fields] or not all(type(pic[k]) is int and pic[k]>0 for k in fields):
                 raise ValueError('native clock or process mismatch')
             start,stop=pic['qpcOrigin100'],pic['qpcEnd100']
-            if not (start<=pic['firstVideoQpc100']<pic['lastVideoQpc100']<=stop
+            if not (start<=pic['firstVideoQpc100']<pic['lastVideoQpc100']<=stop<=pic[fields[-1]]
                     and first<=pic['firstVideoQpc100'] and last>=pic['lastVideoQpc100']):
                 raise ValueError('missing physical audio at video boundaries')
             previous=0

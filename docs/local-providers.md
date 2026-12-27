@@ -2,7 +2,7 @@
 
 两个角色随同一个 Nano commit 发布。每台机器安装相同的发行包，禁止在现场生成或替换 Python 源码。每关一个精确请求和一份本机配置，同一模板可在两台机器各填两次。模板里的仓库、版本、路径、人数与关卡均为虚构值。机器分工由外部调用方决定。
 
-**整局验收待独验。** UE 端直接使用单独安装的 R5 CLI 和原进程录制。仅为明确授权的受控离线关卡配置，不能作为自主玩家实局或质量结论。未配置时保留 `stage: null`。
+**普通入口待实机独验。** 两机共用包内 R5 和原进程录制。每次授权固定一个窗口或一局，技术报告不判定玩法。未配置时保留 `stage: null`。
 
 ## 离线安装
 
@@ -27,28 +27,18 @@
 
 ### 本机配置
 
-使用发行包内的 `ops/providers/ue/r5` 和已审 R5 同版的四个本机项目文件。在包外建全新目录。为下列 PowerShell 变量填写发行目录、本机 R5 项目适配目录及新安装目录的绝对路径。保留现役安装和所有历史文件。
+直接使用包内 `ops/providers/ue/r5`，不再从旧安装拼装四个脚本。R5 使用已装发行依赖的 Python，capturePython 可独立指定，须能导入 cv2 和 numpy。保留 Windows 的 SystemRoot、WINDIR、COMSPEC、ProgramFiles、ProgramData 和 PATH。预算目录须预先建立，和 runs、receipts、独立报告仓、代码、内容仓各自分离。沿用本机已审 ClockScoped 和 FFmpeg。不要覆盖已有实例。
 
-```powershell
-$ErrorActionPreference = "Stop"
-if (Test-Path -LiteralPath $Kit) { throw "Expected a new kit directory" }
-Copy-Item -LiteralPath (Join-Path $Release "ops/providers/ue/r5") -Destination $Kit -Recurse
-foreach ($Name in "ue_workspace.py", "fixture_child.py", "map_ready_capture.py", "round_timeline.py") {
-    Copy-Item -LiteralPath (Join-Path $ProjectR5 $Name) -Destination $Kit
-}
-```
-
-上述四个文件包含项目启动、受控服务、地图和对局标志，须与本机项目版本一起审核。共用部分直接采用 R5 既有 CLI、Job、锁和原始媒体处理。R5 解释器安装 `mcp==1.29.0`，运维父进程应保留 Windows 的 SystemRoot、WINDIR、COMSPEC、ProgramFiles、ProgramData 和 PATH 以运行 GPU 检查。禁止向 R5 透传服务凭证。
-
-使用该版 register_laptop.py 的 `--help` 查看参数，显式填写本机项目、编辑器、原录制器、FFmpeg、采集及受控场解释器、关卡、地图摘要、版本、时长、槽、端口对、GPU、内存、磁盘和证据目录。也可用同版 freeze_profile.py 从已审的私有 registry 生成 profile。保持只读代码、输入检出、报告仓、runs、receipts 和机器预算目录分离。录制解释器须能导入 cv2 和 numpy。原录制程序的 SHA-256 必须匹配该版 scoped_capture 的 EXPECTED。没有对应的关卡驱动、挂载、工具或授权时禁止改名代用。
-
-将本机配置副本中的 stage 换成以下结构。r5.path 指向含 server.py 的受保护目录。python.path 是可运行 R5 stdio 的解释器。profile.path 指向本机冻结的 R5 JSON。只为授权的受控测试设置 controlledFixture。不得将自主验收请求授予该配置。
+1. 由构建方先提供已审的 base_release 格式 1 清单及经独立确认的 SHA-256、实际 UBT .target、.modules 和 DLL。base_commit 是编译时的源码 HEAD，发布方负责干净构建与来源证明。不得在验收机从待验 DLL 重新计算一份可信清单。直接使用已有原工程入口或已准备的挂载入口，不复制工程。清单中 world 下的相对产物路径须在 .uproject 所在目录解析到相同字节。
+2. 在包外按 [native.example.json](../ops/providers/ue/native.example.json) 填写本机 registry。文件名、资源值均需核实。使用真实插件包名，`modules` 列出必加载的游戏模块，涵盖每个被验源码所属的 Source 子目录。主项目模块自动加入。不要把私钥、签名材料、访问令牌放入文件。复核登记的地图、构建清单及录制器摘要，保留原始 UBT 回执。
+3. 由操作员运行 `python -B ops/providers/ue/r5/freeze_profile.py --registry <registry> --out <新profile>`。这一步不启动 UE。保持 profile 只读。仅从已核准的 profile 和发行包生成本机 station。复制 ue-validation.example.json，删除 validationGrant，填写仓库别名、身份和下列 stage 字段。buildManifest 填独立核准的清单摘要。controlledFixture 与本次实际服务类型对应。
 
 ```json
 {
   "controlledFixture": true,
+  "buildManifest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
   "python": {"path":"X:/example/venv/Scripts/python.exe","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
-  "r5": {"path":"X:/example/tools/ue_validation","sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
+  "r5": {"path":"X:/example/release/ops/providers/ue/r5","sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
   "profile": {"path":"X:/example/private/level.profile.json","sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}
 }
 ```
@@ -56,14 +46,22 @@ foreach ($Name in "ue_workspace.py", "fixture_child.py", "map_ready_capture.py",
 两个文件的 sha256 用原字节计算并小写。先核对可信 R5 发行清单，从 Nano 发行包 app/mcp 目录用 Nano 解释器计算 r5.sha256，汇总顺序由 validation/owned.py 的 MODULES 固定。以下命令不会启动 UE。
 
 ```powershell
-python -B -c "from validation.owned import kit_digest; import sys; print(kit_digest(sys.argv[1]))" "X:/example/tools/ue_validation"
+python -B -c "from validation.owned import kit_digest; import sys; print(kit_digest(sys.argv[1]))" "X:/example/release/ops/providers/ue/r5"
+```
+
+4. 笔记本原 task.py 和 role.py 只传原始请求和本机 station，去掉两处 `outputs[0]` 的地图假设。从包根运行以下共享入口。bind 复用 Validation 的 CPU 预检，不需要签名密钥。它完整保留请求顺序，不会改写旧配置。成功后以生成的 grant 启动独立角色。工作端照旧，规划端无新工具。
+
+```powershell
+python -B -X utf8 ops/providers/ue/bind.py --station $Station --request $Request --out $Grant
+if ($LASTEXITCODE) { throw "Native grant refused" }
+python -B -X utf8 app/mcp/server.py --stdio --config $Grant
 ```
 
 **交付源码或补丁时，把既有地图绑定到验收参考。** 在 Checkpoint 的 validationRequirement.inputs 声明地图槽，在 Task 的 files.references 给出该槽的仓库、完整仓内路径和 Git commit。验收请求保留原序的 outputs 和 references，二者合计必须恰好有一个 .umap。地图本身是交付物时才放入 outputs。source、工作输入和本机默认地图不能替代该引用。已冻结请求缺图时须重新绑定新 Task，不改写请求。
 
 每个观测仓都须在 R5 repositories 中以实际 Git 根和验收机 HEAD 冻结。地图路径和实体摘要必须匹配 pins.map，其他观测文件由 Git/LFS 固定，无需再逐一登记文件 pin。已登记的 pin 仍须相符。预检、准入、录制检查和签验均核对 Git/LFS、挂载字节及 HEAD。
 
-地图、所有参考和普通 Git 文件的版本必须等于对应的冻结 HEAD。Working 在 studio-deliveries 逐文件提交时，非地图交付可各有版本。该提交须可从本地 studio-deliveries 追溯、确实更改该路径，且冻结 HEAD 同路径的 Git blob 和文件模式完全相同。报告的 files 保存交付原版本，mountedHeads 保存各观测仓实际检出版本。验收机需预先同步发布引用与 LFS 实体，备好受审的干净构建。Provider 不切分支、不应用补丁、不编译。补丁在仓库中存在不能证明补丁已生效，仍须独验运行模块与交付源码的对应关系。
+地图、所有参考和普通 Git 文件的版本必须等于对应的冻结 HEAD。Working 在 studio-deliveries 逐文件提交时，非地图交付可各有版本。该提交须可从本地 studio-deliveries 追溯、确实更改该路径，且冻结 HEAD 同路径的 Git blob 和文件模式完全相同。报告的 files 保存交付原版本，mountedHeads 保存各观测仓实际检出版本。验收机需预先同步发布引用与 LFS 实体，备好受审的干净构建。Provider 不切分支、不应用补丁、不编译。补丁交付须另带实际参与编译的对应源文件引用或交付。Agent 仍须核对补丁实际作用。
 
 ### 原生录制配套
 
@@ -82,8 +80,10 @@ python -B -c "from validation.owned import kit_digest; import sys; print(kit_dig
 
 ### 原生入口独验
 
-本版预检、原生报告与验收结果均标明 `autonomousRound="refused"`。预览不能签整局。现有 Gold 会起受控服务并运行 StockContest.Review，Glass 使用集成场景。两者只可签受控检查。不得向受控配置授予自主任务，也不能靠改名、设标志或提交外部文件解锁。
-
-独验时先从正式发布方取得真实地图、挂载、构建和已审入口。缺地图即停止。项目侧须在同版 R5 的 ue_workspace 中用原生入口启动本局，保留原 Job 和实例标识，让 map_ready_capture 在同一 PID/HWND 上覆盖首个有效事件至自然终局。由 round_timeline 从原生日志核对实际关卡、局号、参赛者、决策与执行回执、最终结算和退出，另核自主运行记录，排除受控驱动及测试音。仅有 STOCK_REVIEW、开局、窗口、计时或音画均不足。新入口、验收规则和工具摘要须独验后另行获准，当前候选不签自主局。
+- Laptop 大厅 CP01 使用 `scope=window`、`runtime=fixture`、`controlledFixture=true`。入口为 `/CausalStageLobby/Environment/L_Lobby -game -d3d12`。不带 LobbyReview、LobbyTestTrip、ExecCmds。端口对依次为回环 TLS、UE MCP，gamePort 为本局 UDP 端口。causal-stage.test 仅指向 127.0.0.1。在 agent_init 前由本机操作员准备既有回环 TLS 服务和 LocalBridge。ca 与 serverCertificate 为公开 PEM，R5 核对对端和监听 PID。需要场内投票时，按 registry 的 room、全新 session 和 port 运行原 `python -m causal_stage_external_input.bridge simulate --room <room> --session <session> --port <port>`，保持 stdin 打开。仅向桥和本次验收进程环境注入同一临时 CAUSAL_EXTERNAL_INPUT_TOKEN，R5 只转交给启用 audience 的 UE。不得把令牌写入日志。外部服务保持到 release，不由 Provider 启停。
+- 在 agent_validate 轮询中看到本次 recording 且 mapReady 为真后，结合 Trip.log 确认普通投票已开放，经桥向当前会话发真实场内事件，保留原输入和接收日志。Agent 核对同一轮实际开放、完整 30 秒窗口、计票和结果。无需等下一场完赛。夹具来源始终保留，不能据此签自主整局。
+- Home 整局将 entry 改为 `scope=round`、`runtime=live`，去掉 audience，设置真实地图、模块、时长和资源，加入 files.runtimePython，指向实际监听进程的 Python 映像，stage.controlledFixture 设为 false。只在另获授权后接入已启动的正式 `python -m causal_stage_runtime.application.main` 回环 TLS 实例。不得为验收自行启动计费服务。Gold 不得用 StockContest.Review 替代真实入口。Minority 缺正式地图时停止。旧 preview 拒签，旧受控入口不能签通过。
+- seconds 是本机已核准的录制上限，5 至 600 秒。minSeconds 是地图加载后所需最低实录跨度，须留开场和结束余量。出现原窗口即录，至进程自然退出或上限后仅关闭自有窗口。在 runs 下按实例读取 Trip.log、loaded.json、原始 av 及审看副本。录制时核对 Job、PID、进程创建时间、模块路径和字节。加载记录须在实际录制时段内，签验前再次核对提交、文件、构建、报告、原始材料和回执。
+- `agent_review_required` 仅表示整局材料可供独验。Agent 逐项对照原片、原始日志、同一局身份、自主决策执行及自然结算。只看到技术结束、超时关窗或缺少开局、结果、真实自主记录时不得判通过。Provider 不解析关卡业务规则。验证失败不生成通过签名。
 
 单独的 json_review 只测试 UTF-8 JSON，保留原 artifact_review 能力和原验收条件。测试时用 STUDIO_TEST_R5 和 STUDIO_TEST_R5_PYTHON 指定已审目录和解释器，可额外核对真实 CLI 的拒绝路径。再指定 STUDIO_TEST_R5_RECORDER 可核对原录制器摘要，验证源码和地图参考通过静态检查后，真实 CLI 拒绝合成工程。测试不调用真实 workspace_start。

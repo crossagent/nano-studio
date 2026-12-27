@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "profile": "native-window",
+  "entry": {
+    "kind": "native",
+    "scope": "window",
+    "runtime": "fixture",
+    "map": "/CausalStageLobby/Environment/L_Lobby",
+    "seconds": 90,
+    "minSeconds": 30,
+    "modules": ["CausalStageShowSelection"],
+    "gamePort": 27777,
+    "audience": {"port": 27103, "room": "example", "session": "replace-with-one-new-session"}
+  },
+  "verifiedCaptureDurations": [90],
+  "portPairs": [[27101, 27102]],
+  "slots": ["local-ue"],
+  "budget": {"gpu": "GPU-REPLACE", "minVramMiB": 8192, "minRamMiB": 16384, "minDiskMiB": 16384},
+  "machineBudgetDirectory": "X:/example/budget",
+  "runs": "X:/example/runs",
+  "receipts": "X:/example/receipts",
+  "repositories": [
+    {"path": "X:/example/source", "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+    {"path": "X:/example/content", "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}
+  ],
+  "files": {
+    "project": "X:/example/entry/world/CausalStage.uproject",
+    "map": "X:/example/content/Shows/Lobby/Content/Environment/L_Lobby.umap",
+    "buildManifest": "X:/example/release/manifest.json",
+    "editor": "X:/example/Engine/Binaries/Win64/UnrealEditor.exe",
+    "engineModuleManifest": "X:/example/Engine/Binaries/Win64/UnrealEditor.modules",
+    "recorder": "X:/example/bin/ClockScoped.exe",
+    "ffmpeg": "X:/example/bin/ffmpeg.exe",
+    "capturePython": "X:/example/capture/Scripts/python.exe",
+    "ca": "X:/example/tls/ca.pem",
+    "serverCertificate": "X:/example/tls/server.pem"
+  },
+  "expectedHashes": {
+    "recorder": "854bee724d76db48c61ded2c5b379f6c59661dbed560dabb7f970131f8835f00",
+    "map": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "buildManifest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+  },
+  "audio": {
+    "pcm": "process-pcm.s16", "index": "audio-packets.csv",
+    "format": "s16le", "channels": 2, "rate": 48000, "sampleBits": 16,
+    "qpcColumn": "qpc100", "countColumn": "frames", "offsetColumn": "byte_offset"
+  }
+}
