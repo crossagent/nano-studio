@@ -9,6 +9,30 @@ from exchange import Id, SessionRef, Text
 from .models import Activity, Plan
 
 
+def _connect_hint(err):
+    # libpq often supplies no SQLSTATE before login. Inspect its private message
+    # locally; emit only a fixed hint, never text, addresses, paths, or parameters.
+    if isinstance(err, psycopg.errors.ConnectionTimeout):
+        return "timeout"
+    message = str(err).lower()
+    for hint, markers in (
+        ("tls_hostname", ("does not match host name",)),
+        ("tls_trust", ("certificate verify failed", "root certificate file")),
+        ("tls_client_file", ("could not open certificate file", "could not read certificate file", "private key file")),
+        ("channel_binding", ("channel binding required", "channel binding is required")),
+        ("auth", ("password authentication failed", "no password supplied")),
+        ("endpoint", ("endpoint id is not specified",)),
+        ("dns", ("could not translate host name", "name or service not known", "temporary failure in name resolution", "failed to resolve host")),
+        ("refused", ("connection refused",)),
+        ("unreachable", ("network is unreachable", "no route to host")),
+        ("timeout", ("timeout expired", "connection timeout expired", "timed out")),
+        ("tls_negotiation", ("does not support ssl", "invalid response to ssl negotiation", "ssl error:")),
+    ):
+        if any(marker in message for marker in markers):
+            return hint
+    return "unknown"
+
+
 class StoreStartupError(ValueError):
     """Startup-only classification; do not retain or format a driver message."""
 
@@ -18,6 +42,8 @@ class StoreStartupError(ValueError):
                    "3F000", "42501", "42P01", "53300", "55P03", "57014", "57P03"}
         self.phase = phase
         self.sqlstate = err.sqlstate if err.sqlstate in allowed else "unreported"
+        self.hint = (_connect_hint(err) if phase == "db_connect" and self.sqlstate == "unreported"
+                     and isinstance(err, psycopg.OperationalError) else None)
         super().__init__("planner database initialization failed")
 
 

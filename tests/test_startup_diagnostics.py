@@ -59,3 +59,20 @@ class Diagnostics(unittest.TestCase):
         cm.__enter__.return_value.execute.side_effect=denied
         with patch("psycopg.connect",return_value=cm):
             self.assert_cli("stage=db_transaction sqlstate=42501",dsn=dsn)
+
+
+    def test_unreported_connection_hints_never_publish_message(self):
+        # Even a driver message containing a DSN, fake path or arbitrary server
+        # error cannot add anything except one of the fixed hints to CLI output.
+        dsn="sslmode=verify-full password="+self.canary
+        for marker,hint in [
+            ("could not translate host name","dns"),("Connection refused","refused"),
+            ("Network is unreachable","unreachable"),("timeout expired","timeout"),
+            ("does not match host name","tls_hostname"),("certificate verify failed","tls_trust"),
+            ("could not open certificate file","tls_client_file"),("channel binding is required","channel_binding"),
+            ("FATAL: password authentication failed","auth"),("endpoint ID is not specified","endpoint"),
+            ("received invalid response to SSL negotiation","tls_negotiation"),("unrecognized words","unknown"),
+        ]:
+            with self.subTest(hint=hint), patch("psycopg.connect",
+                    side_effect=psycopg.OperationalError(marker+" "+dsn+" /private/"+self.canary)):
+                self.assert_cli("stage=db_connect sqlstate=unreported hint="+hint,dsn=dsn)

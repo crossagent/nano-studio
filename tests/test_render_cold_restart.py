@@ -55,7 +55,7 @@ class RenderColdRestart(unittest.TestCase):
             run("pg_ctl","-w","-D",data,"-l",root/"pg.log","start")
             stack.callback(run,"pg_ctl","-w","-D",data,"-m","fast","stop")
             dsn = make_conninfo(host="127.0.0.1",port=pgport,dbname="postgres",user="fixture",
-                                password=pw,sslmode="verify-full",sslrootcert=str(cert))
+                                password=pw,sslmode="verify-full",sslrootcert=str(cert),channel_binding="require")
             cfg=root/"plan.json"
             cfg.write_text(json.dumps(dict(role="planning",databaseBackend="postgres",
                                            repositories=["fixture"],providers={})))
@@ -72,9 +72,25 @@ class RenderColdRestart(unittest.TestCase):
                 env={**env,"STUDIO_POSTGRES_DSN":make_conninfo(dsn,password=bad_pw)},
                 capture_output=True,text=True,timeout=30)
             self.assertEqual(rejected.returncode,2)
-            self.assertIn("stage=db_connect sqlstate=",rejected.stderr)
+            self.assertRegex(rejected.stderr,r"stage=db_connect sqlstate=(?:unreported hint=auth|28P01)\s*$")
             for private in (bad_pw,pw,dsn,token,str(root)):
                 self.assertNotIn(private,rejected.stdout+rejected.stderr)
+
+            # Both of these use the genuine local TLS server, without external DNS.
+            alien=root/"untrusted.crt"
+            run("openssl","req","-newkey","rsa:2048","-x509","-nodes","-days","1",
+                "-subj","/CN=Other fixture CA","-keyout",root/"other.key","-out",alien)
+            for hint,options in [
+                ("tls_trust",{"sslrootcert":str(alien)}),
+                ("tls_hostname",{"hostaddr":"127.0.0.1","host":"wrong.example.invalid"}),
+            ]:
+                result=subprocess.run([sys.executable,"-B",ROOT/"mcp/server.py","--render","--config",cfg],
+                    env={**env,"STUDIO_POSTGRES_DSN":make_conninfo(dsn,**options)},
+                    capture_output=True,text=True,timeout=30)
+                self.assertEqual(result.returncode,2)
+                self.assertIn("stage=db_connect sqlstate=unreported hint="+hint,result.stderr)
+                for private in (pw,dsn,token,str(root),"wrong.example.invalid"):
+                    self.assertNotIn(private,result.stdout+result.stderr)
 
             # A successful TLS login with no DDL permission gets a different stage.
             readonly=make_conninfo(dsn,options="-c default_transaction_read_only=on")

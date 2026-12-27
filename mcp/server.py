@@ -187,7 +187,8 @@ def bootstrap(config, port, *, cloud_host=None, cloud_origin=None):
         except StoreStartupError as err:
             if err.phase == "db_connect" and unreadable_ca(options):
                 raise StartupError("stage=ca_file_unreadable") from None
-            raise StartupError(f"stage={err.phase} sqlstate={err.sqlstate}") from None
+            hint = f" hint={err.hint}" if err.hint else ""
+            raise StartupError(f"stage={err.phase} sqlstate={err.sqlstate}{hint}") from None
         except UnsupportedProjectMetadata:
             raise StartupError("stage=db_schema category=unsupported_metadata") from None
         except Exception:
