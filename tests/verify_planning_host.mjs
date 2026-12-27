@@ -10,6 +10,8 @@ const {chromium} = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE 
 const [port, host] = process.argv.slice(2);
 const token = process.env.STUDIO_MCP_TOKEN;
 delete process.env.STUDIO_MCP_TOKEN;
+const password = process.env.STUDIO_VIEW_TOKEN;
+delete process.env.STUDIO_VIEW_TOKEN;
 const index = await readFile(join(host, "index.html"));
 const hostServer = createServer((req, res) => {
   if (req.headers.host !== new URL(origin).host ||
@@ -95,12 +97,39 @@ try {
   await see("可启动工作区 · Home / Mac / Notebook");
   await tab("Validation Agent");
   await see("Codex on Mac");
+  await see("Codex on xicel-laptop");
   await tab("Project Settings");
   await see("demo");
   await tab("Projects");
   await tab("fixture");
   await see("已通过 1 / 1");
   assert.deepEqual(calls, ["studio_workbench_open","studio_workbench_open"]);
+  const viewer = "http://127.0.0.1:"+port;
+  const readPage = await browser.newPage({viewport:{width:390,height:844},
+    httpCredentials:{username:"studio",password,origin:viewer}});
+  readPage.on("pageerror", error => errors.push(error.message));
+  readPage.setDefaultTimeout(15000);
+  await readPage.route("**/*",route => {
+    if(route.request().url() === viewer+"/workbench" && route.request().method() === "GET")return route.continue();
+    errors.push("unexpected viewer request");
+    return route.abort();
+  });
+  const response = await readPage.goto(viewer+"/workbench");
+  assert.equal(response.status(),200);
+  await readPage.getByRole("heading",{name:"fixture",exact:true}).waitFor();
+  await readPage.getByText("Activity · design",{exact:true}).waitFor();
+  await readPage.getByText("Plan v2",{exact:true}).waitFor();
+  await readPage.getByRole("link",{name:"T-1 · approved"}).click();
+  assert.equal(await readPage.locator("article:target").count(),1);
+  await readPage.getByText("验收历史 · 2",{exact:true}).press("Enter");
+  await readPage.getByText("人工复核 · approve",{exact:true}).waitFor();
+  assert.equal(await readPage.locator("svg,img").count(),0);
+  assert.doesNotMatch(await readPage.content(),/ref-1|NOT_IN_APP|laptop-review/);
+  assert.equal(await readPage.evaluate(()=>document.body.scrollWidth<=innerWidth),true);
+  await readPage.getByRole("button",{name:"Projects",exact:true}).click();
+  await readPage.getByRole("button",{name:"fixture",exact:true}).click();
+  await readPage.getByRole("heading",{name:"fixture",exact:true}).waitFor();
+  console.log("PASS authenticated mobile project view · task jump · history · no threads");
   assert.deepEqual(errors, []);
   console.log("PASS official Host · isolated read-only planning view · two plan versions · human review");
 } finally {

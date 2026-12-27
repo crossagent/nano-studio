@@ -1,6 +1,8 @@
 """Translate Task-bound files to editor requests. Plan validation never imports this module."""
+import re
+
 from exchange import FileRef, WorkRequest, editable_layout, reject_legacy_draft
-from .models import TaskFiles
+from .models import ArtifactFiles, TaskFiles
 
 
 def ordered(needs, bindings, upstream=None):
@@ -18,6 +20,8 @@ def ordered(needs, bindings, upstream=None):
 
 
 def validate_files(cp, files, repositories, upstream):
+    if not cp.executionRequirement:
+        raise ValueError("submit existing artifacts for this validation checkpoint")
     inputs = ordered(cp.executionRequirement.inputs, files.inputs, upstream)
     refs = ordered(cp.validationRequirement.inputs, files.references, upstream)
     outputs = ordered(cp.outputs, files.outputs)
@@ -47,8 +51,26 @@ def validate_files(cp, files, repositories, upstream):
             raise ValueError("source differs from approved upstream version")
 
 
+def validate_artifacts(cp, files, repositories, upstream):
+    if cp.executionRequirement:
+        raise ValueError("production checkpoint requires signed work and exports")
+    artifacts = ordered(cp.outputs, files.artifacts)
+    pins = artifacts + ordered(cp.validationRequirement.inputs, files.references, upstream)
+    if len(pins) > 32 or len({p.key() for p in pins}) != len(pins):
+        raise ValueError("expected distinct versioned files for review")
+    for pin in pins:
+        if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", pin.version):
+            raise ValueError("existing artifacts require a full Git commit identifier")
+        if pin.repository not in repositories:
+            raise ValueError("repository outside project")
+        for prior in upstream.values():
+            if any(p.key() == pin.key() and p != pin for p in prior.values()):
+                raise ValueError("file differs from approved upstream version")
+    return [f.model_dump() for f in artifacts]
+
+
 def request_for(task, checkpoint, version, attempt=None):
-    files = TaskFiles.model_validate(task["files"])
+    files = (ArtifactFiles if task["kind"] == "validation" else TaskFiles).model_validate(task["files"])
     reading = attempt is not None
     req = checkpoint.validationRequirement if reading else checkpoint.executionRequirement
     if reading:

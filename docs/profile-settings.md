@@ -9,6 +9,9 @@
 | Dot | native_call | Home、Mac、Notebook | 文字制作与校验 |
 | Codex on Home | native_send | Home | 文字、建模及相应检查 |
 | Codex on Mac | native_send | Mac | 文字校验，展示仅验收角色 |
+| Codex on xicel-laptop | native_send | xicel-laptop | 既有文件独验，artifact_review 等级 1 |
+
+在 xicel-laptop 上用两个独立原生会话时，只需一个已核实的验收 Profile。参见[既有产物验收与只读网页](native-validation.md)。
 
 一行代表一个手工维护的承接者。Dot 使用三处工具仍是一行。Notebook 在此为工作环境，只有存在另一套独立承接能力时才另配 Profile。同一个 Profile 可以使用多个会话，按不同角色声明不同能力。
 

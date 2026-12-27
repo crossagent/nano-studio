@@ -68,6 +68,10 @@ PostgreSQL 是 Plan、Pipeline、Checkpoint 与 Task 管理事实的唯一来源
 
 `task_create` 采用上面的参数。已有可编辑源必须提供其精确输入版本，新增源由工作端初始化。覆盖已有交付时用 `files.bases` 指定基线，重试可沿用上次提交的版本。源文件与正式交付分开。Task 自动继承 Plan 的 Activity，不接收原生 Thread、Profile 或 Workspace。外部角色通过可选的 `external` 指定允许的签名身份，例如 `{"validation":"trusted-review-signer"}`。未指定的角色只允许 Self。签名身份由私有信任配置校验。
 
+## 独立验收已有产物
+
+无制作要求的 Checkpoint 省略 `executionRequirement`。使用 `task_submit_artifacts` 在同一事务创建 Task 并绑定实际 `files.artifacts`、参考文件、独验授权与提交时的 Plan 版本，直接进入 pending。必须使用完整的 Git 提交、独立签名与实际验收回执。含制作要求的检查点仍需工作证明。参见[双关卡连接和核验命令](native-validation.md)。
+
 ## 执行与单向汇报
 
 | 阶段 | 工具与事实 |

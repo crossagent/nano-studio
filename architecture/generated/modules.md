@@ -42,6 +42,7 @@ flowchart TD
   n7["spatial.provider"]
   n8["spatial.repository"]
   n9["spatial.tools"]
+  n10["spatial.validator"]
   n3 --> n2
   n4 --> n2
   n6 --> n8
@@ -183,11 +184,12 @@ flowchart TD
 | `migrate_validation` | `migrate_editable_sources` |
 | `network` | `infrastructure.storage` |
 | `review_local` | `temporal.lifecycle`、`temporal.models`、`temporal.store` |
-| `server` | `exchange`、`spatial.harness`、`spatial.provider`、`spatial.repository`、`spatial.tools`、`temporal.registry`、`temporal.store`、`temporal.tools` |
+| `server` | `exchange`、`spatial.harness`、`spatial.provider`、`spatial.repository`、`spatial.tools`、`spatial.validator`、`temporal.registry`、`temporal.store`、`temporal.tools` |
 | `spatial.actions` | `exchange` |
 | `spatial.harness` | `exchange` |
 | `spatial.provider` | `exchange` |
 | `spatial.tools` | `exchange` |
+| `spatial.validator` | `exchange` |
 | `temporal.bindings` | `exchange` |
 | `temporal.lifecycle` | `exchange` |
 | `temporal.models` | `exchange` |

@@ -77,6 +77,7 @@ def main():
         if "CHROME_PATH" in env:
             env["CHROME_PATH"] = str(Path(env["CHROME_PATH"]).resolve(strict=True))
         env.update(STUDIO_POSTGRES_DSN=db, STUDIO_MCP_TOKEN=secrets.token_hex(32), PYTHONNOUSERSITE="1",
+                   STUDIO_VIEW_TOKEN=secrets.token_hex(32), STUDIO_VIEW_PROJECT="fixture",
                    NO_PROXY="127.0.0.1,localhost,::1", DO_NOT_TRACK="1")
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))

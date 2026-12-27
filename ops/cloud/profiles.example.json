@@ -51,6 +51,20 @@
           "writing": 2
         }
       }
+    },
+    "codex-laptop": {
+      "label": "Codex on xicel-laptop",
+      "harness": "codex",
+      "scope": "laptop-review",
+      "entry": "native_send",
+      "workspaces": [
+        "xicel-laptop"
+      ],
+      "capabilities": {
+        "validation": {
+          "artifact_review": 1
+        }
+      }
     }
   }
 }

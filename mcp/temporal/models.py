@@ -31,16 +31,19 @@ class Checkpoint(Contract):
     id: Id
     goal: Text
     criteria: list[Text] = Field(min_length=1, max_length=128)
-    executionRequirement: Requirement
+    executionRequirement: Requirement | None = None
     validationRequirement: Requirement
     outputs: list[FileNeed] = Field(min_length=1, max_length=32)
     human: bool
     blockedReason: Text | None = None
     dependsOn: list[Id] = Field(default_factory=list, max_length=255)
 
+    def work_inputs(self):
+        return self.executionRequirement.inputs if self.executionRequirement else []
+
     @model_validator(mode="after")
     def distinct(self):
-        for needs in (self.executionRequirement.inputs, self.validationRequirement.inputs, self.outputs):
+        for needs in (self.work_inputs(), self.validationRequirement.inputs, self.outputs):
             if len({n.slot for n in needs}) != len(needs):
                 raise ValueError("duplicate logical file slot")
         if len(set(self.criteria)) != len(self.criteria) or len(set(self.dependsOn)) != len(self.dependsOn):
@@ -66,7 +69,7 @@ class Plan(Contract):
             for key in ready:
                 del edges[key]
         for c in self.checkpoints:
-            for need in c.executionRequirement.inputs + c.validationRequirement.inputs:
+            for need in c.work_inputs() + c.validationRequirement.inputs:
                 origin = need.upstream
                 if origin and (origin.checkpoint not in c.dependsOn or
                                origin.slot not in {o.slot for o in index[origin.checkpoint].outputs}):
@@ -101,6 +104,8 @@ class Plan(Contract):
 
     def protect(self, old):
         for c in old.checkpoints:
+            if c.executionRequirement and any(n.id == c.id and not n.executionRequirement for n in self.checkpoints):
+                raise ValueError("operator required to remove production requirements")
             required = old.gates(c.id)
             if not required:
                 continue
@@ -110,6 +115,12 @@ class Plan(Contract):
             if (not required <= self.gates(c.id) or
                     not {x.slot for x in c.outputs} <= {x.slot for x in replacement.outputs}):
                 raise ValueError("operator required to remove an upstream approval gate or protected output")
+
+
+class ArtifactFiles(Contract):
+    """Existing immutable files for independent inspection. No fabricated work or export."""
+    artifacts: dict[Id, FileRef] = Field(min_length=1, max_length=32)
+    references: dict[Id, FileRef] = Field(default_factory=dict, max_length=32)
 
 
 class TaskFiles(Contract):

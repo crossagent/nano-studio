@@ -20,7 +20,7 @@ try:
     from starlette.responses import Response
 
     from temporal.registry import Profile
-    from exchange import Contract, HarnessConfig, Id, Level, NativeId
+    from exchange import Contract, HarnessConfig, HandoffContext, Id, Level, NativeId, SessionRef, WorkRequest
 except (ImportError, OSError):
     if __name__ == "__main__":
         raise SystemExit("planner startup failed: stage=dependency_import") from None
@@ -55,6 +55,18 @@ class WorkingAgent(Contract):
     agent: Id
     environment: Id | None = None
     repositories: dict[Id, str]
+
+
+class ValidationGrant(Contract):
+    signer: Id
+    session: SessionRef
+    request: WorkRequest
+    handoff: HandoffContext
+
+
+class NativeValidator(WorkingAgent):
+    validationGrant: ValidationGrant
+    level: Level
 
 
 class LocalAgent(WorkingAgent):
@@ -102,12 +114,20 @@ class StudioMCP(FastMCP):
         return await super().call_tool(name, arguments)
 
 
-def authorize(app, port, token, *, cloud_host=None, cloud_origin=None):
+def authorize(app, port, token, *, cloud_host=None, cloud_origin=None,
+              viewer=None, view_token=None, view_project=None):
     if cloud_origin is not None and (not cloud_host or cloud_origin != "https://" + cloud_host):
         raise ValueError("origin must match the configured cloud service")
     allowed_origin = [cloud_origin.encode("ascii")] if cloud_origin else []
     credential = b"Bearer " + token.encode("ascii")
     host = (cloud_host or f"127.0.0.1:{port}").encode("ascii")
+
+    if view_token or view_project:
+        if (not viewer or not view_token or not re.fullmatch(r"[a-zA-Z0-9_=-]{32,}", view_token)
+                or token == view_token or not view_project):
+            raise ValueError("require a separate view credential and one project")
+        TypeAdapter(Id).validate_python(view_project)
+        browser_auth = b"Basic " + base64.b64encode(("studio:" + view_token).encode("ascii"))
 
     async def restricted(scope, receive, send):
         if scope["type"] == "http":
@@ -118,6 +138,17 @@ def authorize(app, port, token, *, cloud_host=None, cloud_origin=None):
             if ((cloud_host is None and scope["client"][0] != "127.0.0.1") or hosts != [host]
                     or (origins and origins != allowed_origin)):
                 return await Response(status_code=403)(scope, receive, send)
+            if view_token and scope["path"] == "/workbench":
+                if scope["method"] != "GET" or scope.get("query_string"):
+                    return await Response(status_code=404)(scope, receive, send)
+                if len(auth) != 1 or not hmac.compare_digest(auth[0], browser_auth):
+                    return await Response(status_code=401, headers={
+                        "WWW-Authenticate": 'Basic realm="Studio viewer"', "Cache-Control":"no-store"})(scope, receive, send)
+                try:
+                    result = await asyncio.to_thread(viewer, view_project)
+                except Exception:
+                    result = Response(status_code=404, headers={"Cache-Control":"no-store"})
+                return await result(scope, receive, send)
             if len(auth) != 1 or not hmac.compare_digest(auth[0], credential):
                 return await Response(status_code=401, headers={"WWW-Authenticate": "Bearer"})(scope, receive, send)
             if cloud_host is not None and scope["path"] != "/mcp":
@@ -160,7 +191,7 @@ def unreadable_ca(options):
 def bootstrap(config, port, *, cloud_host=None, cloud_origin=None):
     if cloud_host is not None and not isinstance(config, Planning):
         raise ValueError("cloud mode is planning-only")
-    server = StudioMCP("Nano Studio 路 " + config.role, host="127.0.0.1", port=port,
+    server = StudioMCP("Nano Studio · " + config.role, host="127.0.0.1", port=port,
                        stateless_http=True, json_response=True,
                        transport_security=TransportSecuritySettings(
                            allowed_hosts=[cloud_host or f"127.0.0.1:{port}"], allowed_origins=[cloud_origin] if cloud_origin else []))
@@ -195,7 +226,14 @@ def bootstrap(config, port, *, cloud_host=None, cloud_origin=None):
             raise StartupError("stage=db_schema category=unsupported_metadata") from None
         except Exception:
             raise StartupError("stage=db_init") from None
-        register(server, store, config.repositories, trust, attestors, config.profiles)
+        server.studio_view = register(server, store, config.repositories, trust, attestors, config.profiles)
+    elif isinstance(config, NativeValidator):
+        from spatial.repository import GitRepository
+        from spatial.validator import register
+        keys = [Ed25519PrivateKey.from_private_bytes(base64.b64decode(os.environ.pop(name), validate=True))
+                for name in ("STUDIO_SIGNING_KEY", "STUDIO_VALIDATOR_KEY")]
+        repos = {name: GitRepository(local(path)) for name, path in config.repositories.items()}
+        register(server, config, repos, *keys)
     elif isinstance(config, LocalAgent):
         from spatial.provider import Provider
         from spatial.repository import GitRepository
@@ -257,7 +295,7 @@ def main():
             parser.error("cloud mode requires PORT")
     if not 1024 <= port <= 65535 or not re.fullmatch(r"[a-zA-Z0-9_=-]{32,}", token):
         parser.error("require a high port and a private 32+ character STUDIO_MCP_TOKEN")
-    if cloud and any(k in os.environ for k in ("STUDIO_SIGNING_KEY", "STUDIO_HARNESS_TOKEN")):
+    if cloud and any(k in os.environ for k in ("STUDIO_SIGNING_KEY", "STUDIO_HARNESS_TOKEN", "STUDIO_VALIDATOR_KEY")):
         parser.error("execution credentials are not allowed in a cloud planner")
     try:
         raw = args.config.read_bytes()
@@ -266,7 +304,7 @@ def main():
     except OSError:
         parser.error("startup failed: stage=config_read")
     try:
-        adapter = TypeAdapter(Planning) if cloud else TypeAdapter(Planning | LocalAgent | HarnessAgent)
+        adapter = TypeAdapter(Planning) if cloud else TypeAdapter(Planning | NativeValidator | LocalAgent | HarnessAgent)
         config = adapter.validate_json(raw)
     except Exception:
         parser.error("startup failed: stage=config_parse")
@@ -278,7 +316,13 @@ def main():
         parser.error("startup failed: stage=dependency_import")
     except Exception:
         parser.error("startup failed: stage=runtime_bootstrap")
-    uvicorn.run(authorize(app.streamable_http_app(), port, token, cloud_host=cloud_host, cloud_origin=cloud_origin),
+    try:
+        endpoint = authorize(app.streamable_http_app(), port, token, cloud_host=cloud_host, cloud_origin=cloud_origin,
+                             viewer=getattr(app, "studio_view", None), view_token=os.environ.pop("STUDIO_VIEW_TOKEN", None),
+                             view_project=os.environ.pop("STUDIO_VIEW_PROJECT", None))
+    except ValueError:
+        parser.error("startup failed: stage=view_configuration")
+    uvicorn.run(endpoint,
                 host="0.0.0.0" if cloud else "127.0.0.1", port=port,
                 workers=1, proxy_headers=False, access_log=False, ws="none", log_level="warning")
 

@@ -9,7 +9,7 @@ Nano 保存生产标准和交付事实。总调度 Agent 在 Nano 外决定谁�
 - Task 对齐一个 Checkpoint，绑定实际仓库、文件版本、交付目标和上游结果。提交记录保留当时的 Plan 版本，验收读取指定提交。通过验收的 Plan 可由人或调用者选为 Pipeline。
 - Working Agent 与 Validation Agent 共用静态 Profile。Settings 通过角色筛选同一份配置，实际可用性由外部判断。Self 沿用原生会话，外部交接使用 v3 直接发送和双摘要。
 
-工作台唯一入口为 `studio_workbench_open()`，也可指定 `project`。Settings 由操作员在私有配置中手工维护，应用只读。
+MCP App 工作台入口为 `studio_workbench_open()`，也可指定 `project`。Settings 由操作员在私有配置中手工维护，应用只读。可为单个项目启用同服务的[鉴权进度页和既有产物独验](docs/native-validation.md)。
 
 **本版使用新数据库结构。** 已有单 Plan 的数据库须先停在原版本。详见[上线前的数据选择](docs/activity-cutover.md)。
 

@@ -19,16 +19,19 @@ flowchart TB
     S -->|提交时版本| P
     G[Settings · 共享 Profile 目录]
     UI[只读 MCP App] --> J
+    V[可选单项目只读网页] -->|相同投影| T
     UI --> G
     UI --> T
   end
   D[外部总调度 Agent] -->|查询| G
-  D -->|维护标准| P
+  Planner[Planner] -->|维护标准| P
   D -->|登记事实| T
   D -->|原生调用或直接 send| X[Working / Validation Agent]
   X -->|Prepare / Init| W[本机 Workspace Provider]
   W -->|读写固定版本| F[(Git / LFS)]
   W -->|签名回执| X
+  X -->|既有产物独验| U[本机原生 Validation MCP]
+  U -->|只读固定版本| F
   X -->|交付或说明失败| D
 ```
 

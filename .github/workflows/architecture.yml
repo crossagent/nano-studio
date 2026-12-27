@@ -66,4 +66,4 @@ jobs:
           PYTHONPATH: tests
         run: >-
           python -B -m unittest -v test_temporal test_working_agent_planner_upgrade
-          test_split_mcp.Split.test_text test_agent_mcp test_harness_wire test_handoff_planner test_cloud_transport
+          test_split_mcp.Split.test_text test_native_validation test_agent_mcp test_harness_wire test_handoff_planner test_cloud_transport

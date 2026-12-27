@@ -2,8 +2,8 @@
 from uuid import uuid4
 
 from exchange import FileRef, HandoffContext
-from .bindings import request_for, validate_files
-from .models import TaskFiles
+from .bindings import request_for, validate_files, validate_artifacts
+from .models import ArtifactFiles, TaskFiles
 from .store import encode, now
 
 
@@ -56,7 +56,8 @@ class Lifecycle:
             raise ValueError("expected an authorized external native session")
         if mode == "validation" and not task["history"]:
             raise ValueError("validation requires a submission")
-        if mode == "validation" and task["responses"][task["history"][-1]["workAttempt"]]["admission"]["callerDigest"] == digest:
+        if (mode == "validation" and task.get("kind") != "validation"
+                and task["responses"][task["history"][-1]["workAttempt"]]["admission"]["callerDigest"] == digest):
             raise ValueError("external validation requires a distinct native session from work")
         return signer
 
@@ -103,31 +104,61 @@ class Lifecycle:
                     raise ValueError("upstream standard changed")
                 upstream[required] = {slot.slot: FileRef.model_validate(ref) for slot, ref in
                                       zip(origin.at(required).outputs, submission["outputs"], strict=True)}
-            validate_files(c, files, info["repositories"], upstream)
-            # A second checkpoint or plan may not reuse a physical destination to skip its gate.
+            review_only = isinstance(files, ArtifactFiles)
             gates = sorted(plan.gates(checkpoint))
-            destinations = {f.key() for f in files.outputs.values()}
-            for prior in self.store.tasks(db, project):
-                previous = TaskFiles.model_validate(prior["files"])
-                same = (prior["planId"], prior["checkpoint"]) == (plan_id, checkpoint)
-                if not same and (gates or prior["gates"]):
-                    old = {f.key() for f in previous.outputs.values()}
-                    allowed_source = any(pin.key() == files.source.key() and pin in outputs.values()
-                                         for outputs in upstream.values() for pin in files.inputs.values())
-                    if (destinations & old or destinations & {previous.source.key()}
-                            or files.source.key() in old and not allowed_source):
-                        raise ValueError("destination conflicts with a protected approval gate")
+            if review_only:
+                if set(external or {}) != {"validation"}:
+                    raise ValueError("existing artifacts require an independent validator")
+                artifacts = validate_artifacts(c, files, info["repositories"], upstream)
+            else:
+                validate_files(c, files, info["repositories"], upstream)
+            self._protect_destinations(db, project, files, plan_id, checkpoint, gates, upstream)
             authorities = {}
             for mode, signer in (external or {}).items():
                 _, _, harness, scope = self._trust(signer, mode)
                 authorities[mode] = dict(signer=signer, harness=harness, scope=scope)
             task = dict(authorization={"external": authorities}, id="T-"+uuid4().hex, goal=c.goal,
                         planId=plan_id, checkpoint=checkpoint, activity=activity, state="active",
-                        created=now(), work=uuid4().hex, workVersion=version, gates=gates,
+                        created=now(), workVersion=version, gates=gates,
                         history=[], responses={}, files=files.model_dump(), prerequisites=prerequisites)
-            request_for(task, c, version)
+            if review_only:
+                task.update(kind="validation", state="pending")
+                submitted = dict(id=uuid4().hex, planVersion=version, submitted=now(),
+                                 origin="existing", outcome="pending", outputs=artifacts, reviews=[])
+                task["history"].append(submitted)
+                request_for(task, c, version, submitted)
+            else:
+                task.update(kind="production", work=uuid4().hex)
+                request_for(task, c, version)
             db.execute("INSERT INTO tasks(project,id,body) VALUES (%s,%s,%s)", (project, task["id"], encode(task)))
             return task
+
+    def _protect_destinations(self, db, project, files, plan_id, checkpoint, gates, upstream):
+        if isinstance(files, ArtifactFiles):
+            # An independent inspection may reuse an approved prerequisite. It cannot
+            # relabel an unapproved, protected delivery as an unrelated submission.
+            destinations = {f.key() for f in files.artifacts.values()
+                            if not any(f in selected.values() for selected in upstream.values())}
+            source = None
+        else:
+            destinations = {f.key() for f in files.outputs.values()}
+            source = files.source.key()
+            if any(pin.key() == source and pin in selected.values()
+                   for selected in upstream.values() for pin in files.inputs.values()):
+                source = None
+        for prior in self.store.tasks(db, project):
+            if (prior["planId"], prior["checkpoint"]) == (plan_id, checkpoint) or not (gates or prior["gates"]):
+                continue
+            if prior["kind"] == "validation":
+                previous = ArtifactFiles.model_validate(prior["files"])
+                old = {f.key() for f in previous.artifacts.values()}
+                protected = old
+            else:
+                previous = TaskFiles.model_validate(prior["files"])
+                old = {f.key() for f in previous.outputs.values()}
+                protected = old | {previous.source.key()}
+            if destinations & protected or source in old:
+                raise ValueError("destination conflicts with a protected approval gate")
 
     def _work(self, db, project, task):
         if task["state"] not in ("active", "returned"):
@@ -280,7 +311,7 @@ class Lifecycle:
         with self.store.transaction() as db:
             self.store.project(db, project, writing=True)
             task = self.store.task(db, project, task_id, writing=True)
-            if task["state"] in ("human", "returned", "approved") and task["history"]:
+            if task["state"] in ("human", "returned", "approved", "failed") and task["history"]:
                 last = task["history"][-1]
                 if (last.get("inspection") == receipt.model_dump()
                         and self._same_actor(task, last["id"], actor, "validation")
@@ -292,10 +323,11 @@ class Lifecycle:
             self._actor(task, expected, actor, attestation, receipt=receipt, decisions=decisions)
             receipt.verify(self.key(receipt.provider, "validation"), expected)
             observed = {o.ref.key(): o for o in receipt.files}
-            for ref, export in zip(last["outputs"], last["exports"], strict=True):
-                item = observed[FileRef.model_validate(ref).key()]
-                if (item.sha256, item.bytes) != (export["sha256"], export["bytes"]):
-                    raise ValueError("repository version content differs from export")
+            if task["kind"] == "production":
+                for ref, export in zip(last["outputs"], last["exports"], strict=True):
+                    item = observed[FileRef.model_validate(ref).key()]
+                    if (item.sha256, item.bytes) != (export["sha256"], export["bytes"]):
+                        raise ValueError("repository version content differs from export")
             if [d.criterion for d in decisions] != c.criteria:
                 raise ValueError("need one decision per frozen criterion in order")
             passed = all(d.passed for d in decisions)
@@ -305,8 +337,10 @@ class Lifecycle:
                         validationAttestation=attestation.model_dump() if attestation else None,
                         observed=[o.model_dump() for o in receipt.files],
                         results=[d.model_dump() for d in decisions], reviewed=now())
-            task.update(state=("human" if c.human else "approved") if passed else "returned",
-                        work=uuid4().hex)
+            task["state"] = ("human" if c.human else "approved") if passed else (
+                "failed" if task["kind"] == "validation" else "returned")
+            if task["kind"] == "production":
+                task["work"] = uuid4().hex
             return self.store.save(db, project, task)
 
     def operator(self, project, task_id, attempt, approve, note):
@@ -318,5 +352,5 @@ class Lifecycle:
                 raise ValueError("expected current human review and reason")
             task["history"][-1]["reviews"].append(dict(
                 mode="local_operator", action="approve" if approve else "reject", note=note, utc=now()))
-            task.update(state="approved" if approve else "returned")
+            task.update(state="approved" if approve else ("failed" if task["kind"] == "validation" else "returned"))
             return self.store.save(db, project, task)

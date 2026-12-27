@@ -1,7 +1,10 @@
-"""A read-only MCP App. Only the parent host can supply a project snapshot."""
+"""A read-only MCP App and the same view for an explicitly authorized single-project browser."""
+import json
+import secrets
 from typing import Any
 
 from mcp.types import ToolAnnotations
+from starlette.responses import HTMLResponse
 
 from exchange import Id
 
@@ -20,10 +23,12 @@ def register(mcp, project_get, projects, registry):
                                           idempotentHint=True, openWorldHint=False))
     def studio_workbench_open(project: Id | None = None) -> dict[str, Any]:
         """打开项目首页与角色设置，或查看指定项目的计划、任务与历史验收。"""
-        settings = registry()
         listing = projects()
         if project is None:
-            return dict(projects=listing, settings=settings)
+            return dict(projects=listing, settings=registry())
+        return dict(projection(project), projects=listing, settings=registry())
+
+    def projection(project):
         info = project_get(project)
         tasks = []
         for task in info["tasks"]:
@@ -32,10 +37,16 @@ def register(mcp, project_get, projects, registry):
             summary["responses"] = [{k: response.get(k) for k in
                                      ("mode", "outcome", "provider", "environment", "reason")}
                                     for response in task["responses"].values()]
+            if task["state"] == "pending":
+                attempt = task["history"][-1]["id"]
+                summary["accepted"] = task["responses"].get(attempt, {}).get("outcome") == "accepted"
             summary["history"] = [
                 dict(planVersion=attempt.get("planVersion"), outcome=attempt.get("outcome"), source=attempt.get("source"),
                      workers=list(dict.fromkeys(e["provider"] for e in attempt.get("exports", []) if "provider" in e)),
                      reviewer=attempt.get("evidenceProvider"), results=attempt.get("results", []),
+                     independent=bool(attempt.get("validationAttestation")),
+                     observations=[dict(ref=o["ref"], sha256=o["sha256"], bytes=o["bytes"])
+                                   for o in attempt.get("observed", [])],
                      reviews=[r["action"] for r in attempt.get("reviews", []) if "action" in r],
                      outputs=[{k: f[k] for k in ("repository", "file", "version")}
                               for f in attempt.get("outputs", [])
@@ -44,8 +55,26 @@ def register(mcp, project_get, projects, registry):
             ]
             tasks.append(summary)
         return {**{k: info[k] for k in ("project", "goal", "repositories", "status", "plans")},
-                "projects": listing, "settings": settings,
                 "activities": info["activities"], "tasks": tasks}
+
+    def browser_view(project):
+        """One explicitly enabled project. Reuse the App projection; exclude native identity and settings."""
+        snapshot = projection(project)
+        snapshot["projects"] = [{k: snapshot[k] for k in ("project", "goal", "status")}]
+        for activity in snapshot["activities"]:
+            activity.pop("threads")
+        payload = json.dumps(snapshot, ensure_ascii=True, separators=(",", ":")).replace("<", "\\u003c")
+        nonce = secrets.token_urlsafe(24)
+        page = _HTML.replace("<style>", f'<style nonce="{nonce}">').replace(
+            "<script>", f'<script type="application/json" id="snapshot" nonce="{nonce}">{payload}</script>'
+                        f'<script nonce="{nonce}">')
+        policy = (f"default-src 'none'; style-src 'nonce-{nonce}'; script-src 'nonce-{nonce}'; "
+                  "frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        return HTMLResponse(page, headers={"Content-Security-Policy":policy, "Cache-Control":"private, no-store",
+                                           "Referrer-Policy":"no-referrer", "X-Content-Type-Options":"nosniff",
+                                           "X-Robots-Tag":"noindex, nofollow"})
+
+    return browser_view
 
 
 _HTML = """<!doctype html>
@@ -79,13 +108,14 @@ button[aria-pressed=true],button:hover{background:var(--wash);color:var(--accent
 button:focus-visible,summary:focus-visible{outline:2px solid var(--accent)}
 h1{margin-bottom:6px}h2{margin-bottom:4px}
 article article{margin-top:6px;border-inline-start:3px solid var(--accent)}
-progress{display:block;width:100%;height:6px;accent-color:var(--accent)}
+a{color:var(--accent);text-underline-offset:3px} article:target{outline:2px solid var(--accent)}
 section+section{margin-top:20px}
 @media(max-width:520px){main{padding:10px}article{padding:10px}button{font-size:13px;padding:5px 8px}}
 </style></head><body><main aria-live="polite">正在读取项目…</main>
 <script>
 "use strict";
 const root=document.querySelector("main");
+const embedded=document.getElementById("snapshot");
 function add(parent,kind,text,cls) {
   const node=document.createElement(kind);
   if(text!==undefined)node.textContent=text;
@@ -110,6 +140,7 @@ function button(parent,title,action,active=false) {
 }
 let nextId=10, pending=null;
 function openProject(project){
+  if(embedded){location.reload();return;}
   pending=++nextId;
   send({id:pending,method:"tools/call",params:{name:"studio_workbench_open",arguments:project?{project}:{}}});
 }
@@ -127,10 +158,16 @@ function settings(info,role){
     add(box,"small","原生入口 · "+p.harness+" / "+p.scope+" · "+p.entry);
   }
 }
+function phase(task){
+  if(task.state==="pending")return task.accepted
+    ?"pending · 已承接验收":"pending · 待验收";
+  return task.state;
+}
 function render(info,tab=info.project?"overview":"home"){
   root.replaceChildren();
   const nav=add(root,"nav");
-  const tabs=[["home","Projects"],["work","Working Agent"],["validation","Validation Agent"]];
+  const tabs=[["home","Projects"]];
+  if(info.settings)tabs.push(["work","Working Agent"],["validation","Validation Agent"]);
   if(info.project)tabs.splice(1,0,["overview","项目进度"],["repositories","Project Settings"]);
   for(const [key,label] of tabs)button(nav,label,()=>render(info,key),tab===key);
   button(nav,"刷新",()=>openProject(info.project));
@@ -160,7 +197,7 @@ function render(info,tab=info.project?"overview":"home"){
     const area=add(root,"section");
     add(area,"h2","Activity · "+a.id);
     add(area,"p",a.purpose);
-    for(const t of a.threads)add(area,"small",context(t.context)+" · "+t.roles.map(r=>labels[r]).join("、"));
+    for(const t of a.threads??[])add(area,"small",context(t.context)+" · "+t.roles.map(r=>labels[r]).join("、"));
     const plans=info.plans.filter(p=>p.activity===a.id);
     if(!plans.length)add(area,"small","尚未启动计划");
     for(const p of plans){
@@ -168,8 +205,7 @@ function render(info,tab=info.project?"overview":"home"){
       row(group,p.planId,"Plan v"+p.version);
       const cps=p.plan.checkpoints;
       let done=0;
-      const progress=add(group,"progress");
-      progress.max=cps.length;
+
       for(const cp of cps){
         const tasks=info.tasks.filter(t=>t.planId===p.planId&&t.checkpoint===cp.id&&t.aligned);
         const passed=tasks.some(t=>t.state==="approved");
@@ -177,20 +213,26 @@ function render(info,tab=info.project?"overview":"home"){
         const box=add(group,"article");
         row(box,cp.id,cp.human?"需人工确认":"无需人工确认");
         add(box,"p",cp.goal);
-        add(box,"small",cp.blockedReason|| (passed?"已通过":tasks.length?tasks.map(t=>t.state).join(" / "):"未开始"));
+        const counts={};
+        for(const task of tasks)counts[phase(task)]=(counts[phase(task)]||0)+1;
+        add(box,"small",cp.blockedReason||Object.entries(counts).map(([state,n])=>state+" × "+n).join(" · ")||"未开始");
+        for(const task of tasks){
+          const anchor=add(box,"a",task.id+" · "+phase(task));
+          anchor.href="#"+task.id;
+          for(const file of Object.values(task.files.artifacts??{}))add(box,"small",formatFile(file));
+        }
         const details=add(box,"details");
         add(details,"summary","验收标准与能力要求");
         const list=add(details,"ol");
         for(const text of cp.criteria)add(list,"li",text);
         for(const [name,req] of [["执行",cp.executionRequirement],["验收",cp.validationRequirement]]){
+          if(!req)continue;
           add(details,"p",name+"能力 · "+req.ability+" · 等级 "+req.abilityLevel,"meta");
           for(const f of req.inputs)need(details,name+"输入",f);
         }
         for(const f of cp.outputs)need(details,"预期交付",f);
         if(cp.dependsOn.length)add(details,"small","前置 · "+cp.dependsOn.join(" / "));
       }
-      progress.value=done;
-      progress.setAttribute("aria-label","已通过 "+done+" / "+cps.length);
       add(group,"small","已通过 "+done+" / "+cps.length);
     }
   }
@@ -198,25 +240,30 @@ function render(info,tab=info.project?"overview":"home"){
   add(tasks,"h2","实际任务 · "+info.tasks.length);
   for(const task of info.tasks){
     const box=add(tasks,"article");
-    row(box,task.id,task.state);
+    box.id=task.id;
+    row(box,task.id,phase(task));
     add(box,"p",task.goal);
-    add(box,"small",[task.activity,task.planId,task.checkpoint,"执行 v"+task.workVersion].join(" / "));
+    add(box,"small",[task.activity,task.planId,task.checkpoint,"Plan v"+task.workVersion].join(" / "));
     if(!task.aligned)add(box,"small",["active","returned"].includes(task.state)?"标准已变，需重新对齐":"历史标准");
     for(const r of task.responses)add(box,"small",[labels[r.mode],r.outcome,r.environment,r.provider,r.reason].filter(Boolean).join(" · "));
     const bindings=add(box,"details");
+    if(task.files.artifacts)bindings.open=true;
     add(bindings,"summary","实际文件与版本");
-    add(bindings,"p","源文件 · "+formatFile(task.files.source));
+    if(task.files.source)add(bindings,"p","源文件 · "+formatFile(task.files.source));
+    for(const [slot,f] of Object.entries(task.files.artifacts??{}))add(bindings,"p","Artifact · "+slot+" · "+formatFile(f));
     for(const [key,name] of [["inputs","输入"],["references","验收参考"],["outputs","交付目标"],["bases","基线"]])
-      for(const [slot,f] of Object.entries(task.files[key]))add(bindings,"p",name+" · "+slot+" · "+formatFile(f));
+      for(const [slot,f] of Object.entries(task.files[key]??{}))add(bindings,"p",name+" · "+slot+" · "+formatFile(f));
     if(!task.history.length)continue;
     const details=add(box,"details");
+    if(task.files.artifacts)details.open=true;
     add(details,"summary","验收历史 · "+task.history.length);
     const list=add(details,"ol");
     for(const entry of task.history){
       const item=add(list,"li","Plan v"+entry.planVersion+" · "+entry.outcome);
       if(entry.source)add(item,"p","已保存 · "+formatFile(entry.source));
       for(const worker of entry.workers??[])add(item,"p","工作证据签名 · "+worker,"meta");
-      if(entry.reviewer)add(item,"p","验收证据签名 · "+entry.reviewer,"meta");
+      if(entry.reviewer)add(item,"p",(entry.independent?"独立验收 · ":"Self 检查 · ")+entry.reviewer,"meta");
+      for(const file of entry.observations)add(item,"small",formatFile(file.ref)+" · SHA-256 "+file.sha256+" · "+file.bytes+" bytes");
       for(const d of entry.results)add(item,"p",[d.passed?"通过":"未通过",d.criterion,d.reason].join(" · "));
       for(const action of entry.reviews)add(item,"p","人工复核 · "+action,"meta");
       for(const ref of entry.outputs)add(item,"p",ref.repository+" / "+ref.file+" @ "+ref.version,"meta");
@@ -227,6 +274,9 @@ function need(parent,label,f){
   add(parent,"p",[label,f.slot,f.purpose,f.formats.join(" / "),f.upstream&&f.upstream.checkpoint+" / "+f.upstream.slot].filter(Boolean).join(" · "));
 }
 function send(msg){parent.postMessage({jsonrpc:"2.0",...msg},"*");}
+if(embedded){
+  render(JSON.parse(embedded.textContent));
+}else{
 window.addEventListener("message",event=>{
   if(event.source!==parent||event.data?.jsonrpc!=="2.0")return;
   const {id,result,method,params}=event.data;
@@ -249,4 +299,5 @@ window.addEventListener("message",event=>{
 });
 send({id:1,method:"ui/initialize",params:{appInfo:{name:"Nano Studio",version:"1.0.0"},
   appCapabilities:{},protocolVersion:"2026-01-26"}});
+}
 </script></body></html>"""

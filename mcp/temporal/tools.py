@@ -1,7 +1,7 @@
 """Planning endpoints expose no native operations, local operator action or path inputs."""
 from typing import Any, Literal
 from exchange import Admission, Actor, AgentAttestation, Digest, SessionRef, Decision, ExportProof, Id, Inspection, Text
-from .models import Plan, TaskFiles
+from .models import ArtifactFiles, Plan, TaskFiles
 from .registry import Registry, Role
 from .lifecycle import Lifecycle
 from .workbench import register as workbench
@@ -92,6 +92,13 @@ def register(mcp, store, repositories, providers, attestors=None, profiles=None)
         return lifecycle.create(project, planId, checkpoint, version, files, prerequisites, external)
 
     @mcp.tool()
+    def task_submit_artifacts(project: Id, planId: Id, checkpoint: Id, version: int, files: ArtifactFiles,
+                              prerequisites: dict[Id, Id], validator: Id) -> dict[str, Any]:
+        """Submit existing pinned artifacts for independent review only. This cannot satisfy a work requirement."""
+        scoped(project)
+        return lifecycle.create(project, planId, checkpoint, version, files, prerequisites, {"validation": validator})
+
+    @mcp.tool()
     def task_respond(project: Id, task: Id, mode: Role, attempt: Id,
                      outcome: Literal["accepted", "declined", "failed"], actor: Actor | None = None,
                      admission: Admission | None = None, reason: Text | None = None) -> dict[str, Any]:
@@ -127,4 +134,4 @@ def register(mcp, store, repositories, providers, attestors=None, profiles=None)
         scoped(project)
         return lifecycle.review(project, task, receipt, decisions, actor, attestation)
 
-    workbench(mcp, project_get, lambda: store.projects(allowed), registry.listing)
+    return workbench(mcp, project_get, lambda: store.projects(allowed), registry.listing)

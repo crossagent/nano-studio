@@ -86,6 +86,24 @@ class CloudTransport(unittest.TestCase):
             self.assertNotIn(TOKEN, res.text)
             self.assertNotIn(DSN, res.text)
 
+    def test_single_viewer_is_opt_in_and_cannot_write(self):
+        cfg = Planning(role="planning", databaseBackend="postgres", repositories=["art"], providers={})
+        with patch.dict(os.environ, {"STUDIO_POSTGRES_DSN": DSN}), patch("temporal.store.Store", FakeStore):
+            planner = bootstrap(cfg, 8080, cloud_host=HOST)
+        settings = dict(cloud_host=HOST, viewer=planner.studio_view)
+        for token, project in ((None,"demo"),("y"*48,None),(TOKEN,"demo"),("bad","demo")):
+            with self.assertRaises(ValueError):
+                authorize(planner.streamable_http_app(),8080,TOKEN,**settings,view_token=token,view_project=project)
+        key = "y"*48
+        app = authorize(planner.streamable_http_app(),8080,TOKEN,**settings,view_token=key,view_project="demo")
+        with TestClient(app, base_url="https://"+HOST) as client:
+            auth = ("studio",key)
+            self.assertEqual(client.get("/workbench",auth=auth).status_code,200)
+            for header in ({"Host":"bad.run.app"},{"Origin":"https://evil.invalid"}):
+                self.assertEqual(client.get("/workbench",headers=header,auth=auth).status_code,403)
+            self.assertEqual(client.get("/workbench",headers={"Authorization":"Bearer "+TOKEN}).status_code,401)
+            self.assertEqual(client.post("/mcp",headers={"Authorization":"Bearer "+key}).status_code,401)
+
     def test_postgres_round_trip(self):
         # Real, isolated PG persistence and actual planner transport. The local
         # PostgreSQL fixture is not a hosted TLS server; bypass only the

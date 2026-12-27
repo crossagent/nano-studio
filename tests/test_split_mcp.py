@@ -96,6 +96,10 @@ class Remote:
             env.pop(k, None)
         if self.config["role"] == "planning":
             env["STUDIO_POSTGRES_DSN"] = self.dsn
+        if hasattr(self, "view_key"):
+            env.update(STUDIO_VIEW_TOKEN=self.view_key, STUDIO_VIEW_PROJECT=self.view_project)
+        if hasattr(self, "validator_key"):
+            env["STUDIO_VALIDATOR_KEY"] = b64(self.validator_key.private_bytes_raw())
         if hasattr(self, "harness_token"):
             env["STUDIO_HARNESS_TOKEN"] = self.harness_token
         if self.key:
@@ -138,7 +142,7 @@ class Remote:
             args.setdefault("caller", TEST_SESSION)
         if name in ("task_submit", "task_review"):
             args.setdefault("actor", SELF_ACTOR)
-        if name == "agent_accept" and "harness" not in self.config:
+        if name == "agent_accept" and "harness" not in self.config and "validationGrant" not in self.config:
             args.setdefault("caller", dict(agent=TEST_SESSION["harness"], session=TEST_SESSION["session"], scope=TEST_SESSION["scope"]))
         result = await self.client.call_tool(name, args)
         if bool(result.isError) != deny:
