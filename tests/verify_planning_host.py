@@ -43,6 +43,10 @@ def fixture(dsn):
     store.revise("fixture","main",1,plan("Current goal"))
     missing = plan("Historical source").model_dump()
     missing["checkpoints"][0]["executionRequirement"]["criteria"] = None
+    # Deliberately send the join first. A shared child must appear only once.
+    for name, parents in (("merge", ["left", "right"]), ("left", ["geometry"]), ("right", ["geometry"])):
+        cp = plan(name.title() + " goal").model_dump()["checkpoints"][0]
+        missing["checkpoints"].append(dict(cp, id=name, dependsOn=parents))
     store.start_plan("fixture","design","z-history",Plan.model_validate(missing))
     # Synthetic projection only. Signed submissions are covered by the two transport suites.
     task = dict(id="T-1",goal="Model the cube",activity="design",planId="main",workVersion=2,
@@ -54,6 +58,13 @@ def fixture(dsn):
                 files=dict(source=dict(repository="demo",file=source["file"]),inputs={"edit":source},
                            outputs={"mesh":output},references={},bases=[]))
     with store.transaction() as conn:
+        # Earlier attempts exercise history, filtering and the second page.
+        for i in range(11):
+            previous = dict(id=f"prior-{i}", goal="Earlier attempt", activity="design",
+                            planId="main", workVersion=1, state="fail", checkpoint="geometry",
+                            prerequisites={}, files=task["files"])
+            conn.execute("INSERT INTO tasks(project,id,body) VALUES (%s,%s,%s)",
+                         ("fixture", previous["id"], encode(previous)))
         conn.execute("INSERT INTO tasks(project,id,body) VALUES (%s,%s,%s)",("fixture","T-1",encode(task)))
     return store.get("fixture")
 

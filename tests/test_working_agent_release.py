@@ -31,6 +31,8 @@ class ReleaseTest(unittest.TestCase):
             self.assertIn("ops/providers/ue-validation.example.json", manifest["files"])
             self.assertIn("docs/local-providers.md", manifest["files"])
             self.assertIn("app/mcp/planning/workbench.py", manifest["files"])
+            for asset in stage_starter.APP_FILES:
+                self.assertIn("app/" + asset, manifest["files"])
             self.assertFalse(any("infrastructure/" in p or "migrate_sqlite" in p for p in manifest["files"]))
             with self.assertRaises(ValueError):
                 release.stage_code(ROOT, commit, dst)
@@ -43,9 +45,11 @@ class ReleaseTest(unittest.TestCase):
             root = Path(folder)
             dst = root / "cloud"
             stage_starter.stage(ROOT, commit, dst)
-            modules = {p.relative_to(dst).as_posix() for p in dst.rglob("*.py")}
-            self.assertEqual(modules, set(stage_starter.FILES) | {"main.py"})
-            self.assertFalse(any(x.startswith(("mcp/working/", "mcp/validation/", "mcp/spatial/")) for x in modules))
+            files = {p.relative_to(dst).as_posix() for p in dst.rglob("*") if p.is_file()}
+            self.assertEqual(files, {*stage_starter.FILES, *stage_starter.APP_FILES, "main.py", "requirements.txt"})
+            self.assertFalse(any(x.startswith(("mcp/working/", "mcp/validation/", "mcp/spatial/")) for x in files))
+            for asset in stage_starter.APP_FILES:
+                self.assertEqual((dst / asset).read_bytes(), release.git(ROOT, "show", f"{commit}:{asset}"))
             cfg = root / "config.json"
             cfg.write_text(json.dumps(dict(role="planning", repositories=[], providers={}, databaseBackend="postgres")))
             env = {k:v for k,v in os.environ.items() if not k.startswith(("STUDIO_", "PYTHONPATH"))}

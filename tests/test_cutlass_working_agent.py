@@ -202,6 +202,11 @@ class CutlassCPU(unittest.TestCase):
         with self.assertRaises(ValueError):
             measure_mp4(b"not MP4")
 
+    def test_look_requires_bounded_integer_microseconds(self):
+        for time_us in (-1, True, 1.5, 300_000_001):
+            with self.subTest(time_us=time_us), self.assertRaises(ValueError):
+                CutlassLook(kind="cutlass_look", time_us=time_us)
+
     def test_legacy_draft_cannot_enter_video_work(self):
         key = Ed25519PrivateKey.generate()
         source = FileRef(repository="assets", file="Source/old.DRAFT", version="a"*40)
@@ -235,6 +240,8 @@ class CutlassCPU(unittest.TestCase):
             repo=GitRepository(writer)
             file="Exports/synthetic.mp4"
             ref=FileRef(repository="assets",file=file,version=repo.write(file,data,None))
+            # A later export must never replace the submitted revision.
+            repo.write(file, synthetic(indices=range(5)), ref.version)
             sync(writer,reader)
             key=Ed25519PrivateKey.generate()
             review=Provider("independent",root/"reviewSlot",{"assets":GitRepository(reader)},
@@ -245,9 +252,14 @@ class CutlassCPU(unittest.TestCase):
                 self.assertIn(".mp4",advertised["validation"])
                 req=WorkRequest(task="review",planVersion=1,attempt="one",mode="validation",
                                 ability="video_editing",abilityLevel=2,
+                                # The edit is deliberately unavailable to the reviewer.
+                                source=FileRef(repository="assets", file="Source/cut.cutlass", version="b"*40),
                                 goal="Inspect synthetic CPU input, not native output",criteria=["Real bytes"],outputs=[ref])
                 state=review.open(req)
+                with self.assertRaisesRegex(ValueError, "Validation is read-only"):
+                    review.call(state["instance"], CutlassLook(kind="cutlass_look", time_us=0), 0)
                 result=review.call(state["instance"],Inspect(kind="inspect"),0)
+                self.assertEqual(len(result["files"]), 1)
                 self.assertEqual(result["files"][0]["frames"],10)
                 decision=Decision(criterion="Real bytes",passed=True,reason="Observed ten frames")
                 receipt=Inspection.model_validate(review.deliver(req,state["instance"],0,[decision])["receipt"])

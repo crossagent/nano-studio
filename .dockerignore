@@ -19,6 +19,15 @@ mcp/planning/**
 !mcp/planning/lifecycle.py
 !mcp/planning/tools.py
 !mcp/planning/workbench.py
+!mcp/planning/app/
+mcp/planning/app/**
+!mcp/planning/app/index.html
+!mcp/planning/app/style.css
+!mcp/planning/app/main.js
+!mcp/planning/app/flow.js
+!mcp/planning/app/tasks.js
+!mcp/planning/app/landing.html
+!mcp/planning/app/landing.css
 !mcp/transport.py
 !mcp/planning/config.py
 !mcp/planning/service.py

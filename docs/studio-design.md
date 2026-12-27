@@ -45,7 +45,19 @@ flowchart TB
 
 ## 人机界面归属
 
-规划端的 `studio_workbench_open` 与鉴权 `GET /workbench` 继续展示标准、版本、进度和已登记结果。原生编辑操作及其 EditView 属于 Working MCP；针对固定提交的检查与 ValidationView 属于 Validation MCP。两类界面不是规划端的软件派发入口。本次不新增通用编辑器、验收页面或工具，编辑、Save、Inspect 与本地验收入口不变；原生适配器须匹配请求契约。
+规划端的 `studio_workbench_open` 与鉴权 `GET /workbench` 继续展示标准、版本、进度和已登记结果。原生编辑操作及其 EditView 属于 Working MCP；针对固定提交的检查与 ValidationView 属于 Validation MCP。两类界面不是规划端的软件派发入口。各 Provider 必须遵循本角色的请求契约。
+
+### 前端目录
+
+| 角色 | 前端源码 | 交互边界 |
+|---|---|---|
+| Planning | [planning/app](../mcp/planning/app/) | 工作台与公开首页。工作台只读，公开首页不加载项目数据 |
+| Working | [working/app](../mcp/working/app/) | 预留 EditView。工作副本、当前 revision 和保存状态由本机 Workspace Provider 管理 |
+| Validation | [validation/app](../mcp/validation/app/) | 预留 ValidationView。只展示本次请求授权的固定版本与验收结果 |
+
+各角色独立维护页面、脚本和样式。页面通过本角色的 MCP 工具读取数据，不跨目录引用业务代码。原生编辑器、媒体解析和验收逻辑留在对应 Provider 一侧。
+
+规划端由 [workbench.py](../mcp/planning/workbench.py) 将静态资源内联成完整文档。MCP 和鉴权浏览器共用工作台模板，后者单独注入快照和 nonce。公开首页只内联自己的样式。新增规划端资源时同步检查 Dockerfile、.dockerignore 和 [云端打包清单](../ops/cloud/stage_starter.py)。[本机发行包](../ops/working_agent_release.py) 按各角色目录收录 HTML、CSS 和 JS。
 
 ## 代码职责
 
