@@ -3,6 +3,7 @@ workspace "Nano Studio" "项目时间线与工作现场分开部署" {
         operator = person "制作与验收人员"
         scheduler = softwareSystem "外部总调度 Agent" "选择执行者、上下文和资源，可先后使用同一或不同 Agent"
         native = softwareSystem "本机原生编辑器"
+        ue = softwareSystem "External native validation provider" "Separately installed UE owner and immutable Nano runtime binding"
         studio = softwareSystem "Nano Studio" {
             client = container "工作台" "鉴权项目首页、活动、标准和实际结果" "MCP App / HTTPS GET"
             planning = container "规划 MCP" "管理标准和提交事实，调度在 Nano 外部" "Python / Streamable HTTP" {
@@ -17,11 +18,14 @@ workspace "Nano Studio" "项目时间线与工作现场分开部署" {
                 tasks = component "Task" "实际文件、提交版本、签名结果与 Success / Fail"
             }
             storage = container "时间线" "Plan、Pipeline、Checkpoint、Task 管理事实唯一来源" "PostgreSQL"
-            worker = container "Agent MCP：工作与验收" "共用 agent_* 工具；按已选角色处理冻结的 WorkRequest" "Python / Streamable HTTP" {
-                work = component "Working Agent 角色" "Init / Save / Deliver / Cancel"
-                validation = component "Validation Agent 角色" "Init 后只读固定输入，产生签名验收物"
-                wi = component "Workspace Instance" "临时承接、版本、原生编辑器、资源租约"
-                adapter = component "Repository 端口" "读取固定版本，保存源和交付物的实际版本"
+            worker = container "Working MCP" "Configured local Git workspace provider" "Python / MCP" {
+                work = component "Working role" "Describe, initialize, call/status, save, deliver or cancel"
+                wi = component "Workspace instance" "Temporary workspace and editor lease"
+                adapter = component "Repository access" "Pinned reads and saved revisions"
+            }
+            validator = container "Validation MCP" "Grant-bound validation, no editor or write authority" "Python / MCP" {
+                validation = component "Validation role" "Describe, initialize, inspect, deliver signed decisions or cancel"
+                reader = component "Artifact review provider" "Observe pinned bytes and read bounded UTF-8 excerpts"
             }
             repository = container "Repository" "仅存创作文件与交付版本" "Git + LFS"
             api = container "代码模块索引" "只检查当前源码的显式导入，不单独部署" "Python" {
@@ -33,11 +37,13 @@ workspace "Nano Studio" "项目时间线与工作现场分开部署" {
         operator -> planning "本机确认人工门槛"
         scheduler -> planning "按角色读取标准，登记结果及文件版本" "MCP"
         scheduler -> worker "安排各角色按同一请求协议调用本机工具" "MCP"
+        scheduler -> ue "Use its externally authorized validation role" "MCP"
+        scheduler -> validator "Run the authorized review grant" "MCP"
         client -> planning "授权范围内的项目快照"
         operator -> work "使用工作端提供的编辑交互（若有）"
         operator -> validation "使用验收端提供的核验交互（若有）"
         work -> wi "制作端临时使用"
-        validation -> wi "只读使用固定版本"
+        validation -> reader "只读使用固定版本"
         planning -> storage "事务保存"
         worker -> native "调用已安装的原生编辑或检查工具"
         worker -> repository "版本引用"
@@ -54,17 +60,22 @@ workspace "Nano Studio" "项目时间线与工作现场分开部署" {
         tasks -> requirements "按角色投影 WorkRequest，工作端仅制作标准，验收端仅提交版本的验收标准"
         tasks -> storage "保存提交、验收和人工结论"
         work -> adapter "读取输入、保存源和交付固定版本"
-        validation -> adapter "仅读取提交时固定的文件版本"
+        reader -> repository "仅读取提交时固定的文件版本"
         wi -> adapter "固定输入和交付版本"
         wi -> native "编辑或只读检查"
         adapter -> repository "读取或发布"
         deploymentEnvironment "Isolated" {
             primaryCopy = deploymentGroup "Home local checkout"
             replicaCopy = deploymentGroup "Provider local checkout"
-            home = deploymentNode "Home" {
+            cloud = deploymentNode "Planning service" {
                 containerInstance planning primaryCopy
+            }
+            db = deploymentNode "PostgreSQL service" {
                 containerInstance storage primaryCopy
+            }
+            home = deploymentNode "Local role hosts" {
                 containerInstance worker primaryCopy
+                containerInstance validator primaryCopy
                 containerInstance repository primaryCopy
             }
             replica = deploymentNode "独立工作者" {
@@ -88,6 +99,10 @@ workspace "Nano Studio" "项目时间线与工作现场分开部署" {
             autoLayout lr
         }
         component worker "Workspace" {
+            include *
+            autoLayout lr
+        }
+        component validator "Validation" {
             include *
             autoLayout lr
         }

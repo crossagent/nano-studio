@@ -12,7 +12,7 @@ import unittest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp"))
-from temporal.store import Store
+from planning.store import Store
 from pg_fixture import isolated_dsn
 
 

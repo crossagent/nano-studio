@@ -13,7 +13,9 @@ from starlette.testclient import TestClient
 from pydantic import ValidationError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp"))
-from server import Planning, LocalAgent, authorize, bootstrap
+from planning.config import Planning
+from working.config import LocalAgent
+from server import authorize, bootstrap
 
 HOST = "nano-fixture-123.us-central1.run.app"
 TOKEN = "x" * 48
@@ -46,7 +48,7 @@ class FakeStore:
 class CloudTransport(unittest.TestCase):
     def test_restrictions_and_workbench(self):
         config = Planning(role="planning", databaseBackend="postgres", repositories=["art"], providers={})
-        with patch.dict(os.environ, {"STUDIO_POSTGRES_DSN": DSN}), patch("temporal.store.Store", FakeStore):
+        with patch.dict(os.environ, {"STUDIO_POSTGRES_DSN": DSN}), patch("planning.store.Store", FakeStore):
             planner = bootstrap(config, 8080, cloud_host=HOST)
         app = authorize(planner.streamable_http_app(), 8080, TOKEN, cloud_host=HOST)
         headers = {"Authorization": "Bearer "+TOKEN,
@@ -92,7 +94,7 @@ class CloudTransport(unittest.TestCase):
     def test_single_viewer_is_opt_in_and_cannot_write(self):
         cfg = Planning(role="planning", databaseBackend="postgres", repositories=["art"], providers={})
         def build(**options):
-            with patch.dict(os.environ, {"STUDIO_POSTGRES_DSN": DSN}), patch("temporal.store.Store", FakeStore):
+            with patch.dict(os.environ, {"STUDIO_POSTGRES_DSN": DSN}), patch("planning.store.Store", FakeStore):
                 planner = bootstrap(cfg, 8080, cloud_host=HOST)
             return authorize(planner.streamable_http_app(), 8080, TOKEN, cloud_host=HOST,
                              viewer=planner.studio_view, **options)
@@ -147,7 +149,7 @@ class CloudTransport(unittest.TestCase):
         files = dict(source=source,outputs={"text":export})
         with isolated_dsn() as pg:
             def build():
-                with patch.dict(os.environ, {"STUDIO_POSTGRES_DSN": pg}), patch("server.validate_cloud_dsn") as validate:
+                with patch.dict(os.environ, {"STUDIO_POSTGRES_DSN": pg}), patch("planning.service.validate_cloud_dsn") as validate:
                     planner = bootstrap(config, 8080, cloud_host=HOST)
                     validate.assert_called_once_with(pg)
                 app = authorize(planner.streamable_http_app(), 8080, TOKEN, cloud_host=HOST)
@@ -223,7 +225,7 @@ class CloudTransport(unittest.TestCase):
                 raise psycopg.OperationalError(DSN)
 
         config = Planning(role="planning", databaseBackend="postgres", repositories=["art"], providers={})
-        with patch.dict(os.environ, {"STUDIO_POSTGRES_DSN": DSN}), patch("temporal.store.Store", BrokenStore):
+        with patch.dict(os.environ, {"STUDIO_POSTGRES_DSN": DSN}), patch("planning.store.Store", BrokenStore):
             planner = bootstrap(config, 8080, cloud_host=HOST)
         app = authorize(planner.streamable_http_app(), 8080, TOKEN, cloud_host=HOST)
         with TestClient(app, base_url="https://"+HOST, headers={
@@ -243,7 +245,7 @@ class CloudTransport(unittest.TestCase):
         config = Planning(role="planning", databaseBackend="postgres", repositories=["art"],
                           providers={"evidence": key})
         with patch.dict(os.environ, {"STUDIO_POSTGRES_DSN": DSN}), \
-                patch("temporal.store.Store", FakeStore), patch("temporal.tools.register") as register:
+                patch("planning.store.Store", FakeStore), patch("planning.tools.register") as register:
             bootstrap(config, 8080, cloud_host=HOST)
         _, _, _, providers, profiles = register.call_args.args
         self.assertEqual(set(providers), {"evidence"})
@@ -270,7 +272,7 @@ class CloudTransport(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "planning-only"):
             bootstrap(worker, 8080, cloud_host=HOST)
         config = Planning(role="planning", databaseBackend="postgres", repositories=["art"], providers={})
-        with patch.dict(os.environ, {"STUDIO_POSTGRES_DSN": DSN.replace("verify-full", "require")}), patch("temporal.store.Store") as store:
+        with patch.dict(os.environ, {"STUDIO_POSTGRES_DSN": DSN.replace("verify-full", "require")}), patch("planning.store.Store") as store:
             with self.assertRaisesRegex(ValueError, "verify-full"):
                 bootstrap(config, 8080, cloud_host=HOST)
             store.assert_not_called()

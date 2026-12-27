@@ -51,13 +51,13 @@ flowchart TB
 
 | 变化 | 修改位置 | 保持稳定的边界 |
 |---|---|---|
-| 标准、逻辑输入输出、依赖 | `temporal/models.py` | Plan 不认识 Repository 路径、实际版本、编辑器操作与执行者 |
-| 具体文件匹配与工作请求 | `temporal/bindings.py` | 文件按 slot 对齐，申请工作时才适配具体源文件和交付 |
-| 工作状态、提交、校验、人工门槛 | `temporal/lifecycle.py` | 签名验证与审批独立，实际结果属于 Task |
-| 版本及原子写入 | `temporal/store.py` | 每个 (project, planId) 独立，历史标准与当前任务分开查询 |
-| Settings | `server.py` 中的 Profile 配置与 `temporal/registry.py` | 手工配置和只读筛选，无运行时注册表 |
-| MCP 与只读视图 | `temporal/tools.py`、`temporal/workbench.py` | MCP App 和网页共用只读投影，网页仅在已授权的快照内导航 |
-| 原生编辑与租约 | `spatial/provider.py` 和各 Editor | 工作区可短暂复用，实例句柄、revision、锁和清理都在本机 |
+| 标准、逻辑输入输出、依赖 | `planning/models.py` | Plan 不认识 Repository 路径、实际版本、编辑器操作与执行者 |
+| 具体文件匹配与工作请求 | `planning/bindings.py` | 文件按 slot 对齐，申请工作时才适配具体源文件和交付 |
+| 工作状态、提交、校验、人工门槛 | `planning/lifecycle.py` | 签名验证与审批独立，实际结果属于 Task |
+| 版本及原子写入 | `planning/store.py` | 每个 (project, planId) 独立，历史标准与当前任务分开查询 |
+| Settings | `planning/config.py` 中的 Profile 配置与 `planning/registry.py` | 手工配置和只读筛选，无运行时注册表 |
+| MCP 与只读视图 | `planning/tools.py`、`planning/workbench.py` | MCP App 和网页共用只读投影，网页仅在已授权的快照内导航 |
+| 原生编辑与租约 | `working/provider.py` 和各 Editor | 工作区可短暂复用，实例句柄、revision、锁和清理都在本机 |
 | 跨端凭据 | `exchange.py` | 按角色验签 Init、交付证明和逐条验收结果 |
 
 ## 版本与审批

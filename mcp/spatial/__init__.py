@@ -1,1 +1,1 @@
-"""Provider-side execution. Nothing in this package may import planning state."""
+"""Shared local repository boundary, also pinned by external providers."""

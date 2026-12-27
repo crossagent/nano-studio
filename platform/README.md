@@ -1,6 +1,6 @@
 # 独立制作素材与工具
 
-本目录不属于 Nano Studio MCP 的运行时或发布包。现行工作端的实际原生工具入口在 [spatial](../mcp/spatial/README.md)。
+本目录不属于 Nano Studio MCP 的运行时或发布包。现行工作端的实际原生工具入口在 [spatial](../mcp/working/README.md)。
 
 - [Blender 分镜预演](blender/README.md)：供 [storyboarding](../.agents/skills/storyboarding/SKILL.md) 制作脚本使用的预演函数与运行器。
 - [ComfyUI](comfyui/README.md)：保存已提交的工作流图与参数示例，仅作内容参考，不注册到 Nano。

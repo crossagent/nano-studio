@@ -2,8 +2,16 @@ component api "layers" {
     include "element.tag==scope_layers"
     autoLayout tb
 }
-component api "temporal" {
-    include "element.tag==scope_temporal"
+component api "planning" {
+    include "element.tag==scope_planning"
+    autoLayout tb
+}
+component api "working" {
+    include "element.tag==scope_working"
+    autoLayout tb
+}
+component api "validation" {
+    include "element.tag==scope_validation"
     autoLayout tb
 }
 component api "spatial" {

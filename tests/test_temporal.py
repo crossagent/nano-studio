@@ -11,10 +11,10 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp"))
 from exchange import (SessionRef, Destination, DeliveryProof, FileRef, Inspection, Admission,
                       sign_delivery, sign_inspection, Decision)
-from temporal.lifecycle import Lifecycle
-from temporal.models import TaskFiles, Checkpoint, Plan
+from planning.lifecycle import Lifecycle
+from planning.models import TaskFiles, Checkpoint, Plan
 from pg_fixture import isolated_dsn
-from temporal.store import Store, encode
+from planning.store import Store, encode
 
 SOURCE = Destination(repository="sources", file="copy.md")
 DELIVERY = Destination(repository="out", file="draft.md")

@@ -4,15 +4,28 @@
 
 ```mermaid
 flowchart TD
-  n0["exchange"]
-  n1["review_local"]
-  n2["server"]
-  n3["spatial"]
-  n4["temporal"]
-  n1 --> n4
-  n2 --> n0
-  n2 --> n3
-  n2 --> n4
-  n3 --> n0
-  n4 --> n0
+  n0["delivery"]
+  n1["exchange"]
+  n2["planning"]
+  n3["review_local"]
+  n4["server"]
+  n5["spatial"]
+  n6["transport"]
+  n7["validation"]
+  n8["working"]
+  n0 --> n1
+  n2 --> n1
+  n2 --> n6
+  n3 --> n2
+  n4 --> n2
+  n4 --> n6
+  n4 --> n7
+  n4 --> n8
+  n6 --> n1
+  n7 --> n0
+  n7 --> n1
+  n7 --> n5
+  n8 --> n0
+  n8 --> n1
+  n8 --> n5
 ```

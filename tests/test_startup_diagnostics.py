@@ -54,7 +54,7 @@ class Diagnostics(unittest.TestCase):
         denied=psycopg.errors.InsufficientPrivilege(self.canary)
         cm=MagicMock()
         with patch("psycopg.connect",return_value=cm), \
-             patch("temporal.store.Store._initialize",side_effect=denied):
+             patch("planning.store.Store._initialize",side_effect=denied):
             self.assert_cli("stage=db_schema sqlstate=42501",dsn=dsn)
         cm.__enter__.return_value.execute.side_effect=denied
         with patch("psycopg.connect",return_value=cm):

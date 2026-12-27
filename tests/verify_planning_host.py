@@ -15,8 +15,8 @@ import time
 
 MCP = Path(__file__).resolve().parents[1] / "mcp"
 sys.path.insert(0, str(MCP))
-from temporal.models import Plan
-from temporal.store import Store, encode
+from planning.models import Plan
+from planning.store import Store, encode
 from pg_fixture import isolated_dsn
 
 

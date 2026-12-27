@@ -9,6 +9,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "ops"))
 import working_agent_release as release
+from cloud import stage_starter
 
 
 class ReleaseTest(unittest.TestCase):
@@ -24,8 +25,28 @@ class ReleaseTest(unittest.TestCase):
             self.assertEqual(manifest["tree"], release.git(ROOT, "rev-parse", commit + "^{tree}").decode().strip())
             for name, digest in manifest["files"].items():
                 self.assertEqual(hashlib.sha256((dst / name).read_bytes()).hexdigest(), digest)
-            self.assertIn("app/mcp/spatial/validator.py", manifest["files"])
-            self.assertIn("app/mcp/temporal/workbench.py", manifest["files"])
+            self.assertIn("app/mcp/validation/tools.py", manifest["files"])
+            self.assertIn("app/mcp/planning/workbench.py", manifest["files"])
             self.assertFalse(any("infrastructure/" in p or "migrate_sqlite" in p for p in manifest["files"]))
             with self.assertRaises(ValueError):
                 release.stage_code(ROOT, commit, dst)
+
+    def test_planner_package_excludes_local_roles_and_boots_in_loopback_mode(self):
+        import os
+        import subprocess
+        commit = release.git(ROOT, "rev-parse", "HEAD").decode().strip()
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            dst = root / "cloud"
+            stage_starter.stage(ROOT, commit, dst)
+            modules = {p.relative_to(dst).as_posix() for p in dst.rglob("*.py")}
+            self.assertEqual(modules, set(stage_starter.FILES) | {"main.py"})
+            self.assertFalse(any(x.startswith(("mcp/working/", "mcp/validation/", "mcp/spatial/")) for x in modules))
+            cfg = root / "config.json"
+            cfg.write_text(json.dumps(dict(role="planning", repositories=[], providers={}, databaseBackend="postgres")))
+            env = {k:v for k,v in os.environ.items() if not k.startswith(("STUDIO_", "PYTHONPATH"))}
+            env["STUDIO_MCP_TOKEN"] = "x"*40
+            proc = subprocess.run([sys.executable, "-B", dst/"mcp/server.py", "--config", cfg, "--port", "18220"],
+                                  cwd=dst, env=env, capture_output=True, text=True, timeout=90)
+            self.assertEqual(proc.returncode, 2)
+            self.assertIn("stage=dsn_missing", proc.stderr)

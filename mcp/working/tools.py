@@ -2,8 +2,8 @@
 from typing import Any
 
 from exchange import Decision, Id, WorkRequest
-from spatial.actions import Action, Revision
-from spatial.provider import Provider
+from working.actions import Action, Revision
+from working.provider import Provider
 
 
 def register(mcp, agent: Provider):

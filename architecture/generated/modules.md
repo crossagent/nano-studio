@@ -2,67 +2,103 @@
 
 由 `python -m architecture --write` 生成。箭头从导入方指向被导入方。仅统计仓库内显式 Python 导入，含函数内导入。
 
-## temporal 层内依赖
+## planning 层内依赖
 
 ```mermaid
 flowchart TD
-  n0["temporal.bindings"]
-  n1["temporal.lifecycle"]
-  n2["temporal.models"]
-  n3["temporal.registry"]
-  n4["temporal.store"]
-  n5["temporal.tools"]
-  n6["temporal.workbench"]
-  n0 --> n2
-  n1 --> n0
-  n1 --> n2
-  n1 --> n4
-  n4 --> n2
-  n5 --> n1
+  n0["planning.bindings"]
+  n1["planning.config"]
+  n2["planning.lifecycle"]
+  n3["planning.models"]
+  n4["planning.registry"]
+  n5["planning.review_local"]
+  n6["planning.service"]
+  n7["planning.store"]
+  n8["planning.tools"]
+  n9["planning.workbench"]
+  n0 --> n3
+  n2 --> n0
+  n2 --> n3
+  n2 --> n7
   n5 --> n2
   n5 --> n3
-  n5 --> n6
+  n5 --> n7
+  n6 --> n7
+  n6 --> n8
+  n7 --> n3
+  n8 --> n2
+  n8 --> n3
+  n8 --> n4
+  n8 --> n9
+```
+
+## working 层内依赖
+
+```mermaid
+flowchart TD
+  n0["working.actions"]
+  n1["working.blender_worker"]
+  n2["working.config"]
+  n3["working.cutlass_bundle"]
+  n4["working.cutlass_editor"]
+  n5["working.cutlass_fcpxml"]
+  n6["working.editor"]
+  n7["working.provider"]
+  n8["working.service"]
+  n9["working.tools"]
+  n4 --> n3
+  n5 --> n3
+  n7 --> n0
+  n7 --> n3
+  n7 --> n4
+  n7 --> n5
+  n7 --> n6
+  n8 --> n7
+  n8 --> n9
+  n9 --> n0
+  n9 --> n7
+```
+
+## validation 层内依赖
+
+```mermaid
+flowchart TD
+  n0["validation.artifact_provider"]
+  n1["validation.config"]
+  n2["validation.service"]
+  n3["validation.tools"]
+  n2 --> n3
+  n3 --> n0
 ```
 
 ## spatial 层内依赖
 
 ```mermaid
 flowchart TD
-  n0["spatial.actions"]
-  n1["spatial.blender_worker"]
-  n2["spatial.cutlass_bundle"]
-  n3["spatial.cutlass_editor"]
-  n4["spatial.cutlass_fcpxml"]
-  n5["spatial.editor"]
-  n6["spatial.provider"]
-  n7["spatial.repository"]
-  n8["spatial.tools"]
-  n9["spatial.validator"]
-  n3 --> n2
-  n4 --> n2
-  n6 --> n0
-  n6 --> n2
-  n6 --> n3
-  n6 --> n4
-  n6 --> n5
-  n6 --> n7
-  n8 --> n0
-  n8 --> n6
+  n0["spatial.repository"]
 ```
 
 ## 跨包导入明细
 
 | 导入方 | 直接依赖 |
 | --- | --- |
-| `review_local` | `temporal.lifecycle`、`temporal.models`、`temporal.store` |
-| `server` | `exchange`、`spatial.provider`、`spatial.repository`、`spatial.tools`、`spatial.validator`、`temporal.store`、`temporal.tools` |
-| `spatial.actions` | `exchange` |
-| `spatial.provider` | `exchange` |
-| `spatial.tools` | `exchange` |
-| `spatial.validator` | `exchange` |
-| `temporal.bindings` | `exchange` |
-| `temporal.lifecycle` | `exchange` |
-| `temporal.models` | `exchange` |
-| `temporal.store` | `exchange` |
-| `temporal.tools` | `exchange` |
-| `temporal.workbench` | `exchange` |
+| `delivery` | `exchange` |
+| `planning.bindings` | `exchange` |
+| `planning.config` | `exchange` |
+| `planning.lifecycle` | `exchange` |
+| `planning.models` | `exchange` |
+| `planning.service` | `transport` |
+| `planning.store` | `exchange` |
+| `planning.tools` | `exchange` |
+| `planning.workbench` | `exchange` |
+| `review_local` | `planning.review_local` |
+| `server` | `planning.config`、`planning.service`、`transport`、`validation.config`、`validation.service`、`working.config`、`working.service` |
+| `transport` | `exchange` |
+| `validation.config` | `delivery`、`exchange` |
+| `validation.service` | `delivery`、`spatial.repository` |
+| `validation.tools` | `exchange` |
+| `working.actions` | `exchange` |
+| `working.config` | `delivery`、`exchange` |
+| `working.provider` | `exchange`、`spatial.repository` |
+| `working.service` | `delivery`、`spatial.repository` |
+| `working.tools` | `exchange` |

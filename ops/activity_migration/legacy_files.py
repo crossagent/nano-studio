@@ -1,7 +1,7 @@
 """Frozen pre-Activity offline converter only. Never imported by the service."""
 from pydantic import Field
 from exchange import Contract, Destination, FileRef, Id
-from temporal.bindings import ordered
+from planning.bindings import ordered
 
 def reject_legacy_draft(ability, files, outputs=()):
     """Execution admission only; never applied to persisted plans or signed receipts."""

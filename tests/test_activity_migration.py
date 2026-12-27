@@ -21,9 +21,9 @@ from ops.activity_migration import storage
 from ops.activity_migration.restore import decode, restore
 from ops.activity_migration.mapping import template, prepare
 from ops.activity_migration.storage import SOURCE, collect, digest, parse, publish, row_id, use
-from temporal.store import Store
-from temporal.lifecycle import Lifecycle
-from temporal.models import Plan, TaskFiles
+from planning.store import Store
+from planning.lifecycle import Lifecycle
+from planning.models import Plan, TaskFiles
 
 ROOT = Path(__file__).resolve().parents[1]
 

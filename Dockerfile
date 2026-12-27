@@ -5,7 +5,7 @@ COPY ops/cloud/requirements.txt /app/requirements.txt
 RUN python -m pip install --no-cache-dir -r /app/requirements.txt \
     && (getent group 1000 >/dev/null || groupadd --gid 1000 render-secrets) \
     && groupadd --system studio && useradd --system --gid studio --groups 1000 --no-create-home studio
-COPY mcp/server.py mcp/exchange.py /app/mcp/
-COPY mcp/temporal/__init__.py mcp/temporal/bindings.py mcp/temporal/registry.py mcp/temporal/store.py mcp/temporal/models.py mcp/temporal/lifecycle.py mcp/temporal/tools.py mcp/temporal/workbench.py /app/mcp/temporal/
+COPY mcp/server.py mcp/exchange.py mcp/transport.py /app/mcp/
+COPY mcp/planning/__init__.py mcp/planning/bindings.py mcp/planning/registry.py mcp/planning/store.py mcp/planning/models.py mcp/planning/lifecycle.py mcp/planning/config.py mcp/planning/service.py mcp/planning/tools.py mcp/planning/workbench.py /app/mcp/planning/
 USER studio
 CMD ["python", "-B", "/app/mcp/server.py", "--cloud-run", "--config", "/run/studio/planning.json"]

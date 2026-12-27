@@ -10,7 +10,8 @@ from unittest.mock import patch
 from starlette.testclient import TestClient
 
 from test_cloud_transport import DSN, TOKEN, FakeStore
-from server import Planning, authorize, bootstrap, ingress
+from planning.config import Planning
+from server import authorize, bootstrap, ingress
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ops/windows"))
 import codex_client as relay
 
@@ -37,7 +38,7 @@ class RenderIngress(unittest.TestCase):
     def test_same_origin_still_requires_bearer(self):
         config = Planning(role="planning", databaseBackend="postgres", repositories=["qa"], providers={})
         for origin in (None, ORIGIN):
-            with patch.dict(os.environ, {"STUDIO_POSTGRES_DSN": DSN}), patch("temporal.store.Store", FakeStore):
+            with patch.dict(os.environ, {"STUDIO_POSTGRES_DSN": DSN}), patch("planning.store.Store", FakeStore):
                 server = bootstrap(config, 10000, cloud_host=HOST, cloud_origin=origin)
             app = authorize(server.streamable_http_app(),10000,TOKEN,cloud_host=HOST,cloud_origin=origin)
             with TestClient(app,base_url=ORIGIN) as c:

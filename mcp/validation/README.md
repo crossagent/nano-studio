@@ -1,0 +1,5 @@
+# Validation MCP
+
+The role owns grant checks, admission, fixed observations, signed decisions and cancellation in `tools.py`. `artifact_provider.py` performs the built-in provider's Git-backed observations and bounded UTF-8 reads. It cannot save or edit. `config.py` and `service.py` compose it with the configured repositories and signer. The local workspace provider also supports read-only inspection under its existing separate tool surface; it is not this grant-based provider.
+
+The external Home UE provider is a separately deployed implementation, not a plugin copied into Nano. Its R2 bootstrap pins HEAD `666db565aec72819ac2d3202656edb1ccae40c26`, checks Git blobs for `mcp/exchange.py` (fbff2a23), `mcp/spatial/repository.py` (a707b8fe) and `mcp/server.py` (5c96fd0c), checks module realpaths, and uses StudioMCP and authorize. Its owner/process binder and grants remain separately pinned. Keep that installation on R2. New Nano source is not a drop-in replacement: any future external rebind needs an independent owner release, audited paths and exact blobs, and its own real role tests. Never loosen the pin.

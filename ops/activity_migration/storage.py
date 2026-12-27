@@ -139,7 +139,7 @@ def build_archive(source, mapping, report):
 
 
 def insert(db, tables, next_ordinal):
-    from temporal.store import Store
+    from planning.store import Store
     Store._initialize(db)
     for table, names in NEW.items():
         keys = names.split()

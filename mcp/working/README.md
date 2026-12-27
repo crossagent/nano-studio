@@ -7,3 +7,7 @@
 验收请求仅允许 inspect 和验收交付。单次授权验证器只读指定 Git 文件，生成包含观测、逐条判定和签名的验收物。原生 UE 检查要求实际安装的专用 MCP。
 
 [调用契约](../../docs/protocol-design.md) · [原生验收](../../docs/native-validation.md) · [架构](../../docs/studio-design.md)
+
+## Role lifecycle
+
+`tools.py` publishes the Working MCP flow: describe → init → call/status → save → deliver, or cancel. `provider.py` owns the local Git workspace, lease and revision; the editors and format modules supply its concrete abilities. Its existing read-only mode, evidence formats and tool surfaces remain unchanged. A Home stdio wrapper separately pins its source and work-slot policy; future upgrades must adjust its imports and separately validate it.

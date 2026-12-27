@@ -84,7 +84,7 @@ class NativeValidation(unittest.IsolatedAsyncioTestCase):
             await planner.call("task_submit_artifacts",project="other",planId="second",checkpoint="content",
                                version=1,files=dict(artifacts={"level":artifacts[0]}),prerequisites={})
             sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"mcp"))
-            from temporal.store import Store
+            from planning.store import Store
             Store(planner.dsn).start("excluded","NO-CROSS-REPO",["locked"])
             await planner.call("project_get",project="excluded",deny=True)
             await planner.call("studio_workbench_open",project="excluded",deny=True)

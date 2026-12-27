@@ -14,12 +14,12 @@ import uuid
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from exchange import (Admission, FileRef, Observation, WorkRequest, sign_delivery,
                       sign_inspection)
-from spatial.actions import (Action, AddCube, Inspect, WriteText, CutlassInspect,
+from working.actions import (Action, AddCube, Inspect, WriteText, CutlassInspect,
                              CutlassLook, CutlassEdit, CutlassImport, CutlassHistory)
-from spatial.cutlass_editor import Cutlass, MEDIA_EXT, verify as verify_cutlass
-from spatial.cutlass_bundle import measure_mp4
-from spatial.cutlass_fcpxml import convert as convert_fcpxml, measure as measure_fcpxml
-from spatial.editor import Blender
+from working.cutlass_editor import Cutlass, MEDIA_EXT, verify as verify_cutlass
+from working.cutlass_bundle import measure_mp4
+from working.cutlass_fcpxml import convert as convert_fcpxml, measure as measure_fcpxml
+from working.editor import Blender
 from spatial.repository import Repository, validate_file_id
 
 

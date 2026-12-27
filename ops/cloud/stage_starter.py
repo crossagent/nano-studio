@@ -4,9 +4,9 @@ from pathlib import Path
 import subprocess
 import sys
 
-CORE = ("server", "exchange")
-TEMPORAL = ("__init__", "bindings", "registry", "store", "models", "lifecycle", "tools", "workbench")
-FILES = tuple(f"mcp/{m}.py" for m in CORE) + tuple(f"mcp/temporal/{m}.py" for m in TEMPORAL)
+CORE = ("server", "exchange", "transport")
+PLANNING = ("__init__", "config", "service", "bindings", "registry", "store", "models", "lifecycle", "tools", "workbench")
+FILES = tuple(f"mcp/{m}.py" for m in CORE) + tuple(f"mcp/planning/{m}.py" for m in PLANNING)
 REQUIREMENTS = "ops/cloud/requirements.txt"
 
 

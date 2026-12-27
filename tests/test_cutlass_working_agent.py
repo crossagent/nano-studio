@@ -23,10 +23,10 @@ import av
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp"))
 from exchange import Destination, FileRef, WorkRequest, Inspection, DeliveryProof, Decision
-from spatial.actions import CutlassEdit, CutlassImport, CutlassInspect, CutlassLook, Inspect, CutlassHistory
-from spatial.cutlass_editor import Cutlass, verify, prepare_edits
-from spatial.cutlass_bundle import NATIVE, pack, unpack, measure_mp4
-from spatial.provider import Provider
+from working.actions import CutlassEdit, CutlassImport, CutlassInspect, CutlassLook, Inspect, CutlassHistory
+from working.cutlass_editor import Cutlass, verify, prepare_edits
+from working.cutlass_bundle import NATIVE, pack, unpack, measure_mp4
+from working.provider import Provider
 from spatial.repository import GitRepository
 from pg_fixture import isolated_dsn
 from test_split_mcp import git, sync, Remote, b64

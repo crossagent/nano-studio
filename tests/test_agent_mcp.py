@@ -10,18 +10,19 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"mcp"))
 from exchange import Admission, Decision, Inspection, sign_inspection
-from server import Planning, Profile, bootstrap
-from temporal.lifecycle import Lifecycle
-from temporal.models import ArtifactFiles, Checkpoint, Plan
-from temporal.registry import Registry
-from temporal.store import Store, UnsupportedProjectMetadata
+from planning.config import Planning, Profile
+from server import bootstrap
+from planning.lifecycle import Lifecycle
+from planning.models import ArtifactFiles, Checkpoint, Plan
+from planning.registry import Registry
+from planning.store import Store, UnsupportedProjectMetadata
 from pg_fixture import isolated_dsn
 
 
 class Contracts(unittest.IsolatedAsyncioTestCase):
     async def test_planner_schema_has_no_execution_routing(self):
         config = Planning(role="planning",databaseBackend="postgres",repositories=["asset"],providers={})
-        with patch.dict(os.environ,STUDIO_POSTGRES_DSN="test"),patch("temporal.store.Store"):
+        with patch.dict(os.environ,STUDIO_POSTGRES_DSN="test"),patch("planning.store.Store"):
             server = bootstrap(config,19999)
         tools = {tool.name:tool.inputSchema for tool in await server.list_tools()}
         self.assertNotIn("task_prepare_handoff",tools)

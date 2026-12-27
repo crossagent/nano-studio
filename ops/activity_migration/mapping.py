@@ -9,10 +9,10 @@ from .storage import NEW, SERIAL, TARGET, digest, encode, ordered, parse, requir
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "mcp"))
 from exchange import Destination, FileRef, Id, SessionRef, Text
-from temporal.bindings import ordered as bind_slots
+from planning.bindings import ordered as bind_slots
 from .legacy_files import TaskFiles, editable_layout, validate_files
-from temporal.models import Plan
-from temporal.store import validate_project
+from planning.models import Plan
+from planning.store import validate_project
 
 
 def file_value(row):

@@ -18,12 +18,12 @@ def stage_code(repo, commit, dst):
     names = git(repo,"ls-tree","-r","--name-only",commit).decode().splitlines()
     files = {}
     for name in names:
-        if (name in {"mcp/server.py","mcp/exchange.py","mcp/review_local.py","requirements.txt"}
-                or (name.startswith(("mcp/temporal/","mcp/spatial/")) and name.endswith(".py"))):
+        if (name in {"mcp/server.py","mcp/exchange.py","mcp/review_local.py","mcp/delivery.py","mcp/transport.py","requirements.txt"}
+                or (name.startswith(("mcp/planning/","mcp/working/","mcp/validation/","mcp/spatial/")) and name.endswith(".py"))):
             files[name] = "app/"+name
         if name.startswith("ops/windows/"):
             files[name] = "control/"+name.removeprefix("ops/windows/")
-    for key in ("mcp/server.py","mcp/spatial/tools.py","mcp/temporal/tools.py","ops/windows/codex_client.py","ops/windows/Start-Studio.ps1"):
+    for key in ("mcp/server.py","mcp/working/tools.py","mcp/planning/tools.py","mcp/validation/tools.py","mcp/spatial/repository.py","mcp/transport.py","mcp/delivery.py","ops/windows/codex_client.py","ops/windows/Start-Studio.ps1"):
         if key not in files: raise ValueError("missing runtime component")
     dst.mkdir()
     manifest = {}
