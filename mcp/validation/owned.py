@@ -1,7 +1,9 @@
 """Windows Job containment adapted from the native validation process owner."""
 import ctypes
 from ctypes import wintypes as W
+from hashlib import file_digest
 import os
+from pathlib import Path
 import subprocess
 
 
@@ -20,8 +22,9 @@ class Accounting(ctypes.Structure):
 class Job:
     """The measured runtime must join our kill-on-close job before its first instruction."""
 
-    def __init__(self, exe, cwd):
+    def __init__(self, runtime, cwd):
         import _winapi as win
+        import msvcrt
         k = self.kernel = ctypes.WinDLL("kernel32", use_last_error=True)
         k.CreateJobObjectW.restype = W.HANDLE
         k.SetInformationJobObject.argtypes = [W.HANDLE, ctypes.c_int, W.LPVOID, W.DWORD]
@@ -31,17 +34,34 @@ class Job:
         self.win = win
         self.proc = None
         self.game = None
+        self.locks = []
         self.job = k.CreateJobObjectW(None, None)
         if not self.job:
             raise OSError("job unavailable")
         try:
+            slot = (cwd.parent / ".slot").open("a+b")
+            self.locks.append(slot)
+            slot.seek(0)
+            try:
+                msvcrt.locking(slot.fileno(), msvcrt.LK_NBLCK, 1)
+            except OSError:
+                raise ValueError("validation slot busy") from None
+            # Deny replacement and writes between measurement and interpreter startup.
+            for pin in (runtime.python, runtime.script, runtime.profile):
+                handle = win.CreateFile(pin.path, win.GENERIC_READ, 1, 0,  # FILE_SHARE_READ
+                                        win.OPEN_EXISTING, 0, 0)
+                stream = os.fdopen(msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY), "rb")
+                self.locks.append(stream)
+                if file_digest(stream, "sha256").hexdigest() != pin.sha256:
+                    raise ValueError("runtime pin drift before launch")
             limits = Limits(flags=0x2000)
             if not k.SetInformationJobObject(self.job, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
                 raise OSError("process containment unavailable")
             env = {n: os.environ[n] for n in ("SystemRoot", "SystemDrive", "WINDIR") if n in os.environ}
             env.update(TEMP=str(cwd), TMP=str(cwd))
             flags = 0x00000004 | subprocess.CREATE_NO_WINDOW | 0x00000400
-            cmd = subprocess.list2cmdline([str(exe), "--nano-validation-v2"])
+            exe = runtime.python.path
+            cmd = subprocess.list2cmdline([exe, "-I", "-S", "-B", "-X", "utf8", runtime.script.path])
             self.proc, thread, self.pid, _ = win.CreateProcess(
                 str(exe), cmd, None, None, False, flags, env, str(cwd), subprocess.STARTUPINFO())
             try:
@@ -58,7 +78,6 @@ class Job:
 
     def bind_game(self, pid, engine):
         """Retain the actual UE process handle across exit and PID reuse."""
-        from pathlib import Path
         if self.game:
             return pid == self.game_pid and self.win.WaitForSingleObject(self.game, 0) == 258
         if type(pid) is not int or not 0 < pid < 2**32 or pid == self.pid:
@@ -102,3 +121,5 @@ class Job:
             self.win.WaitForSingleObject(self.proc, 5000)
             self.win.CloseHandle(self.proc)
             self.proc = None
+        while self.locks:
+            self.locks.pop().close()

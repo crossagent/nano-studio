@@ -58,6 +58,7 @@ class Review:
         else:
             self.native = NativeRun(config.stage, r, self.instance, repositories, self.repo.root)
         self.closed = False
+        self.capture_only = bool(self.native and config.stage.runtime and config.stage.runtime.purpose == "capture")
         self.init_result = self.result = self.completed = None
 
     def close(self):
@@ -140,6 +141,8 @@ class Review:
     def invoke(self, request, op, decisions=None):
         with self.lock:
             self.check(request)
+            if op != "cancel" and (op == "capture") != self.capture_only:
+                raise ValueError("wrong runtime purpose")
             if op == "deliver" and (not self.result or
                                     [d.model_dump() for d in decisions] != self.result["decisions"]):
                 raise ValueError("deliver only the exact completed independent decisions")
@@ -150,9 +153,16 @@ class Review:
             if op == "cancel":
                 self.close()
                 return dict(status="cancelled")
-            if op != "init" and not self.init_result:
+            if op not in ("init", "capture") and not self.init_result:
                 raise ValueError("initialize the exact grant first")
             try:
+                if op == "capture":
+                    if self.result:
+                        return deepcopy(self.result)
+                    result = self.native.capture(list(observe(self.inputs, request)))
+                    if result["state"] == "captured":
+                        self.result = result
+                    return deepcopy(result)
                 if op == "init":
                     return deepcopy(self.init())
                 if op == "validate":
@@ -174,7 +184,7 @@ def register(mcp, review):
         return dict(agent=review.agent, readOnly=True, configured=bound,
                     ready=bool(review.init_result and not review.closed and not review.completed),
                     abilities=[dict(ability=r.ability, abilityLevel=r.abilityLevel,
-                                    purposes=["validation"])] if bound else [])
+                                    purposes=["validation"])] if bound and not review.capture_only else [])
 
     @mcp.tool()
     def agent_preflight() -> dict[str, Any]:
@@ -185,6 +195,18 @@ def register(mcp, review):
                 return review.preflight()
             except OSError:
                 raise ValueError("preflight: missing or inaccessible local files") from None
+
+    @mcp.tool()
+    def agent_cancel(request: WorkRequest) -> dict[str, Any]:
+        """Close the grant and release only its own process tree."""
+        return review.invoke(request, "cancel")
+
+    if review.capture_only:
+        @mcp.tool()
+        def agent_capture(request: WorkRequest) -> dict[str, Any]:
+            """Start or poll one unsigned capture. No admission, decision or inspection."""
+            return review.invoke(request, "capture")
+        return
 
     @mcp.tool()
     def agent_init(request: WorkRequest) -> dict[str, Any]:
@@ -200,8 +222,3 @@ def register(mcp, review):
     def agent_deliver(request: WorkRequest, decisions: list[Decision]) -> dict[str, Any]:
         """Sign the reviewed decisions and report without accepting evidence from callers."""
         return review.invoke(request, "deliver", decisions)
-
-    @mcp.tool()
-    def agent_cancel(request: WorkRequest) -> dict[str, Any]:
-        """Close the grant and release only its own process tree."""
-        return review.invoke(request, "cancel")

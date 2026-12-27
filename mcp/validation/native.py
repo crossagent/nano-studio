@@ -41,7 +41,11 @@ class NativeRun:
         s = self.stage
         pins = [s.stageEntry, s.manifest, s.pin, s.engine, s.recorder]
         if s.runtime:
-            pins.append(s.runtime)
+            rt = s.runtime
+            require(Path(rt.python.path).name.lower() == "python.exe"
+                    and Path(rt.script.path).suffix == ".py" and Path(rt.profile.path).suffix == ".json",
+                    "expected pinned Python, driver and local profile")
+            pins.extend((rt.python, rt.script, rt.profile))
         for pin in pins:
             path = local(pin.path)
             require(not any(path.is_relative_to(root) for root in self.protected),
@@ -60,9 +64,13 @@ class NativeRun:
                 "need independent game, runtime and MCP ports")
         ref = self.request.outputs[0]
         show = pin["shows"][s.entry]
+        repo = self.inputs[ref.repository].root
+        root = local(show["root"])
         require(ref.file.endswith(".umap") and ref.version == show["commit"]
-                and self.inputs[ref.repository].root == Path(show["root"]), "wrong pinned map or checkout")
+                and root == Path(show["root"]) and root.is_relative_to(repo)
+                and (repo / validate_file_id(ref.file)).is_relative_to(root), "wrong pinned map or checkout")
         return dict(kind="cpu_static_only", entry=s.entry, ports=ports, pin=s.pin.sha256,
+                    purpose=s.runtime.purpose if s.runtime else None,
                     manifest=s.manifest.sha256, modules=len(modules), configured=bool(s.runtime), gameplayVerdict=None)
 
     def mounted(self, files):
@@ -74,16 +82,15 @@ class NativeRun:
         require(files[0]["sha256"] == read(Path(self.stage.pin.path))["shows"][self.stage.entry]["map_sha256"],
                 "mounted map differs from pin")
 
-    def prepare(self, files):
+    def launch(self, files):
         s = self.stage
         require(s.runtime is not None, "no approved autonomous UE runtime configured")
-        require(os.name == "nt" and Path(s.runtime.path).name == "NanoValidationRuntime.exe",
-                "expected the approved Windows autonomous runtime entry")
+        require(os.name == "nt", "native execution requires Windows Job containment")
+        ports = self.preflight()["ports"]
         self.mounted(files)
         for path in (self.root, self.recording):
             require(shutil.disk_usage(path.parent).free >= s.minFreeMiB * 1024**2, "insufficient local space")
             path.mkdir()
-        ports = self.preflight()["ports"]
         for port, kind in zip(ports, (socket.SOCK_DGRAM, socket.SOCK_STREAM, socket.SOCK_STREAM)):
             try:
                 with socket.socket(socket.AF_INET, kind) as probe:
@@ -92,17 +99,26 @@ class NativeRun:
                 raise ValueError("configured native port unavailable") from None
         self.binding = dict(instance=self.instance, requestDigest=self.request.digest(), files=files,
                             pin=s.pin.sha256, manifest=s.manifest.sha256, entry=s.entry, level=s.level,
-                            runtime=s.runtime.sha256, ports=ports)
+                            stage=s.stage, players=s.players,
+                            runtime=dict(python=s.runtime.python.sha256, script=s.runtime.script.sha256,
+                                         profile=s.runtime.profile.sha256, purpose=s.runtime.purpose),
+                            stageEntry=s.stageEntry.sha256, engine=s.engine.sha256,
+                            recorder=s.recorder.sha256, ports=ports)
         # Only operator paths go to the trusted runtime. No Edit, signer, evidence Git or planner access.
         launch = dict(binding=self.binding, criteria=self.request.criteria, recording=str(self.recording),
                       repositories={r.repository: str(self.inputs[r.repository].root) for r in self.request.observed},
                       stage=s.model_dump(exclude={"workRoot", "validationRoot", "recordingRoot"}))
         with (self.root / "launch.json").open("xb") as stream:
             stream.write(canonical(launch))
-        self.job = Job(Path(s.runtime.path), self.root)
+        self.job = Job(s.runtime, self.root)
         self.timer = threading.Timer(s.timeoutSeconds, self.expire)
         self.timer.daemon = True
         self.timer.start()
+
+    def prepare(self, files):
+        s = self.stage
+        require(s.runtime and s.runtime.purpose == "validation", "no approved autonomous UE runtime configured")
+        self.launch(files)
         deadline = time.monotonic() + min(60, s.timeoutSeconds)
         while not (self.root / "ready.json").exists():
             require(self.status() is None and time.monotonic() < deadline, "runtime failed to prepare")
@@ -147,13 +163,43 @@ class NativeRun:
         code = self.status()
         if code is None:
             return None
+        self.finish(code)
+        self.proof = self.verify(decode=True)
+        return self.proof
+
+    def finish(self, code):
         with self.guard:
             require(not self.expired and code == 0 and self.job.active() == 0 and self.job.game_succeeded(),
                     "runtime or child process did not finish cleanly")
             self.timer.cancel()
             self.job.close()
-        self.proof = self.verify(decode=True)
-        return self.proof
+
+    def capture(self, files):
+        """Collect a fresh recording for independent inspection. Never enter the signing path."""
+        require(self.stage.runtime.purpose == "capture", "no capture grant")
+        if self.job is None:
+            self.launch(files)
+        else:
+            self.preflight()
+            self.mounted(files)
+            require(files == self.binding["files"], "inputs changed during recording")
+        code = self.status()
+        if code is None:
+            marker = self.root / "process.json"
+            if not self.job.game and marker.exists():
+                child = read(marker)
+                with self.guard:
+                    require(not self.expired and child["instance"] == self.instance
+                            and self.job.bind_game(child["pid"], self.stage.engine.path),
+                            "capture requires a live owned UE process")
+            return dict(state="running", instance=self.instance, gameplayVerdict=None)
+        self.finish(code)
+        record = read(self.root / "capture.json")
+        require(record["binding"] == self.binding and record["pid"] == self.job.game_pid
+                and record["sha256"] == digest(self.recording / "full.mp4")
+                and record["log"] == digest(self.root / "ue.log"), "capture binding or digest mismatch")
+        return dict(state="captured", instance=self.instance, sha256=record["sha256"],
+                    log=record["log"], gameplayVerdict=None)
 
     def expire(self):
         with self.guard:

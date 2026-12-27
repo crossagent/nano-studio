@@ -6,6 +6,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import socket
 import subprocess
 import sys
 import tempfile
@@ -73,9 +74,12 @@ class Providers(unittest.IsolatedAsyncioTestCase):
         key = Ed25519PrivateKey.generate()
         path = self.base / (config["agent"] + ".json")
         path.write_text(json.dumps(config), encoding="utf8")
+        rt = (config.get("stage") or {}).get("runtime")
+        env = {} if rt and rt["purpose"] == "capture" else {
+            "STUDIO_SIGNING_KEY": base64.b64encode(key.private_bytes_raw()).decode()}
         params = StdioServerParameters(command=sys.executable, cwd=str(self.base),
                   args=["-B", "-X", "utf8", str(APP / "mcp/server.py"), "--stdio", "--config", str(path)],
-                  env={"STUDIO_SIGNING_KEY": base64.b64encode(key.private_bytes_raw()).decode()})
+                  env=env)
         async with stdio_client(params) as streams, ClientSession(*streams) as session:
             await session.initialize()
             names = {t.name for t in (await session.list_tools()).tools}
@@ -198,6 +202,170 @@ class Providers(unittest.IsolatedAsyncioTestCase):
         return Review(ReportValidator.model_validate(self.config),
                       {self.alias: GitRepository(self.repo), "reports": GitRepository(self.reports)},
                       Ed25519PrivateKey.generate())
+
+    def driver(self, purpose="capture"):
+        self.prepare("driver")
+        self.stage_files()
+        for name in ("validationRoot", "recordingRoot"):
+            Path(self.config["stage"][name]).mkdir()
+        self.config["stage"]["minFreeMiB"] = 1
+        folder = self.base / "operator files"
+        folder.mkdir()
+        script, profile = folder / "driver.py", folder / "profile.json"
+        profile.write_bytes(b"{}")
+        script.write_text("""import json, os, sys, time
+from pathlib import Path
+assert sys.flags.isolated and sys.flags.no_site and sys.dont_write_bytecode
+assert sys.flags.utf8_mode and len(sys.argv) == 1
+assert not any(k.startswith(('STUDIO_', 'PYTHON')) for k in os.environ)
+launch = json.loads(Path('launch.json').read_bytes())
+assert launch['stage']['runtime']['script']['path'] == __file__
+assert 'workRoot' not in launch['stage']
+Path('entered').touch()
+if launch['binding']['runtime']['purpose'] == 'capture':
+    time.sleep(60)
+""")
+        def pin(path):
+            return dict(path=str(path), sha256=sha256(path.read_bytes()).hexdigest())
+        rt = dict(python=pin(Path(sys._base_executable).resolve()), script=pin(script),
+                  profile=pin(profile), purpose=purpose)
+        self.config["stage"]["runtime"] = rt
+        return rt
+
+    def test_profile_boundaries(self):
+        rt = self.driver()
+        p = self.review()
+        self.assertEqual(p.preflight()["purpose"], "capture")
+        with self.assertRaisesRegex(ValueError, "purpose"):
+            p.invoke(p.request, "init")
+        rt["args"] = ["--unsafe"]
+        with self.assertRaises(ValueError):
+            self.review()
+        del rt["args"]
+        for field in ("script", "profile", "python"):
+            old = rt[field]["sha256"]
+            rt[field]["sha256"] = "0" * 64
+            with self.assertRaisesRegex(ValueError, "pin drift"):
+                self.review().preflight()
+            rt[field]["sha256"] = old
+        rt["script"] = rt["python"]
+        with self.assertRaisesRegex(ValueError, "expected pinned"):
+            self.review().preflight()
+
+    def test_nested_show(self):
+        self.prepare("nested")
+        self.stage_files()
+        show = self.repo / "show"
+        show.mkdir()
+        (show / "level.umap").write_bytes(b"{}")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-qm", "nested")
+        head = git(self.repo, "rev-parse", "HEAD")
+        pin = self.config["stage"]["pin"]
+        path = Path(pin["path"])
+        data = json.loads(path.read_bytes())
+        data["shows"]["Example"].update(root=str(show), commit=head)
+        path.write_text(json.dumps(data))
+        pin["sha256"] = sha256(path.read_bytes()).hexdigest()
+        self.request["outputs"][0].update(file="show/level.umap", version=head)
+        self.request["references"] = []
+        self.review().preflight()
+        from validation.artifact_provider import observe
+        p = self.review()
+        p.native.mounted(list(observe(p.inputs, p.request)))
+        self.request["outputs"][0].update(file="level.umap")
+        with self.assertRaisesRegex(ValueError, "wrong pinned map"):
+            self.review().preflight()
+
+    @unittest.skipUnless(os.name == "nt", "Windows Job")
+    async def test_capture_entry(self):
+        rt = self.driver()
+        async with self.server(self.config) as (call, names, _):
+            self.assertEqual(names, {"agent_describe", "agent_preflight", "agent_capture", "agent_cancel"})
+            self.assertFalse((await call("describe"))["abilities"])
+            await call("capture", request=self.request, command="other", error=True)
+            await call("capture", request=dict(self.request, goal="other"), error=True)
+            result = await call("capture", request=self.request)
+            self.assertIsNone(result["gameplayVerdict"])
+            folder = Path(self.config["stage"]["validationRoot"]) / result["instance"]
+            for _ in range(100):
+                if (folder / "entered").exists():
+                    break
+                await asyncio.sleep(.05)
+            self.assertTrue((folder / "entered").exists())
+            with self.assertRaises(PermissionError):
+                Path(rt["script"]["path"]).write_bytes(b"changed")
+            second = self.review()
+            with self.assertRaisesRegex(ValueError, "busy"):
+                second.invoke(second.request, "capture")
+            (folder / "process.json").write_text(json.dumps(dict(instance=result["instance"], pid=os.getpid())))
+            self.assertIn("live owned", await call("capture", request=self.request, error=True))
+        Path(rt["profile"]["path"]).write_bytes(b"changed")
+        self.assertFalse(git(self.reports, "for-each-ref"))
+
+    @unittest.skipUnless(os.name == "nt", "Windows Job")
+    def test_driver_exit_without_ue(self):
+        self.driver("validation")
+        provider = self.review()
+        with self.assertRaisesRegex(ValueError, "failed to prepare"):
+            provider.invoke(provider.request, "init")
+        self.assertTrue((provider.native.root / "entered").exists())
+        self.assertTrue(provider.closed)
+        self.assertIsNone(provider.init_result)
+
+    @unittest.skipUnless(os.name == "nt", "Windows Job")
+    def test_busy_port_cancel_and_release(self):
+        self.driver()
+        p = self.review()
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.bind(("127.0.0.1", 27101))
+            with self.assertRaisesRegex(ValueError, "port unavailable"):
+                p.invoke(p.request, "capture")
+            self.assertIsNone(p.native.job)
+        for _ in range(2):
+            p = self.review()
+            try:
+                self.assertEqual(p.invoke(p.request, "capture")["state"], "running")
+                p.invoke(p.request, "cancel")
+                self.assertIsNone(p.native.job.proc)
+                self.assertFalse(p.native.job.locks)
+                with self.assertRaisesRegex(ValueError, "outside"):
+                    p.invoke(p.request, "capture")
+            finally:
+                p.close()
+
+    def test_unsigned_record_requires_same_process_and_bytes(self):
+        from unittest.mock import Mock
+        self.driver()
+        p = self.review()
+        n = p.native
+        from validation.artifact_provider import observe
+        files = list(observe(p.inputs, p.request))
+        n.binding = dict(files=files, instance=p.instance)
+        n.job, n.timer = Mock(), Mock()
+        n.job.poll.return_value = n.job.active.return_value = 0
+        n.job.game_succeeded.return_value = True
+        n.job.game_pid = 32
+        n.root.mkdir()
+        n.recording.mkdir()
+        log = n.root / "ue.log"
+        movie = n.recording / "full.mp4"
+        log.write_bytes(b"log")
+        movie.write_bytes(b"synthetic digest test only")
+        record = dict(binding=n.binding, pid=32, log=sha256(log.read_bytes()).hexdigest(),
+                      sha256=sha256(movie.read_bytes()).hexdigest())
+        for change in (dict(pid=31), dict(binding={}), dict(sha256="0" * 64), dict(log="0" * 64)):
+            (n.root / "capture.json").write_text(json.dumps(dict(record, **change)))
+            with self.assertRaisesRegex(ValueError, "digest mismatch"):
+                n.capture(files)
+        (n.root / "capture.json").write_text(json.dumps(record))
+        result = p.invoke(p.request, "capture")
+        self.assertEqual(result["state"], "captured")
+        self.assertIsNone(result["gameplayVerdict"])
+        self.assertIsNone(p.init_result)
+        self.assertIsNone(p.completed)
+        with self.assertRaisesRegex(ValueError, "purpose"):
+            p.invoke(p.request, "deliver", [])
 
     def test_wrong_mount_overlap_and_pin_drift(self):
         self.prepare("delta")

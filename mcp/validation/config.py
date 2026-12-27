@@ -20,6 +20,13 @@ class Pin(Contract):
     sha256: Digest
 
 
+class Runtime(Contract):
+    python: Pin
+    script: Pin
+    profile: Pin
+    purpose: Literal["capture", "validation"]
+
+
 class Stage(Contract):
     entry: Id
     stage: Id
@@ -33,7 +40,7 @@ class Stage(Contract):
     pin: Pin
     engine: Pin
     recorder: Pin
-    runtime: Pin | None = None
+    runtime: Runtime | None = None
     timeoutSeconds: int = Field(ge=5, le=7200)
     minFreeMiB: int = Field(ge=1)
 
