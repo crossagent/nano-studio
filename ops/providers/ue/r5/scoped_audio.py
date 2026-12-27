@@ -1,14 +1,16 @@
 """Physical per-packet process PCM accounting, no inference of audible speech from elapsed span."""
-import array,csv,math,wave
+import array,csv,hashlib,math,wave
 # At 48 kHz QPC100 quantization and one stereo-frame rounding are harmless; not a permission to fill missing packets.
 RATE=48000;TICKS=10_000_000;FRAME_TICKS=TICKS/RATE;PACKET_TOL=2*FRAME_TICKS
+PERIOD=480*TICKS//RATE
 def verify_audio(root,c,pic,window=None,ready=None):
-    defects=[]
-    out={'observed':False,'physicalIntegrity':False,'preRollDefects':defects,'reason':'missing native audio'}
+    defects=[];drain=[]
+    out={'observed':False,'physicalIntegrity':False,'preRollDefects':defects,'drainPackets':drain,'reason':'missing native audio'}
     try:
         pcm=root/c['pcm'];ix=root/c['index']
         if not pcm.is_file() or not ix.is_file():return out
-        if int(c['channels'])!=2 or int(c['rate'])!=RATE or int(c['sampleBits'])!=16 or c['format']!='s16le':raise ValueError('not the admitted ClockScoped PCM format')
+        if c['format']!='s16le' or any(type(c[k]) is not int or c[k]!=v for k,v in (('channels',2),('rate',RATE),('sampleBits',16))):
+            raise ValueError('not the admitted ClockScoped PCM format')
         allrows=[];samples=0;lastt=None;received=[]
         with ix.open(encoding='utf-8-sig',newline='') as f:
             for row in csv.DictReader(f,delimiter=c.get('delimiter',',')):
@@ -27,6 +29,13 @@ def verify_audio(root,c,pic,window=None,ready=None):
         if native!=[str(pic[k]) for k in fields] or not all(type(pic[k]) is int and pic[k]>0 for k in fields):
             raise ValueError('native clock or process mismatch')
         start,stop=pic['qpcOrigin100'],pic['qpcEnd100']
+        exited=pic.get('recorderExitQpc100')
+        if exited is not None or 'audioPacketsSHA256' in pic:
+            if (type(exited) is not int or exited<stop or type(pic.get('encoderPID')) is not int
+                or pic['encoderPID']<=0 or pic['encoderPID']==pic['pid']
+                or pic.get('audioPacketsSHA256')!=hashlib.sha256(ix.read_bytes()).hexdigest()):
+                raise ValueError('unconfirmed ClockScoped process exit or changed packet receipts')
+            out.update(recorderPID=pic['encoderPID'],recorderExitQpc100=exited)
         begin,end=pic['firstVideoQpc100'],pic['lastVideoQpc100']
         lo,hi=window if window is not None else (begin,end)
         # The programme can start later than the live gate. Never move the gate to hide a stall.
@@ -35,18 +44,32 @@ def verify_audio(root,c,pic,window=None,ready=None):
             or not start<=begin<=lo<hi<=end<=stop<=pic[fields[-1]]
             or (ready and not begin<=ready<=lo) or first>begin or last<end):
             raise ValueError('missing physical audio at video boundaries or invalid programme clock')
-        out.update(windowQpc100=[lo,hi],readyQpc100=ready or None,firstQpc100=first,endQpc100=last,sampleFrames=samples)
+        out.update(windowQpc100=[lo,hi],readyQpc100=ready or None,firstQpc100=first,endQpc100=last,
+                   videoStopQpc100=stop,lastVideoQpc100=end,sampleFrames=samples)
         # Only this measured process-loopback recorder can report zero on every packet.
         qpc_only=all(r[3]==0 for r in allrows)
         previous=0;expected=None;lastdev=None
         for (t,n,flags,dev,offset),stamp in zip(allrows,received):
             if (qpc_only and n!=480) or flags&4:raise ValueError('invalid packet format or native timestamp')
-            if not stamp or not stamp.isdecimal() or not max(t,previous)<int(stamp)<=stop+100000:
+            if not stamp or not stamp.isdecimal():
+                raise ValueError('missing native packet receipt')
+            stamp=int(stamp)
+            if (stamp<=max(t,previous) or (exited is not None and stamp>exited)
+                or (stamp>stop and stamp-t>3*PERIOD)):
                 raise ValueError('missing or inconsistent native packet receipt')
-            previous=int(stamp)
             delta=t-expected if expected is not None else 0
             device=dev-lastdev if lastdev is not None and not qpc_only else 0
             packet_end=t+round(n*FRAME_TICKS)
+            if packet_end>stop or stamp>stop+PERIOD:
+                # Keep the normal one-period receipt limit for all video content. Only a
+                # contiguous suffix after the last frame may drain while the recorder exits.
+                # Bound both the queue and latency to one in-flight and two queued packets.
+                if (not exited or n!=480 or t<end or expected!=t or len(drain)>=3
+                    or not packet_end<=stamp<=stop+3*PERIOD):
+                    raise ValueError(f'unverified audio drain at byte {offset}: sample={t-stop}, receipt={stamp-stop} ticks from stop')
+                drain.append(dict(qpc100=t,endQpc100=packet_end,observedQpc100=stamp,
+                                  afterStopQpc100=stamp-stop,frames=n,byteOffset=offset))
+            previous=stamp
             if delta or device or flags&1:
                 # Both sides of a timing defect must precede the gate. A flagged packet
                 # overlapping the live interval is never a clean first programme packet.

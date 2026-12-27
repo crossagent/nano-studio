@@ -137,6 +137,9 @@ def run(binary,pid,secs,out,native=None):
                         try:watch_ready=not signal_ready(out.parent,ready,times,visible)
                         except ValueError:watch_ready=False  # permanent gap, keep recording for the failure report
             rc=p.wait(12)
+            # ClockScoped emits its video trailer before joining the loopback thread.
+            # A successful wait on this exact child gives a separate upper bound on receipts.
+            exited=clock_anchor()[0]
             vis=sum(visible)
             if rc or count<2 or end<times[-1] or not vis:raise RuntimeError('invalid game capture or every frame black')
             clock_text=(out/'native-clock.txt').read_text('utf-8-sig')
@@ -147,6 +150,7 @@ def run(binary,pid,secs,out,native=None):
             span=(times[-1]-times[0])/1e7
             if native is None:cadence(times)
             item={'source':'HWND-only WGC + target-process tree WASAPI loopback','pid':pid,'hwnd':hw,'encoderPID':p.pid,'recorderSHA256':EXPECTED,'reportedDuration':reported,'requestedSeconds':secs,'qpcOrigin100':origin,'qpcEnd100':end,'firstVideoQpc100':times[0],'lastVideoQpc100':times[-1],'frames':count,'nonBlackFrames':vis,'width':w,'height':h,'spanSeconds':span}
+            item.update(recorderExitQpc100=exited,audioPacketsSHA256=hashlib.sha256((out/'audio-packets.csv').read_bytes()).hexdigest())
             if native is not None and end<origin+secs*10000000:
                 item['qpcLimit100']=origin+secs*10000000  # ClockScoped header is planned, stream trailer is actual.
             with (out/'qpc-utc.csv').open('x',encoding='ascii',newline='') as clock:

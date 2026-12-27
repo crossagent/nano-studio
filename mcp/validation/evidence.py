@@ -37,18 +37,24 @@ def audit(stage, name):
     return module
 
 
-def clock_offsets(av):
+def clock_offsets(av, picture):
     with (av / "qpc-utc.csv").open(encoding="utf-8-sig") as f:
         rows = list(csv.DictReader(f))
-    require(len(rows) == 2 and all(0 <= float(r["qpc_measurement_span_hns"]) <= 250000 for r in rows),
+    require(len(rows) == 2 and all(0 <= int(r["qpc_measurement_span_hns"]) <= 250000 for r in rows),
             "missing R5 clock calibration")
-    offsets = [float(r["utc_epoch_s"]) - int(r["qpc_hns"]) / 1e7 for r in rows]
+    ticks = [int(r["qpc_hns"]) for r in rows]
+    utc = [float(r["utc_epoch_s"]) for r in rows]
+    stop = picture["qpcEnd100"]
+    require(0 <= ticks[0] <= picture["qpcOrigin100"] < stop
+            <= picture.get("recorderExitQpc100", stop) <= ticks[1] and 0 < utc[0] < utc[1],
+            "unordered R5 calibration or capture outside anchors")
+    offsets = [u - q / 1e7 for u, q in zip(utc, ticks)]
     require(all(map(math.isfinite, offsets)) and abs(offsets[0] - offsets[1]) < .15, "unstable R5 clock")
     return offsets
 
 
 def programme(av, timeline, picture):
-    offsets = clock_offsets(av)
+    offsets = clock_offsets(av, picture)
     first = math.floor((timeline["firstUtc"] - max(offsets)) * 1e7)
     end = math.ceil((timeline["programmeEndUtc"] - min(offsets)) * 1e7)
     require(picture["firstVideoQpc100"] <= first + 20000 and picture["lastVideoQpc100"] >= end - 20000
@@ -98,7 +104,7 @@ def native_evidence(stage, profile, run, started, release, build, lines, pic):
             and all(build["modules"][k]["sha256"] == v for k, v in modules.items()),
             "unconfirmed PID or loaded module")
     timeline = audit(stage, "round_timeline").timeline(lines, "native", instance, expected, entry["scope"])
-    offsets = clock_offsets(run / "av")
+    offsets = clock_offsets(run / "av", pic)
     lo, hi = pic["firstVideoQpc100"], pic["lastVideoQpc100"]
     first, last = lo / 1e7 + max(offsets), hi / 1e7 + min(offsets)
     require(pic["requestedSeconds"] == pic["reportedDuration"] == entry["seconds"]
@@ -186,6 +192,7 @@ def verify(stage, profile, run, started, release, mux, build=None, *, request=No
         if mode == "native-round" and not controlled:
             autonomous = "agent_review_required"
     elif kind == "preview":
+        clock_offsets(av, pic)
         ready = read(run / "map-ready.json")
         target = ready["map"]
         require(ready["registeredBodiesSeen"] is True
@@ -216,8 +223,9 @@ def verify(stage, profile, run, started, release, mux, build=None, *, request=No
     if build:
         require(physical["readyQpc100"] == captured["readyQpc100"] == ready
                 and captured["windowQpc100"] == [ready, pic["lastVideoQpc100"]]
-                and physical["windowQpc100"] == window and physical["preRollDefects"] == captured["preRollDefects"],
-                "inconsistent R5 programme or pre-roll")
+                and physical["windowQpc100"] == window and physical["preRollDefects"] == captured["preRollDefects"]
+                and physical["drainPackets"] == captured.get("drainPackets"),
+                "inconsistent R5 programme, pre-roll or recorder drain")
     ffmpeg = Path(profile["pins"]["ffmpeg"]["path"])
     mux(stage, av, ffmpeg)
     if build:

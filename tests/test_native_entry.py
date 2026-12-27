@@ -444,6 +444,7 @@ class Ordinary(unittest.TestCase):
             write(root / "map-ready.json", ready)
             def pipe(*args, **kwargs):
                 write(av / "native-clock.txt", b"220 191 1280 720 10000000 610000000")
+                write(av / "audio-packets.csv", b"CPU recorder ledger")
                 self.ledger(root, None, pts)
                 return Mock(pid=221, **{"poll.return_value": 0, "wait.return_value": 0})
             data = [pack("<4q",1280,720,10000000,60)]
@@ -452,12 +453,16 @@ class Ordinary(unittest.TestCase):
             data.append(pack("<q",-610000000))
             with (patch.dict(sys.modules, cv2=codec, numpy=np), patch.object(capture, "EXPECTED", entry.sha(binary)),
                   patch.object(capture, "window_for", return_value=191), patch.object(capture, "exact", side_effect=data),
-                  patch.object(capture, "clock_anchor", return_value=(245220000,0,0)),
+                  patch.object(capture, "clock_anchor", side_effect=[(9000000,1,1),(245220000,24.622,1),
+                               (610300000,61.13,1),(610400000,61.14,1)]),
                   patch.object(subprocess, "Popen", pipe), patch.object(subprocess, "CREATE_NO_WINDOW", 0, create=True)):
                 capture.run(binary, 220, 60, av, native)
         root = self.root / "ordinary"
         record(root, dict(mapReady=ready))
         pic = entry.read(root / "av/origin.json")
+        self.assertEqual((pic["encoderPID"], pic["recorderExitQpc100"]), (221,610300000))
+        self.assertEqual(pic["audioPacketsSHA256"], entry.sha(root / "av/audio-packets.csv"))
+        evidence.clock_offsets(root / "av", pic)
         self.assertEqual((root / "av/samples.mjpg").read_bytes(), b"CPU"*len(pts))
         self.assertEqual(pic["frames"], len(pts))
         self.assertEqual(capture.native_window(root, pic, self.c["entry"])["firstQpc100"], pts[1])
@@ -526,6 +531,15 @@ class Ordinary(unittest.TestCase):
     def test_gate_identity_calibration_and_source_ledger_are_required(self):
         values = self.sample()
         run = values[2]
+        clock = run / "av/qpc-utc.csv"
+        original = clock.read_bytes()
+        header, first, last = original.splitlines()
+        for a, b in ((first, first), (last, first), (first.replace(b"10000000,", b"10000001,"), last),
+                     (first, last.replace(b"610000000,", b"609999999,"))):
+            write(clock, b"\n".join([header,a,b])+b"\n")
+            with self.assertRaisesRegex(ValueError, "calibration"):
+                evidence.native_evidence(*values)
+        write(clock, original)
         for name in ("capture-armed", "capture-ready", "map-ready"):
             path = run / (name + ".json")
             row = entry.read(path)
@@ -539,7 +553,7 @@ class Ordinary(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "frame clocks"):
             evidence.native_evidence(*values)
 
-    def silent_window(self):
+    def silent_window(self, drain=False):
         from mux_scoped import SPEC
         from ue_workspace import Provider
         values = self.sample(preroll=True)
@@ -547,14 +561,20 @@ class Ordinary(unittest.TestCase):
         av = run / "av"
         pic.update(source="HWND-only WGC + target-process tree WASAPI loopback", recorderSHA256=capture.EXPECTED,
                    width=160, height=96)
-        write(av / "origin.json", pic)
         write(av / "native-clock.txt", b"220 191 160 96 10000000 610000000")
         packets = ["qpc100,device_frame,frames,flags,byte_offset,observed_qpc100"]
-        for i in range(5900):
+        count = 5942 if drain else 5900
+        for i in range(count):
             t = 10000000 + i*100000 + (5950000 if i>=100 else 0)
-            packets.append(f"{t},0,480,0,{i*1920},{t+100001}")
+            stamp = t+100001 if i<5940 else pic["qpcEnd100"]+(165003,248735)[i-5940]
+            packets.append(f"{t},0,480,0,{i*1920},{stamp}")
         write(av / SPEC["index"], ("\n".join(packets)+"\n").encode())
-        write(av / SPEC["pcm"], b"\x01\x00"*(960*5900))
+        write(av / SPEC["pcm"], b"\x01\x00"*(960*count))
+        if drain:
+            pic.update(encoderPID=221, recorderExitQpc100=610270000, audioPacketsSHA256=entry.sha(av/SPEC["index"]))
+            write(av / "qpc-utc.csv", b"qpc_hns,utc_epoch_s,qpc_measurement_span_hns\n"
+                  b"10000000,1767225600,20\n610400000,1767225660.04,20\n")
+        write(av / "origin.json", pic)
         provider = object.__new__(Provider)
         provider.c = c
         state = dict(run=run, uepid=220, phase="finished", id=start["instance"], returncode=0)
@@ -619,7 +639,10 @@ class Ordinary(unittest.TestCase):
         from mux_scoped import SPEC
         c, sid = self.c, "a"*32
         if not os.environ.get("STUDIO_TEST_R5_RECORDER"):
-            self.enterContext(patch.object(capture, "EXPECTED", c["pins"]["recorder"]["sha256"]))
+            recorder = c["pins"]["recorder"]
+            recorder["sha256"] = capture.EXPECTED
+            self.enterContext(patch("validation.native.digest", side_effect=lambda p:
+                              capture.EXPECTED if p == Path(recorder["path"]) else evidence.digest(p)))
         ffmpeg = Path(os.environ["STUDIO_TEST_FFMPEG"]).resolve()
         c["pins"]["ffmpeg"] = dict(path=str(ffmpeg), sha256=entry.sha(ffmpeg))
         c["audio"] = SPEC
@@ -636,7 +659,7 @@ class Ordinary(unittest.TestCase):
             client.call.return_value = dict(state="ready", instance=sid, workspace=ready)
             admission = stdio.Admission.model_validate(review.invoke(req, "init")["admission"])
         admission.verify(review.key.public_key(), req)
-        values, provider, state = self.silent_window()
+        values, provider, state = self.silent_window(drain=True)
         stage, _, run, start, original, build, lines, pic = values
         av, receipt = run / "av", Path(c["receipts"]) / sid
         start.update(state="started", nativeMediaDir=str(av), log=str(run / "Trip.log"))
@@ -666,7 +689,8 @@ class Ordinary(unittest.TestCase):
             with patch.dict(release, **change), self.assertRaises(ValueError):
                 write(receipt / "release.json", release)
                 evidence.verify(stage, c, run, start, release, None, build, request=req)
-        for change in (dict(physicalIntegrity=False), dict(observed=True), dict(peakS16=81), dict(readyQpc100=1)):
+        for change in (dict(physicalIntegrity=False), dict(observed=True), dict(peakS16=81), dict(readyQpc100=1),
+                       dict(drainPackets=[])):
             with patch.dict(release["evidence"]["audio"], **change), self.assertRaises(ValueError):
                 write(receipt / "release.json", release)
                 evidence.verify(stage, c, run, start, release, None, build, request=req)
@@ -694,6 +718,7 @@ class Ordinary(unittest.TestCase):
         self.assertFalse(audio["nonSilent"])
         self.assertFalse(audio["observed"])
         self.assertEqual(audio["windowQpc100"], [270000000, 570000000])
+        self.assertEqual([r["afterStopQpc100"] for r in audio["drainPackets"]], [165003,248735])
         self.assertEqual((audio["peakS16"], audio["aboveThresholdWindowFrames"]), (1, 0))
         self.assertEqual(audio["preRollDefects"][0]["deltaQpc100"], 5950000)
         self.assertEqual(raw, {p: entry.sha(p) for p in raw})
@@ -711,6 +736,7 @@ class Ordinary(unittest.TestCase):
         self.assertEqual(report["observations"]["programAudio"], audio)
         self.assertTrue(report["observations"]["decodedMovie"]["fullyDecoded"])
         self.assertEqual(report["observations"]["decodedMovie"]["insertedGapFrames"], 0)
+        self.assertEqual(report["observations"]["decodedMovie"]["excludedTailFrames"], 720)
 
     def test_pid_build_and_raw_timeline_cannot_be_relabelled(self):
         values = self.sample()
@@ -754,7 +780,7 @@ class Ordinary(unittest.TestCase):
         write(run / "Trip.log", chr(10).join(lines).encode())
         files = {p.relative_to(run).as_posix(): dict(path=str(p), sha256=entry.sha(p), bytes=p.stat().st_size)
                  for p in run.rglob("*") if p.is_file()}
-        audio = dict(physicalIntegrity=True, observed=True, nonSilent=True, peakS16=500, preRollDefects=[],
+        audio = dict(physicalIntegrity=True, observed=True, nonSilent=True, peakS16=500, preRollDefects=[], drainPackets=[],
                      readyQpc100=release["evidence"]["cadence"]["readyQpc100"],
                      windowQpc100=[release["evidence"]["cadence"]["readyQpc100"], pic["lastVideoQpc100"]])
         release.update(state="finished", released=True, returnCode=0, instance=sid, nativePID=pid,

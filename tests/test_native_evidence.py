@@ -1,5 +1,6 @@
 """R5 evidence binding probes. No UE, process recording or real decisions."""
 import array
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -11,7 +12,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 KIT = Path(os.environ.get("STUDIO_TEST_R5", ROOT / "ops/providers/ue/r5"))
 sys.path[:0] = [str(Path(os.environ.get("STUDIO_TEST_PACKAGED_APP", ROOT)) / "mcp"), str(KIT)]
-from validation.evidence import clock_matches, programme, verify
+from validation.evidence import clock_matches, clock_offsets, programme, verify
 from mux_scoped import SPEC
 from scoped_audio import verify_audio
 from scoped_capture import EXPECTED
@@ -102,6 +103,60 @@ class NativeEvidence(unittest.TestCase):
                 self.assertEqual(audio["preRollDefects"], [dict(qpc100=164988769+ms*10000,
                                  deltaQpc100=ms*10000, deviceDeltaFrames=0, flags=0, byteOffset=1248000)])
 
+    def test_pcm_declaration_requires_exact_integers(self):
+        av, pic, window = self.packets({})
+        for field in ("rate", "channels", "sampleBits"):
+            n = SPEC[field]
+            for invalid in (n+.5, float(n), str(n), True, None):
+                with self.subTest(field=field, value=invalid):
+                    audio = verify_audio(av, dict(SPEC, **{field:invalid}), pic, window)
+                    self.assertFalse(audio["physicalIntegrity"])
+                    self.assertIn("format", audio["reason"])
+
+    def test_stop_and_bounded_recorder_drain(self):
+        # Synthetic 10 ms packets. Reproduce the two measured late receipt times relative
+        # to the video trailer. Only the tail is loud, and neither packet can count as signal.
+        av, pic, window = self.packets({}, 1, count=502)
+        index, pcm = av / SPEC["index"], av / SPEC["pcm"]
+        rows = index.read_text().splitlines()
+        stop = 60000000
+        pic.update(qpcEnd100=stop, qpcLimit100=61000000, encoderPID=33, recorderExitQpc100=stop+260000)
+        (av / "native-clock.txt").write_text("32 400 160 96 10000000 61000000\n")
+        pcm.write_bytes(pcm.read_bytes()[:-3840] + b"\xff\x7f"*1920)
+        def receipts(t1=165003, t2=248735, sample=stop):
+            rows[-2] = f"{sample},0,480,0,{500*1920},{stop+t1}"
+            rows[-1] = f"{sample+100000},0,480,0,{501*1920},{stop+t2}"
+            index.write_text("\n".join(rows)+"\n")
+            return sha256(index.read_bytes()).hexdigest()
+        pic["audioPacketsSHA256"] = receipts()
+        raw = {p: sha256(p.read_bytes()).digest() for p in av.iterdir()}
+        audio = verify_audio(av, SPEC, pic, window)
+        self.assertTrue(audio["physicalIntegrity"], audio)
+        self.assertEqual([p["afterStopQpc100"] for p in audio["drainPackets"]], [165003,248735])
+        self.assertEqual(audio["sampleFrames"], 502*480)
+        self.assertEqual((audio["peakS16"], audio["maxGapQpc100"], audio["observed"]), (1,0,False))
+        self.assertEqual(raw, {p:sha256(p.read_bytes()).digest() for p in raw})
+        for changes in (dict(pid=34), dict(hwnd=401), dict(encoderPID=32), dict(encoderPID=0),
+                        dict(recorderExitQpc100=stop+248734), dict(recorderExitQpc100=None),
+                        dict(audioPacketsSHA256="a"*64), dict(recorderSHA256="b"*64)):
+            with self.subTest(change=changes):
+                self.assertFalse(verify_audio(av,SPEC,dict(pic,**changes),window)["physicalIntegrity"])
+        unbound = {k:v for k,v in pic.items() if k not in ("recorderExitQpc100","audioPacketsSHA256")}
+        self.assertFalse(verify_audio(av,SPEC,unbound,window)["physicalIntegrity"])
+        receipts(t2=248736)
+        self.assertIn("changed packet", verify_audio(av,SPEC,pic,window)["reason"])
+        for changes in (dict(t2=300001),dict(t2=90000000),dict(t2=165002),dict(t2=199999),dict(sample=stop+1)):
+            bad = dict(pic, audioPacketsSHA256=receipts(**changes), recorderExitQpc100=stop+100000000)
+            with self.subTest(change=changes):
+                self.assertFalse(verify_audio(av,SPEC,bad,window)["physicalIntegrity"])
+        # The first late sample starts one tick before the last frame in this variant.
+        # Neither its receipt nor a later packet can be used to finish the programme.
+        changed = dict(pic,qpcEnd100=stop+50000,lastVideoQpc100=stop+1,
+                       audioPacketsSHA256=receipts(t1=215003,t2=298735),recorderExitQpc100=stop+320000)
+        denied = verify_audio(av,SPEC,changed,[window[0], stop+1])
+        self.assertFalse(denied["physicalIntegrity"])
+        self.assertIn("drain", denied["reason"])
+
     def test_pre_roll_measurements_do_not_hide_silence_or_change_raw_bytes(self):
         for gap in (5950000, 4570000, 4590000):
             for positioned in (False, True):
@@ -168,12 +223,21 @@ class NativeEvidence(unittest.TestCase):
     def test_first_picture_inside_pre_roll_hole(self):
         self.check_mux(300)
 
-    def check_mux(self, video_delay_ms):
+    @unittest.skipUnless(os.environ.get("STUDIO_TEST_FFMPEG"), "needs CPU FFmpeg for decoded QPC audit")
+    def test_pcm_jumps_match_both_sides_of_ready_without_padding(self):
+        for gap in (5700000,5990000,6000000):
+            with self.subTest(gap=gap), TemporaryDirectory() as tmp:
+                self.root = Path(tmp)
+                self.check_mux(0,{240:gap})
+
+    def check_mux(self, video_delay_ms, gaps=None):
         from io import BytesIO
         from PIL import Image
         from validation.owned import mux
         from movie_audit import validate_movie
-        av, pic, window = self.packets({20:5950000, 60:4570000, 100:4590000})
+        av, pic, window = self.packets(gaps or {20:5950000, 60:4570000, 100:4590000})
+        if gaps:
+            (av / SPEC["pcm"]).write_bytes(array.array("h",range(-16000,16000)).tobytes()*15)
         pic["firstVideoQpc100"] += video_delay_ms * 10000
         ffmpeg = Path(os.environ["STUDIO_TEST_FFMPEG"])
         gate = dict(pid=pic["pid"], hwnd=pic["hwnd"], qpcAnchor=[window[0],0,0])
@@ -192,9 +256,23 @@ class NativeEvidence(unittest.TestCase):
         mux(stage, av, ffmpeg)
         audit = json.loads((av / "mux.json").read_bytes())
         self.assertEqual(audit["audio"], verify_audio(av, SPEC, pic, window))
-        self.assertEqual([n for _,n in audit["preRollAudioGaps"]], [(795-max(200,video_delay_ms))*48,457*48,459*48])
+        if gaps:
+            import subprocess
+            delta = gaps[240]*48000//10000000
+            self.assertEqual(audit["preRollAudioGaps"], [[115200,delta]])
+            cmd = [ffmpeg,"-nostdin","-loglevel","error","-i",av/"review.mp4","-map","0:a:0","-c:a","pcm_s16le"]
+            self.assertEqual(subprocess.check_output(cmd+["-f","s16le","pipe:1"]),raw[av/SPEC["pcm"]])
+            decoded = subprocess.check_output(cmd+["-f","framehash","pipe:1"])
+            ledger = [list(map(int,line.split(b",")[:5])) for line in decoded.splitlines() if not line.startswith(b"#")]
+            jumps = [(a[2]+a[3],b[2]) for a,b in zip(ledger,ledger[1:]) if a[2]+a[3]!=b[2]]
+            self.assertEqual(jumps,[(115200,115200+delta)])
+            self.assertLessEqual(jumps[0][1],144000)
+        else:
+            self.assertEqual([n for _,n in audit["preRollAudioGaps"]], [(795-max(200,video_delay_ms))*48,457*48,459*48])
         result = validate_movie(av, av / "review.mp4", ffmpeg, window)
         self.assertEqual(result["insertedGapFrames"], 0)
+        self.assertEqual(result["encoderPaddingFrames"], 0)
+        self.assertEqual(result["maxAudioJoinErrorSeconds"], 0)
         self.assertTrue(result["fullyDecoded"])
         self.assertEqual(raw, {p:p.read_bytes() for p in raw})
         audit["preRollAudioGaps"].pop()
@@ -204,7 +282,7 @@ class NativeEvidence(unittest.TestCase):
 
     def test_programme(self):
         index = self.root / "qpc-utc.csv"
-        data = "qpc_measurement_span_hns,utc_epoch_s,qpc_hns\n50,10,0\n100,11,10000000\n"
+        data = "qpc_measurement_span_hns,utc_epoch_s,qpc_hns\n50,10,0\n100,11.2,12000000\n"
         index.write_text(data)
         event = dict(firstUtc=10.01, programmeEndUtc=11)
         self.assertEqual(programme(self.root, event, self.picture)[1], 10000000)
@@ -215,6 +293,14 @@ class NativeEvidence(unittest.TestCase):
             index.write_text(bad)
             with self.assertRaises(ValueError):
                 programme(self.root, event, self.picture)
+        # UTC must increase independently, even when the existing drift check would pass.
+        for utc in ("10", "9.99", "inf", "nan"):
+            index.write_text(data.replace("11.2,12000000", utc+",100000"))
+            with self.assertRaises(ValueError):
+                clock_offsets(self.root, dict(self.picture, qpcEnd100=100000))
+        index.write_text(data)
+        with self.assertRaisesRegex(ValueError, "outside anchors"):
+            clock_offsets(self.root, dict(self.picture, recorderExitQpc100=12000001))
 
     def test_release(self):
         start = dict(instance="a" * 32, processPID=32)
