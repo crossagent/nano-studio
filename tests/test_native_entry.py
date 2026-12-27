@@ -21,6 +21,24 @@ import win_owner
 sys.path.insert(0, str(KIT.parent))
 from bind import bind
 
+GAMEPLAY = "world/Plugins/Gameplay/"
+SHOW = GAMEPLAY + "ShowSelection/"
+VOTING = GAMEPLAY + "Voting/"
+STOCK = GAMEPLAY + "StockContest/Source/CausalStageStockContest/"
+STANDALONE = SHOW + "Tests/VotingWindowTopNTest.cpp"
+LOBBY = [
+    SHOW + "CausalStageShowSelection.uplugin",
+    *(SHOW + "Source/CausalStageShowSelection/" + name for name in (
+        "CausalStageShowSelection.Build.cs", "Private/LobbyAudienceVote.cpp", "Private/LobbyCastElection.h",
+        "Private/LobbyGameMode.cpp", "Private/LobbyHUD.cpp", "Private/LobbyLounge.cpp", "Private/LobbyOpening.cpp",
+        "Private/LobbyVoteAdapter.cpp", "Private/Tests/LobbyAudienceVoteTests.cpp", "Public/LobbyAudienceVote.h",
+        "Public/LobbyGameMode.h", "Public/LobbySelectionSnapshot.h", "Public/LobbyShow.h", "Public/LobbyTrip.h")),
+    STANDALONE, VOTING + "CausalStageVoting.uplugin",
+    *(VOTING + "Source/CausalStageVoting/" + name for name in (
+        "CausalStageVoting.Build.cs", "Private/CausalStageVotingModule.cpp", "Public/VotingWindow.h")),
+]
+GOLD = [STOCK + name for name in ("Private/StockDiscussion.cpp", "Private/StockOperations.cpp", "Public/StockDirector.h")]
+
 
 def write(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -53,6 +71,7 @@ class Ordinary(unittest.TestCase):
         pins["project"] = write(world / "Example.uproject", {})
         src = "world/Source/Play/Play.cpp"
         write(t.repo / src, b"int count = 7;\n")
+        write(t.repo / "world/Tests/RuleTest.cpp", b"int main() {}\n")
         stdio.git(t.repo, "add", ".")
         stdio.git(t.repo, "commit", "-qm", "test candidate")
         head = stdio.git(t.repo, "rev-parse", "HEAD")
@@ -83,6 +102,102 @@ class Ordinary(unittest.TestCase):
         pins["buildManifest"] = write(root / "manifest.json", self.manifest)
         t.config["stage"]["buildManifest"] = pins["buildManifest"]["sha256"]
         t.freeze(c)
+
+    def linked_outputs(self, files, modules):
+        # A detached candidate, one immutable commit per delivery, and a different frozen HEAD.
+        t, c, git = self.t, self.c, stdio.git
+        main, tree = self.root / "main", self.root / "candidate"
+        main.mkdir()
+        git(main, "init", "-q", "-b", "main")
+        git(main, "commit", "--allow-empty", "-qm", "base")
+        base = git(main, "rev-parse", "HEAD")
+        git(main, "worktree", "add", "--detach", "-q", str(tree))
+        outputs = []
+        for name, data in files.items():
+            write(tree / name, data)
+            git(tree, "add", "--", name)
+            git(tree, "commit", "-qm", "deliver")
+            outputs.append(dict(repository="code", file=name, version=git(tree, "rev-parse", "HEAD")))
+        git(tree, "update-ref", "refs/heads/studio-deliveries", "HEAD")
+        git(tree, "commit", "--allow-empty", "-qm", "freeze")
+        head = git(tree, "rev-parse", "HEAD")
+        t.config["repositories"]["code"] = str(tree)
+        c["repositories"].append(dict(path=str(tree), commit=head))
+        t.request.update(outputs=outputs)
+        c["entry"]["modules"] = modules
+        out = self.receipt.parent
+        names = ["Example", "Play", *modules]
+        index = {n: "UnrealEditor-" + n + ".dll" for n in names}
+        for n in modules:
+            write(out / index[n], ("cpu " + n).encode())
+        write(out / "UnrealEditor.modules", dict(BuildId="same", Modules=index))
+        write(self.receipt, dict(entry.read(self.receipt), BuildProducts=[
+            dict(Path="$(ProjectDir)/Binaries/Win64/" + v) for v in index.values()]))
+        self.manifest.update(base_commit=head, modules=names,
+            sha256={p.relative_to(t.repo).as_posix(): entry.sha(p) for p in out.iterdir()})
+        c["pins"]["buildManifest"] = write(self.root / "manifest.json", self.manifest)
+        t.config["stage"]["buildManifest"] = c["pins"]["buildManifest"]["sha256"]
+        t.freeze(c)
+        review = t.review()
+        rows = list(stdio_observe(review.inputs, review.request))
+        ready = review.native.preflight(rows)
+        self.assertEqual(ready["mountedHeads"], {"code": head, t.alias: c["repositories"][0]["commit"]})
+        self.assertEqual(ready["map"], t.request["references"][0])
+        self.assertEqual([row["ref"] for row in rows], outputs + t.request["references"])
+        self.assertEqual([r["sha256"] for r in rows[:-1]], [sha256(data).hexdigest() for data in files.values()])
+        self.assertEqual(git(main, "rev-parse", "HEAD"), base)
+        return review, rows, ready
+
+    def test_lobby_twenty_linked_outputs_and_frozen_map(self):
+        review, rows, status = self.linked_outputs({p: p.encode() for p in LOBBY},
+            ["CausalStageShowSelection", "CausalStageVoting"])
+        self.assertEqual(len(rows), 21)
+        self.assertEqual(status["nonRuntimeTests"], [rows[LOBBY.index(STANDALONE)]])
+        self.assertEqual(status["requiredModules"], ["CausalStageShowSelection", "CausalStageVoting", "Example"])
+        tree = review.inputs["code"].root
+        (tree / STANDALONE).write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "mounted bytes"):
+            review.native.mounted(rows)
+        (tree / STANDALONE).write_bytes(STANDALONE.encode())
+        stdio.git(tree, "commit", "--allow-empty", "-qm", "different HEAD, same bytes")
+        with self.assertRaisesRegex(ValueError, "changed R5 repository HEAD"):
+            review.native.mounted(rows)
+
+    def test_gold_three_linked_outputs(self):
+        self.c["entry"].pop("audience")
+        self.c["entry"].update(scope="round", runtime="live")
+        self.t.config["stage"]["controlledFixture"] = False
+        review, rows, ready = self.linked_outputs({p: p.encode() for p in GOLD}, ["CausalStageStockContest"])
+        self.assertEqual(len(rows), 4)
+        self.assertEqual(ready["nonRuntimeTests"], [])
+        self.assertEqual(ready["autonomousRound"], "agent_review_required")
+        with patch.dict(self.t.request["outputs"][0], version=rows[1]["ref"]["version"]):
+            with self.assertRaisesRegex(ValueError, "outside frozen"):
+                self.t.review().preflight()
+        self.assertNotEqual(review.native.heads["code"], rows[2]["ref"]["version"])
+
+    def test_standalone_does_not_exempt_ubt_or_substitute_for_compiled_patch(self):
+        src = self.t.request["outputs"][0]
+        for name in ("world/Source/Missing/Private/Tests/OtherTests.cpp", "world/Tests/Game.cpp",
+                     "world/Other/Tests/SoloTest.cpp", "world/source/Missing/Tests/FakeTest.cpp"):
+            self.t.request.update(outputs=[src, dict(src, file=name)])
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "source module|UBT module|sibling"):
+                self.t.review().native._pins()
+        self.t.request.update(outputs=[dict(src, file="world/Tests/OnlyTest.cpp"), dict(src, file="fix.patch")])
+        with self.assertRaises(ValueError):
+            self.t.review().native._pins()
+
+    def test_linked_evidence_is_not_independent_of_its_common_repository(self):
+        linked = self.root / "reports-linked"
+        stdio.git(self.t.repo, "worktree", "add", "-q", "--detach", str(linked))
+        with patch.dict(self.t.config["repositories"], reports=str(linked)), self.assertRaisesRegex(ValueError, "separate"):
+            self.t.review()
+        with patch.dict(self.t.config["repositories"], {self.t.alias: str(linked)}):
+            self.c["repositories"][0]["path"] = str(linked)
+            self.c["runs"] = str(self.t.repo / "world")
+            self.t.freeze(self.c)
+            with self.assertRaisesRegex(ValueError, "separate R5 evidence"):
+                self.t.review().preflight()
 
     def test_ordinary_grant_and_shared_binder(self):
         r = self.t.review()
@@ -197,6 +312,8 @@ class Ordinary(unittest.TestCase):
 
     def test_native_report_uses_original_receipts_and_agent_decision(self):
         # The only mocked boundaries are the GPU workspace and the final media decoders.
+        outputs = self.t.request["outputs"]
+        outputs.append(dict(outputs[0], file="world/Tests/RuleTest.cpp"))
         stage, c, run, start, release, build, lines, pic = self.sample()
         pid, sid = start["processPID"], start["instance"]
         start.update(state="started", nativeMediaDir=str(run / "av"), log=str(run / "Trip.log"))
@@ -264,7 +381,13 @@ class Ordinary(unittest.TestCase):
         write(run / "Trip.log", chr(10).join(lines).encode())
         decision = stdio.Decision(criterion=req.criteria[0], passed=False, reason="CPU test only")
         receipt = review.invoke(req, "deliver", [decision])["receipt"]
-        stdio.Inspection.model_validate(receipt).verify(review.key.public_key(), req)
+        inspection = stdio.Inspection.model_validate(receipt)
+        inspection.verify(review.key.public_key(), req)
+        self.assertEqual([r.ref.model_dump() for r in inspection.files], outputs + self.t.request["references"])
+        ref = inspection.artifacts[0].ref
+        report = json.loads(review.repo.read(ref.file, ref.version))
+        self.assertEqual(report["observations"]["nonRuntimeTests"], [report["files"][1]])
+        self.assertEqual(report["files"][1]["sha256"], sha256(b"int main() {}\n").hexdigest())
 
     @unittest.skipUnless(os.name == "nt", "Windows process ownership")
     def test_cpu_job_reads_actual_pid_module_table(self):

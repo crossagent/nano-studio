@@ -41,12 +41,12 @@ class Review:
         self.repo = repositories[config.evidence]
         self.inputs = repositories = {k: v for k, v in repositories.items() if k != config.evidence}
         self.evidence = config.evidence
-        roots = [self.repo.root, *(repo.root for repo in repositories.values())]
+        roots = [self.repo.storage_roots, *(repo.storage_roots for repo in repositories.values())]
         if (r.mode != "validation" or r.abilityLevel > config.level
                 or any(x.repository not in repositories for x in r.observed)
                 or (r.source and r.source.repository.casefold() == config.evidence.casefold())
                 or any(a.is_relative_to(b) or b.is_relative_to(a)
-                       for i, a in enumerate(roots) for b in roots[:i])):
+                       for i, group in enumerate(roots) for earlier in roots[:i] for a in group for b in earlier)):
             raise ValueError("validation requires separate evidence and fixed inputs")
         self.native = None
         if config.provider == "json_review":
@@ -56,7 +56,7 @@ class Review:
         elif r.ability != "ue_level_validation":
             raise ValueError("expected a native UE grant")
         else:
-            self.native = NativeRun(config.stage, r, repositories, self.repo.root)
+            self.native = NativeRun(config.stage, r, repositories, self.repo)
         self.closed = False
         self.init_result = self.result = self.completed = None
 
@@ -111,6 +111,8 @@ class Review:
                             mapReady=getattr(self.native, "map_ready", False))
             # Keep the runtime checkout distinct from the signed per-file delivery versions.
             facts, decisions = dict(measured, mountedHeads=self.native.heads), []
+            if self.native.non_runtime:
+                facts["nonRuntimeTests"] = self.native.non_runtime
         else:
             facts, decisions = json_review(self.inputs, files, self.request)
         if not self.native and [d.criterion for d in decisions] != self.request.criteria:

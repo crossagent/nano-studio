@@ -61,6 +61,10 @@ python -B -X utf8 app/mcp/server.py --stdio --config $Grant
 
 每个观测仓都须在 R5 repositories 中以实际 Git 根和验收机 HEAD 冻结。地图路径和实体摘要必须匹配 pins.map，其他观测文件由 Git/LFS 固定，无需再逐一登记文件 pin。已登记的 pin 仍须相符。预检、准入、录制检查和签验均核对 Git/LFS、挂载字节及 HEAD。
 
+可以直接使用已有的 Git linked worktree。在 station.repositories 和 R5 repositories 填同一个候选工作树的本机绝对路径，冻结该树的 HEAD，保持主检出不动。必须由正常非裸仓的 Git 工作树元数据双向登记。共享的对象、发布引用及 LFS 实体由 Git 公共目录提供。报告仓须独立，不能使用输入仓的另一个工作树。录制、回执与预算目录也须避开主检出和候选树。
+
+独立 C++ 测试可作为原样交付保留。仅当同一仓的同一组件已绑定 Source 模块时，才将与 Source 同级的 Tests 目录下直属的 `*Test.cpp` 或 `*Tests.cpp` 记入 `nonRuntimeTests`。预检和报告包含原始引用、字节数及 SHA-256。该记录不证明测试通过，CPU 执行结果须由 Validation Agent 核对。Source 模块内的测试仍须验证对应 DLL。
+
 地图、所有参考和普通 Git 文件的版本必须等于对应的冻结 HEAD。Working 在 studio-deliveries 逐文件提交时，非地图交付可各有版本。该提交须可从本地 studio-deliveries 追溯、确实更改该路径，且冻结 HEAD 同路径的 Git blob 和文件模式完全相同。报告的 files 保存交付原版本，mountedHeads 保存各观测仓实际检出版本。验收机需预先同步发布引用与 LFS 实体，备好受审的干净构建。Provider 不切分支、不应用补丁、不编译。补丁交付须另带实际参与编译的对应源文件引用或交付。Agent 仍须核对补丁实际作用。
 
 ### 原生录制配套

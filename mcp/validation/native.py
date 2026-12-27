@@ -16,6 +16,7 @@ class NativeRun:
     def __init__(self, stage, request, repositories, evidence):
         self.stage, self.request, self.inputs = stage, request, repositories
         self.evidence = evidence
+        self.non_runtime = []
         self.workspace = self.lease = self.started = self.proof = None
 
     def preflight(self, files):
@@ -33,6 +34,7 @@ class NativeRun:
                     autonomousRound="agent_review_required" if self.build and entry["scope"] == "round" else "refused",
                     buildManifest=self.stage.buildManifest,
                     scope=entry.get("scope"), requiredModules=self.build["required"] if self.build else [],
+                    nonRuntimeTests=self.non_runtime,
                     sourceCommit=self.build["sourceCommit"] if self.build else None)
 
     def _pins(self):
@@ -47,9 +49,13 @@ class NativeRun:
         data = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
         require(c["version"] == 1 and sha256(data).hexdigest() == c["freeze"], "wrong R5 freeze")
         repos = {local(r["path"]): r["commit"] for r in c["repositories"]}
-        require(len(repos) == len(c["repositories"]), "ambiguous R5 repository")
-        protected = [*repos, *(r.root for r in self.inputs.values())]
-        for root in (self.evidence, local(c["runs"]), local(c["receipts"]), local(c["machineBudgetDirectory"])):
+        require(len(repos) == len(c["repositories"]) and all(Path(r["path"]) in repos for r in c["repositories"]),
+                "ambiguous or redirected R5 repository")
+        protected = [*repos, *(p for r in self.inputs.values() for p in r.storage_roots)]
+        require(all(not (a.is_relative_to(b) or b.is_relative_to(a))
+                    for a in self.evidence.storage_roots for b in protected), "need separate R5 evidence and content roots")
+        protected.extend(self.evidence.storage_roots)
+        for root in (local(c["runs"]), local(c["receipts"]), local(c["machineBudgetDirectory"])):
             require(root.is_dir() and all(not (root.is_relative_to(p) or p.is_relative_to(root))
                                           for p in protected), "need separate R5 evidence and content roots")
             protected.append(root)
@@ -100,25 +106,37 @@ class NativeRun:
 
     def _build_inputs(self):
         # A patch alone does not identify any compiled translation unit.
-        sources = []
+        sources, standalone = set(), set()
         for ref in self.request.observed:
             path = Path(ref.file)
             if path.suffix.lower() in (".cpp", ".h", ".hpp", ".inl", ".cc", ".c", ".cs"):
                 require(self.heads[ref.repository] == self.build["sourceCommit"], "wrong build input version")
+                # A sibling Tests/ executable is not part of UBT. Source/.../Tests stays in its module.
+                if (path.parent.name == "Tests" and path.name.endswith(("Test.cpp", "Tests.cpp"))
+                        and not any(part.casefold() == "source" for part in path.parts)):
+                    standalone.add((ref.repository, path))
+                    continue
                 require("Source" in path.parts, "compiled source must identify a UBT module")
-                module = path.parts[path.parts.index("Source") + 1]
+                index = path.parts.index("Source")
+                module = path.parts[index + 1]
                 require(module in self.build["required"], "source module missing from required loaded set")
-                sources.append(ref)
+                sources.add((ref.repository, Path(*path.parts[:index])))
+        require(all((repo, path.parent.parent) in sources for repo, path in standalone),
+                "standalone test requires a bound sibling Source module")
+        self.standalone = standalone
         require(sources or not any(r.file.lower().endswith((".patch", ".diff")) for r in self.request.outputs),
                 "patch requires the compiled source as a frozen output or reference")
 
     def mounted(self, files):
+        self.non_runtime = []
         for row, ref in zip(files, self.request.observed, strict=True):
             repo = self.inputs[ref.repository]
             path = repo.root / validate_file_id(ref.file)
             require(row["ref"] == ref.model_dump() and row["sha256"] == digest(path)
                     and (path not in self.paths or self.paths[path] == row["sha256"])
                     and path.stat().st_size == row["bytes"], "mounted bytes differ from R5 request")
+            if self.build and (ref.repository, Path(ref.file)) in self.standalone:
+                self.non_runtime.append(row)
         for name, head in self.heads.items():
             require(self.inputs[name].at_head(head), "changed R5 repository HEAD")
 

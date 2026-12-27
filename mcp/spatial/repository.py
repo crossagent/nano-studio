@@ -47,21 +47,81 @@ class Repository(Protocol):
 
 
 def _local(path: Path) -> Path:
-    if path.resolve() != path.absolute() or path.is_symlink():
+    if (not path.is_absolute() or str(path).startswith(("//", "\\\\"))
+            or path.resolve() != path or path.is_symlink()):
         raise ValueError("Repository link not allowed")
     return path
 
 
+def _git_line(path):
+    if not _local(path).is_file():
+        raise ValueError("Missing Git worktree metadata")
+    info = path.stat()
+    if info.st_nlink != 1 or info.st_size > 32768:
+        raise ValueError("Invalid Git worktree metadata")
+    value = path.read_text("utf8").removesuffix("\n")
+    if not value or any(c in value for c in "\0\r\n"):
+        raise ValueError("Invalid Git worktree metadata")
+    return value
+
+
+def _worktree_path(marker, prefix=""):
+    line = _git_line(marker)
+    if not line.startswith(prefix):
+        raise ValueError("Invalid Git worktree pointer")
+    raw = line[len(prefix):].replace("/", os.sep)
+    target = Path(raw)
+    if not target.is_absolute():
+        if target.anchor:
+            raise ValueError("Nonlocal Git worktree pointer")
+        target = Path(os.path.abspath(marker.parent / target))
+        expected = os.path.relpath(target, marker.parent)
+    else:
+        expected = str(target)
+    if raw != expected:
+        raise ValueError("Noncanonical Git worktree pointer")
+    return _local(target)
+
+
+def _layout(root):
+    """Accept a normal checkout or Git's reciprocal registration, never a free-form gitfile."""
+    marker = _local(root / ".git")
+    if marker.is_dir():
+        admin = common = marker
+    else:
+        admin = _worktree_path(marker, "gitdir: ")
+        common = admin.parent.parent
+        if (admin.parent.name != "worktrees" or common.name != ".git"
+                or _git_line(admin / "commondir") != "../.."
+                or _worktree_path(admin / "gitdir") != marker
+                or not _local(admin / "HEAD").is_file()):
+            raise ValueError("Invalid linked Git worktree")
+    if (os.path.lexists(common / "commondir") or not _local(common / "HEAD").is_file()
+            or not all(_local(common / name).is_dir() for name in ("objects", "refs"))):
+        raise ValueError("Expected a provisioned Git content repository")
+    return admin, common
+
+
 class GitRepository:
     def __init__(self, root: Path, *, max_bytes: int = 512 * 1024**2):
-        self.root = _local(Path(root).absolute())
-        self._dir = _local(self.root / ".git")
-        if not self._dir.is_dir() or type(max_bytes) is not int or max_bytes <= 0:
+        self.root = _local(Path(root))
+        self._admin, self.common_dir = _layout(self.root)
+        self.storage_roots = {self.root, self.common_dir.parent}
+        if type(max_bytes) is not int or max_bytes <= 0:
             raise ValueError("Expected a provisioned Git content repository")
         self._max_bytes = max_bytes
-        self._length = 64 if self._git("rev-parse", "--show-object-format") == b"sha256\n" else 40
+        self._length = 64 if self._identity("--show-object-format") == "sha256" else 40
+
+    def _identity(self, field):
+        rows = self._git("rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir",
+                         "--git-common-dir", field).decode("utf8").splitlines()
+        if len(rows) != 4 or tuple(map(Path, rows[:3])) != (self.root, self._admin, self.common_dir):
+            raise ValueError("Git worktree does not match the authorized root")
+        return rows[3]
 
     def _git(self, *args, data=b"", index=None, absent=()):
+        if _layout(self.root) != (self._admin, self.common_dir):
+            raise ValueError("Git worktree registration changed")
         env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
         env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
                    GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0")
@@ -87,7 +147,7 @@ class GitRepository:
         return (self._git("rev-parse", "--verify", "--quiet", ref, absent=(1,)) or b"").strip().decode()
 
     def at_head(self, version):
-        return self._tip("HEAD") == version
+        return self._identity("HEAD") == version
 
     def delivered_at(self, file_id, version, head):
         """Working publishes one commit per output. Match its exact entry in the frozen checkout."""
@@ -143,7 +203,7 @@ class GitRepository:
         return size, None
 
     def _lfs_path(self, digest):
-        return _local(self._dir / "lfs" / "objects" / digest[:2] / digest[2:4] / digest)
+        return _local(self.common_dir / "lfs" / "objects" / digest[:2] / digest[2:4] / digest)
 
     def _content(self, file_id, version, *, count_only):
         _, oid = self._blob(file_id, version)

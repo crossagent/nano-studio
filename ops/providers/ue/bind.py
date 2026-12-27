@@ -6,7 +6,6 @@ import sys
 
 root = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str((root / "app" if (root / "app").is_dir() else root) / "mcp"))
-from delivery import local
 from spatial.repository import GitRepository
 from validation.config import ReportValidator
 from validation.report import Review
@@ -20,7 +19,7 @@ def bind(station, request, out):
     config = ReportValidator.model_validate(cfg)
     if config.provider != "ue_validation" or not config.stage or not config.stage.buildManifest:
         raise ValueError("expected an approved native station")
-    repos = {k: GitRepository(local(v)) for k, v in config.repositories.items()}
+    repos = {k: GitRepository(v) for k, v in config.repositories.items()}
     review = Review(config, repos, None)
     status = review.preflight()
     with out.open("x", encoding="utf8") as f:

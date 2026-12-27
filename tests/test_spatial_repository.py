@@ -39,6 +39,94 @@ class RepositoryTests(unittest.TestCase):
         self.git("commit", "-qm", "initial")
         return self.git("rev-parse", "HEAD")
 
+    def linked(self, relative=False):
+        slot = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / "candidate tree"
+        self.git("-c", "worktree.useRelativePaths=" + str(relative).lower(),
+                 "worktree", "add", "-q", "--detach", str(slot))
+        return slot
+
+    @staticmethod
+    def replace_metadata(file, value):
+        # Git for Windows hides .git. Open the existing fixture without CREATE_ALWAYS.
+        with file.open("r+b") as f:
+            f.write(value)
+            f.truncate()
+
+    def test_linked_head_shared_delivery_refs_and_lfs(self):
+        base = self.commit({".gitattributes": b"*.umap filter=lfs -text\n", "source": b"old"})
+        linked = self.linked()
+        repo = GitRepository(linked)
+        delivery = repo.write("source", b"candidate", base)
+        level = self.store.write("map.umap", b"actual map bytes", None)
+        (linked / "source").write_bytes(b"candidate")
+        self.git("-C", str(linked), "commit", "-qam", "mounted")
+        head = self.git("-C", str(linked), "rev-parse", "HEAD")
+        with patch.dict(os.environ, GIT_DIR="wrong", GIT_WORK_TREE="wrong", GIT_COMMON_DIR="wrong"):
+            self.assertEqual(repo.root, linked)
+            self.assertEqual(repo.common_dir, self.root / ".git")
+            self.assertTrue(repo.at_head(head))
+            self.assertFalse(repo.at_head(base))
+            self.assertTrue(repo.delivered_at("source", delivery, head))
+            self.assertFalse(repo.delivered_at("source", level, head))
+            self.assertEqual(repo.read("map.umap", level), b"actual map bytes")
+            saved = repo.write("map.umap", b"revised map", level)
+            self.assertEqual(self.store.read("map.umap", saved), b"revised map")
+        self.assertTrue(self.store.at_head(base))
+        self.assertEqual((self.root / "source").read_bytes(), b"old")
+        self.assertTrue(GitRepository(self.linked(relative=True)).at_head(base))
+
+    def test_gitfile_must_be_registered_to_this_exact_tree(self):
+        head = self.commit({"item": b"versioned"})
+        a, b = self.linked(), self.linked()
+        repo = GitRepository(a)
+        marker = a / ".git"
+        admin = Path(self.git("-C", str(a), "rev-parse", "--absolute-git-dir"))
+        for file, value in (
+            (marker, (b / ".git").read_bytes()),
+            (marker, f"gitdir: {self.root.as_posix()}/.git\n".encode()),
+            (marker, f"gitdir: {admin.as_posix()}/../{admin.name}\n".encode()),
+            (marker, marker.read_bytes() + b"second line\n"),
+            (admin / "gitdir", (b / ".git").as_posix().encode()),
+            (admin / "commondir", (self.root / ".git").as_posix().encode()),
+            (admin / "commondir", b"../../..\n"),
+        ):
+            original = file.read_bytes()
+            with self.subTest(file=file, value=value):
+                try:
+                    self.replace_metadata(file, value)
+                    self.assertRaises(ValueError, GitRepository, a)
+                    self.assertRaises(ValueError, repo.read, "item", head)
+                finally:
+                    self.replace_metadata(file, original)
+        self.assertEqual(repo.read("item", head), b"versioned")
+        duplicate = a.parent / "metadata"
+        duplicate.hardlink_to(marker)
+        self.assertRaises(ValueError, GitRepository, a)
+        duplicate.unlink()
+        actual = (a, admin, self.root / ".git")
+        for i in range(3):
+            rows = [str(v if i != j else b) for j, v in enumerate(actual)]
+            with patch.object(GitRepository, "_git", return_value=("\n".join(rows) + "\nsha1\n").encode()):
+                self.assertRaises(ValueError, GitRepository, a)
+
+    def test_redirected_worktree_or_admin_directory_rejected(self):
+        self.commit({"item": b"data"})
+        linked = self.linked()
+        alias = linked.parent / "alias"
+        def redirect(folder, target):
+            if os.name == "nt":
+                import _winapi
+                _winapi.CreateJunction(str(target), str(folder))
+            else:
+                folder.symlink_to(target, target_is_directory=True)
+        redirect(alias, linked)
+        self.assertRaises(ValueError, GitRepository, alias)
+        admin = Path(self.git("-C", str(linked), "rev-parse", "--absolute-git-dir"))
+        other = admin.with_name("redirect")
+        redirect(other, admin)
+        self.replace_metadata(linked / ".git", f"gitdir: {other.as_posix()}\n".encode())
+        self.assertRaises(ValueError, GitRepository, linked)
+
     def test_transfer_keeps_index_checkout_and_immutable_versions(self):
         source = "Source/Cube.blend"
         head = self.commit({source: b"old"})

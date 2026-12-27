@@ -10,8 +10,8 @@ def configure_git(server, config):
     if grant.mode != "work":
         raise ValueError("work grant required")
     root = local(config.root)
-    repos = {name: GitRepository(local(path)) for name, path in config.repositories.items()}
-    if any(root.is_relative_to(r.root) or r.root.is_relative_to(root) for r in repos.values()):
+    repos = {name: GitRepository(path) for name, path in config.repositories.items()}
+    if any(root.is_relative_to(p) or p.is_relative_to(root) for r in repos.values() for p in r.storage_roots):
         raise ValueError("overlapping work root")
     agent = Provider(config.agent, root, repos, None, key, {grant.ability: grant.abilityLevel},
                      environment=config.environment, git_grant=grant)
@@ -25,10 +25,10 @@ def configure(server, config):
     from working.tools import register
     key = signing_key()
     root = local(config.root)
-    repos = {name: local(path) for name, path in config.repositories.items()}
-    if any(root == repo or root in repo.parents or repo in root.parents for repo in repos.values()):
+    repos = {name: GitRepository(path) for name, path in config.repositories.items()}
+    if any(root.is_relative_to(p) or p.is_relative_to(root) for r in repos.values() for p in r.storage_roots):
         raise ValueError("workspace and repository roots must be disjoint")
-    agent = Provider(config.agent, root, {name: GitRepository(path) for name, path in repos.items()},
+    agent = Provider(config.agent, root, repos,
                      local(config.blender) if config.blender else None, key, config.abilities,
                      config.readOnly, environment=config.environment,
                      cutlass=local(config.cutlass) if config.cutlass else None)
