@@ -10,15 +10,24 @@ from functools import wraps
 from pathlib import Path
 from typing import Literal
 
-import uvicorn
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
-from jsonschema import Draft202012Validator
-from mcp.server.fastmcp import FastMCP
-from mcp.server.transport_security import TransportSecuritySettings
-from pydantic import Field, TypeAdapter
-from starlette.responses import Response
+try:
+    import uvicorn
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+    from jsonschema import Draft202012Validator
+    from mcp.server.fastmcp import FastMCP
+    from mcp.server.transport_security import TransportSecuritySettings
+    from pydantic import Field, TypeAdapter
+    from starlette.responses import Response
 
-from exchange import Contract, HarnessConfig, Id, Level, NativeId
+    from exchange import Contract, HarnessConfig, Id, Level, NativeId
+except (ImportError, OSError):
+    if __name__ == "__main__":
+        raise SystemExit("planner startup failed: stage=dependency_import") from None
+    raise
+
+
+class StartupError(ValueError):
+    """Only fixed categories and explicitly allowed SQLSTATE may cross the CLI boundary."""
 
 
 class Trust(Contract):
@@ -125,8 +134,25 @@ def local(value):
 def validate_cloud_dsn(dsn):
     from psycopg.conninfo import conninfo_to_dict
     # Do not accept a DSN that may silently downgrade to plaintext.
-    if conninfo_to_dict(dsn).get("sslmode") != "verify-full":
-        raise ValueError("cloud PostgreSQL requires sslmode=verify-full")
+    try:
+        options = conninfo_to_dict(dsn)
+    except Exception:
+        raise StartupError("stage=dsn_parse") from None
+    if options.get("sslmode") != "verify-full":
+        raise StartupError("stage=dsn_policy expected sslmode=verify-full")
+    return options
+
+
+def unreadable_ca(options):
+    # Diagnose only after a connection failure: keep libpq's normal defaults and
+    # "system" trust-store semantics. Never report the operator's supplied path.
+    name = options.get("sslrootcert")
+    if not name or name == "system":
+        return False
+    try:
+        return not Path(name).is_file() or not os.access(name, os.R_OK)
+    except (OSError, ValueError):
+        return True
 
 
 def bootstrap(config, port, *, cloud_host=None, cloud_origin=None):
@@ -137,7 +163,7 @@ def bootstrap(config, port, *, cloud_host=None, cloud_origin=None):
                        transport_security=TransportSecuritySettings(
                            allowed_hosts=[cloud_host or f"127.0.0.1:{port}"], allowed_origins=[cloud_origin] if cloud_origin else []))
     if isinstance(config, Planning):
-        from temporal.store import Store
+        from temporal.store import Store, StoreStartupError, UnsupportedProjectMetadata
         from psycopg import Error
         server._database_error = Error
         from temporal.tools import register
@@ -145,16 +171,28 @@ def bootstrap(config, port, *, cloud_host=None, cloud_origin=None):
             return {signer: (Ed25519PublicKey.from_public_bytes(
                 base64.b64decode(spec.publicKey, validate=True)), spec.modes)
                 for signer, spec in specs.items()}
-        trust = trust_roots(config.providers)
-        attestors = {signer: (Ed25519PublicKey.from_public_bytes(
-            base64.b64decode(spec.publicKey, validate=True)),
-            spec.modes, spec.harness, spec.scope) for signer, spec in config.attestors.items()}
+        try:
+            trust = trust_roots(config.providers)
+            attestors = {signer: (Ed25519PublicKey.from_public_bytes(
+                base64.b64decode(spec.publicKey, validate=True)),
+                spec.modes, spec.harness, spec.scope) for signer, spec in config.attestors.items()}
+        except ValueError:
+            raise StartupError("stage=config_trust") from None
         dsn = os.environ.pop("STUDIO_POSTGRES_DSN", "")
         if not dsn:
-            raise ValueError("STUDIO_POSTGRES_DSN is required")
-        if cloud_host is not None:
-            validate_cloud_dsn(dsn)
-        register(server, Store(dsn), config.repositories, trust, attestors)
+            raise StartupError("stage=dsn_missing")
+        options = validate_cloud_dsn(dsn) if cloud_host is not None else {}
+        try:
+            store = Store(dsn)
+        except StoreStartupError as err:
+            if err.phase == "db_connect" and unreadable_ca(options):
+                raise StartupError("stage=ca_file_unreadable") from None
+            raise StartupError(f"stage={err.phase} sqlstate={err.sqlstate}") from None
+        except UnsupportedProjectMetadata:
+            raise StartupError("stage=db_schema category=unsupported_metadata") from None
+        except Exception:
+            raise StartupError("stage=db_init") from None
+        register(server, store, config.repositories, trust, attestors)
     elif isinstance(config, LocalAgent):
         from spatial.provider import Provider
         from spatial.repository import GitRepository
@@ -219,12 +257,24 @@ def main():
     if cloud and any(k in os.environ for k in ("STUDIO_SIGNING_KEY", "STUDIO_HARNESS_TOKEN")):
         parser.error("execution credentials are not allowed in a cloud planner")
     try:
+        raw = args.config.read_bytes()
+    except FileNotFoundError:
+        parser.error("startup failed: stage=config_missing")
+    except OSError:
+        parser.error("startup failed: stage=config_read")
+    try:
         adapter = TypeAdapter(Planning) if cloud else TypeAdapter(Planning | LocalAgent | HarnessAgent)
-        config = adapter.validate_json(args.config.read_bytes())
-        app = bootstrap(config, port, cloud_host=cloud_host, cloud_origin=cloud_origin)
+        config = adapter.validate_json(raw)
     except Exception:
-        # Pydantic/DB startup diagnostics can include confidential operator input.
-        parser.error("invalid private configuration or unavailable runtime dependency; inspect privately")
+        parser.error("startup failed: stage=config_parse")
+    try:
+        app = bootstrap(config, port, cloud_host=cloud_host, cloud_origin=cloud_origin)
+    except StartupError as err:
+        parser.error("startup failed: " + str(err))
+    except ImportError:
+        parser.error("startup failed: stage=dependency_import")
+    except Exception:
+        parser.error("startup failed: stage=runtime_bootstrap")
     uvicorn.run(authorize(app.streamable_http_app(), port, token, cloud_host=cloud_host, cloud_origin=cloud_origin),
                 host="0.0.0.0" if cloud else "127.0.0.1", port=port,
                 workers=1, proxy_headers=False, access_log=False, ws="none", log_level="warning")

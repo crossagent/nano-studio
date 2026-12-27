@@ -65,6 +65,26 @@ class RenderColdRestart(unittest.TestCase):
             env.update(STUDIO_MCP_TOKEN=token,STUDIO_POSTGRES_DSN=dsn,STUDIO_CLOUD_HOST=HOST,
                        STUDIO_RENDER_ORIGIN=ORIGIN,PORT=str(appport))
 
+            # Wrong credentials against this real, isolated SCRAM+TLS endpoint must
+            # report the connection stage without leaking any libpq message or input.
+            bad_pw=secrets.token_hex(20)
+            rejected=subprocess.run([sys.executable,"-B",ROOT/"mcp/server.py","--render","--config",cfg],
+                env={**env,"STUDIO_POSTGRES_DSN":make_conninfo(dsn,password=bad_pw)},
+                capture_output=True,text=True,timeout=30)
+            self.assertEqual(rejected.returncode,2)
+            self.assertIn("stage=db_connect sqlstate=",rejected.stderr)
+            for private in (bad_pw,pw,dsn,token,str(root)):
+                self.assertNotIn(private,rejected.stdout+rejected.stderr)
+
+            # A successful TLS login with no DDL permission gets a different stage.
+            readonly=make_conninfo(dsn,options="-c default_transaction_read_only=on")
+            denied=subprocess.run([sys.executable,"-B",ROOT/"mcp/server.py","--render","--config",cfg],
+                env={**env,"STUDIO_POSTGRES_DSN":readonly},capture_output=True,text=True,timeout=30)
+            self.assertEqual(denied.returncode,2)
+            self.assertIn("stage=db_schema sqlstate=25006",denied.stderr)
+            for private in (pw,dsn,token,str(root)):
+                self.assertNotIn(private,denied.stdout+denied.stderr)
+
             @contextlib.contextmanager
             def planner():
                 p=subprocess.Popen([sys.executable,"-B",ROOT/"mcp/server.py","--render","--config",cfg],

@@ -9,6 +9,18 @@ from exchange import Id, SessionRef, Text
 from .models import Activity, Plan
 
 
+class StoreStartupError(ValueError):
+    """Startup-only classification; do not retain or format a driver message."""
+
+    def __init__(self, phase, err):
+        # Unknown and server-defined SQLSTATE values are deliberately not published.
+        allowed = {"08001", "08004", "08006", "25006", "28000", "28P01", "3D000",
+                   "3F000", "42501", "42P01", "53300", "55P03", "57014", "57P03"}
+        self.phase = phase
+        self.sqlstate = err.sqlstate if err.sqlstate in allowed else "unreported"
+        super().__init__("planner database initialization failed")
+
+
 class UnsupportedProjectMetadata(ValueError):
     """Unshipped candidate data requires an explicit offline decision."""
 
@@ -36,7 +48,7 @@ class Store:
         self.dsn = dsn
         if not initialize:
             return
-        with self.transaction() as db:
+        with self.transaction(initializing=True) as db:
             self._initialize(db)
 
     @staticmethod
@@ -104,19 +116,25 @@ class Store:
                 raise UnsupportedProjectMetadata("unsupported project metadata; offline migration preflight required")
 
     @contextmanager
-    def transaction(self):
+    def transaction(self, *, initializing=False):
         # Preserve BEGIN IMMEDIATE semantics across all planner connections, including
         # reads. Every transaction gets the same database-local advisory lock.
         # Read committed sees the latest state after acquiring the lock.
+        phase = "db_connect"
         try:
             with psycopg.connect(self.dsn, connect_timeout=10) as db:
+                phase = "db_transaction"
                 db.execute("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
                 db.execute("SET LOCAL lock_timeout = '10s'")
                 db.execute("SELECT pg_advisory_xact_lock(185187901, 1)")
+                phase = "db_schema"
                 yield db
-        except psycopg.IntegrityError:
-            raise ValueError("duplicate project, pipeline, version or task") from None
-        except psycopg.Error:
+                phase = "db_commit"
+        except psycopg.Error as err:
+            if initializing:
+                raise StoreStartupError(phase, err) from None
+            if isinstance(err, psycopg.IntegrityError):
+                raise ValueError("duplicate project, pipeline, version or task") from None
             # Driver messages can expose database hosts, schema, roles and row values.
             raise ValueError("temporal store unavailable; reconnect and check committed state") from None
 
