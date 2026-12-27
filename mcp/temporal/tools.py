@@ -1,7 +1,7 @@
 """Planning endpoints expose no native operations, local operator action or path inputs."""
 from typing import Literal
 from typing import Any
-from exchange import Actor, AgentAttestation, SessionRef, ExportProof, FileRef, Id, Inspection, Text
+from exchange import Actor, AgentAttestation, Digest, SessionRef, ExportProof, FileRef, Id, Inspection, Text
 from .models import AgentRouting, Decision, Plan
 from .lifecycle import Lifecycle
 from .workbench import register as workbench
@@ -86,10 +86,10 @@ def register(mcp, store, repositories, providers, attestors=None):
 
     @mcp.tool()
     def task_prepare_handoff(project: Id, task: Id, mode: Literal["work", "validation"],
-                             activity: Id, threads: list[SessionRef]) -> dict[str, Any]:
-        """Pin source Threads from the named Activity for one external attempt. Never reads chats."""
+                             activity: Id, contextDigest: Digest, threads: list[SessionRef] = []) -> dict[str, Any]:
+        """Freeze the direct UTF-8 context digest with this request; optional Threads are provenance only."""
         scoped(project)
-        return lifecycle.prepare_handoff(project, task, mode, activity, threads)
+        return lifecycle.prepare_handoff(project, task, mode, activity, contextDigest, threads)
 
     @mcp.tool()
     def task_submit(project: Id, task: Id, proofs: list[ExportProof], actor: Actor,

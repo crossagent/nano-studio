@@ -119,9 +119,13 @@ class Lifecycle:
                 (target.harness, target.scope) != (actor.context.harness, actor.context.scope) or
                 attestation.actor != actor or attestation.provider != target.provider):
             raise ValueError("external action requires the selected, distinct agent's attestation")
+        if request.mode == "validation" and task["history"]:
+            worker = task["history"][-1].get("workingAgent") or {}
+            if worker.get("context") == actor.context.model_dump():
+                raise ValueError("external validation requires a distinct native session from work")
         frozen = task.get("handoffs", {}).get(request.mode, {}).get(request.attempt)
         if frozen is None or attestation.handoff.model_dump() != frozen["handoff"]:
-            raise ValueError("external action must attest the prepared handoff Thread references")
+            raise ValueError("external action must attest the frozen handoff")
         attestation.verify(self._trusted_agent(target, request.mode), request)
         if (list(proofs), receipt, list(decisions)) != (attestation.proofs, attestation.receipt, attestation.decisions):
             raise ValueError("submitted facts differ from the attested agent action")
@@ -191,13 +195,13 @@ class Lifecycle:
             task = self.store.task(db, project, task_id, writing=True)
             return self._request(db, project, task, mode)
 
-    def prepare_handoff(self, project, task_id, mode, activity, threads):
-        """Pin explicit source pointers for one external attempt. Never open the conversations."""
-        handoff = HandoffContext(threads=threads)
+    def prepare_handoff(self, project, task_id, mode, activity, context_digest, threads=()):
+        """Pin an opaque direct-context digest and optional provenance; never receive the text."""
         with self.store.transaction() as db:
             info = self.store.project(db, project, writing=True)
             task = self.store.task(db, project, task_id, writing=True)
             request = self._request(db, project, task, mode)
+            handoff = HandoffContext(requestDigest=request.digest(), contextDigest=context_digest, threads=list(threads))
             if "routing" not in task:
                 raise ValueError("select an external agent before handoff")
             target = getattr(AgentRouting.model_validate(task["routing"]), mode)
@@ -216,7 +220,7 @@ class Lifecycle:
             value = {"activity": activity, "handoff": handoff.model_dump()}
             if request.attempt in attempts:
                 if attempts[request.attempt] != value:
-                    raise ValueError("handoff source Threads are frozen for this attempt")
+                    raise ValueError("handoff is frozen for this attempt")
             else:
                 attempts[request.attempt] = value
                 self.store.save(db, project, task)

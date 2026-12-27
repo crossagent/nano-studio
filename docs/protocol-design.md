@@ -28,7 +28,7 @@
 {"role":"working_agent","agent":"worker-a","environment":"worker-session-host","repositories":{"art":"D:/content/worker"},"harness":{"port":19441,"publicKey":"<worker public key>","abilities":{"writing":2},"modes":["work","validation"]}}
 ```
 
-工作端点的 agent 是授权身份／签名者；executor 区分真正的调用方或独立执行者，environment 描述非机密的逻辑工作环境，两者不应互相推断。Self 原会话默认沿用原文，独立交接只发送冻结任务需求与选定 Activity 中显式选定的 Thread 引用；接收者找不到或无法读取时拒绝，不做摘要兜底。没有独立模型执行证据时不能把工具端点说成另一个在推理的 Agent。本机目录只由操作员配置。Harness 桥接只交付任务契约、选定 Thread 引用、获准仓库名与固定版本，不把映射的本机路径发给工作者；实际工作者须自行配置相同逻辑仓库、取回必要 Git/LFS 实体、保存原生会话／job 映射并独立签名。仅配置端点不意味着接通付费提供商。只读验收端用独立工具型配置，`readOnly:true`，由操作系统进一步限制仓库写入。
+工作端点的 agent 是授权身份／签名者；executor 区分真正的调用方或独立执行者，environment 描述非机密的逻辑工作环境，两者不应互相推断。Self 原会话默认沿用原文；独立交接由调用方直接向选定的接收会话原生发送冻结任务、交接绑定与自包含正文；可附选定 Activity 中的 Thread 来源引用。规划端只保存任务与上下文的摘要绑定、来源引用，不接收或保存正文。接收者不依赖源 Thread 可读性，不代查或转译聊天。没有独立模型执行证据时不能把工具端点说成另一个在推理的 Agent。本机目录只由操作员配置。接收方既有本机 Harness 桥接只使用任务契约、摘要绑定、直接收到的正文、可选 Thread 来源引用、获准仓库名与固定版本，不把映射的本机路径发给工作者；实际工作者须自行配置相同逻辑仓库、取回必要 Git/LFS 实体、保存原生会话／job 映射并独立签名。仅配置端点不意味着接通付费提供商。只读验收端用独立工具型配置，`readOnly:true`，由操作系统进一步限制仓库写入。
 
 ## 规划和执行契约
 
@@ -38,8 +38,8 @@
 | `activity_create(project,activity,purpose)`, `activity_add_thread(project,activity,thread)` | 在项目中显式创建有明确目的的 Activity，登记原生讨论引用；不关联仓库、不创建 Plan/Task |
 | `task_request(project,task,mode)` | WorkRequest，包括 task/planVersion/attempt/work 或 validation、获准文件/输出、能力等级和目标；没有执行者类型、品牌或账户 |
 | `agent_describe(ability?)` | agent、仓库、能力与等级、支持的用途/格式/可用性。外部 Agent 或人负责匹配；未知不承诺可用 |
-| `task_prepare_handoff(project,task,mode,activity,threads)` | 仅外部角色。校验任务关联的 Activity 与其具体成员后为当前尝试冻结相关 Thread 引用；缺失或未授权时明确拒绝；不读取聊天、不启动模型 |
-| `agent_accept(request,caller?,handoff?)` | 本机制作需 caller；外部交接必须带准备好的 handoff 并先确认原生线程可读；返回活动租约及 revision 或独立 job 的状态。不转移原对话、模型 key 或账单 |
+| `task_prepare_handoff(project,task,mode,activity,contextDigest,threads=[])` | 仅外部角色。校验任务关联的 Activity 与任何给定的成员引用，为当前尝试冻结调用方计算的上下文 SHA-256、完整 WorkRequest 的 SHA-256 及可选来源；无效输入明确拒绝；不接收正文、不读取聊天、不启动模型 |
+| `agent_accept(request,caller?,handoff?,context?)` | 本机制作需 caller；外部接收端须带准备好的 handoff 及直接收到的 context，本机验证两项摘要；源 Thread 无需可读；返回活动租约及 revision 或独立 job 的状态。不转移原对话、模型 key 或账单 |
 | `agent_status / agent_cancel / agent_deliver` | 同一请求；操作本机租约还需 instance，取消或交付需最新 revision。独立 job 使用原 request，不接收本机租约。终态工作交付完整签名的 ExportProof；独立验收交付 Inspection |
 | 本机可用的 `agent_call / agent_save / agent_export / agent_release` | inspect/add_cube/write_text；Save 固化源，Export 固化交付并签名；仅通过显式 discard 才能丢弃未保存工作。release 不代替正式交付 |
 | `task_submit`, `task_review` | 比对原请求、完整输出顺序、共同不可变源、签名、授权和逐项判断。提交固定当时 Plan，之后修订不改变旧审核标准或历史审核 |
@@ -59,6 +59,6 @@
 
 `task_create(...,routing,activity?)` 只针对当前 Plan/Checkpoint，Activity 可省略，仅当显式指定有效 ID 时才关联该 Activity。 `routing.scheduler` 是发起调度的真实原生会话引用。 `work` 与 `validation` 分别是 `{"selection":"self"}` 或 `{"selection":"external","provider":"受信签名身份","harness":"宿主","scope":"私有作用域别名"}`；提交后不可改选。迁移中已开始但尚无选择记录的任务，可在下一次新动作前调用 `task_select_agents(...,activity?)`，仅在显式指定时关联 Activity；不填补或重写旧作者。
 
-外部交接 v2 为当前尝试使用 `task_prepare_handoff(project,task,mode,activity,threads)` 显式指定来源 Activity 及其具体原生 Thread，返回 `{request,handoff:{threads:[...]}}`。已关联活动的任务只接受该活动；对未绑定的任务，选定来源只固定交接依据，不新增所属活动。接收 Harness 必须确认所有引用原生可读；不存在、非指定 Activity 成员或没有访问权时明确报错，不转发摘要、不另选会话或提供者。原生会话的实际可用性由宿主决定（详见 [Antigravity ACP 限制](self-agent.md#外部-harness-的线协议-v2)）。
+外部交接 v3 使用 `task_prepare_handoff(project,task,mode,activity,contextDigest,threads=[])`。调用方先撰写非空、非纯空白、自包含的任务上下文（最长 16384 字符），在发方对实际 UTF-8 正文计算 SHA-256（`contextDigest`）；向规划端只提交摘要，且可选提供 `threads`（默认 `[]`）记录来源。规划端计算规范化完整 WorkRequest 的 SHA-256，返回 `{request,handoff:{requestDigest:"...",contextDigest:"...",threads:[...]}}`。已关联活动的任务只接受该活动；对未绑定的任务，选定来源只固定交接依据，不新增所属活动。给定 Thread 引用必须是该 Activity 的成员，不满足则拒绝。发方通过原生 send／调用把返回的 request、handoff 与独立正文 context 直接交给目标会话；接收方本机 `agent_accept(request,handoff,context)` 在开工前校验两项摘要。结果签名继续覆盖 request 与 handoff（只含绑定，无明文）；Nano 云规划、PG、Task 都不接收或存储正文。源 Thread 不可读不阻碍执行，不允许回退到 v2、另选提供者或代查对话。上下文不改写任务要求或增加授权。先验证 Dot→Codex 与 Codex→Codex，未验的宿主连接与外部在线签名不承诺。
 
 `task_submit(...,actor,proofs,attestation?)`、`task_review(...,actor,receipt,decisions,attestation?)` 的 `actor={selection,context:{harness,scope,session}}` 标识做工作或作判断的会话。Self 由认证调用者声明、须匹配该任务的调度会话；这不是宿主身份认证。外部结果还需所选 attestor 签署原请求、actor 与完整提交/审核事实；工具证明仍按各自 provider 公钥独立校验。外部会话与调度会话不能相同。证据签名不代表已作出判断；Self 自检不等于独立验收；所有人工门槛继续生效。

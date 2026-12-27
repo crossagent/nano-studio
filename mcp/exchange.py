@@ -1,5 +1,6 @@
 """Wire contracts. No project, editor, transport or filesystem dependencies."""
 import base64
+import hashlib
 import json
 import re
 from typing import Annotated, Literal
@@ -61,9 +62,26 @@ class SessionRef(Contract):
     session: NativeId
 
 
+Digest = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+HandoffText = Annotated[str, StringConstraints(min_length=1, max_length=16384, pattern=r"\S")]
+
+
 class HandoffContext(Contract):
-    """Exact native thread refs authorized for receiving Harness resolution."""
-    threads: list[SessionRef] = Field(min_length=1, max_length=32)
+    """A commitment, not a transcript. Only these fields may reach planning or a signature."""
+    requestDigest: Digest
+    contextDigest: Digest
+    threads: list[SessionRef] = Field(default_factory=list, max_length=32)
+
+    def verify_request(self, request):
+        if self.requestDigest != request.digest():
+            raise ValueError("handoff differs from frozen request")
+
+    def verify_delivery(self, request, context):
+        self.verify_request(request)
+        if not isinstance(context, str) or not context.strip() or len(context) > 16384:
+            raise ValueError("a nonempty bounded direct handoff is required")
+        if hashlib.sha256(context.encode("utf-8")).hexdigest() != self.contextDigest:
+            raise ValueError("direct handoff differs from frozen context")
 
     @field_validator("threads")
     @classmethod
@@ -110,6 +128,10 @@ class WorkRequest(Contract):
     goal: Text
     criteria: list[Text] = Field(min_length=1, max_length=128)
     outputs: list[Destination] = Field(max_length=32)
+
+    def digest(self):
+        return hashlib.sha256(json.dumps(self.model_dump(), sort_keys=True,
+                              separators=(",", ":")).encode()).hexdigest()
 
     @model_validator(mode="after")
     def scope(self):
@@ -223,7 +245,7 @@ class AgentAttestation(Contract):
     provider: Id
     request: WorkRequest
     actor: Actor
-    handoff: HandoffContext  # Signing attests successful resolution of every exact reference.
+    handoff: HandoffContext  # Bind the direct delivery without retaining its text.
     proofs: list[ExportProof] = Field(default_factory=list, max_length=32)
     receipt: Inspection | None = None
     decisions: list[Decision] = Field(default_factory=list, max_length=128)
@@ -234,6 +256,7 @@ class AgentAttestation(Contract):
                           separators=(",", ":")).encode()
 
     def verify(self, key, expected):
+        self.handoff.verify_request(expected)
         if self.request != expected or self.actor.selection != "external":
             raise ValueError("attestation does not match request or external session")
         if expected.mode == "validation":

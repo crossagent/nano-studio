@@ -2,7 +2,7 @@
 
 **Project 绑定内容仓库，也可包含多个 Activity（围绕明确目的的讨论记录）。** 每个 Activity 可关联多个原生 Thread，同一 Thread 也可参与多个 Activity；每项成员只记录 Harness、作用域、原生会话 ID 与在该 Activity 中已参与的角色。Codex 工作与 Antigravity 验收可以分处两个 Thread；Self 在同一 Activity 的同一 Thread 兼任多角色也只占一个成员。Activity 不关联仓库、不保存聊天或 Git 路径，更不是 Plan。讨论本身不是生产指令：只有进入版本化 Plan 的 Checkpoint 才能创建 Task。
 
-外部交接携带冻结的工作要求与选定 Activity 内的具体 Thread 指针。接收 Harness 必须能读取所有引用；找不到就返回错误，不代查聊天、不转发摘要，也不切换到其他 Agent。
+外部交接只在规划端冻结任务摘要、上下文 SHA-256 和可选 Thread 来源引用。调用方通过原生 send／调用直接向选定的接收会话传递自包含正文与绑定；云规划、PostgreSQL、签名记录均不接收正文。接收方本机校验后执行，无需读源 Thread，不代查或转译聊天，也不切换其他 Agent。
 
 **Working Agent** 交付固定版本，**Validation Agent** 只读提交版本、按冻结标准逐条判断。两种角色共用 WorkRequest 与同一组 Agent MCP 工具，可分别选择 Self 或 external。Self 是当前调度会话自己做，不是独立审核。工具签名、实际工作者、审核者与人工批准是不同事实。
 

@@ -46,8 +46,8 @@ class Harness:
             return dict(info, requestedAbility=ability, reason="ability_not_provided")
         return info
 
-    def accept(self, request, handoff: HandoffContext):
-        return self.invoke("start", request, HandoffContext.model_validate(handoff))
+    def accept(self, request, handoff: HandoffContext, context: str):
+        return self.invoke("start", request, HandoffContext.model_validate(handoff), context)
 
     def status(self, request, instance=None):
         if instance is not None:
@@ -64,7 +64,7 @@ class Harness:
             raise ValueError("This endpoint tracks attempts by request")
         return self.invoke("status", request)
 
-    def invoke(self, op: str, req: WorkRequest, handoff=None):
+    def invoke(self, op: str, req: WorkRequest, handoff=None, context=None):
         if req.mode not in self.config.modes or self.config.abilities.get(req.ability, 0) < req.abilityLevel:
             raise ValueError("External Harness does not advertise this purpose/ability/level")
         if req.mode == "work":
@@ -81,19 +81,20 @@ class Harness:
         if any(not re.fullmatch(r"(?:[a-f0-9]{40}|[a-f0-9]{64})", ref.version) for ref in req.file):
             raise ValueError("Harness inputs require pinned Git commit IDs")
         job = digest([self.agent, req.task, req.planVersion, req.attempt])
-        payload = dict(protocol=2, op=op, job=job, requestDigest=digest(req.model_dump()))
+        payload = dict(protocol=3, op=op, job=job, requestDigest=req.digest())
         if op == "start":
-            payload.update(request=req.model_dump(), handoff=HandoffContext.model_validate(handoff).model_dump())
-        # No ambient proxy, redirects, model credentials, conversation contents or filesystem paths.
+            handoff.verify_delivery(req, context)
+            payload.update(request=req.model_dump(), handoff=handoff.model_dump(), context=context)
+        # Direct context goes only to the selected local receiver, not to status/proofs/planning.
         unknown = dict(agent=self.agent, executor=None, environment=self.environment, job=job,
                        requestDigest=payload["requestDigest"], status="acceptance_unknown", proofs=[])
         peer = HTTPConnection("127.0.0.1", self.config.port, timeout=10)
         try:
-            peer.request("POST", "/studio-harness/v2", json.dumps(payload).encode(),
+            peer.request("POST", "/studio-harness/v3", json.dumps(payload).encode(),
                          {"Authorization": "Bearer "+self.token, "Content-Type": "application/json"})
             reply = peer.getresponse()
             if reply.status == 422:
-                raise ValueError("Harness could not resolve every required thread; attempt was not admitted")
+                raise ValueError("Harness rejected direct handoff; attempt was not admitted")
             if reply.status == 409:
                 raise ValueError("Harness admission conflict")
             if reply.status >= 500 and op == "start":
@@ -136,7 +137,7 @@ class Harness:
                 raise ValueError("Completed Harness attempt requires matching signed actor attestation")
             attestation.verify(self.key, req)
             if op == "start" and attestation.handoff != handoff:
-                raise ValueError("Harness attested a different required thread selection")
+                raise ValueError("Harness attested a different frozen handoff")
         elif result.proofs or result.receipt is not None or result.attestation is not None:
             raise ValueError("Only completed attempts can deliver evidence")
         return dict(agent=self.agent, executor=None, environment=self.environment, **result.model_dump())

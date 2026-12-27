@@ -1,6 +1,7 @@
 """The planner can validate membership, never resolve or reconstruct a native conversation."""
 from concurrent.futures import ThreadPoolExecutor
 import unittest
+import hashlib
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from test_temporal import Plan, Store, checkpoint, ROSTER, SOURCE, ref
@@ -31,18 +32,22 @@ class HandoffPlanner(unittest.TestCase):
                             "harness":"antigravity", "scope":"review-lab"}, validation={"selection":"self"})
         task = flow.create("p", "draft", 1, [ref(SOURCE, "v1")], {}, route)["id"]
         store.add_discussion_thread("p", "design", scheduler)
+        direct="Only deliver the note."
+        digest=hashlib.sha256(direct.encode()).hexdigest()
         before = store.get("p")
         with self.assertRaisesRegex(ValueError, "not in the selected Activity"):
-            flow.prepare_handoff("p", task, "work", "design", [unknown])
-        for invalid in ([], [im,im]):
+            flow.prepare_handoff("p", task, "work", "design", digest, [unknown])
+        for invalid in ([im,im],):
             with self.assertRaises(ValueError):
-                flow.prepare_handoff("p", task, "work", "design", invalid)
+                flow.prepare_handoff("p", task, "work", "design", digest, invalid)
+        with self.assertRaises(ValueError):
+            flow.prepare_handoff("p", task, "work", "design", direct)
         self.assertEqual(store.get("p"), before)
 
         # Competing handoffs cannot substitute another thread for the same attempt.
         def prepare(ctx):
             try:
-                return flow.prepare_handoff("p", task, "work", "design", [ctx])
+                return flow.prepare_handoff("p", task, "work", "design", digest, [ctx])
             except ValueError as error:
                 self.assertIn("frozen", str(error))
                 return None
@@ -50,26 +55,34 @@ class HandoffPlanner(unittest.TestCase):
             results = list(pool.map(prepare, [im, scheduler]))
         winner, = filter(None, results)
         selected = SessionRef.model_validate(winner["handoff"]["threads"][0])
-        self.assertEqual(winner, flow.prepare_handoff("p", task, "work", "design", [selected]))
+        self.assertEqual(winner, flow.prepare_handoff("p", task, "work", "design", digest, [selected]))
         self.assertEqual(winner["request"], flow.request("p", task, "work").model_dump())
         self.assertEqual(store.get("p")["activities"], before["activities"])
         self.assertEqual(set(winner), {"request","handoff"})
-        self.assertEqual(set(winner["handoff"]), {"threads"})
+        self.assertEqual(set(winner["handoff"]), {"threads","requestDigest","contextDigest"})
 
         mine = AgentRouting(scheduler=scheduler, work={"selection":"self"}, validation={"selection":"self"})
         mine_id = flow.create("p", "draft", 1, [ref(SOURCE, "v1")], {}, mine)["id"]
         with self.assertRaisesRegex(ValueError, "Self uses the current thread"):
-            flow.prepare_handoff("p", mine_id, "work", "design", [im])
+            flow.prepare_handoff("p", mine_id, "work", "design", digest, [im])
 
+
+        direct_only = flow.create("p", "draft", 1, [ref(SOURCE, "v1")], {}, route)["id"]
+        prepared=flow.prepare_handoff("p",direct_only,"work","design",digest)
+        self.assertEqual(prepared["handoff"]["threads"],[])
+        self.assertEqual(prepared["handoff"]["requestDigest"],flow.request("p",direct_only,"work").digest())
+        with self.assertRaisesRegex(ValueError,"frozen"):
+            flow.prepare_handoff("p",direct_only,"work","design","b"*64)
+        self.assertNotIn(direct,str(store.get("p")))
 
         # Identical selected refs in another Activity are not the same provenance.
         other = flow.create("p", "draft", 1, [ref(SOURCE, "v1")], {}, route)["id"]
-        flow.prepare_handoff("p", other, "work", "design", [im])
+        flow.prepare_handoff("p", other, "work", "design", digest, [im])
         with self.assertRaisesRegex(ValueError, "frozen"):
-            flow.prepare_handoff("p", other, "work", "release", [im])
+            flow.prepare_handoff("p", other, "work", "release", digest, [im])
         bound = flow.create("p", "draft", 1, [ref(SOURCE, "v1")], {}, route, "release")["id"]
         with self.assertRaisesRegex(ValueError, "different Activity"):
-            flow.prepare_handoff("p", bound, "work", "design", [im])
+            flow.prepare_handoff("p", bound, "work", "design", digest, [im])
         with self.assertRaisesRegex(ValueError, "unknown project activity"):
-            flow.prepare_handoff("p", task, "work", "missing", [im])
+            flow.prepare_handoff("p", task, "work", "missing", digest, [im])
         self.assertNotIn("activity", next(t for t in store.get("p")["tasks"] if t["id"] == task))

@@ -226,8 +226,8 @@ class CutlassCPU(unittest.TestCase):
                         provider.open(req, caller=("caller", "session"))
                     with patch("spatial.harness.HTTPConnection") as connection:
                         with self.assertRaisesRegex(ValueError, "new plan revision"):
-                            harness.accept(req, HandoffContext(threads=[dict(
-                                harness="fixture", scope="cutlass-test", session="source-discussion")]))
+                            harness.accept(req, HandoffContext(requestDigest=req.digest(), contextDigest="a"*64, threads=[dict(
+                                harness="fixture", scope="cutlass-test", session="source-discussion")]), "Edit the supplied clip.")
                         connection.assert_not_called()
                     self.assertIsNone(provider.active)
             finally:

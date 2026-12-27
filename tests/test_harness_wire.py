@@ -1,5 +1,6 @@
 """Shared wire validation against a loopback peer response (no live model)."""
 import base64
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -32,7 +33,9 @@ class HarnessWire(unittest.TestCase):
                                goal="Read", criteria=["Readable"])
         self.actor = Actor(selection="external", context=SessionRef(
             harness="real-session-host", scope="workspace", session="review-session"))
-        self.handoff = HandoffContext(threads=[SessionRef(
+        self.context = "Inspect the supplied file."
+        self.binding = dict(requestDigest=self.req.digest(),contextDigest=hashlib.sha256(self.context.encode()).hexdigest())
+        self.handoff = HandoffContext(**self.binding,threads=[SessionRef(
             harness="discussion-host",scope="workspace",session="request")])
         self.receipt = Inspection.model_validate(sign_inspection(self.evidence_key, "reader", self.req,
             [dict(ref=ref, sha256="f"*64, bytes=3, lines=1)]))
@@ -52,16 +55,17 @@ class HarnessWire(unittest.TestCase):
             response.status = 200
             response.read.return_value = json.dumps(payload).encode()
             api = self.harness.accept if op == "start" else getattr(self.harness, op)
-            result = api(self.req, self.handoff) if op == "start" else api(self.req)
+            result = api(self.req, self.handoff,self.context) if op == "start" else api(self.req)
             args = peer.request.call_args.args
             if op == "start":
                 wire = json.loads(args[2])
                 self.assertEqual(wire["request"], self.req.model_dump())
                 self.assertEqual(wire["request"]["outputs"], [])
                 self.assertEqual(wire["handoff"],self.handoff.model_dump())
-                self.assertEqual(wire["protocol"],2)
-                self.assertEqual(set(wire), {"protocol", "op", "job", "requestDigest", "request", "handoff"})
-            self.assertEqual(args[1], "/studio-harness/v2")
+                self.assertEqual(wire["context"],self.context)
+                self.assertEqual(wire["protocol"],3)
+                self.assertEqual(set(wire), {"protocol", "op", "job", "requestDigest", "request", "handoff", "context"})
+            self.assertEqual(args[1], "/studio-harness/v3")
             return result
 
     def test_validation_capability_and_authenticated_decision(self):
@@ -83,20 +87,46 @@ class HarnessWire(unittest.TestCase):
                         self.req.model_copy(update={"file": [self.req.file[0].model_copy(update={"version":"latest"})]}),
                         self.req.model_copy(update={"file": [self.req.file[0].model_copy(update={"repository":"unbound"})]})):
                 with self.assertRaises(ValueError):
-                    self.harness.accept(req,self.handoff)
+                    self.harness.accept(req,self.handoff,self.context)
             connection.assert_not_called()
 
-    def test_unresolvable_threads_rejected_without_retry(self):
+    def test_receiving_harness_rejection_is_not_retried(self):
         with patch("spatial.harness.HTTPConnection") as connection:
             connection.return_value.getresponse.return_value.status = 422
-            with self.assertRaisesRegex(ValueError, "could not resolve every required thread"):
-                self.harness.accept(self.req, self.handoff)
+            with self.assertRaisesRegex(ValueError, "rejected direct handoff"):
+                self.harness.accept(self.req, self.handoff,self.context)
             connection.return_value.request.assert_called_once()
 
-    def test_empty_or_duplicate_thread_selection(self):
-        for threads in ([], [self.actor.context,self.actor.context]):
-            with self.assertRaises(ValueError):
-                HandoffContext(threads=threads)
+    def test_context_is_required_but_source_threads_are_not(self):
+        empty = HandoffContext(**self.binding)
+        self.assertEqual(empty.threads,[])
+        empty.verify_delivery(self.req,self.context)
+        with self.assertRaises(ValueError):
+            HandoffContext(**self.binding,threads=[self.actor.context,self.actor.context])
+        with patch("spatial.harness.HTTPConnection") as link:
+            for changed in ("", "  ", self.context+"x"):
+                with self.assertRaises(ValueError):
+                    self.harness.accept(self.req,empty,changed)
+            for fields in [dict(criteria=["Forged"]),dict(goal="Other"),dict(attempt="different"),
+                           dict(file=[self.req.file[0].model_copy(update={"version":"b"*40})])]:
+                with self.assertRaisesRegex(ValueError,"frozen request"):
+                    self.harness.accept(self.req.model_copy(update=fields),empty,self.context)
+            link.assert_not_called()
+
+    def test_an_external_worker_cannot_attest_its_own_independent_review(self):
+        from exchange import AgentAttestation
+        from temporal.lifecycle import Lifecycle
+        att = AgentAttestation.model_validate(self.reply()["attestation"])
+        route = dict(selection="external",provider="agent-signer",harness="real-session-host",scope="workspace")
+        task = dict(routing=dict(scheduler=dict(harness="dot",scope="space",session="source"),
+                           work=route,validation=route),
+                    handoffs={"validation":{"review":{"handoff":att.handoff.model_dump()}}},
+                    history=[{"workingAgent":self.actor.model_dump()}])
+        policy = Lifecycle(None,{},{"agent-signer":(self.agent_key.public_key(),["validation"],"real-session-host","workspace")})
+        with self.assertRaisesRegex(ValueError,"distinct native session from work"):
+            policy._actor(task,self.req,self.actor,att,receipt=self.receipt,decisions=[self.decision])
+        task["history"][-1]["workingAgent"]["context"]["session"] = "distinct-work-session"
+        policy._actor(task,self.req,self.actor,att,receipt=self.receipt,decisions=[self.decision])
 
     def test_bad_signature_wrong_receipt_unsigned_actor_or_pending_evidence(self):
         cases = []
@@ -119,7 +149,7 @@ class HarnessWire(unittest.TestCase):
         cases.append(bad)
         bad = self.reply()
         bad["attestation"] = sign_attestation(self.agent_key, "agent-signer", self.req,
-            self.actor, handoff=HandoffContext(threads=[self.actor.context]),
+            self.actor, handoff=HandoffContext(**self.binding,threads=[self.actor.context]),
             receipt=self.receipt, decisions=[self.decision])
         cases.append(bad)
         for bad in cases:

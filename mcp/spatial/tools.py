@@ -2,7 +2,7 @@
 from typing import Any
 from pydantic import StrictBool
 
-from exchange import Caller, Destination, FileRef, Id, HandoffContext, WorkRequest
+from exchange import Caller, Destination, FileRef, Id, HandoffContext, HandoffText, WorkRequest
 from spatial.actions import Action, Revision
 from spatial.provider import Provider
 from spatial.harness import Harness
@@ -16,9 +16,9 @@ def register(mcp, agent: Provider | Harness):
 
     if isinstance(agent, Harness):
         @mcp.tool()
-        def agent_accept(request: WorkRequest, handoff: HandoffContext) -> dict[str, Any]:
-            """Resolve every selected native thread before starting the exact frozen attempt."""
-            return agent.accept(request, handoff)
+        def agent_accept(request: WorkRequest, handoff: HandoffContext, context: HandoffText) -> dict[str, Any]:
+            """Accept the directly supplied context and exact frozen files; never read the source Threads."""
+            return agent.accept(request, handoff, context)
     else:
         @mcp.tool()
         def agent_accept(request: WorkRequest, caller: Caller | None = None) -> dict[str, Any]:
