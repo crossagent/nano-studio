@@ -10,4 +10,4 @@
 
 ## Role lifecycle
 
-`tools.py` publishes the Working MCP flow: describe → init → call/status → save → deliver, or cancel. `provider.py` owns the local Git workspace, lease and revision; the editors and format modules supply its concrete abilities. Its existing read-only mode, evidence formats and tool surfaces remain unchanged. A Home stdio wrapper separately pins its source and work-slot policy; future upgrades must adjust its imports and separately validate it.
+`tools.py` publishes the Working MCP flow from describe and init through save, deliver or cancel. `provider.py` owns the workspace, lease and revision. The [local_git stdio configuration](../../docs/local-providers.md) uses the same lifecycle with one work grant and a temporary detached Git worktree. The existing HTTP editor and read-only modes keep their own settings.

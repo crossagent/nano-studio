@@ -1,0 +1,40 @@
+{
+  "role": "working_agent",
+  "provider": "local_git",
+  "agent": "example-maker",
+  "environment": "station-a",
+  "repositories": {
+    "demo": "X:/example/content"
+  },
+  "root": "X:/example/edit",
+  "workGrant": {
+    "task": "trial-01",
+    "planVersion": 1,
+    "attempt": "edit-01",
+    "mode": "work",
+    "ability": "local_git",
+    "abilityLevel": 1,
+    "goal": "Prepare the level",
+    "criteria": [
+      "Save the edited map"
+    ],
+    "source": {
+      "repository": "demo",
+      "file": "Content/Maps/Example.umap",
+      "version": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "inputs": [
+      {
+        "repository": "demo",
+        "file": "Notes/brief.txt",
+        "version": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    ],
+    "outputs": [
+      {
+        "repository": "demo",
+        "file": "Content/Maps/Example.umap"
+      }
+    ]
+  }
+}

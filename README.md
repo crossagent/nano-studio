@@ -23,6 +23,8 @@ MCP App 工作台入口为 `studio_workbench_open()`，也可指定 `project`。
 
 ## Runtime source map
 
+[本机 Git 制作与 UE 验收的同版安装和配置](docs/local-providers.md)
+
 | Role | Source | Owns |
 | --- | --- | --- |
 | Planning MCP | `mcp/planning/` | Plans, lifecycle, registry, PostgreSQL, workbench and planner-only assembly |

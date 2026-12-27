@@ -72,6 +72,7 @@ class CloudTransport(unittest.TestCase):
             res = client.post("/mcp", json=req, headers=headers)
             self.assertEqual(res.status_code, 200, res.text)
             tools = {tool["name"] for tool in res.json()["result"]["tools"]}
+            self.assertEqual(len(tools), 18)
             self.assertTrue({"studio_workbench_open", "project_get", "activity_create", "activity_add_thread"} <= tools)
             self.assertFalse(any(name.startswith(("agent_", "service_", "produce_")) for name in tools))
             self.assertNotIn("task_approve", tools)

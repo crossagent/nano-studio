@@ -8,6 +8,7 @@ Replicate that ref and its LFS objects to provision a separate read replica.
 from __future__ import annotations
 
 import hashlib
+from contextlib import contextmanager
 import os
 from pathlib import Path, PureWindowsPath
 import re
@@ -85,6 +86,9 @@ class GitRepository:
     def _tip(self, ref):
         return (self._git("rev-parse", "--verify", "--quiet", ref, absent=(1,)) or b"").strip().decode()
 
+    def at_head(self, version):
+        return self._tip("HEAD") == version
+
     def _ancestor(self, older, newer):
         return self._git("merge-base", "--is-ancestor", older, newer, absent=(1,)) is not None
 
@@ -157,6 +161,17 @@ class GitRepository:
 
     def read(self, file_id: str, version: str) -> bytes:
         return self._content(file_id, version, count_only=False)
+
+    @contextmanager
+    def detached(self, path: Path, version: str | None):
+        """Private sparse Edit. No checkout filters or copying the project."""
+        commit = version or self._tip("HEAD")
+        self._published(commit)
+        self._git("worktree", "add", "--detach", "--no-checkout", str(path), commit)
+        try:
+            yield path
+        finally:
+            self._git("worktree", "remove", "--force", str(path))
 
     def size(self, file_id: str, version: str) -> int:
         return self._content(file_id, version, count_only=True)

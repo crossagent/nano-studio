@@ -35,7 +35,11 @@ tools = ["actions", "provider"]
 
 [siblings.validation]
 config = []
-service = ["tools"]
+service = ["tools", "report"]
+report = ["artifact_provider", "native"]
+native = ["evidence", "owned"]
+evidence = []
+owned = []
 tools = ["artifact_provider"]
 artifact_provider = []
 

@@ -26,6 +26,10 @@ class ReleaseTest(unittest.TestCase):
             for name, digest in manifest["files"].items():
                 self.assertEqual(hashlib.sha256((dst / name).read_bytes()).hexdigest(), digest)
             self.assertIn("app/mcp/validation/tools.py", manifest["files"])
+            self.assertIn("app/mcp/validation/native.py", manifest["files"])
+            self.assertIn("ops/providers/local-git.example.json", manifest["files"])
+            self.assertIn("ops/providers/ue-validation.example.json", manifest["files"])
+            self.assertIn("docs/local-providers.md", manifest["files"])
             self.assertIn("app/mcp/planning/workbench.py", manifest["files"])
             self.assertFalse(any("infrastructure/" in p or "migrate_sqlite" in p for p in manifest["files"]))
             with self.assertRaises(ValueError):

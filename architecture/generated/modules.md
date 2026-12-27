@@ -65,10 +65,19 @@ flowchart TD
 flowchart TD
   n0["validation.artifact_provider"]
   n1["validation.config"]
-  n2["validation.service"]
-  n3["validation.tools"]
-  n2 --> n3
-  n3 --> n0
+  n2["validation.evidence"]
+  n3["validation.native"]
+  n4["validation.owned"]
+  n5["validation.report"]
+  n6["validation.service"]
+  n7["validation.tools"]
+  n3 --> n2
+  n3 --> n4
+  n5 --> n0
+  n5 --> n3
+  n6 --> n5
+  n6 --> n7
+  n7 --> n0
 ```
 
 ## spatial 层内依赖
@@ -95,6 +104,9 @@ flowchart TD
 | `server` | `planning.config`、`planning.service`、`planning.workbench`、`transport`、`validation.config`、`validation.service`、`working.config`、`working.service` |
 | `transport` | `exchange` |
 | `validation.config` | `delivery`、`exchange` |
+| `validation.evidence` | `exchange` |
+| `validation.native` | `delivery`、`spatial.repository` |
+| `validation.report` | `exchange` |
 | `validation.service` | `delivery`、`spatial.repository` |
 | `validation.tools` | `exchange` |
 | `working.actions` | `exchange` |

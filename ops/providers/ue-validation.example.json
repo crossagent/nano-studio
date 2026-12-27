@@ -1,0 +1,72 @@
+{
+  "role": "working_agent",
+  "provider": "ue_validation",
+  "agent": "example-inspector",
+  "environment": "station-b",
+  "level": 1,
+  "repositories": {
+    "demo": "X:/example/content",
+    "reports": "X:/example/reports"
+  },
+  "evidence": "reports",
+  "validationGrant": {
+    "request": {
+      "task": "trial-01",
+      "planVersion": 1,
+      "attempt": "inspect-01",
+      "mode": "validation",
+      "ability": "ue_level_validation",
+      "abilityLevel": 1,
+      "goal": "Review the released level",
+      "criteria": [
+        "Each player reaches a recorded outcome"
+      ],
+      "source": {
+        "repository": "demo",
+        "file": "Content/Maps/Example.umap",
+        "version": "cccccccccccccccccccccccccccccccccccccccc"
+      },
+      "inputs": [],
+      "outputs": [
+        {
+          "repository": "demo",
+          "file": "Content/Maps/Example.umap",
+          "version": "cccccccccccccccccccccccccccccccccccccccc"
+        }
+      ],
+      "references": []
+    }
+  },
+  "stage": {
+    "entry": "Example",
+    "stage": "ExampleStage",
+    "level": "/Example/Maps/Example",
+    "players": 4,
+    "workRoot": "X:/example/edit",
+    "validationRoot": "X:/example/validation",
+    "recordingRoot": "X:/example/recordings",
+    "stageEntry": {
+      "path": "X:/example/release/stage_entry.py",
+      "sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+    },
+    "manifest": {
+      "path": "X:/example/release/manifest.json",
+      "sha256": "2222222222222222222222222222222222222222222222222222222222222222"
+    },
+    "pin": {
+      "path": "X:/example/release/entry.json",
+      "sha256": "3333333333333333333333333333333333333333333333333333333333333333"
+    },
+    "engine": {
+      "path": "X:/example/release/UnrealEditor.exe",
+      "sha256": "4444444444444444444444444444444444444444444444444444444444444444"
+    },
+    "recorder": {
+      "path": "X:/example/release/Recorder.exe",
+      "sha256": "5555555555555555555555555555555555555555555555555555555555555555"
+    },
+    "runtime": null,
+    "timeoutSeconds": 600,
+    "minFreeMiB": 8192
+  }
+}

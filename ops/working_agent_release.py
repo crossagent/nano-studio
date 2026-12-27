@@ -23,6 +23,8 @@ def stage_code(repo, commit, dst):
             files[name] = "app/"+name
         if name.startswith("ops/windows/"):
             files[name] = "control/"+name.removeprefix("ops/windows/")
+        if (name.startswith("ops/providers/") and name.endswith(".example.json")) or name == "docs/local-providers.md":
+            files[name] = name
     for key in ("mcp/server.py","mcp/working/tools.py","mcp/planning/tools.py","mcp/validation/tools.py","mcp/spatial/repository.py","mcp/transport.py","mcp/delivery.py","ops/windows/codex_client.py","ops/windows/Start-Studio.ps1"):
         if key not in files: raise ValueError("missing runtime component")
     dst.mkdir()

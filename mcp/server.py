@@ -55,11 +55,49 @@ def ingress(render, host, origin):
     return host, origin
 
 
+def stdio(path, raw):
+    """Local child process only. No planner, HTTP listener or transport credential."""
+    try:
+        kind = json.loads(raw)["provider"]
+        if kind == "local_git":
+            from working.config import LocalGit as Model
+            from working.service import configure_git as configure
+        elif kind in ("ue_validation", "json_review"):
+            from validation.config import ReportValidator as Model
+            from validation.service import configure_report as configure
+        else:
+            raise ValueError
+        config = Model.model_validate_json(raw)
+    except (TypeError, KeyError, ValueError):
+        raise SystemExit("local provider: invalid config or R2 grant") from None
+    class LocalMCP(StudioMCP):
+        async def call_tool(self, name, arguments):
+            try:
+                unchanged = path.read_bytes() == raw
+            except OSError:
+                unchanged = False
+            if not unchanged:
+                provider.close()
+                raise ValueError("local grant changed or withdrawn, restart with a new grant")
+            return await super().call_tool(name, arguments)
+
+    app = LocalMCP("Nano Studio · " + kind)
+    try:
+        provider = configure(app, config)
+    except (OSError, ValueError, KeyError):
+        raise SystemExit("local provider: check role, signing environment and separate local roots") from None
+    try:
+        app.run(transport="stdio")
+    finally:
+        provider.close()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", required=True, type=Path)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--port", type=int, help="loopback port")
+    mode.add_argument("--stdio", action="store_true", help="private local execution provider only")
     mode.add_argument("--cloud-run", action="store_true", help="HTTPS ingress supplied by Cloud Run; planning only")
     mode.add_argument("--render", action="store_true", help="Render HTTPS ingress; planning only")
     args = parser.parse_args()
@@ -78,7 +116,7 @@ def main():
             port = int(os.getenv("PORT", ""))
         except ValueError:
             parser.error("cloud mode requires PORT")
-    if not 1024 <= port <= 65535 or not re.fullmatch(r"[a-zA-Z0-9_=-]{32,}", token):
+    if not args.stdio and (not 1024 <= port <= 65535 or not re.fullmatch(r"[a-zA-Z0-9_=-]{32,}", token)):
         parser.error("require a high port and a private 32+ character STUDIO_MCP_TOKEN")
     if cloud and any(k in os.environ for k in ("STUDIO_SIGNING_KEY", "STUDIO_HARNESS_TOKEN", "STUDIO_VALIDATOR_KEY")):
         parser.error("execution credentials are not allowed in a cloud planner")
@@ -88,6 +126,8 @@ def main():
         parser.error("startup failed: stage=config_missing")
     except OSError:
         parser.error("startup failed: stage=config_read")
+    if args.stdio:
+        return stdio(args.config, raw)
     try:
         # Select only the role's installed code. Its complete strict model still
         # validates the original bytes: these hints never authorize a capability.

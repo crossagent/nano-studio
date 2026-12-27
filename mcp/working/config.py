@@ -1,5 +1,13 @@
+from typing import Literal
+
 from delivery import WorkingAgent
-from exchange import Id, Level
+from exchange import Id, Level, WorkRequest
+
+
+class LocalGit(WorkingAgent):
+    provider: Literal["local_git"]
+    root: str
+    workGrant: WorkRequest
 
 
 class LocalAgent(WorkingAgent):
