@@ -94,12 +94,19 @@ def _minority_travel(lines, loads, worlds, complete, drain, leave):
     trips = list(zip(loads, worlds, complete))
     rows = [row for trip in trips for row in trip]
     req([row[0] for row in rows] == indices, 'missing, unstamped or disordered Minority travel')
-    # The initial trip has already been bound. A later trip must be entirely after release,
-    # before exit, and into the same map. Ambiguous millisecond boundaries are not evidence.
-    expected_world = MINORITY_MAP + '.' + MINORITY_MAP.rsplit('/', 1)[-1]
-    for load, world, done in trips[1:]:
-        req(load[2][1].split('?', 1)[0] == done[2][1] == MINORITY_MAP and world[2][1] == expected_world,
-            'different Minority travel destination')
+    # The broad inventory above must not turn a matching prefix into a complete UE record.
+    package = re.escape(MINORITY_MAP)
+    obj = re.escape(MINORITY_MAP + '.' + MINORITY_MAP.rsplit('/', 1)[-1])
+    world_record = (rf'LogWorld: Bringing World {obj} up for play'
+                    r'(?: \(max tick rate -?[0-9]+\) at ([0-9]{4}(?:\.[0-9]{2}){2}-[0-9]{2}(?:\.[0-9]{2}){2}))?')
+    for load, world, done in trips:
+        match = re.fullmatch(world_record, world[2].string)
+        req(match and re.fullmatch(rf'LogLoad: LoadMap: {package}(?:\?[^?\s#]+)*', load[2].string)
+            and done[2].string == 'LogGlobalStatus: UEngine::LoadMap Load map complete ' + MINORITY_MAP,
+            'invalid or different Minority navigation record')
+        if match[1]:
+            datetime.strptime(match[1], '%Y.%m.%d-%H.%M.%S')  # World.cpp prints local time; never use it as UTC.
+    # A later trip must be entirely after release and before exit, in both orders.
     if len(trips) > 1:
         bounds = [drain, *rows[3:], leave]
         req(all(a[0] < b[0] and a[1] < b[1] for a, b in zip(bounds, bounds[1:])),

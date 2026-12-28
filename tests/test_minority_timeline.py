@@ -140,6 +140,29 @@ class Minority(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.parse(lines)
 
+    def test_full_navigation_records_not_matching_prefixes(self):
+        # The optional suffix is UE's local display clock, not the authoritative UTC prefix.
+        suffix = ' (max tick rate 0) at 2025.01.01-08.02.58'
+        indices = [2, 3, 5]  # initial load, world, complete
+        extra = [self.lines[i].replace(self.lines[i].split(']')[0], f'[2025.01.01-00.02.58:{ms}')
+                 for i, ms in zip(indices, ('100', '200', '300'))]
+        extra[0] += '?Name=Player'
+        extra[1] += suffix
+        self.assertEqual(self.parse(self.lines[:-1]+extra+self.lines[-1:]), self.parse(self.lines))
+        for where in ('initial', 'after release'):
+            for record, ending in [(1, 'back'), (1, ' trailing'), (1, suffix+' trailing'),
+                                   (1, ' (max tick rate 0)'), (1, suffix.replace('01.01', '02.30')),
+                                   (0, ' trailing'), (0, '?'), (0, '?Name=Player trailing'), (2, ' trailing')]:
+                with self.subTest(where=where, record=record, ending=ending), self.assertRaises(ValueError):
+                    if where == 'initial':
+                        lines = self.lines.copy()
+                        lines[indices[record]] += ending
+                    else:
+                        tail = extra.copy()
+                        tail[record] = tail[record].removesuffix(suffix) + ending
+                        lines = self.lines[:-1]+tail+self.lines[-1:]
+                    self.parse(lines)
+
     def test_no_cross_map_or_fixture_fallback(self):
         self.argv[2] = '/Other/L_MinorityNight'
         with self.assertRaises(ValueError):
