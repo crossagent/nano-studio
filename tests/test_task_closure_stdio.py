@@ -123,8 +123,11 @@ class Closure(unittest.IsolatedAsyncioTestCase):
         legacy = tip(self.repo, "refs/heads/studio-deliveries")
         foreign = GitRepository.task_ref("T-" + uuid4().hex)
         git(self.repo, "update-ref", foreign, self.base)
-        request = self.review(await self.produce())
+        delivery = await self.produce()
+        request = self.review(delivery)
+        self.assertEqual(git(self.repo, "worktree", "list", "--porcelain").count("worktree "), 1)
         async with self.server("validation") as call:
+            self.assertNotEqual((await call("describe"))["agent"], delivery["admission"]["provider"])
             rejected = await self.inspect(call, dict(request, attempt=uuid4().hex), False)
             await call("merge", error="passing", **self.merge_args(rejected))
             args = self.merge_args(await self.inspect(call, request))
@@ -286,6 +289,139 @@ class Closure(unittest.IsolatedAsyncioTestCase):
         git(self.repo, "commit", "-qm", "deleted")
         with self.assertRaisesRegex(ValueError, "removed"):
             repo.write("source.txt", b"resurrect", self.base, task=self.task)
+
+    async def test_same_session_rework_frozen_review_merge_and_release(self):
+        # One caller, one provider identity and signing key, one long-lived connection per toolbox.
+        key = self.keys["working"]
+        self.keys["validation"] = key
+        providers = dict(studio=dict(publicKey=b64(key.public_key().public_bytes_raw()),
+                                     modes=["work", "validation"]))
+        repos = ["content", "reports"]
+        planner = Remote(self.root / "planner", dict(role="planning", databaseBackend="postgres",
+                         repositories=repos, providers=providers))
+        planner.dsn = self.enterContext(isolated_dsn())
+        self.addCleanup(planner.stop)
+        await planner.start()
+
+        def plan(v):
+            return dict(checkpoints=[dict(id="draft", goal="draft", human=False,
+                        executionRequirement=dict(criteria=[f"make{v}"]),
+                        validationRequirement=dict(criteria=[f"inspect{v}"]),
+                        outputs=[dict(slot="doc", purpose="draft")])])
+
+        async with AsyncExitStack() as stack:
+            await planner.connect(stack)
+            call = planner.call
+            await call("project_start", project="p", goal="QA", repositories=repos)
+            await call("activity_create", project="p", activity="a", purpose="QA")
+            await call("plan_start", project="p", activity="a", planId="draft", plan=plan(1))
+            files = dict(source=self.source, outputs=dict(doc=self.source))
+            task = await call("task_create", project="p", planId="draft", checkpoint="draft",
+                              version=1, files=files, prerequisites={})
+            target = dict(project="p", task=task["id"])
+            worker = await stack.enter_async_context(self.server("working", agent="studio"))
+            for version in (1, 2):
+                if version == 2:
+                    rebound = await call("task_update", **target, expectedState="rejected",
+                                         version=2, files=files, prerequisites={})
+                    self.assertEqual((rebound["id"], rebound["state"]), (task["id"], "active"))
+                    await call("task_submit", **target, **delivery, deny=True)
+                await call("task_request", **target, mode="validation", ability="artifact_review", deny=True)
+                work = await call("task_request", **target, mode="work", ability="writing")
+                self.assertEqual((work["planVersion"], work["criteria"]), (version, [f"make{version}"]))
+                if version == 1:
+                    init = await worker("init", request=work)
+                    tree = self.slot / init["workspace"]
+                    edit = tree / "source.txt"
+                    registration = (tree / ".git").stat()
+                    validator = await stack.enter_async_context(self.server("validation", agent="studio",
+                        repositories=dict(content=str(tree), reports=str(self.reports))))
+                else:
+                    previous = init["instance"]
+                    await worker("init", request=dict(work, outputs=[self.out]), reuse=previous,
+                                 error="unchanged file bindings")
+                    init = await worker("init", request=work, reuse=previous)
+                    self.assertTrue(init["reused"])
+                    self.assertNotEqual(init["instance"], previous)
+                    self.assertEqual(self.slot / init["workspace"], tree)
+                    self.assertTrue(os.path.samestat(registration, (tree / ".git").stat()))
+                    self.assertEqual(edit.read_bytes(), b"draft1")
+                    await worker("release", instance=previous, error="retained workspace")
+                self.assertEqual(init["admission"]["provider"], "studio")
+                token = init["instance"]
+                edit.write_bytes(f"draft{version}".encode())
+                saved = await worker("save", instance=token, revision=0)
+                done = await worker("deliver", request=work, instance=token,
+                                    revision=saved["revision"], keepWorkspace=True)
+                self.assertFalse(done["released"])
+                await worker("save", instance=token, revision=saved["revision"], error="frozen")
+                delivery = dict(admission=init["admission"], request=work, proofs=done["proofs"])
+                submitted = await call("task_submit", **target, **delivery)
+                self.assertEqual(submitted["submission"]["planVersion"], version)
+                await call("task_request", **target, mode="work", ability="writing", deny=True)
+                await call("plan_replace", project="p", planId="draft", expected=version, plan=plan(version+1))
+                review = await call("task_request", **target, mode="validation", ability="artifact_review")
+                self.assertEqual((review["planVersion"], review["criteria"]), (version, [f"inspect{version}"]))
+                self.assertEqual(review["attempt"], submitted["submission"]["id"])
+                before = edit.stat().st_mtime_ns, edit.read_bytes()
+                inspection = await validator("init", request=review)
+                excerpt = await validator("read_artifact", ref=review["outputs"][0])
+                self.assertEqual(excerpt["text"], f"draft{version}")
+                decision = dict(criterion=review["criteria"][0], passed=version == 2, reason="checked")
+                signed = await validator("deliver", request=review, decisions=[decision])
+                verdict = dict(request=review, admission=inspection["admission"], receipt=signed["receipt"])
+                self.assertEqual(verdict["receipt"]["provider"], "studio")
+                self.assertEqual((edit.stat().st_mtime_ns, edit.read_bytes()), before)
+                self.assertEqual(git(self.repo, "worktree", "list", "--porcelain").count("worktree "), 2)
+                self.assertFalse((tree / "large.bin").exists())
+                if version == 1:
+                    rejected = verdict
+                    self.assertEqual((await call("task_review", **target, **rejected))["state"], "rejected")
+            await call("task_review", **target, **rejected, deny=True)
+            args = dict(request=review, receipt=verdict["receipt"], workAttempt=work["attempt"])
+            main = self.repo / "source.txt"
+            main.write_bytes(b"unsaved")
+            await validator("merge", error="clean", **args)
+            row, = (await call("project_get", project="p"))["tasks"]
+            self.assertEqual(row["state"], "pending")
+            self.assertEqual(main.read_bytes(), b"unsaved")
+            self.assertTrue(tree.exists())
+            main.write_bytes(b"old")
+            await validator("merge", **args)
+            self.assertEqual(main.read_bytes(), b"draft2")
+            self.assertEqual((await call("project_get", project="p"))["tasks"][0]["state"], "pending")
+            self.assertTrue((await worker("release", instance=token))["released"])
+            self.assertFalse(tree.exists())
+            final = await call("task_review", **target, **verdict)
+            self.assertEqual(final["state"], "success")
+            self.assertEqual(final["validation"]["receipt"], verdict["receipt"])
+
+    async def test_cancel_during_shared_review_protects_local_changes(self):
+        async with self.server("working") as worker:
+            self.work["outputs"] = [self.source]
+            init = await worker("init", request=self.work)
+            tree = self.slot / init["workspace"]
+            token = init["instance"]
+            edit = tree / "source.txt"
+            edit.write_bytes(b"delivered")
+            saved = await worker("save", instance=token, revision=0)
+            done = await worker("deliver", instance=token, revision=saved["revision"],
+                                request=self.work, keepWorkspace=True)
+            req = self.review(done)
+            async with self.server("validation", repositories=dict(content=str(tree),
+                                   reports=str(self.reports))) as validator:
+                edit.write_bytes(b"local edit")
+                await validator("init", request=req)
+                read = await validator("read_artifact", ref=req["outputs"][0])
+                self.assertEqual(read["text"], "delivered")
+                await validator("cancel", request=req)
+                await worker("release", instance=token, error="workspace changed")
+                self.assertEqual(edit.read_bytes(), b"local edit")
+                edit.write_bytes(b"delivered")
+                await worker("release", instance=token)
+            self.assertFalse(tree.exists())
+            self.assertEqual(tip(self.repo), self.base)
+            self.assertEqual(tip(self.repo, self.ref), saved["saved"]["version"])
 
     async def test_planner_rebind_and_report_only_after_integration(self):
         providers = {role: dict(publicKey=b64(key.public_key().public_bytes_raw()),

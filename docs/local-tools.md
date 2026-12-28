@@ -23,12 +23,21 @@ Ed25519 公私钥只负责证明交付与验收回执确实由本机工具产生
 - 流程：
   - `agent_init(request)` 核对 Git/LFS 输入与输出基线，创建 detached `--no-checkout` worktree，写入 Edit 和 `.inputs/<idx>` 副本，签署 `Admission`。
   - 在临时工作树直接编辑源文件和 `.outputs/<idx>`，用 `agent_save(instance, revision)` 写入不可变版本，再用 `agent_deliver(request, instance, revision)` 交付所有声明的输出并签署 `DeliveryProof`。
-  - Deliver 或 `agent_cancel(request, instance, revision)` 释放本次工作树。取消会丢弃本次临时编辑，先保全未提交的有效资产。登记、归属或 detached HEAD 改变、发现额外文件时拒绝删除。进程异常退出后由持有者检查残留，不扫描或批量清理其他工作树。
+  - 默认 Deliver 释放工作树。制作中取消用 `agent_cancel(request, instance, revision)`。取消会丢弃本次临时编辑，先保全未提交的有效资产。登记、归属或 detached HEAD 改变、发现额外文件时拒绝删除。进程异常退出后由持有者检查残留，不扫描或批量清理其他工作树。
   - 首次制作提交到 `refs/studio/tasks/<task>`，更新后提交到 `refs/studio/task-attempts/<task>/<workAttempt>`。交接固定提交、对应 ref 和所需 LFS 对象。分机时由 Agent 确认同步，不传工作树、句柄或密钥。交付不推进 main，取消不批删已发布版本。
+
+### 同一会话继续验收或返工
+
+Working 和 Validation 是阶段职能。一个 Agent 可以在同一会话保留两套 stdio 工具连接。按阶段切换角色提示和工具，只向本阶段提供对应的 `task_request`。无需登记会话或工作树。
+
+- 需要保留编辑环境时，用 Working 的 `agent_deliver(request, instance, revision, keepWorkspace=true)`。返回 `released=false`，工作树和本机槽位保留，写锁释放，旧句柄不能继续 Save。保持 Working 进程运行。
+- 验收时可将 Validation 配置里的内容仓库指向上一步的工作树，或直接使用同一 Git 仓库。证据仓库仍单独配置。只读观测按提交 ID 取内容，工作树里未提交的文件不能充当验收依据。独立 Agent 也可从同步后的固定交付物验收。
+- 拒绝后登记 rejected，调度者用 `task_update` 按当前 Plan 更新原 Task。取得新的 work 请求，同一 Task 的源基线、输入和输出绑定未变时，调用 Working 的 `agent_init(request, reuse=上次制作句柄)`。返回新句柄与 revision，原目录中的草稿保留。换绑时先保全成果、释放原目录，再按新绑定 Init。
+- 通过并确认合入后，当前 Agent 调用 Working 的 `agent_release(instance)` 释放保留的工作树。验收中断则先调用 Validation 的 `agent_cancel(request)`，再释放所持工作树。清理会复核归属和交付时的内容，发现本地改动时拒绝删除。旧句柄不能释放新一轮制作的工作树。
 
 ### 验收与收尾
 
-1. Validation Agent 用当次 validation 请求独立 Init。优先核对同版本的编译或打包产物及真实录像。需要查看二进制时用 `agent_materialize(ref)` 仅取出本次 outputs 或 references 中的一项，核对返回的 SHA-256，用本机查看器只读打开临时文件。仅在确需交互或诊断时准备相应运行依赖。无需共享 Working 工作树或全量检出工程。
+1. 使用 submission 对应的 validation 请求 Init。即使 Plan 已更新，本次仍按提交时的验收标准逐项核对。优先核对同版本的编译或打包产物及真实录像。需要查看二进制时用 `agent_materialize(ref)` 仅取出本次 outputs 或 references 中的一项，核对返回的 SHA-256，用本机查看器只读打开临时文件。仅在确需交互或诊断时准备相应运行依赖。无需共享 Working 工作树或全量检出工程。
 2. 关闭查看器，`agent_deliver(request, decisions)` 签发 Inspection 并释放本次验收空间。被打断时由当前持有者取消，Validation 使用 `agent_cancel(request)`，Working 使用自己的句柄。清理错误必须处理并确认，不能当作成功。签发否定结论可交调度者登记 rejected，保留版本继续迭代。
 3. 制作任务通过后，调度者先核对当前待验请求与签名对应的请求完全一致，期间不并发改绑。Validation Agent 在配置了正式 main 的本机调用 `agent_merge(request, receipt, workAttempt)`。前两项是原 validation 请求和通过的完整 Inspection，最后一项来自 **制作** 请求的 `attempt`，不能用验收请求的提交 ID。复用同一验收身份与签名密钥可在重启后重新核验。纯验收任务没有制作差异，跳过合并。
 4. MCP 只尝试标准 Git 操作。所有 source 与 outputs 仓库先核对 main 分支、清洁状态、确切提交和路径，逐仓合入，仅按预期对象 ID 删除本次直接 ref，最后复核并返回各仓 `main` 提交。跨仓操作不原子，出错先核对各仓实际状态，重试仍逐仓预检。旧尝试、其他任务、历史 `studio-deliveries` 与 LFS 不批量清除。

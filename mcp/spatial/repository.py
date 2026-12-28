@@ -248,7 +248,7 @@ class GitRepository:
         return self._content(file_id, version, count_only=False)
 
     @contextmanager
-    def detached(self, path: Path, commit: str, files: set[Path]):
+    def detached(self, path: Path, commit: str, files: dict[Path, bytes | None]):
         """Own one registration for the lifetime of this no-checkout Edit."""
         self._published(commit)
         self._git("worktree", "add", "--detach", "--no-checkout", str(path), commit)
@@ -257,14 +257,26 @@ class GitRepository:
         marker = linked._admin / "studio-owner"
         with marker.open("x", encoding="utf8") as stream:
             stream.write(token)
-        try:
-            yield path
-        finally:
+
+        def check(verify_files: bool = True):
             # A path, even a detached checkout at the same commit, is not an identity.
             if (_layout(path) != (linked._admin, self.common_dir) or not marker.is_file()
                     or _git_line(marker) != token
                     or _git_line(linked._admin / "HEAD") != commit):
                 raise ValueError("Working checkout ownership or HEAD changed; workspace retained")
+            if not verify_files:
+                return
+            for name, digest in files.items():
+                if digest is not None:
+                    item = _local(path / name)
+                    with item.open("rb") as stream:
+                        if hashlib.file_digest(stream, "sha256").digest() != digest:
+                            raise ValueError("Delivered workspace changed; preserve local edits before cleanup")
+
+        try:
+            yield check
+        finally:
+            check()
             for item in path.rglob("*"):
                 if (item.is_symlink() or item.is_junction() or
                         (not item.is_dir() and item != path / ".git" and item.relative_to(path) not in files)):

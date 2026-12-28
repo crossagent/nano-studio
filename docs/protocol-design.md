@@ -84,7 +84,7 @@ Planner 按提交的 `planVersion` 从原 Plan 重建验收 WorkRequest。`visua
 | 收尾 | 签名通过后，Validation Agent 按[本机流程](local-tools.md#验收与收尾)用 `agent_merge(request,receipt,workAttempt)` 尝试合入制作提交。纯验收跳过合并。被打断时由持有空间的 Agent 保全资产、清理本次空间。 |
 | 汇报验收 | 调度者确认批准差异已合入正式 main 且临时空间已清理，再汇报通过。否定回执可直接登记 rejected。 `task_review(project,task,receipt,admission,request)` 原子校验本次 Init 与整份签名结果。校验精确文件、提交版本、交付字节、各项决定与验收物。人审检查点仍由 `python mcp/review_local.py <project> --task <id>` 确认。 |
 
-Init、DeliveryProof 与 Inspection 分别签署请求摘要和对应事实。验收结论与报告引用在 Inspection 的签名内。签名者是受信工具，执行者、模型、会话、配额和租约都在 Nano 外部。具体工作者可连续承担两个角色，验收的 Init 和只读约束不会因此省略。不同工具必须先同步 Git refs 和实际 LFS 对象。使用 `agent_status` 与本机句柄恢复丢失的响应，已完成结果按原请求读回。
+Init、DeliveryProof 与 Inspection 分别签署请求摘要和对应事实。验收结论与报告引用在 Inspection 的签名内。签名者是受信工具，执行者、模型、会话、配额和租约都在 Nano 外部。同一 Agent 可在同一会话和工作空间连续承担两个阶段，按阶段切换提示、工具与请求。验收 Init 和只读约束始终生效。保留、复用和释放目录见[本机流程](local-tools.md#同一会话继续验收或返工)。不同工具必须先同步 Git refs 和实际 LFS 对象。使用 `agent_status` 与本机句柄恢复丢失的响应，已完成结果按原请求读回。
 
 提交结果时传回获得并实际签署的完整 request。规划端按当时的标准、目标、文件和版本重建请求，核对签名；不能借选择工具修改标准。旧签名不能用于不同请求。拒绝、Init 失败或本机取消都不写 Task；外部调度可将相同冻结请求交给其他获准工具。只有真实交付或验收才提供**产出该结果的工具**签署的 admission；不接受跨工具拼接。验收与人工拒绝保留真实结果，进入 rejected，不批准上游，也不覆盖原提交。需重做时可使用 `task_update(project,task,expectedState,version,files,prerequisites)` 显式按当前 Plan 更新同一未结束 Task，先前的签名与复核不再有效；明确放弃且完成资产保全和清理后，只有调度者调用 `task_fail(project,task,expectedState,reason)` 明确终结原 Task，不能把一次工具失败直接映射为该调用。进行中或未处置的任务阻止关闭项目。
 

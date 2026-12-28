@@ -7,6 +7,6 @@ Validation Tools（`tool: "validation"`）是验收侧的**固定版本观测、
 
 工具：`agent_describe`、`agent_preflight`、`agent_init`、`agent_read_artifact`、`agent_materialize`、`agent_validate`、`agent_deliver`、`agent_cancel`、`agent_merge`。
 
-观测只读。查看编译产物或录像时可单独取出固定文件，取消或交付时释放本次临时副本。签发通过的回执后，Validation Agent 可显式尝试合入准确的制作差异。合并错误交给 Agent 用原生 Git 处理，改变验收内容须重验。
+观测只读。同一会话可直接使用保留的制作工作树作为本机仓库，也可使用独立仓库。始终按验收请求读取固定提交，不读未保存的 Edit。查看编译产物或录像时可单独取出固定文件，取消或交付时释放本次临时副本。签发通过的回执后，Validation Agent 可显式尝试合入准确的制作差异。合并错误交给 Agent 用原生 Git 处理，改变验收内容须重验。
 
 [本机配置说明](../../docs/local-tools.md) · [调用契约](../../docs/protocol-design.md) · [架构](../../docs/studio-design.md)

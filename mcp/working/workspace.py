@@ -2,6 +2,7 @@
 import atexit
 from contextlib import ExitStack, contextmanager
 from collections import OrderedDict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 import hashlib
 import math
@@ -58,6 +59,10 @@ class Lease:
     proofs: dict = field(default_factory=dict)
     exports: dict = field(default_factory=dict)
     observations: list[dict] | None = None
+    writers: ExitStack = field(default_factory=ExitStack)
+    files: dict[Path, bytes | None] = field(default_factory=dict)
+    check_tree: Callable[[bool], None] | None = None
+    retained: bool = False
 
 
 def observation(ref: FileRef | None, data: bytes):
@@ -235,7 +240,7 @@ class Provider:
 
     def _abandon(self):
         with self.lock:
-            if self.lease_timer is threading.current_thread() and self.active:
+            if self.lease_timer is threading.current_thread() and self.active and not self.active.retained:
                 try:
                     self._stop()
                 finally:
@@ -247,34 +252,57 @@ class Provider:
     def _attempt_key(request):
         return request.task, request.planVersion, request.attempt, request.mode
 
-    def init(self, request: WorkRequest):
-        result = self.open(request)
+    def _lock_writers(self, lease: Lease):
+        request = lease.request
+        repos = {self.repositories[item.repository].common_dir: self.repositories[item.repository]
+                 for item in [request.source, *request.outputs]}
+        with ExitStack() as writers:
+            for _, repo in sorted(repos.items()):
+                writers.enter_context(repo.task_lock(request.task))
+            baseline = self.repositories[request.source.repository].task_base(
+                request.task, lease.source.version if lease.source else None, attempt=request.attempt)
+            lease.writers.enter_context(writers.pop_all())
+        return baseline
+
+    def init(self, request: WorkRequest, *, reuse: str | None = None):
+        result = self.open(request, reuse=reuse)
         return dict(agent=self.id, status="running", **result,
                     admission=Admission.signed(self.signing_key, self.id, request))
 
-    def open(self, request: WorkRequest):
+    def open(self, request: WorkRequest, *, reuse: str | None = None):
         with self._exclusive():
             self._check(request)
             if self._attempt_key(request) in self.completed:
                 raise ValueError("Completed request requires its delivery handle")
-            if self.active:
-                raise ValueError("Provider busy")
             if self._attempt_key(request) in self.published_attempts:
                 raise ValueError("An export was already published; use a new request and baseline")
+            source = request.source if request.mode == "work" and isinstance(request.source, FileRef) else None
+            if reuse is not None:
+                previous = self._retained(reuse)
+                old = previous.request
+                if (request.task != old.task or request.attempt == old.attempt or request.source != old.source
+                        or request.inputs != old.inputs or request.outputs != old.outputs):
+                    raise ValueError("Reuse requires a new attempt of the same task with unchanged file bindings")
+                # Rotate the existing local handle. Keep the slot and checkout, never rewrite the draft.
+                lease = Lease(request.model_copy(deep=True), secrets.token_hex(24), previous.locks, source,
+                              writers=previous.writers, files=previous.files, check_tree=previous.check_tree)
+                self._lock_writers(lease)
+                for path in lease.files:
+                    if path.parts[0] != ".inputs":
+                        lease.files[path] = None
+                self.active = lease
+                self._renew()
+                return dict(self._state(lease), reused=True, leaseSeconds=self.lease_seconds)
+            if self.active:
+                raise ValueError("Provider busy")
             with ExitStack() as locks:
                 locks.enter_context(_slot(self.root))
-                if self.work_spine:
-                    repos = {self.repositories[item.repository].common_dir: self.repositories[item.repository]
-                             for item in [request.source, *request.outputs]}
-                    for _, repo in sorted(repos.items()):
-                        locks.enter_context(repo.task_lock(request.task))
                 mode = (request.mode, request.ability)
                 warm = not self.work_spine and self.mode == mode
                 if not warm:
                     self._stop()
                     self.workspace = ("task-" + request.task if self.work_spine else uuid.uuid4().hex)
                     self.mode = mode
-                source = request.source if request.mode == "work" and isinstance(request.source, FileRef) else None
                 lease = Lease(request.model_copy(deep=True), secrets.token_hex(24), locks, source)
                 pins = (request.observed if request.mode == "validation" else
                         [*request.inputs, *(o for o in request.outputs if isinstance(o, FileRef))])
@@ -285,22 +313,26 @@ class Provider:
                     data = self._read(source) if source else None
                     if self.work_spine:
                         repo = self.repositories[request.source.repository]
-                        baseline = repo.task_base(request.task, source.version if source else None,
-                                                  attempt=request.attempt)
+                        locks.enter_context(lease.writers)
+                        baseline = self._lock_writers(lease)
                         if (self.root / self.workspace).exists():
                             raise ValueError("Previous task workspace retained; inspect it with native Git")
                         files = {Path(request.source.file),
                                  *(Path(".inputs", str(i)) for i in range(len(request.inputs))),
                                  *(Path(".outputs", str(i)) for i, out in enumerate(request.outputs)
                                    if out.key() != request.source.key())}
-                        tree = locks.enter_context(repo.detached(self.root / self.workspace, baseline, files))
+                        tree = self.root / self.workspace
+                        lease.files = dict.fromkeys(files)
+                        lease.check_tree = locks.enter_context(repo.detached(tree, baseline, lease.files))
                         edit = tree / request.source.file
                         edit.parent.mkdir(parents=True, exist_ok=True)
                         edit.write_bytes(data or b"")
                         for i, ref in enumerate(request.inputs):
                             target = tree / ".inputs" / str(i)
                             target.parent.mkdir(exist_ok=True)
-                            target.write_bytes(self._read(ref))
+                            content = self._read(ref)
+                            target.write_bytes(content)
+                            lease.files[target.relative_to(tree)] = hashlib.sha256(content).digest()
                         (tree / ".outputs").mkdir()
                     elif request.ability == "modeling":
                         try:
@@ -329,10 +361,23 @@ class Provider:
                     self.idle_timer = None
                 return dict(self._state(lease), reused=warm, leaseSeconds=self.lease_seconds)
 
+    def _retained(self, instance: str) -> Lease:
+        lease = self.active
+        if not lease or not lease.retained or instance != lease.token or not lease.check_tree:
+            raise ValueError("Expected the current retained workspace handle")
+        lease.check_tree(True)
+        return lease
+
+    def release_workspace(self, instance: str):
+        with self._exclusive():
+            return self._release(self._retained(instance))
+
     def _lease(self, instance, revision, *, writable=True):
         live = self.active
         if not live or instance != live.token:
             raise ValueError("Invalid or closed workspace lease")
+        if live.retained:
+            raise ValueError("Delivered workspace is frozen; release or reuse it with a new work request")
         if revision != live.revision:
             raise ValueError(f"Stale workspace revision, current revision={live.revision}")
         if writable and live.request.mode != "work":
@@ -341,6 +386,8 @@ class Provider:
         return live
 
     def _workspace_bytes(self, name):
+        if self.active and self.active.check_tree:
+            self.active.check_tree(False)
         path = self.root / self.workspace / name
         if (path.resolve(strict=True) != path or not path.is_file() or path.stat().st_nlink != 1
                 or path.stat().st_size > 512 * 1024**2):
@@ -533,7 +580,7 @@ class Provider:
             lease = self._attempt(request, instance, revision)
             return dict(self._release(lease, discard=True, retire=True), agent=self.id, status="cancelled")
 
-    def deliver(self, request, instance, revision, decisions=None):
+    def deliver(self, request, instance, revision, decisions=None, *, keep_workspace=False):
         if revision is None:
             raise ValueError("Expected current workspace revision")
         with self._exclusive():
@@ -542,6 +589,7 @@ class Provider:
                     raise ValueError("delivery already frozen")
                 return result
             lease = self._attempt(request, instance, revision)
+            frozen: dict[Path, bytes] = {}
             if request.mode == "validation":
                 if lease.observations is None or not decisions:
                     raise ValueError("inspect pinned inputs and decide all criteria before delivery")
@@ -549,16 +597,30 @@ class Provider:
                                                         lease.observations, decisions))
             else:
                 outputs = request.outputs
-                if self.work_spine and (not lease.revision or not lease.source
-                                        or self._workspace_bytes(request.source.file) != self._read(lease.source)):
-                    raise ValueError("Save the current Git Edit before delivery")
+                if self.work_spine:
+                    edit = self._workspace_bytes(request.source.file)
+                    if not lease.revision or not lease.source or edit != self._read(lease.source):
+                        raise ValueError("Save the current Git Edit before delivery")
+                    if keep_workspace:
+                        frozen[Path(request.source.file)] = hashlib.sha256(edit).digest()
+                        for i, out in enumerate(outputs):
+                            if out.key() != request.source.key():
+                                frozen[Path(".outputs", str(i))] = lease.exports[out.key()]
                 if lease.dirty or not lease.source or not outputs or decisions is not None:
                     raise ValueError("Save changes before delivering work")
                 for output in outputs:
                     if output.key() not in lease.proofs:
                         self._publish(lease, output)
                 evidence = dict(proofs=[lease.proofs[x.key()] for x in outputs])
-            result = dict(self._release(lease), agent=self.id, status="succeeded", **evidence)
+            if frozen:
+                lease.files.update(frozen)
+                lease.retained = True
+                self.lease_timer.cancel()
+                lease.writers.close()
+                state = dict(workspace=self.workspace, released=False, reusable=True)
+            else:
+                state = self._release(lease)
+            result = dict(state, agent=self.id, status="succeeded", **evidence)
             self.completed[self._attempt_key(request)] = (lease.request, instance, revision, result)
             if len(self.completed) > 16:
                 self.completed.popitem(last=False)
