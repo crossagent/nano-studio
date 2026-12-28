@@ -59,21 +59,26 @@ def validate_artifacts(cp, files, repositories, upstream):
     return [f.model_dump() for f in artifacts]
 
 
-def request_for(task, checkpoint, version, attempt=None, *, ability, ability_level=1):
+def request_for(task, checkpoint, version, submission=None, *, ability, ability_level=1):
     files = (ArtifactFiles if "artifacts" in task["files"] else TaskFiles).model_validate(task["files"])
     reading = task["state"] == "validating"
-    if reading != (attempt is not None):
+    if reading != (submission is not None):
         raise ValueError("validation requires the current submission")
     if not reading:
         checkpoint.require_ready()
     req = checkpoint.validationRequirement if reading else checkpoint.executionRequirement
     if reading:
-        fields = dict(source=attempt.get("source"), outputs=[FileRef.model_validate(x) for x in attempt["outputs"]],
+        if "source" in submission and not submission.get("request", {}).get("attempt"):
+            raise ValueError("Submission lacks its production request. Use task_update to rebind, deliver and review")
+        # Production review signs the exact attempt that supplied the files.
+        current = submission["request"]["attempt"] if "source" in submission else submission["id"]
+        fields = dict(source=submission.get("source"), outputs=[FileRef.model_validate(x) for x in submission["outputs"]],
                       references=ordered(req.inputs, files.references), audioPolicy=req.audioPolicy)
     else:
+        current = task.get("workAttempt", task["id"])
         fields = dict(source=files.source, inputs=ordered(req.inputs, files.inputs),
                       outputs=ordered(checkpoint.outputs, files.outputs))
     return WorkRequest(
-        task=task["id"], planVersion=version, attempt=attempt["id"] if reading else task.get("workAttempt", task["id"]),
+        task=task["id"], planVersion=version, attempt=current,
         goal=checkpoint.goal, criteria=req.criteria, state=task["state"],
         ability=ability, abilityLevel=ability_level, **fields)

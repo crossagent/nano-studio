@@ -52,7 +52,7 @@ class Workspace:
     def close(self, *, cancel=False, prune_merged=False):
         self.check()
         for name, tree in list(self.trees.items()):
-            ref = tree.task_branch(self.request.task)
+            ref = tree.task_ref(self.request.task, self.request.attempt)
             self.repos[name].remove_task(self.request.task, tree, ref, cancel=cancel, prune_merged=prune_merged)
             del self.trees[name]
 

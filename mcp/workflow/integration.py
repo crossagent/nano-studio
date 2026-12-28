@@ -6,7 +6,7 @@ from exchange import CleanupException, WorkRequest
 from spatial.repository import GitRepository, WorktreeError
 
 
-def integrate(repositories: dict[str, GitRepository], request: WorkRequest, work_attempt: str,
+def integrate(repositories: dict[str, GitRepository], request: WorkRequest,
               held: dict[str, Path], destroy: Callable[[], None],
               cleanup_reason: str | None) -> tuple[dict[str, str], CleanupException | None]:
     approved: dict[str, dict[str, str]] = {}
@@ -31,11 +31,11 @@ def integrate(repositories: dict[str, GitRepository], request: WorkRequest, work
             repo = repositories[name]
             if not cleanup_reason:
                 repo.check_task_worktrees(request.task, held.get(name))
-            prepared[name] = repo.prepare_merge(request.task, paths, attempt=work_attempt)
+            prepared[name] = repo.prepare_merge(request.task, paths, attempt=request.attempt)
         for name, plan in prepared.items():
             repo = repositories[name]
-            merged[name] = repo.apply_merge(request.task, plan, attempt=work_attempt)
-            head, tip = repo.prepare_merge(request.task, approved[name], attempt=work_attempt)
+            merged[name] = repo.apply_merge(request.task, plan, attempt=request.attempt)
+            head, tip = repo.prepare_merge(request.task, approved[name], attempt=request.attempt)
             if head != merged[name] or tip != plan[1] or (tip and not repo._ancestor(tip, head)):
                 raise ValueError("Main or work ref moved during integration")
         try:
@@ -44,14 +44,14 @@ def integrate(repositories: dict[str, GitRepository], request: WorkRequest, work
             cleanup_failed(exc, *held.values())
         for name, paths in approved.items():
             repo = repositories[name]
-            ref = repo.task_ref(request.task, work_attempt)
+            ref = repo.task_ref(request.task, request.attempt)
             try:
                 repo.check_task_worktrees(request.task)
                 if tip := prepared[name][1]:
                     repo.delete_task_ref(ref, tip)
             except (OSError, ValueError) as exc:
                 cleanup_failed(exc, *(exc.paths if isinstance(exc, WorktreeError) else [repo.common_dir]), ref)
-            head, tip = repo.prepare_merge(request.task, paths, attempt=work_attempt)
+            head, tip = repo.prepare_merge(request.task, paths, attempt=request.attempt)
             if head != merged[name] or (tip and tip != prepared[name][1]):
                 raise ValueError("Main or work ref moved after integration")
             if tip and not errors:

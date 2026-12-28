@@ -73,10 +73,14 @@ class TaskCutover(unittest.TestCase):
         self.assertEqual(rows[4]["validation"]["receipt"]["artifacts"][0]["bytes"],7)
         flow = Lifecycle(store, [])
         self.assertNotEqual(flow.request("p","T-rejected","writing").attempt, "T-rejected")
-        self.assertEqual(flow.request("p","T-human","writing").state, "validating")
-        request = flow.request("p","T-pending","writing")
-        self.assertEqual(request.outputs[0].version,"b"*40)
-        self.assertEqual(request.criteria,["Coherent","Complete"])
+        for identifier in ("T-pending", "T-human"):
+            with self.assertRaisesRegex(ValueError, "task_update"):
+                flow.request("p", identifier, "writing")
+        self.assertEqual(rows[1]["submission"]["outputs"][0]["version"], "b"*40)
+        fresh = flow.update("p", "T-pending", "validating", 1, bindings(), {})
+        self.assertEqual(fresh["state"], "working")
+        self.assertNotIn("submission", fresh)
+        self.assertNotEqual(flow.request("p", "T-pending", "writing").attempt, "prior")
         with store.transaction(read_only=True) as db:
             originals = [r[0] for r in db.execute("SELECT body FROM task_archive ORDER BY ordinal")]
             self.assertEqual(originals,self.originals)

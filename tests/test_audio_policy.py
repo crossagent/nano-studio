@@ -132,9 +132,11 @@ class FrozenAudio(unittest.TestCase):
         self.assertEqual(result["state"], "working")
         self.task.update(files=dict(source=self.output, outputs=dict(file=self.output),
                                                       references=dict(map=self.level)))
-        self.submission.update(source=self.output, proofs=[dict(output=dict(sha256="0"*64, bytes=1))])
+        self.submission.update(source=self.output, request=dict(attempt="production"),
+                               proofs=[dict(output=dict(sha256="0"*64, bytes=1))])
         actual = life.request("project", "t", "ue_level_validation")
         self.assertEqual(actual.audioPolicy, "visual_only")
+        self.assertEqual(actual.attempt, "production")
         admission, receipt = self.sign(key, actual)
         with self.assertRaisesRegex(ValueError, "differs from delivery"):
             life.review("project", "t", receipt, admission, actual)

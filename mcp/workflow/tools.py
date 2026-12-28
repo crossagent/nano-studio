@@ -2,7 +2,7 @@
 from functools import wraps
 from typing import Any
 
-from exchange import Decision, FileRef, Id, Inspection, Text, WorkRequest
+from exchange import Decision, FileRef, Inspection, Text, WorkRequest
 from workflow.config import WorkflowConfig
 from workflow.task import TaskWorkflow
 
@@ -48,11 +48,11 @@ def configure(server, config: WorkflowConfig):
         return flow.deliver(request, instance, decisions, artifacts, keepWorkspace)
 
     @tool
-    def finish(request: WorkRequest, receipt: Inspection, workAttempt: Id | None = None,
+    def finish(request: WorkRequest, receipt: Inspection,
                cleanupReason: Text | None = None) -> dict[str, Any]:
-        """Merge approved bytes and destroy. Omit workAttempt for pure review. Only supply cleanupReason
+        """Merge the signed delivery and destroy. Only supply cleanupReason
         to explicitly accept unresolved cleanup after integration. Check released and receipt.cleanupException."""
-        return flow.finish(request, receipt, workAttempt, cleanupReason)
+        return flow.finish(request, receipt, cleanupReason)
 
     @tool
     def cancel(request: WorkRequest, instance: str | None = None,

@@ -460,7 +460,7 @@ class GitRepository:
     def remove_task(self, task, tree, ref, *, cancel=False, prune_merged=False):
         self.check_task_worktrees(task, tree.root)
         if tree.common_dir != self.common_dir or tree.task_branch(task) != ref:
-            raise ValueError("Task branch or checkout changed. Inspect git worktree list")
+            raise ValueError(f"Task branch or checkout changed. Expected {ref} at {tree.root}. Inspect git worktree list")
         tree.check_clean()
         tip = self._tip(ref)
         merged = self._ancestor(tip, _MAIN)
@@ -471,12 +471,12 @@ class GitRepository:
         if cancel or (prune_merged and merged):
             self.delete_task_ref(ref, tip)
 
-    def remove_disconnected(self, task):
+    def remove_disconnected(self, task: str, attempt: str):
         paths = self.task_worktrees(task)
         if len(paths) != 1:
             raise ValueError("Expected one registered Task worktree. Inspect git worktree list --porcelain")
         tree = GitRepository(paths[0])
-        ref = tree.task_branch(task)
+        ref = self.task_ref(task, attempt)
         self.remove_task(task, tree, ref, prune_merged=True)
 
     def commit_files(self, task, attempt, files):

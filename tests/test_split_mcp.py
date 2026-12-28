@@ -110,9 +110,9 @@ class Remote:
         return result.content[0].text if deny else result.structuredContent
 
 
-async def finish_at_origin(reader, source, request, receipt, attempt):
+async def finish_at_origin(reader, source, request, receipt):
     """A fetched replica can inspect, but only the original repo sees its worktree registrations."""
-    args = dict(request=request, receipt=receipt, workAttempt=attempt)
+    args = dict(request=request, receipt=receipt)
     error = await reader.call("finish", **args, deny=True)
     if "Original Task repository unavailable" not in error:
         raise AssertionError(error)
@@ -212,7 +212,7 @@ class Split(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(raw,b"draft text")
             decision = dict(criterion="inspect",passed=True,reason="verified directly")
             result = await c.call("deliver",request=review,decisions=[decision])
-            receipt = await finish_at_origin(c,repo,review,result["receipt"],req["attempt"])
+            receipt = await finish_at_origin(c,repo,review,result["receipt"])
             report = dict(admission=init["admission"],request=review,receipt=receipt)
             tampered = json.loads(json.dumps(report))
             tampered["receipt"]["decisions"][0]["reason"] = "tampered"

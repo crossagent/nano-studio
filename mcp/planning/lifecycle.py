@@ -200,7 +200,7 @@ class Lifecycle:
                 raise ValueError("direct delivery must use exact saved source version")
             if source.key() != files.source.key() or any(p.source != source for p in proofs):
                 raise ValueError("deliveries must share the same editable version")
-            task["submission"] = dict(id=uuid4().hex, planVersion=version, submitted=now(),
+            task["submission"] = dict(id=expected.attempt, planVersion=version, submitted=now(),
                                       source=source.model_dump(), request=expected.model_dump(),
                                       init=admission.model_dump(), proofs=signed,
                                       outputs=[p.output.ref.model_dump() for p in proofs])

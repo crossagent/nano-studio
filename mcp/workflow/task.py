@@ -86,9 +86,10 @@ class TaskWorkflow:
                 raise ValueError("Transition must switch work and validation phases")
             if request.state == "validating":
                 proofs = self.result["proofs"]
-                if (request.source is None or request.source.model_dump() != proofs[0]["source"]
+                if (request.attempt != retained.request.attempt or request.source is None
+                        or request.source.model_dump() != proofs[0]["source"]
                         or [x.model_dump() for x in request.outputs] != [p["output"]["ref"] for p in proofs]):
-                    raise ValueError("Validation must match the delivered source and ordered outputs")
+                    raise ValueError("Validation must match the delivered source, attempt and ordered outputs")
                 retained.check()
         bindings = self._bindings(request)
         if request.state == "working":
@@ -146,7 +147,7 @@ class TaskWorkflow:
             for name in dict.fromkeys(out.repository for out in [request.source, *request.outputs]):
                 if name not in self.repos:
                     raise ValueError(f"Unknown Task repository: {name}")
-                self.repos[name].remove_disconnected(request.task)
+                self.repos[name].remove_disconnected(request.task, request.attempt)
             return dict(released=True)
 
         self._check_destroy(request, instance)
@@ -180,7 +181,7 @@ class TaskWorkflow:
             return dict(released=False, cleanupException=cleanup.model_dump())
         return dict(status="cancelled", released=True)
 
-    def finish(self, request: WorkRequest, receipt: Inspection, attempt: str | None,
+    def finish(self, request: WorkRequest, receipt: Inspection,
                cleanup_reason: str | None = None):
         if not all(item.passed for item in receipt.decisions):
             raise ValueError("Expected this workflow's passing inspection")
@@ -193,18 +194,14 @@ class TaskWorkflow:
         for item in receipt.artifacts:
             if self._observation(item.ref)["sha256"] != item.sha256:
                 raise ValueError("Validation evidence differs from the signed version")
-        if self.workspace and attempt != self.workspace.request.attempt:
+        if self.workspace and request.attempt != self.workspace.request.attempt:
             raise ValueError("Expected retained work attempt")
         if request.source:
-            if not attempt:
-                raise ValueError("Production requires the original work attempt")
             if self.workspace and not cleanup_reason:
                 self.workspace.check()
             held = {name: tree.root for name, tree in self.workspace.trees.items()} if self.workspace else {}
-            main, cleanup = integrate(self.repos, request, attempt, held, self._destroy, cleanup_reason)
+            main, cleanup = integrate(self.repos, request, held, self._destroy, cleanup_reason)
         else:
-            if attempt:
-                raise ValueError("Artifact-only review has no work attempt")
             main, cleanup = {}, None
             self._destroy()
         final = sign_inspection(self.key, request, receipt.files, receipt.decisions, receipt.artifacts, cleanup=cleanup)
