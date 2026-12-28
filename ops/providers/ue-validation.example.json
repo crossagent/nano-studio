@@ -1,41 +1,13 @@
 {
   "role": "working_agent",
-  "provider": "ue_validation",
+  "provider": "validation",
   "agent": "example-inspector",
   "environment": "station-b",
-  "level": 1,
+  "level": 5,
   "repositories": {
     "demo": "X:/example/content",
     "reports": "X:/example/reports"
   },
   "evidence": "reports",
-  "validationGrant": {
-    "request": {
-      "task": "trial-01",
-      "planVersion": 1,
-      "attempt": "inspect-01",
-      "mode": "validation",
-      "ability": "ue_level_validation",
-      "abilityLevel": 1,
-      "goal": "Review the released level",
-      "criteria": [
-        "Each player reaches a recorded outcome"
-      ],
-      "source": {
-        "repository": "demo",
-        "file": "Content/Maps/Example.umap",
-        "version": "cccccccccccccccccccccccccccccccccccccccc"
-      },
-      "inputs": [],
-      "outputs": [
-        {
-          "repository": "demo",
-          "file": "Content/Maps/Example.umap",
-          "version": "cccccccccccccccccccccccccccccccccccccccc"
-        }
-      ],
-      "references": []
-    }
-  },
   "stage": null
 }

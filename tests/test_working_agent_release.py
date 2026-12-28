@@ -29,13 +29,16 @@ class ReleaseTest(unittest.TestCase):
             self.assertIn("app/mcp/validation/native.py", manifest["files"])
             self.assertIn("ops/providers/local-git.example.json", manifest["files"])
             self.assertIn("ops/providers/ue-validation.example.json", manifest["files"])
-            self.assertIn("ops/providers/ue/bind.py", manifest["files"])
+            self.assertIn("ops/providers/ue/native.example.json", manifest["files"])
             self.assertIn("docs/local-providers.md", manifest["files"])
             for name in ("clock/ClockScoped.cpp", "clock/ClockBeacon.cpp", "clock/build.cmd",
                          "r5/server.py", "r5/scoped_audio.py", "r5/scoped_capture.py", "r5/movie_audit.py"):
                 self.assertIn("ops/providers/ue/" + name, manifest["files"])
-            for module in ("ue_workspace", "native_entry", "map_ready_capture", "round_timeline", "fixture_child"):
+            for module in ("ue_workspace", "native_entry", "map_ready_capture", "round_timeline"):
                 self.assertIn("ops/providers/ue/r5/" + module + ".py", manifest["files"])
+            for removed in ("ops/providers/ue/bind.py", "ops/providers/ue/r5/freeze_profile.py",
+                            "ops/providers/ue/r5/fixture_child.py"):
+                self.assertNotIn(removed, manifest["files"])
             self.assertIn("app/mcp/planning/workbench.py", manifest["files"])
             for asset in stage_starter.APP_FILES:
                 self.assertIn("app/" + asset, manifest["files"])

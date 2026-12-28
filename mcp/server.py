@@ -62,7 +62,7 @@ def stdio(path, raw):
         if kind == "local_git":
             from working.config import LocalGit as Model
             from working.service import configure_git as configure
-        elif kind in ("ue_validation", "json_review"):
+        elif kind in ("validation", "artifact_review", "ue_validation", "json_review"):
             from validation.config import ReportValidator as Model
             from validation.service import configure_report as configure
         else:

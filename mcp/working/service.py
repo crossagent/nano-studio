@@ -7,14 +7,15 @@ def configure_git(server, config):
     from working.tools import register
     key = signing_key()
     grant = config.workGrant
-    if grant.mode != "work":
+    if grant is not None and grant.mode != "work":
         raise ValueError("work grant required")
     root = local(config.root)
     repos = {name: GitRepository(path) for name, path in config.repositories.items()}
     if any(root.is_relative_to(p) or p.is_relative_to(root) for r in repos.values() for p in r.storage_roots):
         raise ValueError("overlapping work root")
-    agent = Provider(config.agent, root, repos, None, key, {grant.ability: grant.abilityLevel},
-                     environment=config.environment, git_grant=grant)
+    abilities = {grant.ability: grant.abilityLevel} if grant is not None else (config.abilities or {})
+    agent = Provider(config.agent, root, repos, None, key, abilities,
+                     environment=config.environment, local_git=True, git_grant=grant)
     register(server, agent)
     return agent
 

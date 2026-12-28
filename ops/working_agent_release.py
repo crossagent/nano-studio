@@ -19,10 +19,9 @@ def stage_code(repo, commit, dst):
     files = {}
     ue_files = {"ops/providers/ue/r5/" + module + ".py" for module in (
         "server", "scoped_capture", "scoped_audio", "mux_scoped", "movie_audit",
-        "workspace_budget", "win_owner", "freeze_profile", "ue_workspace", "native_entry",
-        "map_ready_capture", "fixture_child", "round_timeline")}
+        "workspace_budget", "win_owner", "ue_workspace", "native_entry",
+        "map_ready_capture", "round_timeline")}
     ue_files.update("ops/providers/ue/clock/" + f for f in ("ClockScoped.cpp", "ClockBeacon.cpp", "build.cmd"))
-    ue_files.add("ops/providers/ue/bind.py")
     for name in names:
         if (name in {"mcp/server.py","mcp/exchange.py","mcp/review_local.py","mcp/delivery.py","mcp/transport.py","requirements.txt"}
                 or (name.startswith(("mcp/planning/app/", "mcp/working/app/", "mcp/validation/app/"))

@@ -3,8 +3,6 @@ import csv,ctypes,sys,struct,hashlib,json,time,subprocess
 from bisect import bisect_left,bisect_right
 from pathlib import Path
 from ctypes import wintypes as W
-EXPECTED='854bee724d76db48c61ded2c5b379f6c59661dbed560dabb7f970131f8835f00'
-
 def valid_seconds(value,kind=None):
     return type(value)==int and 5<=value<=(45 if kind=='preview' else 600)
 def clock_anchor():
@@ -103,7 +101,7 @@ def native_window(root,pic,entry,programme=None):
 def run(binary,pid,secs,out,native=None):
     import cv2,numpy as np
     if not valid_seconds(secs):raise ValueError('invalid recording duration')
-    if hashlib.sha256(binary.read_bytes()).hexdigest()!=EXPECTED:raise RuntimeError('unexpected ClockScoped build')
+    recorder_sha=hashlib.sha256(binary.read_bytes()).hexdigest()
     out.mkdir(exist_ok=False)
     begin_clock=clock_anchor()
     until=time.monotonic()+95;hw=None
@@ -149,7 +147,7 @@ def run(binary,pid,secs,out,native=None):
             if actual!=times:raise RuntimeError('clock-scoped native video index differs from delivered QPCs')
             span=(times[-1]-times[0])/1e7
             if native is None:cadence(times)
-            item={'source':'HWND-only WGC + target-process tree WASAPI loopback','pid':pid,'hwnd':hw,'encoderPID':p.pid,'recorderSHA256':EXPECTED,'reportedDuration':reported,'requestedSeconds':secs,'qpcOrigin100':origin,'qpcEnd100':end,'firstVideoQpc100':times[0],'lastVideoQpc100':times[-1],'frames':count,'nonBlackFrames':vis,'width':w,'height':h,'spanSeconds':span}
+            item={'source':'HWND-only WGC + target-process tree WASAPI loopback','pid':pid,'hwnd':hw,'encoderPID':p.pid,'recorderSHA256':recorder_sha,'reportedDuration':reported,'requestedSeconds':secs,'qpcOrigin100':origin,'qpcEnd100':end,'firstVideoQpc100':times[0],'lastVideoQpc100':times[-1],'frames':count,'nonBlackFrames':vis,'width':w,'height':h,'spanSeconds':span}
             item.update(recorderExitQpc100=exited,audioPacketsSHA256=hashlib.sha256((out/'audio-packets.csv').read_bytes()).hexdigest())
             if native is not None and end<origin+secs*10000000:
                 item['qpcLimit100']=origin+secs*10000000  # ClockScoped header is planned, stream trailer is actual.

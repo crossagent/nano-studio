@@ -102,9 +102,11 @@ class Provider:
     def __init__(self, provider_id: str, root: Path, repositories: dict[str, Repository],
                  blender: Path | None, signing_key: Ed25519PrivateKey,
                  abilities: dict[str, int], read_only: bool = False, *, environment: str | None = None,
-                 cutlass: Path | None = None, git_grant: WorkRequest | None = None):
+                 cutlass: Path | None = None, local_git: bool = False,
+                 git_grant: WorkRequest | None = None):
         self.git_grant = git_grant
-        if not abilities or (not git_grant and not abilities.keys() <= _SOURCE.keys()) or any(
+        self.local_git = bool(local_git or git_grant)
+        if (not self.local_git and (not abilities or not abilities.keys() <= _SOURCE.keys())) or any(
                 type(level) is not int or not 1 <= level <= 5 for level in abilities.values()):
             raise ValueError("Declare supported local abilities and levels")
         self.abilities = dict(abilities)
@@ -134,10 +136,12 @@ class Provider:
 
     def describe(self, requested: str | None = None):
         abilities = []
+        if self.local_git and not self.abilities:
+            abilities.append(dict(ability=requested or "local_git", abilityLevel=5, purposes=["work"]))
         for ability, level in self.abilities.items():
             if requested is not None and requested != ability:
                 continue
-            if self.git_grant:
+            if self.local_git:
                 abilities.append(dict(ability=ability, abilityLevel=level, purposes=["work"]))
                 continue
             work = (not self.read_only
@@ -171,6 +175,18 @@ class Provider:
     def _check(self, req):
         if req.audioPolicy != "required":
             raise ValueError("visual_only requires native validation")
+        if self.local_git:
+            if req.mode != "work":
+                raise ValueError("Local Git provider handles work requests only")
+            if self.git_grant is not None and req != self.git_grant:
+                raise ValueError("Outside the local Git work grant")
+            if self.abilities and req.abilityLevel > self.abilities.get(req.ability, 0):
+                raise ValueError("Unsupported ability or ability level")
+            for item in [req.source, *req.inputs, *req.outputs]:
+                validate_file_id(item.file)
+                if item.repository not in self.repositories:
+                    raise ValueError("Repository not bound to this provider")
+            return
         if req.abilityLevel > self.abilities.get(req.ability, 0):
             raise ValueError("Unsupported ability or ability level")
         for item in (req.observed if req.mode == "validation" else [req.source, *req.inputs, *req.outputs]):
@@ -179,10 +195,6 @@ class Provider:
             validate_file_id(item.file)
             if item.repository not in self.repositories:
                 raise ValueError("Repository not bound to this provider")
-        if self.git_grant:
-            if req.mode != "work" or req != self.git_grant:
-                raise ValueError("Outside the local Git work grant")
-            return
         export_types = _EXPORT[req.ability]
         if req.mode == "validation":
             if not all(x.file.lower().endswith(export_types) for x in req.observed):
@@ -253,7 +265,7 @@ class Provider:
             with ExitStack() as locks:
                 locks.enter_context(_slot(self.root))
                 mode = (request.mode, request.ability)
-                warm = not self.git_grant and self.mode == mode
+                warm = not self.local_git and self.mode == mode
                 if not warm:
                     self._stop()
                     self.workspace = uuid.uuid4().hex
@@ -263,11 +275,11 @@ class Provider:
                 pins = (request.observed if request.mode == "validation" else
                         [*request.inputs, *(o for o in request.outputs if isinstance(o, FileRef))])
                 for ref in pins:
-                    if ref != source and not (self.git_grant and ref in request.inputs):
+                    if ref != source and not (self.local_git and ref in request.inputs):
                         self._read(ref)
                 if request.mode == "work":
                     data = self._read(source) if source else None
-                    if self.git_grant:
+                    if self.local_git:
                         repo = self.repositories[request.source.repository]
                         tree = locks.enter_context(repo.detached(self.root / self.workspace,
                                                                   source.version if source else None))
@@ -328,7 +340,7 @@ class Provider:
         with self._exclusive():
             lease = self._lease(instance, revision, writable=not isinstance(action, Inspect))
             req = lease.request
-            if self.git_grant:
+            if self.local_git:
                 if not isinstance(action, Inspect):
                     raise ValueError("Edit in the local Git worktree, then save")
                 data = self._workspace_bytes(req.source.file)
@@ -408,7 +420,7 @@ class Provider:
             lease = self._lease(instance, revision)
             if lease.proofs:
                 raise ValueError("Exported attempt is frozen; deliver or release before another save")
-            if self.git_grant:
+            if self.local_git:
                 req = lease.request
                 data = self._workspace_bytes(req.source.file)
                 lease.exports = {out.key(): hashlib.sha256(self._workspace_bytes(f".outputs/{i}")).digest()
@@ -430,7 +442,7 @@ class Provider:
             exported = lease.source
             data = self._read(exported)
         else:
-            if self.git_grant:
+            if self.local_git:
                 data = self._workspace_bytes(f".outputs/{req.outputs.index(output)}")
                 if hashlib.sha256(data).digest() != lease.exports[output.key()]:
                     raise ValueError("Git export changed after save")
@@ -439,7 +451,7 @@ class Provider:
                 data = convert_fcpxml(self._read(lease.source))
             else:
                 data = self.editor.serialize("export") if self.editor else lease.text
-            if not self.git_grant:
+            if not self.local_git:
                 measure(req.ability, data, output.file)
             exported = self._write(output, data, output if isinstance(output, FileRef) else None)
         lease.revision += 1
@@ -460,7 +472,7 @@ class Provider:
             raise ValueError("Save or explicitly discard edits")
         workspace = self.workspace
         try:
-            if retire or self.git_grant:
+            if retire or self.local_git:
                 self._stop()
             elif isinstance(self.editor, Cutlass):
                 # Native session is exactly lease-scoped; never keep private
@@ -526,7 +538,7 @@ class Provider:
                                                         lease.observations, decisions))
             else:
                 outputs = request.outputs
-                if self.git_grant and (not lease.revision or not lease.source
+                if self.local_git and (not lease.revision or not lease.source
                                        or self._workspace_bytes(request.source.file) != self._read(lease.source)):
                     raise ValueError("Save the current Git Edit before delivery")
                 if lease.dirty or not lease.source or not outputs or decisions is not None:

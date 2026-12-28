@@ -7,7 +7,8 @@ from exchange import Id, Level, WorkRequest
 class LocalGit(WorkingAgent):
     provider: Literal["local_git"]
     root: str
-    workGrant: WorkRequest
+    abilities: dict[Id, Level] | None = None
+    workGrant: WorkRequest | None = None
 
 
 class LocalAgent(WorkingAgent):

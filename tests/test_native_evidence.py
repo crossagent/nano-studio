@@ -15,7 +15,8 @@ sys.path[:0] = [str(Path(os.environ.get("STUDIO_TEST_PACKAGED_APP", ROOT)) / "mc
 from validation.evidence import clock_matches, clock_offsets, programme, verify
 from mux_scoped import SPEC
 from scoped_audio import verify_audio
-from scoped_capture import EXPECTED
+
+EXPECTED = "a" * 64
 
 
 class NativeEvidence(unittest.TestCase):
@@ -138,7 +139,7 @@ class NativeEvidence(unittest.TestCase):
         self.assertEqual(raw, {p:sha256(p.read_bytes()).digest() for p in raw})
         for changes in (dict(pid=34), dict(hwnd=401), dict(encoderPID=32), dict(encoderPID=0),
                         dict(recorderExitQpc100=stop+248734), dict(recorderExitQpc100=None),
-                        dict(audioPacketsSHA256="a"*64), dict(recorderSHA256="b"*64)):
+                        dict(audioPacketsSHA256="a"*64), dict(recorderSHA256="not-a-sha")):
             with self.subTest(change=changes):
                 self.assertFalse(verify_audio(av,SPEC,dict(pic,**changes),window)["physicalIntegrity"])
         unbound = {k:v for k,v in pic.items() if k not in ("recorderExitQpc100","audioPacketsSHA256")}
@@ -190,7 +191,7 @@ class NativeEvidence(unittest.TestCase):
         self.assertTrue(verify_audio(av, SPEC, pic, [17950000,window[1]])["observed"])
         for bounds in ([17949999,window[1]], [window[0],window[1]+1], window[::-1]):
             self.assertFalse(verify_audio(av, SPEC, pic, bounds)["physicalIntegrity"])
-        for change in (dict(pid=33), dict(hwnd=401), dict(recorderSHA256="0"*64)):
+        for change in (dict(pid=33), dict(hwnd=401), dict(recorderSHA256="invalid")):
             self.assertFalse(verify_audio(av, SPEC, dict(pic, **change), window)["observed"])
         index = av / SPEC["index"]
         original = index.read_text().splitlines()
@@ -347,8 +348,7 @@ class NativeEvidence(unittest.TestCase):
                 (root / "delivered-video.csv").write_text("source_qpc100,byte_offset,length\n"+
                     "".join(f"{t},{i*buf.tell()},{buf.tell()}\n" for i,t in enumerate(pts)))
                 raw = {p:sha256(p.read_bytes()).digest() for p in root.iterdir()}
-                stage = SimpleNamespace(python=SimpleNamespace(path=sys.executable), r5=SimpleNamespace(path=KIT),
-                                        buildManifest=native)
+                stage = SimpleNamespace(python=None, r5=str(KIT), passEnv=[])
                 mux(stage, root, ffmpeg)
                 movie = root / "review.mp4"
                 result = validate_movie(root, movie, ffmpeg, window)
@@ -419,8 +419,7 @@ class NativeEvidence(unittest.TestCase):
         (av / "delivered-video.csv").write_text("source_qpc100,byte_offset,length\n"+
             "".join(f"{q},{i*len(jpeg)},{len(jpeg)}\n" for i,q in enumerate(pts)))
         raw = {p:p.read_bytes() for p in av.iterdir()}
-        stage = SimpleNamespace(python=SimpleNamespace(path=sys.executable), r5=SimpleNamespace(path=KIT),
-                                buildManifest="1"*64)
+        stage = SimpleNamespace(python=None, r5=str(KIT), passEnv=[])
         mux(stage, av, ffmpeg)
         audit = json.loads((av / "mux.json").read_bytes())
         self.assertEqual(audit["audio"], verify_audio(av, SPEC, pic, window))

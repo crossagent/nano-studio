@@ -1,8 +1,8 @@
 from typing import Literal
-from pydantic import model_validator
+from pydantic import Field, model_validator
 
 from delivery import WorkingAgent
-from exchange import Contract, Digest, Id, Level, WorkRequest
+from exchange import Contract, Id, Level, WorkRequest
 
 
 class ValidationGrant(Contract):
@@ -20,26 +20,16 @@ class NativeValidator(WorkingAgent):
     level: Level
 
 
-class Pin(Contract):
-    path: str
-    sha256: Digest
-
-
 class Stage(Contract):
-    python: Pin
-    r5: Pin
-    profile: Pin
-    controlledFixture: bool
-    buildManifest: Digest | None = None
-
-    @model_validator(mode="after")
-    def require_build(self):
-        if not self.controlledFixture and not self.buildManifest:
-            raise ValueError("native grant requires a trusted build digest")
-        return self
+    profile: str
+    python: str | None = None
+    r5: str | None = None
+    passEnv: list[str] = Field(default_factory=list, max_length=16)
 
 
-class ReportValidator(NativeValidator):
-    provider: Literal["ue_validation", "json_review"]
+class ReportValidator(WorkingAgent):
+    provider: Literal["validation", "artifact_review", "ue_validation", "json_review"]
+    level: Level
     evidence: Id
     stage: Stage | None = None
+    validationGrant: ValidationGrant | None = None

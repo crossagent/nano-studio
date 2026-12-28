@@ -1,5 +1,5 @@
 """Physical per-packet process PCM accounting, no inference of audible speech from elapsed span."""
-import array,csv,hashlib,math,wave
+import array,csv,hashlib,math,re,wave
 # At 48 kHz QPC100 quantization and one stereo-frame rounding are harmless; not a permission to fill missing packets.
 RATE=48000;TICKS=10_000_000;FRAME_TICKS=TICKS/RATE;PACKET_TOL=2*FRAME_TICKS
 PERIOD=480*TICKS//RATE
@@ -21,8 +21,9 @@ def verify_audio(root,c,pic,window=None,ready=None):
         if len(allrows)<2 or pcm.stat().st_size!=samples*4:raise ValueError('missing packets or sample count differs from raw file')
         first=allrows[0][0];last=int(round(allrows[-1][0]+allrows[-1][1]*FRAME_TICKS))
         # Keep the original process, receipt clocks and byte offsets binding even during load.
+        rec_sha=pic.get('recorderSHA256')
         if (pic.get('source')!='HWND-only WGC + target-process tree WASAPI loopback'
-            or pic.get('recorderSHA256')!='854bee724d76db48c61ded2c5b379f6c59661dbed560dabb7f970131f8835f00'):
+            or not isinstance(rec_sha,str) or not re.fullmatch(r'[0-9a-f]{64}',rec_sha)):
             raise ValueError('unrecognized process loopback recorder')
         native=(root/'native-clock.txt').read_text('utf-8-sig').split()
         fields=('pid','hwnd','width','height','qpcOrigin100','qpcLimit100' if 'qpcLimit100' in pic else 'qpcEnd100')

@@ -1,9 +1,9 @@
-"""Private client of the installed R5 CLI. R5 owns every UE job, recorder and lease."""
+"""Private client of the local UE workspace CLI. It owns every UE job, recorder and lease."""
 from contextlib import ExitStack, asynccontextmanager
 from datetime import timedelta
-from hashlib import sha256
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 from anyio import fail_after
@@ -11,46 +11,52 @@ from anyio.from_thread import start_blocking_portal
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-
-MODULES = ("server", "ue_workspace", "win_owner", "workspace_budget", "fixture_child",
-           "map_ready_capture", "scoped_capture", "scoped_audio", "mux_scoped",
-           "round_timeline", "movie_audit", "native_entry")
+_BLOCKED_ENV = {"STUDIO_SIGNING_KEY", "STUDIO_MCP_TOKEN", "STUDIO_POSTGRES_DSN"}
 
 
-def kit_digest(directory):
-    """Hash the exact R5 entry and its local launch, recording and audit dependencies."""
-    h = sha256()
-    for name in MODULES:
-        path = Path(directory) / (name + ".py")
-        if path.resolve(strict=True) != path:
-            raise ValueError("redirected R5 module")
-        h.update(sha256(path.read_bytes()).digest())
-    return h.hexdigest()
+def r5_dir(stage=None):
+    if stage is not None and stage.r5:
+        return Path(stage.r5).resolve(strict=True)
+    here = Path(__file__).resolve()
+    for parent in (here.parents[2], here.parents[3]):
+        candidate = parent / "ops/providers/ue/r5"
+        if candidate.is_dir():
+            return candidate
+    raise ValueError("missing bundled UE provider directory")
 
 
-def environment():
-    return {k: os.environ[k] for k in (
+def python_exe(stage=None):
+    if stage is not None and stage.python:
+        return str(Path(stage.python).resolve(strict=True))
+    return sys.executable
+
+
+def environment(stage=None):
+    env = {k: os.environ[k] for k in (
         "SystemRoot", "WINDIR", "SystemDrive", "COMSPEC", "PATH", "PATHEXT", "LOCALAPPDATA",
         "APPDATA", "PROGRAMFILES", "PROGRAMW6432", "PROGRAMDATA", "USERPROFILE", "HOMEDRIVE",
         "HOMEPATH", "COMPUTERNAME", "USERNAME", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS",
         "PUBLIC", "TEMP", "TMP") if k in os.environ}
+    for name in (getattr(stage, "passEnv", None) or ()):
+        if name not in _BLOCKED_ENV and name in os.environ:
+            env[name] = os.environ[name]
+    return env
 
 
 @asynccontextmanager
 async def session(stage):
-    directory = Path(stage.r5.path)
-    env = environment()
-    if stage.buildManifest and stage.controlledFixture and "CAUSAL_EXTERNAL_INPUT_TOKEN" in os.environ:
-        env["CAUSAL_EXTERNAL_INPUT_TOKEN"] = os.environ["CAUSAL_EXTERNAL_INPUT_TOKEN"]
-    params = StdioServerParameters(command=stage.python.path, cwd=str(directory), env=env,
-        args=["-E", "-s", "-B", "-X", "utf8", str(directory / "server.py"), "--profile", stage.profile.path])
+    directory = r5_dir(stage)
+    profile = str(Path(stage.profile).resolve(strict=True))
+    params = StdioServerParameters(
+        command=python_exe(stage), cwd=str(directory), env=environment(stage),
+        args=["-E", "-s", "-B", "-X", "utf8", str(directory / "server.py"), "--profile", profile])
     async with stdio_client(params) as streams, ClientSession(*streams) as client:
         with fail_after(30):
             name = (await client.initialize()).serverInfo.name
             tools = {t.name for t in (await client.list_tools()).tools}
             if name != "UE Validation Workspace" or tools != {
                     "workspace_init", "workspace_start", "workspace_observe", "workspace_release"}:
-                raise ValueError("unexpected R5 CLI")
+                raise ValueError("unexpected UE workspace CLI")
         yield client
 
 
@@ -67,7 +73,7 @@ class Workspace:
         result = reply.structuredContent
         if reply.isError or not isinstance(result, dict) or result.get("state") in ("refused", "error"):
             reason = result.get("reason") if isinstance(result, dict) and result.get("state") == "refused" else None
-            raise ValueError("R5 workspace " + action + " refused or failed" + (" (" + reason + ")" if reason else ""))
+            raise ValueError("UE workspace " + action + " refused or failed" + (" (" + reason + ")" if reason else ""))
         return result
 
     def close(self):
@@ -75,8 +81,8 @@ class Workspace:
 
 
 def mux(stage, av, ffmpeg):
-    subprocess.run([stage.python.path, "-E", "-s", "-B", str(Path(stage.r5.path) / "mux_scoped.py"),
-                    "--av", str(av), "--ffmpeg", str(ffmpeg), *(["--native"] if stage.buildManifest else [])],
+    subprocess.run([python_exe(stage), "-E", "-s", "-B", str(r5_dir(stage) / "mux_scoped.py"),
+                    "--av", str(av), "--ffmpeg", str(ffmpeg), "--native"],
                    env=environment(), cwd=av,
                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                    check=True, timeout=480)
