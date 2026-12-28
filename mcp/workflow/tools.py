@@ -13,10 +13,9 @@ def configure(server, config: WorkflowConfig):
     def tool(fn):
         @wraps(fn)
         def invoke(*args, **kwargs):
-            with flow.lock:
-                if flow.closed:
-                    raise ValueError("Task Workflow closed")
-                return fn(*args, **kwargs)
+            if flow.closed:
+                raise ValueError("Task Workflow closed")
+            return fn(*args, **kwargs)
         return server.tool()(invoke)
 
     @tool
@@ -33,7 +32,7 @@ def configure(server, config: WorkflowConfig):
     @tool
     def destroy_workspace(request: WorkRequest, instance: str | None = None) -> dict[str, Any]:
         """Release a held instance without changing Task state. After restart supply only the request for
-        one clean detached checkout already preserved on a branch."""
+        one clean checkout on its task branch."""
         return flow.destroy(request, instance)
 
     @tool

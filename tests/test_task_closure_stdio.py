@@ -2,6 +2,7 @@
 from contextlib import AsyncExitStack, asynccontextmanager
 from copy import deepcopy
 from hashlib import sha256
+import asyncio
 import json
 import os
 import py_compile
@@ -116,6 +117,41 @@ class Closure(unittest.IsolatedAsyncioTestCase):
     def merge_args(self, reviewed):
         return dict(request=reviewed["request"], receipt=reviewed["receipt"], workAttempt=self.work["attempt"])
 
+    async def test_concurrent_tasks_native_commits_and_linked_main(self):
+        other = "T-" + uuid4().hex
+        target = dict(repository="content", file="second.txt")
+        requests = [dict(self.work, outputs=[self.source]),
+                    dict(self.work, task=other, attempt=other, source=target, outputs=[target])]
+        main = self.root / "main"
+        git(self.repo, "switch", "-c", "unrelated")
+        git(self.repo, "worktree", "add", main, "main")
+        (self.repo / "unrelated").write_bytes(b"keep")
+        async with self.server("studio") as a, self.server("peer") as b:
+            opened = await asyncio.gather(a("init_workspace", request=requests[0]),
+                                          b("init_workspace", request=requests[1]))
+            self.assertEqual(git(self.repo, "worktree", "list", "--porcelain").count("worktree "), 4)
+            for call, work, info in zip((a, b), requests, opened, strict=True):
+                tree = Path(info["workspace"])
+                self.assertEqual(git(tree, "branch", "--show-current"), "task/" + work["task"])
+                Path(info["source"]["path"]).write_bytes(b"native commit")
+                git(tree, "add", work["source"]["file"])
+                git(tree, "commit", "-qm", "Agent commit")
+                commit = git(tree, "rev-parse", "HEAD")
+                done = await call("deliver", request=work, instance=info["instance"])
+                self.assertEqual(done["proofs"][0]["source"]["version"], commit)
+                req = dict(self.review(done), task=work["task"])
+                await call("transition", request=req, instance=info["instance"])
+                signed = await call("deliver", request=req,
+                                    decisions=[dict(criterion="inspect", passed=True, reason="checked")])
+                result = await call("finish", request=req, receipt=signed["receipt"], workAttempt=work["attempt"])
+                self.assertTrue(result["released"])
+                self.assertFalse(tree.exists())
+                self.assertFalse(tip(self.repo, GitRepository.task_ref(work["task"])))
+                git(main, "merge-base", "--is-ancestor", commit, "HEAD")
+                self.assertEqual((main / work["source"]["file"]).read_bytes(), b"native commit")
+        self.assertEqual((self.repo / "unrelated").read_bytes(), b"keep")
+        self.assertEqual(git(self.repo, "branch", "--show-current"), "unrelated")
+
     async def test_replica_prior_delivery_and_cancel_do_not_authorize_rework_finish(self):
         replica = self.root / "replica"
         git(self.repo, "clone", "-q", str(self.repo), str(replica))
@@ -135,13 +171,15 @@ class Closure(unittest.IsolatedAsyncioTestCase):
             request = self.review(await origin("deliver", request=self.work, instance=init["instance"]))
             source.write_bytes(b"private")
         ref = GitRepository.task_ref(self.task, self.work["attempt"])
+        async with self.server("peer", **options) as other:
+            init = await other("init_workspace", request=self.work)
+            await other("cancel", request=self.work, instance=init["instance"])
         git(replica, "fetch", str(self.repo), f"{ref}:{ref}")
         async with self.server("peer", **options) as other:
             args = self.merge_args(await self.inspect(other, request))
             await other("finish", **args, error="Original Task repository unavailable")
             await other("destroy_workspace", request=request)
-            init = await other("init_workspace", request=self.work)
-            await other("cancel", request=self.work, instance=init["instance"])
+            await other("init_workspace", request=self.work, error="exists")
             await other("finish", **args, cleanupReason="keep draft", error="Original Task repository unavailable")
         self.assertEqual((tip(self.repo), tip(replica)), (self.base, self.base))
         self.assertEqual(tip(replica, ref), tip(self.repo, ref))
@@ -155,6 +193,7 @@ class Closure(unittest.IsolatedAsyncioTestCase):
         async with self.server("studio") as call:
             init = await call("init_workspace", request=self.work)
             tree = Path(init["workspace"])
+            git(tree, "switch", "--detach")
             (tree / "source.txt").write_bytes(b"detached draft")
             git(tree, "add", "-A")
             git(tree, "commit", "-qm", "only copy")
@@ -164,6 +203,7 @@ class Closure(unittest.IsolatedAsyncioTestCase):
             await call("destroy_workspace", request=self.work, error="Preserve changes")
             self.assertEqual(git(tree, "rev-parse", "HEAD"), draft)
             git(tree, "branch", "saved")
+            git(tree, "switch", "task/" + self.task)
             self.assertTrue((await call("destroy_workspace", request=self.work))["released"])
         self.assertFalse(tree.exists())
         self.assertEqual(git(self.repo, "show", "saved:source.txt"), "detached draft")
@@ -202,7 +242,7 @@ class Closure(unittest.IsolatedAsyncioTestCase):
         for path, version in historic.items():
             self.assertEqual(repo.read(path, version), b"archive")
         with self.assertRaisesRegex(ValueError, "reachable"):
-            repo.task_base(self.task, legacy)
+            repo.start_task(self.task, self.task, self.slot, {"old.txt": legacy})
         self.assertEqual((self.repo / "other").read_bytes(), b"unrelated")
         self.assertEqual((self.repo / "result.txt").read_bytes(), b"result")
         self.assertEqual((self.repo / "source.txt").read_bytes(), b"new")
@@ -244,13 +284,12 @@ class Closure(unittest.IsolatedAsyncioTestCase):
             main = self.repo / "source.txt"
             main.write_bytes(b"another change")
             git(self.repo, "commit", "-qam", "parallel work")
-            await call("finish", error="Main changed", **args)
-            await call("finish", error="Main changed", cleanupReason="cannot bypass conflicts", **args)
+            await call("finish", error="Git merge failed", **args)
+            await call("finish", error="clean", cleanupReason="cannot bypass conflicts", **args)
             await record("task_review", **target, **verdict, deny=True)
             self.assertEqual((await record("project_get", project="p"))["tasks"][0]["state"], "validating")
             # The agent, outside the workflow, resolves a real Git conflict.
-            with self.assertRaises(subprocess.CalledProcessError):
-                git(self.repo, "merge", "--no-commit", self.ref)
+            self.assertEqual(git(self.repo, "rev-parse", "MERGE_HEAD"), tip(self.repo, self.ref))
             self.assertTrue(git(self.repo, "ls-files", "-u"))
             main.write_bytes(b"resolved")
             git(self.repo, "commit", "-qam", "resolve manually")
@@ -274,7 +313,7 @@ class Closure(unittest.IsolatedAsyncioTestCase):
     async def test_noop_dirty_wrong_branch_and_committed_drift(self):
         self.work["outputs"] = [self.source]
         request = self.review(await self.produce(data=b"old"))
-        self.assertFalse(tip(self.repo, self.ref))
+        self.assertEqual(tip(self.repo, self.ref), self.base)
         async with self.server("peer") as call:
             args = self.merge_args(await self.inspect(call, request))
             f = self.repo / "source.txt"
@@ -295,7 +334,7 @@ class Closure(unittest.IsolatedAsyncioTestCase):
             ref = GitRepository.task_ref(self.task, attempt)
             git(self.repo, "symbolic-ref", ref, "refs/heads/main")
             with self.assertRaisesRegex(ValueError, "symbolic"):
-                GitRepository(self.repo).write("source.txt", b"bad", self.base, task=self.task, attempt=attempt)
+                GitRepository(self.repo).start_task(self.task, attempt, self.slot, {"source.txt": self.base})
             req = dict(self.work, source=self.source, outputs=[self.source], state="validating", attempt=uuid4().hex)
             async with self.server("peer") as call:
                 args = self.merge_args(await self.inspect(call, req))
@@ -303,17 +342,17 @@ class Closure(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(tip(self.repo), self.base)
             self.assertEqual(git(self.repo, "symbolic-ref", ref), "refs/heads/main")
 
-    async def test_work_cancel_replacement_and_cross_slot_lock(self):
+    async def test_work_cancel_replacement_and_duplicate_registration(self):
         async with self.server("studio") as call:
             init = await call("init_workspace", request=self.work)
             tree = self.slot / init["workspace"]
             async with self.server("studio", root=str(self.root / "other-slot")) as other:
-                await other("init_workspace", request=dict(self.work, attempt=uuid4().hex), error="active")
+                await other("init_workspace", request=dict(self.work, attempt=uuid4().hex), error="still registered")
             moved = self.root / "moved"
             git(self.repo, "worktree", "move", tree, moved)
             git(self.repo, "worktree", "add", "--detach", tree, self.base)
             (tree / "source.txt").write_bytes(b"private")
-            await call("cancel", request=self.work, instance=init["instance"], error="ownership")
+            await call("cancel", request=self.work, instance=init["instance"], error="still registered")
         async with self.server("studio") as call:
             await call("init_workspace", request=self.work, error="retained")
         self.assertTrue(moved.exists())
@@ -329,7 +368,13 @@ class Closure(unittest.IsolatedAsyncioTestCase):
             await worker("cancel", **args, error="workspace changed")
             self.assertEqual((edit / "source.txt").read_bytes(), b"draft")
             delivery = await worker("deliver", **args)
-            await worker("cancel", **args)
+            await worker("cancel", **args, error="Unmerged")
+            kept = await worker("cancel", **args, cleanupReason="retain unmerged work")
+            self.assertFalse(kept["released"])
+            self.assertIn(self.ref, kept["cleanupException"]["locations"])
+            self.assertIn(str(edit), kept["cleanupException"]["locations"])
+            self.assertTrue(edit.exists())
+            await worker("destroy_workspace", **args)
             self.assertFalse(edit.exists())
             self.assertEqual(tip(self.repo), self.base)
             self.assertEqual(tip(self.repo, self.ref), delivery["proofs"][0]["output"]["ref"]["version"])
@@ -349,7 +394,7 @@ class Closure(unittest.IsolatedAsyncioTestCase):
             finally:
                 lock.unlink()
         self.assertEqual((tip(self.repo), tip(other), tip(other, self.ref)), heads)
-        self.assertFalse(tip(self.repo, self.ref))
+        self.assertEqual(tip(self.repo, self.ref), heads[0])
         async with self.server("peer") as call:
             f = self.repo / "source.txt"
             f.write_bytes(b"private")
@@ -364,33 +409,46 @@ class Closure(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((other / "result.txt").read_bytes(), b"result")
 
     async def test_ignored_conflict_and_unreviewed_tip(self):
-        self.out["file"] = "private"
+        self.out["file"] = "local-only"
         request = self.review(await self.produce())
         async with self.server("peer") as call:
             args = self.merge_args(await self.inspect(call, request))
-            private = self.repo / "private"
+            (self.repo / ".git/info/exclude").write_text("local-only\n")
+            private = self.repo / "local-only"
             private.write_bytes(b"private")
             await call("finish", error="Ignored", **args)
             self.assertEqual(private.read_bytes(), b"private")
             self.assertEqual(tip(self.repo), self.base)
+            private.rename(self.root / "preserved-local-only")
             (self.repo / "source.txt").write_bytes(b"someone else")
             git(self.repo, "commit", "-qam", "conflict")
-            await call("finish", error="Main changed", **args)
-            repo = GitRepository(self.repo)
-            extra = repo.write("extra.txt", b"unapproved", None, task=self.task)
+            await call("finish", error="Git merge failed", **args)
+            git(self.repo, "merge", "--abort")
+            tree = self.root / "extra"
+            git(self.repo, "worktree", "add", tree, "task/" + self.task)
+            (tree / "extra.txt").write_bytes(b"unapproved")
+            git(tree, "add", "extra.txt")
+            git(tree, "commit", "-qm", "extra")
+            extra = tip(self.repo, self.ref)
+            git(self.repo, "worktree", "remove", tree)
             await call("finish", error="not a reviewed commit", **args)
             self.assertEqual(tip(self.repo, self.ref), extra)
             self.assertEqual((self.repo / "source.txt").read_bytes(), b"someone else")
 
     def test_deleted_main_baseline_and_unaccepted_commit_refused(self):
         repo = GitRepository(self.repo)
-        v = repo.write("extra.txt", b"validating", None, task=self.task)
+        git(self.repo, "switch", "-c", "task/other")
+        (self.repo / "extra.txt").write_bytes(b"validating")
+        git(self.repo, "add", "extra.txt")
+        git(self.repo, "commit", "-qm", "unaccepted")
+        v = tip(self.repo, "refs/heads/task/other")
+        git(self.repo, "switch", "main")
         with self.assertRaisesRegex(ValueError, "reachable"):
-            repo.task_base("T-" + uuid4().hex, v)
+            repo.start_task(self.task, self.task, self.slot, {"extra.txt": v})
         git(self.repo, "rm", "source.txt")
         git(self.repo, "commit", "-qm", "deleted")
         with self.assertRaisesRegex(ValueError, "removed"):
-            repo.write("source.txt", b"resurrect", self.base, task=self.task)
+            repo.start_task(self.task, self.task, self.slot, {"source.txt": self.base})
 
     async def test_same_session_rework_frozen_review_merge_and_release(self):
         # One signing key and one long-lived connection.
@@ -536,7 +594,8 @@ class Closure(unittest.IsolatedAsyncioTestCase):
             await worker("cancel", request=req, instance=token, error="workspace changed")
             self.assertEqual(edit.read_bytes(), b"local edit")
             edit.write_bytes(b"delivered")
-            await worker("cancel", request=req, instance=token)
+            await worker("cancel", request=req, instance=token, error="Unmerged")
+            await worker("destroy_workspace", request=req, instance=token)
             self.assertFalse(tree.exists())
             self.assertEqual(tip(self.repo), self.base)
             self.assertEqual(tip(self.repo, self.ref), done["proofs"][0]["source"]["version"])
@@ -632,13 +691,15 @@ class Closure(unittest.IsolatedAsyncioTestCase):
                     final = await record("task_review", **target, **verdict)
                     self.assertEqual(final["state"], "success")
                     self.assertEqual(final["meta"], dict(cleanupException=cleanup))
-                    await agent("destroy_workspace", request=review, error="Preserve changes")
+                    if not moved:
+                        await agent("destroy_workspace", request=review, error="Preserve changes")
                     self.assertEqual((tree / "source.txt").read_bytes(), content)
                 # Explicit native recovery by the Agent. Preserve the draft on
                 # its own branch before removing this registration without force.
-                git(tree, "add", "-A")
-                git(tree, "commit", "-qm", "preserve disconnected draft")
-                git(tree, "branch", "preserved")
+                git(tree, "switch", "-c", "preserved")
+                if not moved:
+                    git(tree, "commit", "-qam", "preserve disconnected draft")
+                git(tree, "switch", ref.removeprefix("refs/heads/"))
                 if exceptional:
                     private = tree / "private"
                     (self.repo / ".git/info/exclude").write_text("private\n")
@@ -771,7 +832,7 @@ class Closure(unittest.IsolatedAsyncioTestCase):
             lock = self.repo / ".git" / (self.ref + ".lock")
             lock.write_bytes(b"fixture")
             try:
-                await agent("finish", **args, error="update-ref")
+                await agent("finish", **args, error="Git branch")
                 self.assertEqual(tip(self.repo), tip(self.repo, self.ref))
                 result = await agent("finish", **args, cleanupReason="locked ref")
                 self.assertFalse(result["released"])
@@ -867,7 +928,7 @@ class Closure(unittest.IsolatedAsyncioTestCase):
         self.assertIn("oid sha256:", pointer)
         self.assertIn("view.mp4", git(self.repo, "lfs", "ls-files", version))
         (self.repo / "view.mp4").write_bytes(b"unrelated HEAD video")
-        git(self.repo, "add", "view.mp4")
+        git(self.repo, "-c", "filter.lfs.process=git-lfs filter-process", "add", "view.mp4")
         git(self.repo, "commit", "-qm", "different same-name movie")
         async with self.server("peer") as agent:
             opened = await agent("init_workspace", request=req)
@@ -891,6 +952,6 @@ class Closure(unittest.IsolatedAsyncioTestCase):
             hidden.rename(path)
             signed = await agent("deliver", **args, decisions=decisions)
             await agent("finish", request=req, receipt=signed["receipt"], workAttempt=work["attempt"],
-                        error="Main changed")
+                        error="Git merge failed")
             await agent("destroy_workspace", **args)
             self.assertTrue(path.is_file())

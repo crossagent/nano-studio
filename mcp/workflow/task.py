@@ -1,7 +1,6 @@
 """One Task Agent, one active phase, optionally one retained checkout."""
 from hashlib import sha256
 from secrets import token_hex
-from threading import Lock
 
 from delivery import local, signing_key
 from exchange import Admission, CleanupException, FileRef, Inspection, IntegrationApproval, WorkRequest, sign_inspection
@@ -13,7 +12,6 @@ from workflow.workspace import Workspace
 
 class TaskWorkflow:
     def __init__(self, config: WorkflowConfig):
-        self.lock = Lock()
         self.config = config
         self.key = signing_key()
         root = local(config.root)
@@ -28,10 +26,7 @@ class TaskWorkflow:
         self.closed = False
 
     def close(self):
-        with self.lock:
-            self.closed = True
-            if self.workspace:
-                self.workspace.close(remove=False)
+        self.closed = True
 
     def _repository(self, ref):
         if ref.repository not in self.repos:
@@ -55,7 +50,6 @@ class TaskWorkflow:
     def info(self, bindings=None):
         req, ws = self.request, self.workspace
         if ws:
-            self._repository(req.source).check_task_worktrees(req.task, ws.path)
             ws.check(False)
         bindings = bindings or self._bindings(req)
         source, outputs = bindings["source"], bindings["outputs"]
@@ -67,9 +61,9 @@ class TaskWorkflow:
             bindings["artifacts"] = [self._location(FileRef.model_validate(a["ref"]))
                                      for a in self.result["receipt"]["artifacts"]]
         elif req.state == "working":
-            source["path"] = str(ws.path / ws.source_path)
+            source["path"] = str(ws.path_for(req.source))
             for item, out in zip(outputs, req.outputs, strict=True):
-                item["path"] = str(ws.path / ws.outputs.get(out.key(), ws.source_path))
+                item["path"] = str(ws.path_for(out))
         return dict(task=req.task, state=req.state, goal=req.goal, criteria=req.criteria,
                     instance=self.instance, workspace=str(ws.path) if ws else None,
                     **bindings, result=self.result)
@@ -99,14 +93,7 @@ class TaskWorkflow:
         bindings = self._bindings(request)
         if request.state == "working":
             ws = retained or Workspace(self.config, self.repos, request)
-            try:
-                ws.start(request, reuse=bool(retained))
-            except Exception:
-                if retained:
-                    ws.writers.close()
-                else:
-                    ws.close(remove=True)
-                raise
+            ws.start(request, reuse=bool(retained))
             self.workspace = ws
         self.instance = token_hex(24) if request.state == "working" or not retained else instance
         self.request = request
@@ -146,9 +133,9 @@ class TaskWorkflow:
         self.result = dict(receipt=receipt)
         return self.result
 
-    def _destroy(self):
+    def _destroy(self, *, cancel=False, prune_merged=False):
         if self.workspace:
-            self.workspace.close(remove=True)
+            self.workspace.close(cancel=cancel, prune_merged=prune_merged)
         self.workspace = self.request = self.instance = None
         self.result = None
 
@@ -156,15 +143,14 @@ class TaskWorkflow:
         if not self.request:
             if instance is not None or not request.source:
                 raise ValueError("No active instance. For a disconnected Task checkout supply only its request")
-            repo = self.repos.get(request.source.repository)
-            if not repo:
-                raise ValueError("Unknown Task source repository")
-            with repo.task_lock(request.task):
-                repo.remove_disconnected(request.task)
+            for name in dict.fromkeys(out.repository for out in [request.source, *request.outputs]):
+                if name not in self.repos:
+                    raise ValueError(f"Unknown Task repository: {name}")
+                self.repos[name].remove_disconnected(request.task)
             return dict(released=True)
 
         self._check_destroy(request, instance)
-        self._destroy()
+        self._destroy(prune_merged=True)
         return dict(released=True)
 
     def _check_destroy(self, request, instance):
@@ -175,7 +161,7 @@ class TaskWorkflow:
     def cancel(self, request: WorkRequest, instance, cleanup_reason: str | None = None):
         self._check_destroy(request, instance)
         try:
-            self._destroy()
+            self._destroy(cancel=True)
         except (ValueError, OSError) as exc:
             if not cleanup_reason:
                 raise
@@ -184,7 +170,9 @@ class TaskWorkflow:
             errors = [str(exc)]
             repo = self._repository(request.source)
             try:
-                paths = repo.task_worktrees(request.task) or [self.workspace.path]
+                paths = [path for name in self.workspace.trees for path in self.repos[name].task_worktrees(request.task)]
+                paths.extend(self.repos[name].task_ref(request.task, self.workspace.request.attempt)
+                             for name in self.workspace.trees)
             except (ValueError, OSError) as fault:
                 errors.append(str(fault))
                 paths = fault.paths if isinstance(fault, WorktreeError) else [repo.common_dir]
@@ -210,14 +198,10 @@ class TaskWorkflow:
         if request.source:
             if not attempt:
                 raise ValueError("Production requires the original work attempt")
-            checkout = local(self.config.root) / ("task-" + request.task)
-            if not cleanup_reason:
-                if self.workspace:
-                    self.workspace.check()
-                elif checkout.exists():
-                    raise ValueError(f"Task checkout retained at {checkout}. Inspect with native Git before retry")
-            main, cleanup = integrate(self.repos, request, attempt, checkout, bool(self.workspace),
-                                      self._destroy, cleanup_reason)
+            if self.workspace and not cleanup_reason:
+                self.workspace.check()
+            held = {name: tree.root for name, tree in self.workspace.trees.items()} if self.workspace else {}
+            main, cleanup = integrate(self.repos, request, attempt, held, self._destroy, cleanup_reason)
         else:
             if attempt:
                 raise ValueError("Artifact-only review has no work attempt")

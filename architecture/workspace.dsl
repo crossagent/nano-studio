@@ -20,7 +20,7 @@ workspace "Nano Studio" "项目时间线与工作现场分开部署" {
             }
             storage = container "时间线" "Plan、Pipeline、Checkpoint、Task 管理事实唯一来源" "PostgreSQL"
             workflow = container "Task Workflow" "统一阶段切换、提交、收尾与取消" "Python / MCP" {
-                wi = component "Workspace Instance" "按需保留 detached worktree"
+                wi = component "Workspace Instance" "Git task 分支与稀疏 worktree"
                 adapter = component "Repository access" "Pinned reads and immutable deliveries"
             }
             repository = container "Repository" "仅存创作文件与交付版本" "Git + LFS"

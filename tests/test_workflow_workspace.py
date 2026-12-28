@@ -57,35 +57,27 @@ class WorkspaceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unexpected"):
             self.flow.destroy(self.req, token)
         self.flow.close()
-        self.assertEqual((ws.path / ws.source_path).read_bytes(), b"raw")
+        self.assertEqual((ws.path / self.src["file"]).read_bytes(), b"raw")
         with self.assertRaisesRegex(ValueError, "retained"):
             self.start().init(self.req)
 
-    def test_partial_publication_resumes_without_reusing_pins(self):
+    def test_commit_failure_keeps_work_and_retry_pins_one_commit(self):
         token, ws = self.write()
-        original = ws._write
-
-        def once(out, data):
-            if out.file == "second.txt":
-                raise ValueError("fixture failure")
-            return original(out, data)
-
-        def deliver():
-            return self.flow.deliver(self.req, token, None, None, True)
-
-        with patch.object(ws, "_write", once), self.assertRaisesRegex(ValueError, "fixture failure"):
-            deliver()
-        first = list(ws.proofs.values())
-        self.assertEqual(len(first), 2)
-        edit = ws.path / ws.source_path
-        edit.write_bytes(b"changed")
-        with self.assertRaisesRegex(ValueError, "changed"):
-            deliver()
-        edit.write_bytes(b"raw")
-        final = deliver()
-        self.assertEqual(first, final["proofs"][:2])
-        self.assertEqual([p["source"] for p in final["proofs"]], [ws.source.model_dump()]*3)
-        self.assertEqual(deliver(), final)
+        tree = ws.trees["assets"]
+        lock = tree._admin / "index.lock"
+        lock.write_bytes(b"Git is busy")
+        try:
+            with self.assertRaisesRegex(ValueError, "index.lock"):
+                self.flow.deliver(self.req, token, None, None, True)
+            self.assertEqual((ws.path / "second.txt").read_bytes(), b"raw")
+        finally:
+            lock.unlink()
+        final = self.flow.deliver(self.req, token, None, None, True)
+        self.assertEqual(len(final["proofs"]), 3)
+        for proof in final["proofs"]:
+            self.assertEqual(proof["source"]["version"], tree._tip("HEAD"))
+            self.assertEqual(proof["output"]["ref"]["version"], tree._tip("HEAD"))
+        self.assertEqual(self.flow.deliver(self.req, token, None, None, True), final)
         self.flow.destroy(self.req, token)
         self.assertFalse(ws.path.exists())
 
@@ -93,9 +85,9 @@ class WorkspaceTests(unittest.TestCase):
         from test_split_mcp import git
         token, ws = self.write()
         self.flow.deliver(self.req, token, None, None, True)
-        edit = ws.path / ws.source_path
+        edit = ws.path / self.src["file"]
         edit.write_bytes(b"private index")
-        git(ws.path, "add", ws.source_path)
+        git(ws.path, "add", self.src["file"])
         edit.write_bytes(b"raw")
         with self.assertRaisesRegex(ValueError, "staged changes"):
             self.flow.destroy(self.req, token)
@@ -106,6 +98,6 @@ class WorkspaceTests(unittest.TestCase):
             self.flow.init(self.req.model_copy(update={"source":self.req.source.model_copy(update={"file":"credentials.json"})}))
         token, ws = self.write()
         import os
-        os.link(ws.path / ws.source_path, self.root / "private")
+        os.link(ws.path / self.src["file"], self.root / "private")
         with self.assertRaisesRegex(ValueError, "regular workspace"):
             self.flow.deliver(self.req, token, None, None, True)

@@ -29,7 +29,7 @@ def git(folder, *args):
 
 def sync(source, target):
     git(target, "fetch", "--no-tags", str(source), "refs/heads/*:refs/remotes/fixture/*",
-        "refs/studio/*:refs/studio/*")
+        "refs/heads/task/*:refs/heads/task/*")
     git(target, "switch", "-c", "main", "refs/remotes/fixture/main")
 
 

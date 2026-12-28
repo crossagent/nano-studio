@@ -1,27 +1,24 @@
-"""Service-owned content storage. File IDs are never opened as OS paths.
+"""Git content storage and native Task worktrees.
 
 The operator grants access to a *whole*, trusted local content repository.
-Existing HEAD and V8 Studio history remain readable. Task Workflow writes task refs and integrates approved changes into main.
+Existing HEAD and V8 Studio history remain readable. Task branches merge into main after review.
 Evidence and historical files remain on studio-deliveries. Replicate the relevant ref and LFS objects
 to provision a separate read replica.
 """
 from __future__ import annotations
 
 import hashlib
-from contextlib import contextmanager
 import os
 from pathlib import Path, PureWindowsPath
 import re
 import subprocess
 import tempfile
 from unicodedata import normalize
-from uuid import uuid4
 
 _DELIVERIES = "refs/heads/studio-deliveries"
-_TASKS = "refs/studio/tasks/"
-_ATTEMPTS = "refs/studio/task-attempts/"
+_TASKS = "refs/heads/task/"
 _MAIN = "refs/heads/main"
-_PUBLISHED = (_TASKS, _ATTEMPTS, _MAIN, _DELIVERIES, "refs/heads/studio-versions", "refs/studio/sources", "refs/studio/edits")
+_PUBLISHED = (_TASKS, "refs/studio/tasks/", "refs/studio/task-attempts/", _MAIN, _DELIVERIES, "refs/heads/studio-versions", "refs/studio/sources", "refs/studio/edits")
 _LFS = b"version https://git-lfs.github.com/spec/v1"
 _POINTER = re.compile(_LFS + rb"\r?\noid sha256:([0-9a-f]{64})\r?\nsize ([0-9]{1,20})\r?\n?")
 _PRIVATE = {"project.json", "plan.json", "studio.local.json", "credentials.json", "secrets.json",
@@ -131,6 +128,7 @@ class GitRepository:
             env["GIT_INDEX_FILE"] = str(index)
         cmd = ["git", "--no-replace-objects", "--literal-pathspecs",
                "-c", "user.name=Nano Studio", "-c", "user.email=studio@localhost",
+               "-c", "filter.lfs.process=git-lfs filter-process", "-c", "filter.lfs.required=true",
                "-c", "commit.gpgSign=false", "-c", "core.fsmonitor=false",
                "-c", "protocol.allow=never", "-c", f"core.hooksPath={os.devnull}", *args]
         try:
@@ -144,7 +142,10 @@ class GitRepository:
             # stderr may contain absolute paths, credentials or remote URLs.
             if b"index.lock" in result.stderr:
                 raise ValueError(f"Git {args[0]} blocked by index.lock; check the index owner")
-            raise ValueError(f"Git {args[0]} failed (exit {result.returncode})")
+            if args[0] == "merge":
+                raise ValueError(f"Git merge failed at {self.root}. Inspect git status, resolve conflicts "
+                                 "with Git and revalidate changed files")
+            raise ValueError(f"Git {args[0]} failed at {self.root} (exit {result.returncode}). Inspect git status")
         return result.stdout
 
     def _tip(self, ref):
@@ -268,6 +269,13 @@ class GitRepository:
                 raise WorktreeError(f"Cannot verify Task worktree {admin.name}. Restore access and inspect "
                                     "git worktree list --porcelain", [path, admin]) from exc
             registered.append(path)
+        for record in listing.split(b"\0\0"):
+            fields = record.split(b"\0")
+            if any(re.fullmatch(rb"branch " + self.task_ref(task).encode() + rb"(?:-[0-9a-f]{32})?", item)
+                   for item in fields):
+                path = Path(fields[0].removeprefix(b"worktree ").decode())
+                if path not in registered:
+                    raise WorktreeError("Task branch checked out in another worktree. Inspect git worktree list", [path])
         return registered
 
     def location(self, file_id: str, version: str) -> dict:
@@ -287,66 +295,6 @@ class GitRepository:
                 raise WorktreeError("Task worktree still registered. Inspect git worktree list --porcelain "
                                     "and preserve private changes", paths)
             raise ValueError("Expected retained Task worktree registration is missing")
-
-    def remove_disconnected(self, task: str):
-        """No live file manifest: only allow native non-forced removal of a saved checkout."""
-        paths = self.task_worktrees(task)
-        if len(paths) != 1:
-            raise ValueError("Expected one registered Task worktree. Inspect git worktree list --porcelain")
-        path, = paths
-        linked = GitRepository(path)
-        admin = linked._admin
-        if (linked.common_dir != self.common_dir or not re.fullmatch(r"task-" + task + r"[0-9]*", admin.name)
-                or not re.fullmatch("[a-f0-9]{32}", _git_line(admin / "studio-owner"))
-                or not re.fullmatch(r"[0-9a-f]{%d}" % self._length, _git_line(admin / "HEAD"))):
-            raise ValueError("Unknown Task worktree ownership or attached branch. Inspect with native Git")
-        if (linked._git("status", "--porcelain", "--ignored", "--untracked-files=all")
-                or any(row and not row.startswith(b"H ") for row in linked._git("ls-files", "-v", "-z").split(b"\0"))
-                or not linked._git("for-each-ref", "--contains=HEAD", "--format=%(refname)", "refs/heads/").strip()):
-            raise ValueError(f"Preserve changes at {path} on a branch and clear private files with native Git first")
-        if _layout(path) != (admin, self.common_dir):
-            raise ValueError("Task registration changed. Inspect with native Git")
-        self._git("worktree", "remove", str(path))
-        self.check_task_worktrees(task)
-
-    def detached(self, path: Path, commit: str, files: dict[Path, bytes]):
-        """Own one registration for the lifetime of this no-checkout Edit."""
-        self._published(commit)
-        self._git("worktree", "add", "--detach", "--no-checkout", str(path), commit)
-        linked = GitRepository(path)
-        if not re.fullmatch(re.escape(path.name) + r"[0-9]*", linked._admin.name):
-            raise ValueError("Unexpected Git worktree registration ID. Inspect git worktree list --porcelain")
-        token = uuid4().hex
-        marker = linked._admin / "studio-owner"
-        with marker.open("x", encoding="utf8") as stream:
-            stream.write(token)
-
-        def check(verify_files: bool = True):
-            # A path, even a detached checkout at the same commit, is not an identity.
-            if (_layout(path) != (linked._admin, self.common_dir) or not marker.is_file()
-                    or _git_line(marker) != token
-                    or _git_line(linked._admin / "HEAD") != commit):
-                raise ValueError("Working checkout ownership or HEAD changed; workspace retained")
-            if not verify_files:
-                return
-            if linked._git("ls-files", "--stage", "-z"):
-                raise ValueError(f"Preserve staged changes at {path} with native Git before cleanup")
-            for name, digest in files.items():
-                item = _local(path / name)
-                with item.open("rb") as stream:
-                    if hashlib.file_digest(stream, "sha256").digest() != digest:
-                        raise ValueError(f"Delivered workspace changed at {item}. Preserve edits before cleanup")
-
-            for item in path.rglob("*"):
-                if (item.is_symlink() or item.is_junction() or
-                        (not item.is_dir() and item != path / ".git" and item.relative_to(path) not in files)):
-                    raise ValueError(f"Unexpected checkout contents at {item}. Preserve files before cleanup")
-
-        def remove():
-            check()
-            self._git("worktree", "remove", "--force", str(path))
-
-        return check, remove
 
     def size(self, file_id: str, version: str) -> int:
         return self._content(file_id, version, count_only=True)
@@ -408,15 +356,13 @@ class GitRepository:
             raise ValueError("Repository file version conflict")
         return last, current
 
-    def write(self, file_id: str, data: bytes, base_version: str | None, *, task=None, attempt=None) -> str:
-        target = self.task_ref(task, attempt) if task is not None else _DELIVERIES
+    def write(self, file_id: str, data: bytes, base_version: str | None) -> str:
+        target = _DELIVERIES
         validate_file_id(file_id)
         if not isinstance(data, bytes) or len(data) > self._max_bytes or data.startswith(_LFS):
             raise ValueError("Expected file bytes within the transfer limit, not an LFS pointer")
         base = self._blob(file_id, base_version) if base_version is not None else None
-        head = self._tip(_MAIN if task is not None else "HEAD")
-        if task is not None and not head:
-            raise ValueError("Task writes require an established main")
+        head = self._tip("HEAD")
         if self._git("symbolic-ref", "-q", "HEAD", absent=(1,)) == (_DELIVERIES + "\n").encode():
             raise ValueError("The delivery branch is reserved for Service")
         if not base or (head and self._ancestor(base_version, head)):
@@ -435,11 +381,8 @@ class GitRepository:
         mode = base[0] if base else "100644"
         for _ in range(5):
             previous = self._tip(target)
-            parent = previous or (head if task is not None else None)
-            if task is not None and base_version and not self._ancestor(base_version, parent):
-                raise ValueError("Task base must be reachable from main or this task")
-            last, current = (self._check_base(file_id, parent, base_version, require_current=True)
-                             if task is not None else self._check_base(file_id, parent, base_version))
+            parent = previous
+            last, current = self._check_base(file_id, parent, base_version)
             if current == (mode, oid):
                 # A later delivery may have changed another path or nothing at all.
                 if self._tip(target) == previous:
@@ -453,7 +396,7 @@ class GitRepository:
                 self._git("update-index", "-z", "--index-info", index=index, data=entry)
                 tree = self._git("write-tree", index=index).strip().decode()
             parents = ["-p", parent] if parent else []
-            message = "Studio delivery" if task is None else "Studio task delivery " + task
+            message = "Studio delivery"
             commit = self._git("commit-tree", tree, *parents, "-m", message).strip().decode()
             if self._git("update-ref", "--no-deref", target, commit, previous or "0" * self._length,
                          absent=(1, 128)) is not None:
@@ -469,37 +412,87 @@ class GitRepository:
         if attempt is not None and attempt != task:
             if not isinstance(attempt, str) or not re.fullmatch(r"[0-9a-f]{32}", attempt):
                 raise ValueError("Expected native Planner work attempt ID")
-            return _ATTEMPTS + task + "/" + attempt
+            return _TASKS + task + "-" + attempt
         return _TASKS + task
 
-    def task_base(self, task, version=None, *, attempt=None):
-        """An editable baseline is main or this task, not another unaccepted delivery."""
-        tip = self._tip(self.task_ref(task, attempt)) or self._tip(_MAIN)
-        if not tip:
+    def start_task(self, task, attempt, path, files):
+        ref = self.task_ref(task, attempt)
+        if self._tip(ref):
+            raise ValueError(f"Task branch {ref} exists. Inspect git worktree list and preserve prior work")
+        self.check_task_worktrees(task)
+        head = self._tip(_MAIN)
+        if not head:
             raise ValueError("Task requires an established main")
-        if version is not None:
-            self._published(version)
-            if not self._ancestor(version, tip):
-                raise ValueError("Task base must be reachable from main or this task")
-        return version or tip
+        for name, version in files.items():
+            validate_file_id(name)
+            if version and not self._ancestor(version, head):
+                raise ValueError("Task base must be reachable from main")
+            self._check_base(name, head, version, require_current=True)
+            if version:
+                self.size(name, version)
+        self._git("worktree", "add", "--no-checkout", "-b", ref.removeprefix("refs/heads/"), str(path), _MAIN)
+        tree = GitRepository(path)
+        patterns = "".join("/" + re.sub(r"([\[\]])", r"\\\1", name) + "\n" for name in files)
+        tree._git("sparse-checkout", "set", "--no-cone", "--stdin", data=patterns.encode())
+        tree._git("checkout")
+        for name in files:
+            _local(path / name).parent.mkdir(parents=True, exist_ok=True)
+        return tree
 
-    @contextmanager
-    def task_lock(self, task: str):
-        self.task_ref(task)
-        directory = _local(self.common_dir / "studio-task-locks")
-        directory.mkdir(exist_ok=True)
-        with _local(directory / task).open("a+b") as fp:
-            try:
-                fp.seek(0)
-                if os.name == "nt":
-                    import msvcrt
-                    msvcrt.locking(fp.fileno(), msvcrt.LK_NBLCK, 1)
-                else:
-                    import fcntl
-                    fcntl.flock(fp, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except OSError:
-                raise ValueError("Task is active in this repository") from None
-            yield
+    def task_branch(self, task):
+        branch = self._git("symbolic-ref", "-q", "--no-recurse", "HEAD", absent=(1,))
+        ref = branch.strip().decode() if branch else ""
+        if not re.fullmatch(self.task_ref(task) + r"(?:-[0-9a-f]{32})?", ref) or not self._tip(ref):
+            raise ValueError(f"Task branch missing or detached at {self.root}. Preserve changes with Git")
+        return ref
+
+    def check_clean(self):
+        if self._git("diff", "--cached", "--name-only", "-z"):
+            raise ValueError(f"Preserve staged changes at {self.root} with native Git")
+        if self._git("status", "--porcelain", "--ignored", "--untracked-files=all", "-z"):
+            raise ValueError(f"Unexpected files or workspace changed at {self.root}. Preserve changes with Git")
+        for row in self._git("ls-files", "-v", "-z").split(b"\0"):
+            if not row or row.startswith(b"H "):
+                continue
+            if not row.startswith(b"S ") or os.path.lexists(self.root / row[2:].decode()):
+                raise ValueError(f"Preserve changes hidden by index flags at {self.root}")
+
+    def remove_task(self, task, tree, ref, *, cancel=False, prune_merged=False):
+        self.check_task_worktrees(task, tree.root)
+        if tree.common_dir != self.common_dir or tree.task_branch(task) != ref:
+            raise ValueError("Task branch or checkout changed. Inspect git worktree list")
+        tree.check_clean()
+        tip = self._tip(ref)
+        merged = self._ancestor(tip, _MAIN)
+        if cancel and not merged:
+            raise ValueError(f"Unmerged {ref} at {tree.root}. Preserve the branch with Git before cancelling")
+        self._git("worktree", "remove", str(tree.root))
+        self.check_task_worktrees(task)
+        if cancel or (prune_merged and merged):
+            self.delete_task_ref(ref, tip)
+
+    def remove_disconnected(self, task):
+        paths = self.task_worktrees(task)
+        if len(paths) != 1:
+            raise ValueError("Expected one registered Task worktree. Inspect git worktree list --porcelain")
+        tree = GitRepository(paths[0])
+        ref = tree.task_branch(task)
+        self.remove_task(task, tree, ref, prune_merged=True)
+
+    def commit_files(self, task, attempt, files):
+        ref = self.task_ref(task, attempt)
+        if self.task_branch(task) != ref:
+            raise ValueError("Task branch changed. Inspect git status")
+        staged = self._git("diff", "--cached", "--name-only", "--no-renames", "-z")
+        if staged and self._git("diff", "--name-only", "-z", "--", *files):
+            raise ValueError("Preserve staged changes before replacing working files")
+        if any(row and row.decode() not in files for row in staged.split(b"\0")):
+            raise ValueError("Preserve unrelated staged changes before delivery")
+        self._git("add", "--sparse", "--", *files)
+        if self._git("diff", "--cached", "--name-only", "-z"):
+            self._git("commit", "-m", "Studio task delivery " + task, "--only", "--", *files)
+        self.check_clean()
+        return self._tip(ref)
 
     def _primary(self):
         return self if self._admin == self.common_dir else GitRepository(self.common_dir.parent)
@@ -521,86 +514,55 @@ class GitRepository:
                              "Check the production repository and its HEAD reflog with Git")
 
     def _clean_main(self):
-        primary = self._primary()
-        if (primary._git("symbolic-ref", "-q", "--no-recurse", "HEAD", absent=(1,)) != (_MAIN + "\n").encode()
-                or not primary._tip(_MAIN)):
-            raise ValueError("Primary checkout must be on main")
-        if primary._git("status", "--porcelain", "--untracked-files=all", "-z"):
-            raise ValueError("Main checkout must be clean")
-        return primary
+        records = self._git("worktree", "list", "--porcelain", "-z").split(b"\0\0")
+        paths = [Path(row.split(b"\0")[0][9:].decode()) for row in records
+                 if b"branch refs/heads/main" in row.split(b"\0")]
+        if len(paths) != 1:
+            raise ValueError("Expected exactly one checkout on main")
+        main = GitRepository(paths[0])
+        if (main.common_dir != self.common_dir or
+                main._git("symbolic-ref", "--no-recurse", "HEAD").strip() != _MAIN.encode()):
+            raise ValueError("Main worktree registration changed")
+        if main._tip("MERGE_HEAD") or main._git("status", "--porcelain", "--untracked-files=all", "-z"):
+            raise ValueError(f"Main checkout must be clean at {main.root}. Resolve pending changes with Git")
+        return main
 
-    def _changed_paths(self, base, tree):
-        return {os.fsdecode(row) for row in
-                self._git("diff", "--name-only", "--no-renames", "-z", base, tree).split(b"\0") if row}
-
-    def prepare_merge(self, task: str, approved: dict[str, str], *, attempt: str) -> tuple[str, str, str]:
-        """Compute a conflict-checked merge without creating a checkout or updating refs."""
+    def prepare_merge(self, task, approved, *, attempt):
         ref = self.task_ref(task, attempt)
         tip, head = self._tip(ref), self._tip(_MAIN)
-        primary = self._clean_main()
-        if tip and tip not in approved.values():
-            raise ValueError("Task tip is not a reviewed commit; check the work attempt or revalidate")
+        main = self._clean_main()
+        if tip and any(version != tip for version in approved.values()):
+            raise ValueError("Task tip is not a reviewed commit. Revalidate changed work")
         self.check_delivery(task, attempt, approved)
-        integrated = not tip or self._ancestor(tip, head)
-        for file_id, version in approved.items():
-            self.size(file_id, version)  # Verify the local LFS object too.
-            entry = self._entry(file_id, version)
-            if not self._ancestor(version, tip or head):
-                raise ValueError("Approved version outside this task")
-            if tip and self._entry(file_id, tip) != entry:
-                raise ValueError("Task tip differs from approved version")
-            if integrated and self._entry(file_id, head) != entry:
-                raise ValueError("Main differs from approved bytes (possibly partially integrated)")
-        if integrated:
-            return head, tip, head
-        base = self._git("merge-base", head, tip).strip().decode()
-        paths = self._changed_paths(base, tip)
-        if not paths <= approved.keys():
-            raise ValueError("Task includes unapproved paths")
-        for file_id in paths:
-            current = self._entry(file_id, head)
-            if current not in (self._entry(file_id, base), self._entry(file_id, tip)):
-                raise ValueError(f"Main changed approved path {file_id}. Resolve with Git and revalidate changed content")
-            if current is None:
-                self._check_base(file_id, head, None)  # reject case aliases / file-directory conflicts
-        if base == head:
-            primary._check_ignored_destinations(head, tip)
-            return head, tip, tip
-        # Normal Git merge handles tree/path conflicts. No textual auto-resolution of
-        # independently changed approved paths is permitted above.
-        tree = self._git("merge-tree", "--write-tree", head, tip).strip().decode()
-        if not re.fullmatch(r"[0-9a-f]{%d}" % self._length, tree):
-            raise ValueError("Unexpected merge tree")
-        if not self._changed_paths(head, tree) <= approved.keys():
-            raise ValueError("Merge would modify unapproved paths; revalidate the changed delivery")
-        for file_id, version in approved.items():
-            if self._entry(file_id, tree) != self._entry(file_id, version):
-                raise ValueError("Merge differs from the exact approved bytes")
-        commit = self._git("commit-tree", tree, "-p", head, "-p", tip,
-                           "-m", "Accepted Studio task " + task).strip().decode()
-        primary._check_ignored_destinations(head, commit)
-        return head, tip, commit
+        for path, version in approved.items():
+            self.size(path, version)
+            if not tip or self._ancestor(tip, head):
+                if not self._ancestor(version, head) or self._entry(path, head) != self._entry(path, version):
+                    raise ValueError("Main differs from approved bytes or lacks the approved commit")
+        if tip and not self._ancestor(tip, head):
+            paths = {row.decode() for row in self._git("diff", "--name-only", "--no-renames", "-z",
+                                                       head + "..." + tip).split(b"\0") if row}
+            if not paths <= approved.keys():
+                raise ValueError("Task includes unapproved paths")
+            changed = [normalize("NFC", name.casefold()) for name in paths]
+            ignored = [normalize("NFC", os.fsdecode(row).casefold()) for row in
+                       main._git("ls-files", "--others", "--ignored", "--exclude-standard", "-z").split(b"\0") if row]
+            if any(a == b or a.startswith(b + "/") or b.startswith(a + "/")
+                   for a in changed for b in ignored):
+                raise ValueError("Ignored local path occupies task destination")
+        return head, tip
 
-    def _check_ignored_destinations(self, head, commit):
-        changed = [normalize("NFC", name.casefold()) for name in self._changed_paths(head, commit)]
-        ignored = [normalize("NFC", os.fsdecode(row).casefold()) for row in
-                   self._git("ls-files", "--others", "--ignored", "--exclude-standard", "-z").split(b"\0") if row]
-        if any(a == b or a.startswith(b + "/") or b.startswith(a + "/")
-               for a in changed for b in ignored):
-            raise ValueError("Ignored local path occupies task destination")
-
-    def apply_merge(self, task: str, prepared: tuple[str, str, str], *, attempt: str) -> str:
-        head, tip, commit = prepared
+    def apply_merge(self, task, prepared, *, attempt):
+        head, tip = prepared
         ref = self.task_ref(task, attempt)
-        primary = self._clean_main()
+        main = self._clean_main()
         if self._tip(ref) != tip or self._tip(_MAIN) != head:
-            raise ValueError("Work ref or main moved; check the reviewed submission")
-        if commit != head:
-            primary._check_ignored_destinations(head, commit)
-            primary._git("merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore", commit)
-        if self._tip(_MAIN) != commit or self._tip(ref) != tip:
-            raise ValueError("Main or work ref moved during integration")
-        return commit
+            raise ValueError("Work ref or main moved. Check the reviewed submission")
+        if tip and not self._ancestor(tip, head):
+            main._git("merge", "--no-edit", "--no-autostash", "--no-overwrite-ignore", tip)
+        return self._tip(_MAIN)
 
-    def delete_task_ref(self, task: str, attempt: str, tip: str):
-        self._git("update-ref", "--no-deref", "-d", self.task_ref(task, attempt), tip)
+    def delete_task_ref(self, ref, tip):
+        if self._tip(ref) != tip or not self._ancestor(tip, _MAIN):
+            raise ValueError(f"Unmerged or changed branch {ref}. Preserve it with Git")
+        self._clean_main()._git("branch", "-d", ref.removeprefix("refs/heads/"))
