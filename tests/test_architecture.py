@@ -34,7 +34,7 @@ class ArchitectureTests(unittest.TestCase):
             with self.subTest(source=source, target=target):
                 self.assertTrue(checks.violation(source, target, self.rules))
         self.assertIsNone(checks.violation("working.cutlass_editor", "mcp.client.stdio", self.rules))
-        self.assertIsNone(checks.violation("task_closeout", "mcp.client.streamable_http", self.rules))
+        self.assertIsNone(checks.violation("task_closeout", "mcp.client.stdio", self.rules))
 
     def test_relative_and_local_imports_and_missing_modules(self):
         with tempfile.TemporaryDirectory() as folder:

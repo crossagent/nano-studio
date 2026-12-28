@@ -123,6 +123,72 @@ class CapabilityChoice(unittest.TestCase):
         self.assertEqual(self.task["state"], "pending")
 
 
+    def test_task_update_rebinds_same_id_and_invalidates_old_signed_facts(self):
+        import asyncio
+        from mcp.server.fastmcp import FastMCP
+        from planning.tools import register
+        self.task.update(created="fixture", prerequisites={}, gates=[])
+        self.store.tasks.return_value = []
+        old_work = self.request()
+        old_proofs, old_init = self.work_sign(old_work)
+        self.life.submit("p", "T-task", old_proofs, old_init, old_work)
+        old_review = self.request("validation")
+        old_receipt, old_review_init = self.review_sign(old_review)
+        spec = deepcopy(self.spec)
+        spec["checkpoints"][0]["goal"] = "Updated goal"
+        spec["checkpoints"][0]["executionRequirement"]["criteria"] = ["Current standard"]
+        self.store.revision.return_value = ("activity", 2, Plan.model_validate(spec))
+        async def invoke_update():
+            mcp = FastMCP("planner-fixture")
+            register(mcp, self.store, ["repo"], self.life.providers)
+            return await mcp.call_tool("task_update", dict(project="p", task="T-task",
+                expectedState="pending", version=2, files=dict(source=self.source, outputs=dict(doc=self.source)),
+                prerequisites={}))
+        asyncio.run(invoke_update())
+        self.assertEqual(self.task["id"], "T-task")
+        self.assertEqual(self.task["state"], "active")
+        self.assertEqual(self.task["workVersion"], 2)
+        self.assertNotIn("submission", self.task)
+        with self.assertRaises(ValueError):
+            self.life.submit("p", "T-task", old_proofs, old_init, old_work)
+        current = self.request()
+        self.assertNotEqual(current.attempt, old_work.attempt)
+        self.assertEqual(current.criteria, ["Current standard"])
+        self.life.submit("p", "T-task", *self.work_sign(current), current)
+        with self.assertRaises(ValueError):
+            self.life.review("p", "T-task", old_receipt, old_review_init, old_review)
+        review = self.request("validation")
+        self.assertNotEqual(review.attempt, old_review.attempt)
+        self.life.review("p", "T-task", *self.review_sign(review), review)
+        self.assertEqual(self.task["state"], "success")
+        from planning.models import TaskFiles
+        with self.assertRaisesRegex(ValueError, "terminal"):
+            self.life.update("p", "T-task", "success", 2, TaskFiles.model_validate(self.task["files"]), {})
+
+    def test_artifact_task_update_replaces_submission_and_rejects_old_review(self):
+        from planning.models import ArtifactFiles
+        spec = deepcopy(self.spec)
+        del spec["checkpoints"][0]["executionRequirement"]
+        plan = Plan.model_validate(spec)
+        self.store.revision.return_value = ("activity", 1, plan)
+        self.store.tasks.return_value = []
+        original = dict(artifacts={"doc": self.output.model_dump()})
+        self.task.update(kind="validation", state="pending", created="fixture", prerequisites={}, gates=[],
+            files=original, submission=dict(id="old", planVersion=1, outputs=[self.output.model_dump()]))
+        old = self.request("validation")
+        receipt, init = self.review_sign(old)
+        replacement = dict(artifacts={"doc": dict(self.output.model_dump(), version="3"*40)})
+        updated = self.life.update("p", "T-task", "pending", 1, ArtifactFiles.model_validate(replacement), {})
+        self.assertEqual(updated["id"], "T-task")
+        self.assertEqual(updated["state"], "pending")
+        self.assertNotEqual(updated["submission"]["id"], "old")
+        with self.assertRaises(ValueError):
+            self.life.review("p", "T-task", receipt, init, old)
+        self.assertEqual(self.request("validation").outputs[0].version, "3"*40)
+        self.life.fail("p", "T-task", "pending", "explicit")
+        with self.assertRaisesRegex(ValueError, "terminal"):
+            self.life.update("p", "T-task", "fail", 1, ArtifactFiles.model_validate(replacement), {})
+
     def test_real_mcp_surface_requires_selected_capability_and_complete_receipt_request(self):
         import asyncio
         from mcp.server.fastmcp import FastMCP

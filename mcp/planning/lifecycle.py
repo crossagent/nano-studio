@@ -19,46 +19,63 @@ class Lifecycle:
 
     def create(self, project, plan_id, checkpoint, version, files, prerequisites):
         with self.store.transaction() as db:
-            info = self.store.project(db, project, writing=True)
-            activity, current, plan = self.store.revision(db, project, plan_id)
-            if version != current:
-                raise ValueError("stale plan")
-            c = plan.at(checkpoint)
-            c.require_ready()
-            if c.blockedReason:
-                raise ValueError("checkpoint requires operator resolution")
-            if set(prerequisites) != set(c.dependsOn):
-                raise ValueError("prerequisite tasks required")
-            upstream = {}
-            for required, identifier in prerequisites.items():
-                prior = self.store.task(db, project, identifier)
-                if (prior["state"] != "success" or prior["planId"] != plan_id or prior["checkpoint"] != required):
-                    raise ValueError("expected approved prerequisite for this plan")
-                submission = prior["submission"]
-                origin = self.store.revision(db, project, plan_id, submission["planVersion"])[2]
-                if not plan.compatible(origin, required):
-                    raise ValueError("upstream standard changed")
-                upstream[required] = {slot.slot: FileRef.model_validate(ref) for slot, ref in
-                                      zip(origin.at(required).outputs, submission["outputs"], strict=True)}
-            review_only = isinstance(files, ArtifactFiles)
-            gates = sorted(plan.gates(checkpoint))
-            if review_only:
-                artifacts = validate_artifacts(c, files, info["repositories"], upstream)
-            else:
-                validate_files(c, files, info["repositories"], upstream)
-            self._protect_destinations(db, project, files, plan_id, checkpoint, gates, upstream)
-            task = dict(id="T-"+uuid4().hex, goal=c.goal, planId=plan_id, checkpoint=checkpoint,
-                        activity=activity, state="active", fileContract=2, created=now(), workVersion=version, gates=gates,
-                        files=files.model_dump(), prerequisites=prerequisites)
-            if review_only:
-                task.update(kind="validation", state="pending")
-                submitted = dict(id=uuid4().hex, planVersion=version, submitted=now(),
-                                 outputs=artifacts)
-                task["submission"] = submitted
-            else:
-                task.update(kind="production")
-            db.execute("INSERT INTO tasks(project,id,body) VALUES (%s,%s,%s)", (project, task["id"], encode(task)))
-            return task
+            return self._bind(db, project, plan_id, checkpoint, version, files, prerequisites)
+
+    def update(self, project, task_id, expected_state, version, files, prerequisites):
+        with self.store.transaction() as db:
+            self.store.project(db, project, writing=True)
+            task = self.store.task(db, project, task_id, writing=True)
+            if task["state"] != expected_state or expected_state not in ("active", "pending", "rejected"):
+                raise ValueError("stale or terminal task")
+            if isinstance(files, ArtifactFiles) != (task["kind"] == "validation"):
+                raise ValueError("cannot change task kind")
+            return self._bind(db, project, task["planId"], task["checkpoint"], version, files,
+                              prerequisites, previous=task)
+
+    def _bind(self, db, project, plan_id, checkpoint, version, files, prerequisites, previous=None):
+        info = self.store.project(db, project, writing=True)
+        activity, current, plan = self.store.revision(db, project, plan_id)
+        if version != current:
+            raise ValueError("stale plan")
+        c = plan.at(checkpoint)
+        c.require_ready()
+        if c.blockedReason:
+            raise ValueError("checkpoint requires operator resolution")
+        if set(prerequisites) != set(c.dependsOn):
+            raise ValueError("prerequisite tasks required")
+        upstream = {}
+        for required, identifier in prerequisites.items():
+            prior = self.store.task(db, project, identifier)
+            if (prior["state"] != "success" or prior["planId"] != plan_id or prior["checkpoint"] != required):
+                raise ValueError("expected approved prerequisite for this plan")
+            submission = prior["submission"]
+            origin = self.store.revision(db, project, plan_id, submission["planVersion"])[2]
+            if not plan.compatible(origin, required):
+                raise ValueError("upstream standard changed")
+            upstream[required] = {slot.slot: FileRef.model_validate(ref) for slot, ref in
+                                  zip(origin.at(required).outputs, submission["outputs"], strict=True)}
+        review_only = isinstance(files, ArtifactFiles)
+        gates = sorted(plan.gates(checkpoint))
+        if review_only:
+            artifacts = validate_artifacts(c, files, info["repositories"], upstream)
+        else:
+            validate_files(c, files, info["repositories"], upstream)
+        self._protect_destinations(db, project, files, plan_id, checkpoint, gates, upstream)
+        task = dict(id=previous["id"] if previous else "T-"+uuid4().hex, goal=c.goal, planId=plan_id, checkpoint=checkpoint,
+                    activity=activity, state="active", fileContract=2, created=previous["created"] if previous else now(), workVersion=version, gates=gates,
+                    files=files.model_dump(), prerequisites=prerequisites)
+        if review_only:
+            task.update(kind="validation", state="pending")
+            submitted = dict(id=uuid4().hex, planVersion=version, submitted=now(),
+                             outputs=artifacts)
+            task["submission"] = submitted
+        else:
+            task.update(kind="production")
+        if previous:
+            task["workAttempt"] = uuid4().hex
+            return self.store.save(db, project, task)
+        db.execute("INSERT INTO tasks(project,id,body) VALUES (%s,%s,%s)", (project, task["id"], encode(task)))
+        return task
 
     def _protect_destinations(self, db, project, files, plan_id, checkpoint, gates, upstream):
         if isinstance(files, ArtifactFiles):
@@ -96,7 +113,7 @@ class Lifecycle:
         _, version, current = self.store.revision(db, project, pid)
         original = self.store.revision(db, project, pid, task["workVersion"])[2]
         if not current.compatible(original, task["checkpoint"]):
-            raise ValueError("checkpoint or prerequisite changed, realign in a new task")
+            raise ValueError("checkpoint or prerequisite changed, update this unfinished task to the current standard")
         return original.at(task["checkpoint"]), version
 
     def _pending(self, db, project, task):

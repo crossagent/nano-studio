@@ -51,7 +51,7 @@ repository = []
 [only]
 [grants]
 "working.cutlass_editor" = ["mcp", "mcp.client.stdio"]
-task_closeout = ["mcp", "mcp.client.streamable_http"]
+task_closeout = ["mcp", "mcp.client.stdio"]
 
 [forbidden]
 planning = ["subprocess","shutil","httpx","requests","bpy","git","socket"]

@@ -72,6 +72,6 @@ def request_for(task, checkpoint, version, attempt=None, *, ability, ability_lev
         fields = dict(source=files.source, inputs=ordered(req.inputs, files.inputs),
                       outputs=ordered(checkpoint.outputs, files.outputs))
     return WorkRequest(
-        task=task["id"], planVersion=version, attempt=attempt["id"] if reading else task["id"],
+        task=task["id"], planVersion=version, attempt=attempt["id"] if reading else task.get("workAttempt", task["id"]),
         goal=task["goal"], criteria=req.criteria, mode="validation" if reading else "work",
         ability=ability, abilityLevel=ability_level, **fields)

@@ -27,14 +27,14 @@ Ed25519 公私钥只负责证明交付与验收回执确实由本机工具产生
 
 ### Task Git 收尾（外部调度器）
 
-- Working Tools 只保存任务独立的 `refs/studio/tasks/T-...`，从本地 `main` 起步；Deliver 不是验收，也不改 main。Cancel 只释放本次临时工作区，已保存版本仍可读。
+- Working Tools 只保存任务独立的 `refs/studio/tasks/T-...`（Task 更新后的新尝试使用 `refs/studio/task-attempts/T-.../<attempt>`），从本地 `main` 起步；Deliver 不是验收，也不改 main。Cancel 只释放本次临时工作区，已保存版本仍可读。
 - 外部调度器须等 Planner 的 production Task 进入终态，再在持有对应仓库与 Working Tools 本地配置的机器运行：
 
-  `python -B -X utf8 <安装目录>/app/mcp/task_closeout.py --config <Working Tools 配置路径> --planner <已授权 Planner MCP URL> --project <项目 ID> --task <任务 ID>`
+  `python -B -X utf8 <安装目录>/app/mcp/task_closeout.py --config <Working Tools 配置路径> --codex-config <Codex config.toml> --project <项目 ID> --task <任务 ID>`
 
-  从受信任环境注入 `STUDIO_PLANNER_TOKEN`（现有 Planner MCP 访问凭据），不要给 Working Agent 或 Validator 注入该凭据。该 CLI 只读取 Planner `project_get`，不接受自报终态，不改 Planner。若任务仍 active/pending/human/rejected，拒绝关闭。
-- success：核对确切已批准的 source/output 版本与目标路径，预检所有相关仓库，main 干净且可合并时逐仓整合；冲突报错，保留任务 ref 待处理。fail：仅丢弃该 Task 的独立 ref 与指定槽位的 Git worktree，不删其他任务或 legacy refs。
-- 调度器必须先停掉该 Task 的所有 Working 会话，避免终态收尾与跨槽位写入竞态；本地槽位锁会拒绝同槽位活跃会话。关闭成功再安排下一阶段。跨仓合并不是原子事务；失败后检查并用同一 Task ID 重试。
+  默认使用现有 ~/.codex/config.toml 的 studio stdio Planner 配置，不读取或传递凭据。该 CLI 只读取 Planner `project_get`，不接受自报终态，不改 Planner。若任务仍 active/pending/human/rejected，拒绝关闭。
+- success：核对确切已批准的 source/output 版本与目标路径，预检所有相关仓库，main 干净且可合并时逐仓整合；冲突报错，保留任务 ref 待处理。fail：仅丢弃该 Task 的独立 ref 与所有可证明为该 Task 所有的 Git worktree，不删其他任务或 legacy refs。
+- 调度器必须先停掉该 Task 的所有 Working 会话，避免终态收尾与跨槽位写入竞态；本地槽位锁与仓库内 Task 锁会拒绝同槽位或跨槽位的同 Task 活跃会话。关闭成功再安排下一阶段。跨仓合并不是原子事务；部分整合后失败会明确拒绝关闭，重试前会重新核对确切批准字节。
 - 旧 `studio-deliveries` 与 LFS 历史不改写。远端读副本需按任务同步对应 task ref 和 LFS 对象，终态成功后同步 main；该 CLI 不 push，不做旧交付迁移。失败任务放弃后，未合入 main 的版本可能不再可读。
 
 ## Validation Tools（`tool: "validation"`）

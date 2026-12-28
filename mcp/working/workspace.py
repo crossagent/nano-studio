@@ -169,7 +169,7 @@ class Provider:
         return self.repositories[ref.repository].read(ref.file, ref.version)
 
     def _write(self, out, data, base):
-        kwargs = {"task": self.active.request.task} if self.work_spine else {}
+        kwargs = {"task": self.active.request.task, "attempt": self.active.request.attempt} if self.work_spine else {}
         version = self.repositories[out.repository].write(out.file, data, base.version if base else None, **kwargs)
         return FileRef(repository=out.repository, file=out.file, version=version)
 
@@ -263,6 +263,11 @@ class Provider:
                 raise ValueError("An export was already published; use a new request and baseline")
             with ExitStack() as locks:
                 locks.enter_context(_slot(self.root))
+                if self.work_spine:
+                    repos = {self.repositories[item.repository].common_dir: self.repositories[item.repository]
+                             for item in [request.source, *request.outputs]}
+                    for _, repo in sorted(repos.items()):
+                        locks.enter_context(repo.task_lock(request.task))
                 mode = (request.mode, request.ability)
                 warm = not self.work_spine and self.mode == mode
                 if not warm:
@@ -280,11 +285,12 @@ class Provider:
                     data = self._read(source) if source else None
                     if self.work_spine:
                         repo = self.repositories[request.source.repository]
-                        baseline = repo.task_base(request.task, source.version if source else None)
+                        baseline = repo.task_base(request.task, source.version if source else None,
+                                                  attempt=request.attempt)
                         if (self.root / self.workspace).exists():
                             raise ValueError("Previous task workspace retained; recover or close this task explicitly")
                         tree = locks.enter_context(repo.detached(self.root / self.workspace,
-                                                                  baseline))
+                                                                  baseline, task=request.task))
                         edit = tree / request.source.file
                         edit.parent.mkdir(parents=True, exist_ok=True)
                         edit.write_bytes(data or b"")

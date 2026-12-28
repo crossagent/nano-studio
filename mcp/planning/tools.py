@@ -91,6 +91,13 @@ def register(mcp, store, repositories, providers, profiles=None):
         return lifecycle.create(project, planId, checkpoint, version, files, prerequisites)
 
     @mcp.tool()
+    def task_update(project: Id, task: Id, expectedState: Literal["active", "pending", "rejected"],
+                    version: int, files: TaskFiles | ArtifactFiles,
+                    prerequisites: dict[Id, Id]) -> dict[str, Any]:
+        """Rebind the same unfinished Task to current plan/files; invalidate its prior attempts and review."""
+        return lifecycle.update(project, task, expectedState, version, files, prerequisites)
+
+    @mcp.tool()
     def task_fail(project: Id, task: Id, expectedState: Literal["active", "pending", "human", "rejected"],
                   reason: Text) -> dict[str, Any]:
         """External scheduler's explicit final failure decision; not an Init or refusal callback."""
