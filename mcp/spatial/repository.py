@@ -1,9 +1,10 @@
 """Service-owned content storage. File IDs are never opened as OS paths.
 
 The operator grants access to a *whole*, trusted local content repository.
-Existing HEAD and V8 Studio history remain readable. The service publishes
-only selected bytes to studio-deliveries, never updating a user's checkout.
-Replicate that ref and its LFS objects to provision a separate read replica.
+Existing HEAD and V8 Studio history remain readable. Working Tools publish
+selected bytes to task refs; only scheduler closeout advances main. Legacy
+providers retain studio-deliveries. Replicate the relevant ref and LFS objects
+to provision a separate read replica.
 """
 from __future__ import annotations
 
@@ -18,7 +19,9 @@ from unicodedata import normalize
 from typing import Protocol
 
 _DELIVERIES = "refs/heads/studio-deliveries"
-_PUBLISHED = (_DELIVERIES, "refs/heads/studio-versions", "refs/studio/sources", "refs/studio/edits")
+_TASKS = "refs/studio/tasks/"
+_MAIN = "refs/heads/main"
+_PUBLISHED = (_TASKS, _MAIN, _DELIVERIES, "refs/heads/studio-versions", "refs/studio/sources", "refs/studio/edits")
 _LFS = b"version https://git-lfs.github.com/spec/v1"
 _POINTER = re.compile(_LFS + rb"\r?\noid sha256:([0-9a-f]{64})\r?\nsize ([0-9]{1,20})\r?\n?")
 _PRIVATE = {"project.json", "plan.json", "studio.local.json", "credentials.json", "secrets.json",
@@ -155,11 +158,14 @@ class GitRepository:
 
     def delivered_at(self, file_id, version, head):
         """Match the path-changing publication to its exact entry in the frozen checkout."""
-        tip = self._tip(_DELIVERIES)
-        if not tip or not self.at_head(head):
+        if not self.at_head(head):
             return False
         entry = self._blob(file_id, version)
-        return (self._ancestor(version, tip) and self._entry(file_id, head) == entry
+        legacy = self._tip(_DELIVERIES)
+        task_commit = bool(re.fullmatch(rb"Studio task delivery T-[0-9a-f]{32}\n",
+                        self._git("show", "-s", "--format=%s", version)))
+        return ((bool(legacy and self._ancestor(version, legacy)) or task_commit)
+                and self._entry(file_id, head) == entry
                 and self._git("rev-list", "-1", version, "--", file_id).strip().decode() == version)
 
     def _ancestor(self, older, newer):
@@ -304,12 +310,15 @@ class GitRepository:
             raise ValueError("Repository file version conflict")
         return last, current
 
-    def write(self, file_id: str, data: bytes, base_version: str | None) -> str:
+    def write(self, file_id: str, data: bytes, base_version: str | None, *, task=None) -> str:
+        target = self.task_ref(task) if task is not None else _DELIVERIES
         validate_file_id(file_id)
         if not isinstance(data, bytes) or len(data) > self._max_bytes or data.startswith(_LFS):
             raise ValueError("Expected file bytes within the transfer limit, not an LFS pointer")
         base = self._blob(file_id, base_version) if base_version is not None else None
-        head = self._tip("HEAD")
+        head = self._tip(_MAIN if task is not None else "HEAD")
+        if task is not None and not head:
+            raise ValueError("Task writes require an established main")
         if self._git("symbolic-ref", "-q", "HEAD", absent=(1,)) == (_DELIVERIES + "\n").encode():
             raise ValueError("The delivery branch is reserved for Service")
         if not base or (head and self._ancestor(base_version, head)):
@@ -327,11 +336,14 @@ class GitRepository:
                             data=self._store_lfs(data) if use_lfs else data).strip().decode()
         mode = base[0] if base else "100644"
         for _ in range(5):
-            parent = self._tip(_DELIVERIES)
+            previous = self._tip(target)
+            parent = previous or (head if task is not None else None)
+            if task is not None and base_version and not self._ancestor(base_version, parent):
+                raise ValueError("Task base must be reachable from main or this task")
             last, current = self._check_base(file_id, parent, base_version)
             if current == (mode, oid):
                 # A later delivery may have changed another path or nothing at all.
-                if self._tip(_DELIVERIES) == parent:
+                if self._tip(target) == previous:
                     return last
                 continue
             with tempfile.TemporaryDirectory() as directory:
@@ -342,10 +354,108 @@ class GitRepository:
                 self._git("update-index", "-z", "--index-info", index=index, data=entry)
                 tree = self._git("write-tree", index=index).strip().decode()
             parents = ["-p", parent] if parent else []
-            commit = self._git("commit-tree", tree, *parents, "-m", "Studio delivery").strip().decode()
-            if self._git("update-ref", _DELIVERIES, commit, parent or "0" * self._length,
+            message = "Studio delivery" if task is None else "Studio task delivery " + task
+            commit = self._git("commit-tree", tree, *parents, "-m", message).strip().decode()
+            if self._git("update-ref", target, commit, previous or "0" * self._length,
                          absent=(1, 128)) is not None:
                 return commit
-            if self._tip(_DELIVERIES) == parent:
+            if self._tip(target) == previous:
                 raise ValueError("Could not update repository delivery ref")
         raise ValueError("Concurrent repository update; retry with current file version")
+
+    @staticmethod
+    def task_ref(task):
+        if not isinstance(task, str) or not re.fullmatch(r"T-[0-9a-f]{32}", task):
+            raise ValueError("Expected native Planner task ID")
+        return _TASKS + task
+
+    def task_base(self, task, version=None):
+        """An editable baseline is main or this task, not another unaccepted delivery."""
+        tip = self._tip(self.task_ref(task)) or self._tip(_MAIN)
+        if not tip:
+            raise ValueError("Task requires an established main")
+        if version is not None:
+            self._published(version)
+            if not self._ancestor(version, tip):
+                raise ValueError("Task base must be reachable from main or this task")
+        return version or tip
+
+    def task_checkout(self, path, *, check_only=False):
+        """Confirm exact reciprocal Git registration; never remove an arbitrary folder."""
+        if not path.exists():
+            records = self._git("worktree", "list", "--porcelain", "-z").split(b"\0")
+            if any(row.startswith(b"worktree ") and Path(os.fsdecode(row[9:])) == path
+                   for row in records):
+                raise ValueError("Task workspace registration remains; operator inspection required")
+            return
+        linked = GitRepository(path)
+        if linked.common_dir != self.common_dir or linked._admin == linked.common_dir:
+            raise ValueError("Unrecognized task workspace; operator inspection required")
+        if linked._git("symbolic-ref", "-q", "HEAD", absent=(1,)) is not None:
+            raise ValueError("Expected detached task workspace")
+        if not check_only:
+            self._git("worktree", "remove", "--force", str(path))
+
+    def prepare_success(self, task, approved):
+        """Compute a conflict-checked merge without creating a checkout or updating refs."""
+        ref = self.task_ref(task)
+        tip, head = self._tip(ref), self._tip(_MAIN)
+        if not head:
+            raise ValueError("Task closure requires main")
+        for file_id, version in approved.items():
+            entry = self._blob(file_id, version)
+            if not self._ancestor(version, tip or head):
+                raise ValueError("Approved version outside this task")
+            if tip and self._entry(file_id, tip) != entry:
+                raise ValueError("Task tip differs from approved version")
+        if not tip or self._ancestor(tip, head):
+            return head, tip, head
+        base = self._git("merge-base", head, tip).strip().decode()
+        paths = {row.decode("utf8") for row in
+                 self._git("diff", "--name-only", "--no-renames", "-z", base, tip).split(b"\0") if row}
+        if not paths <= approved.keys():
+            raise ValueError("Task includes unapproved paths")
+        for file_id in paths:
+            current = self._entry(file_id, head)
+            if current not in (self._entry(file_id, base), self._entry(file_id, tip)):
+                raise ValueError("Main changed an approved task path")
+            if current is None:
+                self._check_base(file_id, head, None)  # reject case aliases / file-directory conflicts
+        # Normal Git merge handles tree/path conflicts. No textual auto-resolution of
+        # independently changed approved paths is permitted above.
+        tree = self._git("merge-tree", "--write-tree", head, tip).strip().decode()
+        if not re.fullmatch(r"[0-9a-f]{%d}" % self._length, tree):
+            raise ValueError("Unexpected merge tree")
+        for file_id, version in approved.items():
+            if self._entry(file_id, tree) != self._entry(file_id, version):
+                raise ValueError("Merge differs from the exact approved bytes")
+        commit = tip if base == head else self._git("commit-tree", tree, "-p", head,
+                    "-p", tip, "-m", "Accepted Studio task " + task).strip().decode()
+        primary = GitRepository(self.common_dir.parent)
+        if (primary._git("symbolic-ref", "-q", "HEAD", absent=(1,)) != (_MAIN + "\n").encode()
+                or primary._git("status", "--porcelain", "-z")):
+            raise ValueError("Main checkout must be clean and on main")
+        return head, tip, commit
+
+    def apply_success(self, task, prepared):
+        head, tip, commit = prepared
+        ref = self.task_ref(task)
+        if self._tip(ref) != tip or self._tip(_MAIN) != head:
+            raise ValueError("Task or main moved; retry closure")
+        if commit != head:
+            primary = GitRepository(self.common_dir.parent)
+            if (primary._git("symbolic-ref", "-q", "HEAD", absent=(1,)) != (_MAIN + "\n").encode()
+                    or primary._git("status", "--porcelain", "-z")):
+                raise ValueError("Main checkout must be clean and on main")
+            primary._git("merge", "--ff-only", commit)
+            if self._tip(_MAIN) != commit:
+                raise ValueError("Main moved during task closure")
+        if tip:
+            self._git("update-ref", "-d", ref, tip)
+        return commit
+
+    def discard_task(self, task):
+        ref = self.task_ref(task)
+        tip = self._tip(ref)
+        if tip:
+            self._git("update-ref", "-d", ref, tip)

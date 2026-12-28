@@ -25,6 +25,8 @@ class ArchitectureTests(unittest.TestCase):
             ("working.tools", "validation.artifacts"),
             ("working.editor", "infrastructure.services.resources"),
             ("working.workspace", "mcp.client.stdio"),
+            ("working.workspace", "mcp.client.streamable_http"),
+            ("planning.tools", "mcp.client.streamable_http"),
             ("planning.tools", "subprocess"),
             ("exchange", "pathlib"),
             ("spatial.repository", "working.workspace"),
@@ -32,6 +34,7 @@ class ArchitectureTests(unittest.TestCase):
             with self.subTest(source=source, target=target):
                 self.assertTrue(checks.violation(source, target, self.rules))
         self.assertIsNone(checks.violation("working.cutlass_editor", "mcp.client.stdio", self.rules))
+        self.assertIsNone(checks.violation("task_closeout", "mcp.client.streamable_http", self.rules))
 
     def test_relative_and_local_imports_and_missing_modules(self):
         with tempfile.TemporaryDirectory() as folder:

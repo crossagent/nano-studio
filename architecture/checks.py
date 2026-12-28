@@ -91,7 +91,7 @@ def declarations(rules, modules):
                     yield f"{group}.{name} 声明了无效依赖 {dep}"
     for source, grants in rules["grants"].items():
         for target in grants:
-            if target not in modules and target not in {"mcp", "mcp.client.stdio"}:
+            if target not in modules and target not in {"mcp", "mcp.client.stdio", "mcp.client.streamable_http"}:
                 yield f"无效的授权目标：{source} -> {target}"
     for source in rules["only"].keys() | rules["forbidden"].keys() | rules["grants"].keys():
         if source not in modules:
@@ -112,7 +112,7 @@ def violation(source, target, rules):
             return f"{prefix} 禁止导入该依赖"
     granted = target in rules["grants"].get(source, [])
     if b == "mcp":
-        if granted and target in {"mcp", "mcp.client.stdio"}:
+        if granted and target in {"mcp", "mcp.client.stdio", "mcp.client.streamable_http"}:
             return None
         if target.split(".")[1:2] not in (["server"], ["types"]):
             return "禁止通过 mcp 前缀绕过包边界"

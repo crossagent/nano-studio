@@ -48,7 +48,7 @@ class Providers(unittest.IsolatedAsyncioTestCase):
         self.repo, self.reports = root / "content", root / "reports"
         for path in (self.repo, self.reports):
             path.mkdir(parents=True)
-            git(path, "init", "-q")
+            git(path, "init", "-q", "-b", "main")
         for name in ("level.umap", "draft.json", "ref.json", "app.py"):
             (self.repo / name).write_bytes(b"print('ok')\n" if name.endswith(".py") else b"{}")
         git(self.repo, "add", ".")
@@ -59,7 +59,7 @@ class Providers(unittest.IsolatedAsyncioTestCase):
         self.other = dict(self.ref, file="ref.json")
         self.pyref = dict(self.ref, file="app.py")
         self.work_req = dict(
-            task="trial-01", planVersion=1, attempt="edit-01", mode="work",
+            task="T-" + "1"*32, planVersion=1, attempt="edit-01", mode="work",
             ability="python_dev", abilityLevel=2, goal="Prepare files",
             criteria=["Save the edited file"],
             source=self.ref, inputs=[self.other],
@@ -69,7 +69,7 @@ class Providers(unittest.IsolatedAsyncioTestCase):
         self.work.update(environment=station, root=str(root / "edit"),
                          repositories={self.alias: str(self.repo)})
         self.request = dict(
-            task="trial-01", planVersion=1, attempt="inspect-01", mode="validation",
+            task="T-" + "1"*32, planVersion=1, attempt="inspect-01", mode="validation",
             ability="ue_level_validation", abilityLevel=1, goal="Review level",
             criteria=["Level opens cleanly"],
             source=dict(self.ref, file="unread.json"),
@@ -146,7 +146,7 @@ class Providers(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(item.output.sha256, sha256(data).hexdigest())
 
             # Different ability on the same reusable Work MCP spine
-            w2 = dict(w1, task="trial-02", attempt="edit-02", ability="ue_cpp",
+            w2 = dict(w1, task="T-" + "2"*32, attempt="edit-02", ability="ue_cpp",
                       source=self.pyref, inputs=[], outputs=[self.pyref])
             req2 = WorkRequest.model_validate(w2)
             init2 = await call("init", request=w2)

@@ -29,6 +29,7 @@ class ReleaseTest(unittest.TestCase):
             self.assertIn("app/mcp/validation/native.py", manifest["files"])
             self.assertIn("app/mcp/validation/artifacts.py", manifest["files"])
             self.assertIn("app/mcp/working/workspace.py", manifest["files"])
+            self.assertIn("app/mcp/task_closeout.py", manifest["files"])
             self.assertNotIn("app/mcp/validation/owned.py", manifest["files"])
             self.assertFalse(any(p.startswith("ops/" + "providers/") for p in manifest["files"]))
             self.assertEqual({p for p in manifest["files"] if p.startswith("docs/")}, {"docs/local-tools.md"})
@@ -59,6 +60,7 @@ class ReleaseTest(unittest.TestCase):
             files = {p.relative_to(dst).as_posix() for p in dst.rglob("*") if p.is_file()}
             self.assertEqual(files, {*stage_starter.FILES, *stage_starter.APP_FILES, "main.py", "requirements.txt"})
             self.assertFalse(any(x.startswith(("mcp/working/", "mcp/validation/", "mcp/spatial/")) for x in files))
+            self.assertNotIn("mcp/task_closeout.py", files)
             for asset in stage_starter.APP_FILES:
                 self.assertEqual((dst / asset).read_bytes(), release.git(ROOT, "show", f"{commit}:{asset}"))
             cfg = root / "config.json"

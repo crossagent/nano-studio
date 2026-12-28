@@ -169,7 +169,8 @@ class Provider:
         return self.repositories[ref.repository].read(ref.file, ref.version)
 
     def _write(self, out, data, base):
-        version = self.repositories[out.repository].write(out.file, data, base.version if base else None)
+        kwargs = {"task": self.active.request.task} if self.work_spine else {}
+        version = self.repositories[out.repository].write(out.file, data, base.version if base else None, **kwargs)
         return FileRef(repository=out.repository, file=out.file, version=version)
 
     def _check(self, req):
@@ -266,7 +267,7 @@ class Provider:
                 warm = not self.work_spine and self.mode == mode
                 if not warm:
                     self._stop()
-                    self.workspace = uuid.uuid4().hex
+                    self.workspace = ("task-" + request.task if self.work_spine else uuid.uuid4().hex)
                     self.mode = mode
                 source = request.source if request.mode == "work" and isinstance(request.source, FileRef) else None
                 lease = Lease(request.model_copy(deep=True), secrets.token_hex(24), locks, source)
@@ -279,8 +280,11 @@ class Provider:
                     data = self._read(source) if source else None
                     if self.work_spine:
                         repo = self.repositories[request.source.repository]
+                        baseline = repo.task_base(request.task, source.version if source else None)
+                        if (self.root / self.workspace).exists():
+                            raise ValueError("Previous task workspace retained; recover or close this task explicitly")
                         tree = locks.enter_context(repo.detached(self.root / self.workspace,
-                                                                  source.version if source else None))
+                                                                  baseline))
                         edit = tree / request.source.file
                         edit.parent.mkdir(parents=True, exist_ok=True)
                         edit.write_bytes(data or b"")
