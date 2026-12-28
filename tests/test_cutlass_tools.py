@@ -32,7 +32,7 @@ from working.tools import edit, editor_for
 from working.measure import measure
 from spatial.repository import GitRepository
 from pg_fixture import isolated_dsn
-from test_split_mcp import git, sync, Remote, b64, seed, local_config
+from test_split_mcp import git, sync, finish_at_origin, Remote, b64, seed, local_config
 from contextlib import AsyncExitStack
 import asyncio
 
@@ -410,7 +410,7 @@ class NativeMCP(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(observed["files"][1]["cuts"],2)
             delivered=await reader.call("agent_deliver",request=check,
                 decisions=[dict(criterion="Native movie",passed=True,reason="Decoded frozen delivery on independent repo")])
-            delivered["receipt"]=(await reader.call("agent_finish",request=check,receipt=delivered["receipt"],workAttempt=req["attempt"]))["receipt"]
+            delivered["receipt"]=await finish_at_origin(reader, work, check, delivered["receipt"], req["attempt"])
             approved=await planner.call("task_review",**target,admission=v["admission"],receipt=delivered["receipt"],request=check)
             self.assertEqual(approved["state"],"success")
             print("native signed source",saved_ref.model_dump(),"export",export_ref.model_dump(),flush=True)
@@ -496,7 +496,7 @@ class NativeInterchangeMCP(unittest.IsolatedAsyncioTestCase):
             observed=IntegrationApproval.model_validate(done["receipt"])
             observed.verify(keys["reviewer"].public_key(),WorkRequest.model_validate(validation))
             self.assertEqual(observed.files[0].sha256,proof.output.sha256)
-            done["receipt"]=(await reader.call("agent_finish",request=validation,receipt=done["receipt"],workAttempt=req["attempt"]))["receipt"]
+            done["receipt"]=await finish_at_origin(reader, work, validation, done["receipt"], req["attempt"])
             task=await planner.call("task_review",**target,admission=checked["admission"],receipt=done["receipt"],request=validation)
             self.assertEqual(task["state"],"success")
             print("native FCPXML signed handoff, 6 frames/2 cuts; CPU fixture only, no render",flush=True)

@@ -164,17 +164,19 @@ class TaskWorkflow:
             self.workspace.check()
             if attempt != self.workspace.request.attempt:
                 raise ValueError("Expected retained work attempt")
-        elif (local(self.config.root) / ("task-" + request.task)).exists():
+        elif request.source and (local(self.config.root) / ("task-" + request.task)).exists():
             raise ValueError("Task checkout retained. Inspect and clean with native Git before retry")
         if request.source:
             if not attempt:
                 raise ValueError("Production requires the original work attempt")
-            result = integrate(self.repos, request, attempt)
+            retained = self.workspace.path if self.workspace else None
+            with integrate(self.repos, request, attempt, retained) as result:
+                self.release()
         else:
             if attempt:
                 raise ValueError("Artifact-only review has no work attempt")
             result = dict(main={})
-        self.release()
+            self.release()
         self.result = None
         final = sign_inspection(self.key, request, receipt.files, receipt.decisions, receipt.artifacts)
         return dict(**result, released=True, receipt=final)

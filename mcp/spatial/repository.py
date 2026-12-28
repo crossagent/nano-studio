@@ -246,11 +246,42 @@ class GitRepository:
     def read(self, file_id: str, version: str) -> bytes:
         return self._content(file_id, version, count_only=False)
 
+    def check_task_worktrees(self, task: str, retained: Path | None = None):
+        """Only the live, ownership-checked checkout may remain before integration."""
+        self.task_ref(task)
+        listing = self._git("worktree", "list", "--porcelain", "-z")
+        paths = {Path(row.partition(b"\0")[0].removeprefix(b"worktree ").decode("utf8"))
+                 for row in listing.split(b"\0\0") if row.startswith(b"worktree ")}
+        if self.root not in paths:
+            raise ValueError("Git worktree list does not include the configured checkout")
+        directory = _local(self.common_dir / "worktrees")
+        expected = retained
+        # Git keeps the registration ID on worktree move. Inspect admin entries
+        # too: a missing or broken backlink must never look like a released tree.
+        for admin in directory.iterdir() if directory.exists() else ():
+            if not re.fullmatch(r"task-" + task + r"[0-9]*", admin.name):
+                continue
+            try:
+                path = _worktree_path(_local(admin) / "gitdir").parent
+                if path not in paths or _layout(path) != (admin, self.common_dir):
+                    raise ValueError("registration mismatch")
+            except (OSError, ValueError) as exc:
+                raise ValueError(f"Cannot verify Task worktree {admin.name}. Restore access and inspect "
+                                 "git worktree list --porcelain before retry") from exc
+            if path != expected:
+                raise ValueError(f"Task worktree {admin.name} still registered. Inspect git worktree list "
+                                 "--porcelain, preserve private changes and release it before retry")
+            expected = None
+        if expected is not None:
+            raise ValueError("Expected retained Task worktree registration is missing")
+
     def detached(self, path: Path, commit: str, files: dict[Path, bytes | None]):
         """Own one registration for the lifetime of this no-checkout Edit."""
         self._published(commit)
         self._git("worktree", "add", "--detach", "--no-checkout", str(path), commit)
         linked = GitRepository(path)
+        if not re.fullmatch(re.escape(path.name) + r"[0-9]*", linked._admin.name):
+            raise ValueError("Unexpected Git worktree registration ID. Inspect git worktree list --porcelain")
         token = uuid4().hex
         marker = linked._admin / "studio-owner"
         with marker.open("x", encoding="utf8") as stream:
@@ -418,11 +449,21 @@ class GitRepository:
         return version or tip
 
     @contextmanager
-    def task_lock(self, task):
-        self.task_ref(task)
+    def task_lock(self, task: str, *, closing_attempt: str | None = None):
+        ref = self.task_ref(task, closing_attempt)
         directory = _local(self.common_dir / "studio-task-locks")
-        directory.mkdir(exist_ok=True)
-        with _local(directory / task).open("a+b") as fp:
+        # Only the producing checkout creates this local lock. Fetching refs
+        # does not give a replica access to the original worktree registrations.
+        if closing_attempt is None:
+            directory.mkdir(exist_ok=True)
+        else:
+            self._tip(ref)  # Reject symbolic refs even when the origin is unavailable.
+        try:
+            handle = _local(directory / task).open("a+b" if closing_attempt is None else "r+b")
+        except FileNotFoundError:
+            raise ValueError("Original Task repository unavailable. Run finish against the production "
+                             "repository to verify its registered worktrees") from None
+        with handle as fp:
             try:
                 fp.seek(0)
                 if os.name == "nt":

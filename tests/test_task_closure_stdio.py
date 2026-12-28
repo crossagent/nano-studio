@@ -488,23 +488,93 @@ class Closure(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(tip(self.repo), self.base)
             self.assertEqual(tip(self.repo, self.ref), saved["saved"]["version"])
 
-    async def test_planner_rebind_and_report_only_after_integration(self):
+    async def production_planner(self, stack):
         keys = [b64(key.public_key().public_bytes_raw()) for key in self.keys.values()]
         planner = Remote(self.root / "planner", dict(role="planning", databaseBackend="postgres",
                          repositories=["content", "reports"], publicKeys=keys))
         planner.dsn = self.enterContext(isolated_dsn())
         self.addCleanup(planner.stop)
         await planner.start()
+        tools = await planner.connect(stack)
+        self.assertEqual(len(tools), 21)
+        call = planner.call
+        await call("project_start", project="p", goal="QA", repositories=["content", "reports"])
+        await call("activity_create", project="p", activity="a", purpose="QA")
+        cp = dict(id="edit", goal="edit", executionRequirement=dict(criteria=["make"]),
+                  validationRequirement=dict(criteria=["inspect"]), human=False,
+                  outputs=[dict(slot="doc", purpose="read")])
+        await call("plan_start", project="p", activity="a", planId="plan", plan=dict(checkpoints=[cp]))
+        return call
+
+    async def test_other_slot_cannot_finish_disconnected_private_checkout(self):
+        await self.check_retained_checkout(moved=False)
+
+    async def test_restart_cannot_finish_moved_checkout(self):
+        await self.check_retained_checkout(moved=True)
+
+    async def check_retained_checkout(self, *, moved):
         async with AsyncExitStack() as stack:
-            tools = await planner.connect(stack)
-            self.assertEqual(len(tools), 21)
-            call = planner.call
-            await call("project_start", project="p", goal="QA", repositories=["content", "reports"])
-            await call("activity_create", project="p", activity="a", purpose="QA")
-            cp = dict(id="edit", goal="edit", executionRequirement=dict(criteria=["make"]),
-                      validationRequirement=dict(criteria=["inspect"]), human=False,
-                      outputs=[dict(slot="doc", purpose="read")])
-            await call("plan_start", project="p", activity="a", planId="plan", plan=dict(checkpoints=[cp]))
+            record = await self.production_planner(stack)
+            task = await record("task_create", project="p", planId="plan", checkpoint="edit", version=1,
+                                files=dict(source=self.source, outputs=dict(doc=self.source)), prerequisites={})
+            target = dict(project="p", task=task["id"])
+            work = await record("task_request", **target, ability="writing")
+            ref = GitRepository.task_ref(task["id"])
+            async with self.server("studio") as worker:
+                opened = await worker("init", request=work)
+                tree = self.slot / opened["workspace"]
+                (tree / "source.txt").write_bytes(b"approved")
+                token = opened["instance"]
+                saved = await worker("save", instance=token, revision=0)
+                done = await worker("deliver", request=work, instance=token, revision=saved["revision"])
+                await record("task_submit", **target, admission=opened["admission"], request=work, proofs=done["proofs"])
+                review = await record("task_request", **target, ability="artifact_review")
+                if moved:
+                    init = await worker("transition", instance=token, request=review)
+                    signed = await worker("deliver", request=review,
+                                          decisions=[dict(criterion="inspect", passed=True, reason="checked")])
+                    verdict = dict(request=review, admission=init["admission"], receipt=signed["receipt"])
+                    git(self.repo, "worktree", "move", tree, self.root / "moved checkout")
+                    tree = self.root / "moved checkout"
+            if not moved:
+                (tree / "source.txt").write_bytes(b"private retained edit")
+            foreign = self.root / ("task-T-" + uuid4().hex)
+            git(self.repo, "worktree", "add", "--detach", foreign, self.base)
+            (foreign / "source.txt").write_bytes(b"unrelated")
+            async with self.server("studio" if moved else "peer",
+                                   root=str(self.slot if moved else self.root / "second")) as agent:
+                if not moved:
+                    verdict = await self.inspect(agent, review)
+                args = dict(request=review, receipt=verdict["receipt"], workAttempt=work["attempt"])
+                await agent("finish", **args, error="still registered")
+                await record("task_review", **target, **verdict, deny=True)
+                self.assertEqual((await record("project_get", project="p"))["tasks"][0]["state"], "validating")
+                self.assertEqual(tip(self.repo), self.base)
+                self.assertEqual(tip(self.repo, ref), saved["saved"]["version"])
+                content = b"approved" if moved else b"private retained edit"
+                self.assertEqual((tree / "source.txt").read_bytes(), content)
+                if moved:
+                    offline = tree.rename(self.root / "offline")
+                    await agent("finish", **args, error="Cannot verify Task worktree")
+                    offline.rename(tree)
+                # Explicit native recovery by the Agent. Preserve the draft on
+                # its own branch before removing this registration without force.
+                git(tree, "add", "-A")
+                git(tree, "commit", "-qm", "preserve disconnected draft")
+                git(tree, "branch", "preserved")
+                git(self.repo, "worktree", "remove", tree)
+                result = await agent("finish", **args)
+                verdict["receipt"] = result["receipt"]
+                self.assertEqual((await record("task_review", **target, **verdict))["state"], "success")
+                self.assertFalse(tip(self.repo, ref))
+                self.assertEqual(git(self.repo, "show", "preserved:source.txt"), content.decode())
+                self.assertEqual((self.repo / "source.txt").read_bytes(), b"approved")
+                self.assertEqual((foreign / "source.txt").read_bytes(), b"unrelated")
+                self.assertEqual(git(self.repo, "worktree", "list", "--porcelain").count("worktree "), 2)
+
+    async def test_planner_rebind_and_report_only_after_integration(self):
+        async with AsyncExitStack() as stack:
+            call = await self.production_planner(stack)
             files = dict(source=self.source, outputs=dict(doc=self.out))
             task = await call("task_create", project="p", planId="plan", checkpoint="edit", version=1,
                               files=files, prerequisites={})

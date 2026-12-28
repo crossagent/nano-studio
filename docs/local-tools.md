@@ -20,9 +20,9 @@
 
 ## 独立验收与中断
 
-- 交给独立空间时制作交付显式传 keepWorkspace=false，释放本次工作树。同步首次提交 refs/studio/tasks/&lt;task&gt; 或后续 refs/studio/task-attempts/&lt;task&gt;/&lt;workAttempt&gt; 及所需 LFS 对象。Task Agent 用同一个入口 `agent_init(验收请求)`，无需创建制作树。已有固定产物走 task_submit_artifacts，纯验收通过时 agent_finish 省略 workAttempt，跳过合并。独立验收被拒绝或放弃时用 agent_cancel 释放本机阶段。
+- 交给独立空间时制作交付显式传 keepWorkspace=false，释放本次工作树。同步首次提交 refs/studio/tasks/&lt;task&gt; 或后续 refs/studio/task-attempts/&lt;task&gt;/&lt;workAttempt&gt; 及所需 LFS 对象。Task Agent 用同一个入口 `agent_init(验收请求)`，无需创建制作树。同步副本只能验收。制作任务的 agent_finish 必须在能访问原制作仓库 Git 登记的环境中使用同一验收签名密钥执行。原仓库不可达时由 Task Agent 协调恢复访问。已有固定产物走 task_submit_artifacts，纯验收通过时 agent_finish 省略 workAttempt，跳过合并。独立验收被拒绝或放弃时用 agent_cancel 释放本机阶段。
 - 标准合并逐仓预检，跨仓不原子。冲突、异常或归属不明时，Task Agent 用原生 Git 核对提交、注册、路径和本地修改，自行处理。内容变化必须更新、重交并重验。保持批准内容时可用原验收请求、同一签名密钥和回执重试 agent_finish，逐仓复核。只移除匹配的本次直接引用，历史版本和 LFS 保留。
-- 进程断开不会授权丢弃制作树。重启后不自动认领遗留路径，由 Task Agent 保全并核对实际登记后处理。没有遗留制作树时可凭已签通过回执重试收尾。禁止把一次签发回执、一次工具失败或临时目录消失直接当作终态。
+- 进程断开不会授权丢弃制作树。重启后不自动认领遗留路径，由 Task Agent 保全并核对实际登记后处理。用 git worktree list --porcelain 核对原仓库的登记，包括其他槽位和移动后的工作树。保全私有改动并显式释放遗留工作树后，才可凭已签通过决定重试收尾。禁止把一次签发回执、一次工具失败或临时目录消失直接当作终态。
 
 ## 通用 UE 能力配置（无游戏业务耦合）
 

@@ -117,6 +117,23 @@ class Remote:
         return result.content[0].text if deny else result.structuredContent
 
 
+async def finish_at_origin(reader, source, request, receipt, attempt):
+    """A fetched replica can inspect, but only the original repo sees its worktree registrations."""
+    args = dict(request=request, receipt=receipt, workAttempt=attempt)
+    error = await reader.call("agent_finish", **args, deny=True)
+    if "Original Task repository unavailable" not in error:
+        raise AssertionError(error)
+    config = dict(reader.config, repositories=dict(reader.config["repositories"], assets=str(source)))
+    origin = Remote(reader.path.parent / "finish", config, reader.key)
+    try:
+        await origin.start()
+        async with AsyncExitStack() as stack:
+            await origin.connect(stack)
+            return (await origin.call("agent_finish", **args))["receipt"]
+    finally:
+        origin.stop()
+
+
 class Split(unittest.IsolatedAsyncioTestCase):
     async def test_describe_stays_static_across_processes_while_init_is_exclusive(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -265,12 +282,12 @@ class Split(unittest.IsolatedAsyncioTestCase):
             tampered=deepcopy(original)
             tampered["decisions"][0]["passed"]=False
             await planner.call("task_review",deny=True,**target,admission=check["admission"],receipt=tampered,request=validation)
-            original=(await c.call("agent_finish", request=validation, receipt=original, workAttempt=request["attempt"]))["receipt"]
+            original=await finish_at_origin(c, root/"repoA", validation, original, request["attempt"])
             final=await planner.call("task_review",**target,admission=check["admission"],receipt=original,request=validation)
             self.assertEqual(final,await planner.call("task_review",**target,admission=check["admission"],receipt=original,request=validation))
             self.assertEqual(final["state"],"success")
             if not native:
-                keep("local",root/"repoC",b"A line",request,delivered["proofs"][0],original,
+                keep("local",root/"repoA",b"A line",request,delivered["proofs"][0],original,
                      dict(task=final,validation=validation,publicKeys=config["publicKeys"]))
             for field in ("authorization","actor","history","handoffs","responses","instance","session","caller","selection"):
                 self.assertNotIn(field,final)
