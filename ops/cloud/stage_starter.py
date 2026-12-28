@@ -5,7 +5,7 @@ import subprocess
 import sys
 
 CORE = ("server", "exchange", "transport")
-PLANNING = ("__init__", "config", "service", "bindings", "registry", "store", "models", "lifecycle", "tools", "workbench")
+PLANNING = ("__init__", "config", "service", "bindings", "store", "models", "lifecycle", "tools", "workbench")
 FILES = tuple(f"mcp/{m}.py" for m in CORE) + tuple(f"mcp/planning/{m}.py" for m in PLANNING)
 APP_FILES = tuple("mcp/planning/app/" + name for name in
                   ("index.html", "style.css", "main.js", "flow.js", "tasks.js", "landing.html", "landing.css"))

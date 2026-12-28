@@ -13,10 +13,10 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
 
-PLANNING = {"project_start", "activity_create", "plan_start", "plan_get", "registry_list",
+PLANNING = {"project_start", "activity_create", "plan_start", "plan_get",
             "task_create", "task_update", "task_submit", "task_submit_artifacts", "task_request", "task_fail", "task_cancel", "task_block",
             "task_review", "studio_workbench_open"}
-LOCAL = {"agent_describe", "agent_transition", "agent_finish", "agent_save", "agent_status", "agent_call", "agent_materialize", "agent_preflight", "agent_init", "agent_read_artifact", "agent_validate", "agent_cancel", "agent_destroy", "agent_deliver"}
+LOCAL = {"init_workspace", "get_workspace_info", "destroy_workspace", "transition", "deliver", "finish", "cancel"}
 
 
 def public_keys():

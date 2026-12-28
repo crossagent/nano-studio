@@ -2,9 +2,6 @@
 from contextlib import AsyncExitStack
 import asyncio
 import base64
-import hashlib
-import shutil
-from copy import deepcopy
 import json
 import os
 from pathlib import Path
@@ -18,7 +15,6 @@ import unittest
 import httpx
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pg_fixture import isolated_dsn
-from work_evidence import keep
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
@@ -43,10 +39,7 @@ def seed(repo):
 
 
 def local_config(root, name, repo, **options):
-    reports = root / (name + "-reports")
-    git(root, "init", "-q", str(reports))
-    return dict(role="task_workflow", root=str(root/name/"editor"), evidence="reports",
-                repositories={"assets": str(repo), "reports": str(reports)}, **options)
+    return dict(role="task_workflow", root=str(root/name/"editor"), repositories={"assets": str(repo)}, **options)
 
 
 def b64(data):
@@ -120,7 +113,7 @@ class Remote:
 async def finish_at_origin(reader, source, request, receipt, attempt):
     """A fetched replica can inspect, but only the original repo sees its worktree registrations."""
     args = dict(request=request, receipt=receipt, workAttempt=attempt)
-    error = await reader.call("agent_finish", **args, deny=True)
+    error = await reader.call("finish", **args, deny=True)
     if "Original Task repository unavailable" not in error:
         raise AssertionError(error)
     config = dict(reader.config, repositories=dict(reader.config["repositories"], assets=str(source)))
@@ -129,40 +122,12 @@ async def finish_at_origin(reader, source, request, receipt, attempt):
         await origin.start()
         async with AsyncExitStack() as stack:
             await origin.connect(stack)
-            return (await origin.call("agent_finish", **args))["receipt"]
+            return (await origin.call("finish", **args))["receipt"]
     finally:
         origin.stop()
 
 
 class Split(unittest.IsolatedAsyncioTestCase):
-    async def test_describe_stays_static_across_processes_while_init_is_exclusive(self):
-        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        repo = root / "repo"
-        repo.mkdir()
-        seed(repo)
-        config = local_config(root, "shared", repo, abilities={"writing": 1})
-        a, b = [Remote(root / name, config, Ed25519PrivateKey.generate())
-                for name in ("first", "second")]
-        for remote in (a, b):
-            self.addCleanup(remote.stop)
-        await asyncio.gather(a.start(), b.start())
-        self.assertNotEqual(a.proc.pid, b.proc.pid)
-        req = dict(task="T-"+"1"*32, planVersion=1, attempt="T-"+"1"*32, state="working", source=dict(repository="assets",file="source.txt"),
-                   ability="writing", abilityLevel=1, goal="Draft", criteria=["Write text"],
-                   outputs=[dict(repository="assets", file=f) for f in ("result.txt",)])
-        async with AsyncExitStack() as stack:
-            await a.connect(stack)
-            await b.connect(stack)
-            before = await b.call("agent_describe")
-            self.assertNotIn("available", before)
-            first = await a.call("agent_init", request=req)
-            self.assertEqual(await b.call("agent_describe"), before)
-            self.assertIn("busy", await b.call("agent_init", request=req, deny=True))
-            await a.call("agent_cancel", request=req, instance=first["instance"], revision=0)
-            self.assertEqual(await b.call("agent_describe"), before)
-            second = await b.call("agent_init", request=req)
-            await b.call("agent_cancel", request=req, instance=second["instance"], revision=0)
-
     async def test_text(self):
         await self.round_trip(False)
 
@@ -171,158 +136,88 @@ class Split(unittest.IsolatedAsyncioTestCase):
         await self.round_trip(True)
 
     async def round_trip(self, native):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        root = Path(temp.name)
-        capability = "modeling" if native else "writing"
-        keys = {name: Ed25519PrivateKey.generate() for name in "ABC"}
-        remotes = {}
-        for name in keys:
-            repo = root/("repo"+name)
-            repo.mkdir()
-            if name == "C":
-                git(repo, "init", "-q", "-b", "empty")
-            else:
-                seed(repo)
-            if not native and name == "A":
-                (repo/".gitattributes").write_bytes(b"Exports/*.txt filter=lfs -text\n")
-                git(repo,"add",".gitattributes")
-                git(repo,"-c","user.name=test","-c","user.email=test@example.invalid","commit","-qm","LFS")
-            remotes[name] = Remote(root/name, local_config(root,name,repo,
-                abilities={capability: 2 if name == "C" else 3},
-                blender=os.getenv("STUDIO_TEST_BLENDER") if native and name != "C" else None), keys[name])
-        config = dict(role="planning", databaseBackend="postgres", repositories=["assets","other","reports"],
-                      publicKeys=[b64(k.public_key().public_bytes_raw()) for k in keys.values()])
-        config["profiles"] = {"home":dict(label="QA",rules=dict(work="Preferred",validation="Allowed"),
-                                            capabilities={"work":{capability:3},"validation":{capability:2}})}
-        planner = Remote(root/"planner", config)
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        repo, replica = root / "content", root / "replica"
+        repo.mkdir()
+        seed(repo)
+        git(root, "init", "-q", str(replica))
+        maker, reader = [Ed25519PrivateKey.generate() for _ in range(2)]
+        a = Remote(root/"origin", local_config(root,"shared",repo), maker)
+        b = Remote(root/"second", local_config(root,"shared",repo), reader)
+        c = Remote(root/"copy", local_config(root,"read",replica), reader)
+        planner = Remote(root/"planner", dict(role="planning", databaseBackend="postgres", repositories=["assets"],
+                                              publicKeys=[b64(k.public_key().public_bytes_raw()) for k in (maker,reader)]))
         planner.dsn = self.enterContext(isolated_dsn())
-        a,b,c = remotes.values()
-        for remote in (planner,a,b,c):
-            self.addCleanup(remote.stop)
-        await asyncio.gather(*(r.start() for r in (planner,a,b,c)))
-        print("roles", capability, [r.proc.pid for r in (planner,a,b,c)], flush=True)
-        async with httpx.AsyncClient(trust_env=False) as client:
-            self.assertEqual((await client.post(a.url)).status_code, 401)
-            self.assertEqual((await client.post(a.url, headers={"Authorization":"Bearer "+c.token})).status_code,401)
-            self.assertEqual((await client.post(a.url, headers={"Origin":"https://untrusted.invalid",
-                               "Authorization":"Bearer "+a.token})).status_code,403)
-        src = dict(repository="assets", file="Source/Cube."+("blend" if native else "txt"))
-        out = dict(repository="assets", file="Exports/Cube."+("obj" if native else "txt"))
-
-        cp = dict(id="first", goal="Make the fixture",
-                  executionRequirement=dict(criteria=["Use the agreed source"]),
-                  validationRequirement=dict(criteria=["One cube" if native else "One line"]),
-                  outputs=[dict(slot="result",purpose="Reviewable file")], human=False)
-        plan = dict(checkpoints=[cp])
+        clients = [a,b,c,planner]
+        for client in clients:
+            self.addCleanup(client.stop)
+        await asyncio.gather(*(client.start() for client in clients))
         async with AsyncExitStack() as stack:
-            planning = await planner.connect(stack)
-            spatial = await a.connect(stack)
-            await b.connect(stack)
-            await c.connect(stack)
-            self.assertFalse(planning & spatial)
-            self.assertFalse(any(n.startswith(("service_", "studio_service_")) for n in planning | spatial))
-            self.assertEqual(spatial, {"agent_describe","agent_init","agent_status","agent_cancel","agent_destroy",
-                                       "agent_call","agent_save","agent_deliver","agent_transition","agent_finish",
-                                       "agent_preflight","agent_validate","agent_read_artifact","agent_materialize"})
-            self.assertNotIn("task_prepare_handoff",planning)
-            profiles=await planner.call("registry_list",group="validation")
-            self.assertEqual(profiles["profiles"][0]["rules"],{"validation":"Allowed"})
-            self.assertNotIn("work",profiles["profiles"][0]["capabilities"])
-            await planner.call("project_start",project="demo",goal="Role checks",repositories=["assets","reports"])
-            await planner.call("activity_create",project="demo",activity="production",purpose="Make it")
-            await planner.call("plan_start",project="demo",activity="production",planId="one",plan=plan)
-            args=dict(project="demo",planId="one",checkpoint="first",version=1,
-                      files=dict(source=src,outputs={"result":out}),prerequisites={})
-            await planner.call("task_create",deny=True,**args,external={"work":"A"})
-            task=await planner.call("task_create",**args)
-            target=dict(project="demo",task=task["id"])
-            request=await planner.call("task_request",**target,ability=capability,abilityLevel=2)
-            self.assertEqual(request["criteria"],["Use the agreed source"])
-            self.assertNotIn("One line",str(request))
-            await planner.call("task_request",**target,ability=capability,abilityLevel=2,caller={},deny=True)
-            cancelled=await b.call("agent_init",request=request)
-            await b.call("agent_cancel",request=request,instance=cancelled["instance"],revision=0)
-            await b.call("agent_deliver",request=request,instance=cancelled["instance"],revision=0,deny=True)
-            live=await a.call("agent_init",request=request)
-            await a.call("agent_init",request=request,deny=True)
-            handle=live["instance"]
-            act=dict(kind="add_cube",name="Cube",size=1.0) if native else dict(kind="write_text",text="A line")
-            await a.call("agent_call",instance=handle,revision=0,action=act)
-            await a.call("agent_deliver",instance=handle,revision=1,request=request,deny=True)
-            save=await a.call("agent_save",instance=handle,revision=1)
-            delivered=await a.call("agent_deliver",instance=handle,request=request,revision=2)
-            self.assertEqual(delivered,await a.call("agent_deliver",instance=handle,request=request,revision=2))
-            self.assertEqual(delivered["proofs"][0]["source"],save["saved"])
-            wrong=deepcopy(delivered["proofs"])
-            wrong[0]["output"]["bytes"]+=1
-            await planner.call("task_submit",deny=True,**target,admission=live["admission"],proofs=wrong,request=request)
-            submit=await planner.call("task_submit",**target,admission=live["admission"],proofs=delivered["proofs"],request=request)
-            self.assertEqual(submit,await planner.call("task_submit",**target,admission=live["admission"],proofs=delivered["proofs"],request=request))
-            self.assertEqual(submit["state"],"validating")
-            validation=await planner.call("task_request",**target,ability=capability,abilityLevel=2)
-            self.assertEqual(validation["criteria"],cp["validationRequirement"]["criteria"])
-            self.assertNotIn("Use the agreed source",str(validation))
-            await c.call("agent_init",request=validation,deny=True)
-            await a.call("agent_cancel", request=request, instance=handle)
-            # The independent agent can use the same content repo after sync.
-            sync(root/"repoA",root/"repoC")
-            if not native:
-                error = await c.call("agent_init",request=validation,deny=True)
-                self.assertIn("LFS",error)
-                shutil.copytree(root/"repoA/.git/lfs/objects",root/"repoC/.git/lfs/objects",dirs_exist_ok=True)
-            check=await c.call("agent_init",request=validation)
-            await c.call("agent_call",instance=check["instance"],revision=0,action=act,deny=True)
-            inspected=await c.call("agent_call",instance=check["instance"],revision=0,action={"kind":"inspect"})
-            self.assertEqual(inspected["files"][0]["sha256"],delivered["proofs"][0]["output"]["sha256"])
-            result=await c.call("agent_deliver",request=validation,
-                                decisions=[dict(criterion=validation["criteria"][0],passed=True,reason="Checked")])
-            original=result["receipt"]
-            self.assertEqual(result,(await c.call("agent_status",request=validation,instance=check["instance"]))["result"])
-            tampered=deepcopy(original)
-            tampered["decisions"][0]["passed"]=False
-            await planner.call("task_review",deny=True,**target,admission=check["admission"],receipt=tampered,request=validation)
-            original=await finish_at_origin(c, root/"repoA", validation, original, request["attempt"])
-            final=await planner.call("task_review",**target,admission=check["admission"],receipt=original,request=validation)
-            self.assertEqual(final,await planner.call("task_review",**target,admission=check["admission"],receipt=original,request=validation))
+            names = await a.connect(stack)
+            for client in clients[1:]:
+                await client.connect(stack)
+            self.assertEqual(names, {"init_workspace","get_workspace_info","destroy_workspace",
+                                     "transition","deliver","finish","cancel"})
+            call = planner.call
+            await call("project_start",project="demo",goal="QA",repositories=["assets"])
+            await call("activity_create",project="demo",activity="a",purpose="direct")
+            cp = dict(id="edit",goal="fixture",human=False,executionRequirement=dict(criteria=["create"]),
+                      validationRequirement=dict(criteria=["inspect"]),outputs=[dict(slot="doc",purpose="edit")])
+            await call("plan_start",project="demo",activity="a",planId="plan",plan=dict(checkpoints=[cp]))
+            src = dict(repository="assets",file="cube.blend" if native else "draft.txt")
+            args = dict(project="demo",planId="plan",checkpoint="edit",version=1,
+                        files=dict(source=src,outputs=dict(doc=src)),prerequisites={})
+            await call("task_create",deny=True,**args,external={"work":"A"})
+            task = await call("task_create",**args)
+            target = dict(project="demo", task=task["id"])
+            await call("task_request",**target,ability="writing",caller={},deny=True)
+            req = await call("task_request",**target,ability="modeling" if native else "writing")
+            first = await b.call("init_workspace",request=req)
+            self.assertIn("busy",await a.call("init_workspace",request=req,deny=True))
+            await b.call("cancel",request=req,instance=first["instance"])
+            await b.call("deliver",request=req,instance=first["instance"],deny=True)
+            opened = await a.call("init_workspace",request=req)
+            token = opened["instance"]
+            await a.call("init_workspace",request=req,deny=True)
+            info = await a.call("get_workspace_info",request=req,instance=token)
+            file = Path(info["source"]["path"])
+            await a.call("deliver",instance=token,request=req,deny=True)
+            if native:
+                exe = os.environ["STUDIO_TEST_BLENDER"]
+                sp.run([exe,"-b","--factory-startup","--python-exit-code","1","--python-expr",
+                        "import bpy; bpy.ops.wm.save_as_mainfile(filepath="+repr(str(file))+")"],
+                       check=True, capture_output=True, timeout=90)
+            else:
+                file.write_bytes(b"draft text")
+            done = await a.call("deliver",instance=token,request=req,keepWorkspace=False)
+            self.assertFalse(file.exists())
+            delivery = dict(request=req,admission=opened["admission"],proofs=done["proofs"])
+            wrong = json.loads(json.dumps(delivery))
+            wrong["proofs"][0]["output"]["bytes"] += 1
+            await call("task_submit",deny=True,**target,**wrong)
+            await call("task_submit",**target,**delivery)
+            review = await call("task_request",**target,ability="artifact_review")
+            await c.call("init_workspace",request=review,deny=True)
+            sync(repo,replica)
+            init = await c.call("init_workspace",request=review)
+            out, = init["outputs"]
+            raw = sp.check_output(["git","-C",out["repositoryPath"],"show",out["gitPath"]])
+            if native:
+                copy = root/"read.blend"
+                copy.write_bytes(raw)
+                sp.run([exe,"-b","--factory-startup","--disable-autoexec",str(copy),"--python-exit-code","1",
+                        "--python-expr","import bpy; assert len(bpy.data.objects['Cube'].data.vertices)==8"],
+                       check=True, capture_output=True, timeout=90)
+            else:
+                self.assertEqual(raw,b"draft text")
+            decision = dict(criterion="inspect",passed=True,reason="verified directly")
+            result = await c.call("deliver",request=review,decisions=[decision])
+            receipt = await finish_at_origin(c,repo,review,result["receipt"],req["attempt"])
+            report = dict(admission=init["admission"],request=review,receipt=receipt)
+            tampered = json.loads(json.dumps(report))
+            tampered["receipt"]["decisions"][0]["reason"] = "tampered"
+            await call("task_review",**target,deny=True,**tampered)
+            final = await call("task_review",**target,**report)
             self.assertEqual(final["state"],"success")
-            if not native:
-                keep("local",root/"repoA",b"A line",request,delivered["proofs"][0],original,
-                     dict(task=final,validation=validation,publicKeys=config["publicKeys"]))
-            for field in ("authorization","actor","history","handoffs","responses","instance","session","caller","selection"):
-                self.assertNotIn(field,final)
-            self.assertNotIn(handle,json.dumps(final))
-            self.assertNotIn("signature",str(await planner.call("studio_workbench_open",project="demo")))
-            # Reuse A for both roles on a new Task. No dispatch, account or native conversation.
-            follow=dict(source=dict(src,file="Source/Second."+src["file"].split(".")[-1]),
-                        outputs={"result":dict(out,file="Exports/Second."+out["file"].split(".")[-1])})
-            if not native:
-                follow["outputs"]["result"]=follow["source"]  # deliver the saved edit, not a duplicate export
-            second=await planner.call("task_create",**dict(args,files=follow))
-            second_target=dict(project="demo",task=second["id"])
-            work=await planner.call("task_request",**second_target,ability=capability,abilityLevel=2)
-            lease=await a.call("agent_init",request=work)
-            edit=await a.call("agent_call",instance=lease["instance"],action=act,revision=0)
-            saved=await a.call("agent_save",instance=lease["instance"],revision=edit["revision"])
-            done=await a.call("agent_deliver",request=work,instance=lease["instance"],revision=saved["revision"])
-            if not native:
-                self.assertEqual(done["proofs"][0]["output"]["ref"],saved["saved"])
-            await planner.call("task_submit",**second_target,admission=lease["admission"],proofs=done["proofs"],request=work)
-            read=await planner.call("task_request",**second_target,ability=capability,abilityLevel=2)
-            check=await a.call("agent_transition",instance=lease["instance"],request=read)
-            await a.call("agent_save",instance=check["instance"],revision=0,deny=True)
-            await a.call("agent_call",instance=check["instance"],revision=0,action={"kind":"inspect"})
-            done=await a.call("agent_deliver",request=read,
-                              decisions=[dict(criterion=read["criteria"][0],passed=False,reason="Rejected")])
-            self.assertEqual((await planner.call("task_review",**second_target,admission=check["admission"],receipt=done["receipt"],request=read))["state"],"working")
-            await a.call("agent_cancel", request=read, instance=check["instance"])
-            self.assertNotEqual((await planner.call("task_request",**second_target,ability=capability,abilityLevel=2))["attempt"], work["attempt"])
-            await planner.call("task_fail",**second_target,expectedState="working",reason="Final decision")
-            await planner.call("task_request",**second_target,ability=capability,abilityLevel=2,deny=True)
-            await planner.call("project_close",project="demo")
-            before=await planner.call("project_get",project="demo")
-        planner.stop()
-        await planner.start()
-        async with AsyncExitStack() as stack:
-            await planner.connect(stack)
-            self.assertEqual(await planner.call("project_get",project="demo"),before)
+            self.assertEqual(final,await call("task_review",**target,**report))
+            self.assertEqual((repo/src["file"]).read_bytes(),raw)

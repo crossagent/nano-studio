@@ -14,7 +14,7 @@ from exchange import Id
 _URI = "ui://studio/workbench.html"
 
 
-def register(mcp, project_get, projects, registry, dashboard):
+def register(mcp, project_get, projects, settings, dashboard):
     @mcp.resource(_URI, name="Nano Studio · 规划与验收", mime_type="text/html;profile=mcp-app",
                   meta={"ui": {"prefersBorder": False}})
     def workbench() -> str:
@@ -28,8 +28,8 @@ def register(mcp, project_get, projects, registry, dashboard):
         """打开项目首页与工具设置，或查看指定项目的计划、任务与历史验收。"""
         listing = projects()
         if project is None:
-            return dict(projects=listing, settings=registry())
-        return dict(projection(project_get(project)), projects=listing, settings=registry())
+            return dict(projects=listing, settings=settings)
+        return dict(projection(project_get(project)), projects=listing, settings=settings)
 
     def projection(info, *, browser=False):
         # Positive field selection keeps signed envelopes, grants, and execution context off the page.

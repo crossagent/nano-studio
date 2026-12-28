@@ -67,8 +67,7 @@ class Closure(unittest.IsolatedAsyncioTestCase):
 
     @asynccontextmanager
     async def server(self, name, **options):
-        cfg = dict(role="task_workflow", root=str(self.slot), level=2,
-                   evidence="reports", repositories=dict(self.repos, reports=str(self.reports)))
+        cfg = dict(role="task_workflow", root=str(self.slot), repositories=dict(self.repos, reports=str(self.reports)))
         path = self.root / (uuid4().hex + ".json")
         path.write_text(json.dumps(dict(cfg, **options)), encoding="utf8")
         params = StdioServerParameters(command=sys.executable,
@@ -78,11 +77,11 @@ class Closure(unittest.IsolatedAsyncioTestCase):
             info = await session.initialize()
             self.assertTrue(info.serverInfo.name.endswith("task_workflow"))
             self.assertEqual({t.name for t in (await session.list_tools()).tools},
-                             {"agent_" + n for n in ("init", "transition", "status", "call", "save", "deliver",
-                                 "preflight", "validate", "read_artifact", "materialize", "finish", "cancel", "destroy", "describe")})
+                             {"init_workspace", "get_workspace_info", "destroy_workspace",
+                              "transition", "deliver", "finish", "cancel"})
 
             async def call(name, error=None, **args):
-                result = await session.call_tool("agent_" + name, args)
+                result = await session.call_tool(name, args)
                 self.assertEqual(result.isError, bool(error), str(result.content)[:600])
                 if error:
                     self.assertIn(error, result.content[0].text)
@@ -92,15 +91,14 @@ class Closure(unittest.IsolatedAsyncioTestCase):
     async def produce(self, request=None, data=b"new"):
         request = request or self.work
         async with self.server("studio") as call:
-            init = await call("init", request=request)
+            init = await call("init_workspace", request=request)
             tree = self.slot / init["workspace"]
             self.assertFalse((tree / "large.bin").exists())
             (tree / request["source"]["file"]).write_bytes(data)
             for i, out in enumerate(request["outputs"]):
                 if out != request["source"]:
-                    (tree / ".outputs" / str(i)).write_bytes(b"result")
-            saved = await call("save", instance=init["instance"], revision=0)
-            done = await call("deliver", instance=init["instance"], revision=saved["revision"], request=request, keepWorkspace=False)
+                    (Path(init["outputs"][i]["path"])).write_bytes(b"result")
+            done = await call("deliver", instance=init["instance"], request=request, keepWorkspace=False)
             self.assertFalse(tree.exists())
             return dict(proofs=done["proofs"], admission=init["admission"], request=request)
 
@@ -110,7 +108,7 @@ class Closure(unittest.IsolatedAsyncioTestCase):
                     criteria=["inspect"], source=proofs[0]["source"], outputs=[p["output"]["ref"] for p in proofs])
 
     async def inspect(self, call, request, passed=True):
-        init = await call("init", request=request)
+        init = await call("init_workspace", request=request)
         decisions = [dict(criterion=request["criteria"][0], passed=passed, reason="checked")]
         done = await call("deliver", request=request, decisions=decisions)
         return dict(request=request, receipt=done["receipt"], admission=init["admission"])
@@ -255,42 +253,34 @@ class Closure(unittest.IsolatedAsyncioTestCase):
 
     async def test_work_cancel_replacement_and_cross_slot_lock(self):
         async with self.server("studio") as call:
-            init = await call("init", request=self.work)
+            init = await call("init_workspace", request=self.work)
             tree = self.slot / init["workspace"]
             async with self.server("studio", root=str(self.root / "other-slot")) as other:
-                await other("init", request=dict(self.work, attempt=uuid4().hex), error="active")
+                await other("init_workspace", request=dict(self.work, attempt=uuid4().hex), error="active")
             moved = self.root / "moved"
             git(self.repo, "worktree", "move", tree, moved)
             git(self.repo, "worktree", "add", "--detach", tree, self.base)
             (tree / "source.txt").write_bytes(b"private")
-            await call("cancel", request=self.work, instance=init["instance"], revision=0, error="ownership")
+            await call("cancel", request=self.work, instance=init["instance"], error="ownership")
         async with self.server("studio") as call:
-            await call("init", request=self.work, error="retained")
+            await call("init_workspace", request=self.work, error="retained")
         self.assertTrue(moved.exists())
         self.assertEqual((tree / "source.txt").read_bytes(), b"private")
 
     async def test_independent_cancel_retains_private_files_and_saved_versions(self):
         async with self.server("studio") as worker, self.server("peer") as validator:
-            opened = await worker("init", request=self.work)
+            opened = await worker("init_workspace", request=self.work)
             edit = self.slot / opened["workspace"]
             (edit / "source.txt").write_bytes(b"draft")
-            (edit / ".outputs/0").write_bytes(b"preview")
-            saved = await worker("save", instance=opened["instance"], revision=0)
-            review = dict(self.work, state="validating", source=None, outputs=[self.source], attempt=uuid4().hex)
-            await validator("init", request=review)
-            copy = Path((await validator("materialize", ref=self.source))["path"])
-            copy.write_bytes(b"private")
-            await validator("cancel", request=review, error="copy changed")
-            self.assertEqual(copy.read_bytes(), b"private")
-            self.assertTrue(edit.exists())
-            copy.write_bytes(b"old")
-            await validator("cancel", request=review)
-            self.assertFalse(copy.parent.exists())
-            args = dict(request=self.work, instance=opened["instance"], revision=saved["revision"])
+            Path(opened["outputs"][0]["path"]).write_bytes(b"preview")
+            args = dict(request=self.work, instance=opened["instance"])
+            await worker("cancel", **args, error="workspace changed")
+            self.assertEqual((edit / "source.txt").read_bytes(), b"draft")
+            delivery = await worker("deliver", **args)
             await worker("cancel", **args)
             self.assertFalse(edit.exists())
-            self.assertEqual(tip(self.repo, self.ref), saved["saved"]["version"])
             self.assertEqual(tip(self.repo), self.base)
+            self.assertEqual(tip(self.repo, self.ref), delivery["proofs"][0]["output"]["ref"]["version"])
 
     async def test_partial_real_lock_rechecks_every_main(self):
         other = self.make("other")
@@ -388,7 +378,7 @@ class Closure(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(work["goal"], f"draft{version}")
                 self.assertEqual((work["planVersion"], work["criteria"]), (version, [f"make{version}"]))
                 if version == 1:
-                    init = await worker("init", request=work)
+                    init = await worker("init_workspace", request=work)
                     tree = self.slot / init["workspace"]
                     edit = tree / "source.txt"
                     registration = (tree / ".git").stat()
@@ -402,14 +392,16 @@ class Closure(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(self.slot / init["workspace"], tree)
                     self.assertTrue(os.path.samestat(registration, (tree / ".git").stat()))
                     self.assertEqual(edit.read_bytes(), b"draft1")
-                    await worker("cancel", request=work, instance=previous, revision=0, error="current phase")
+                    await worker("cancel", request=work, instance=previous, error="current phase")
                 token = init["instance"]
                 edit.write_bytes(f"draft{version}".encode())
-                saved = await worker("save", instance=token, revision=0)
-                done = await worker("deliver", request=work, instance=token,
-                                    revision=saved["revision"])
+                info = await worker("get_workspace_info", request=work, instance=token)
+                self.assertEqual(Path(info["source"]["path"]), edit)
+                done = await worker("deliver", request=work, instance=token)
                 self.assertFalse(done["released"])
-                await worker("save", instance=token, revision=saved["revision"], error="frozen")
+                pinned = await worker("get_workspace_info", request=work, instance=token)
+                self.assertEqual(pinned["source"]["ref"], done["proofs"][0]["source"])
+                self.assertEqual(await worker("deliver", request=work, instance=token), done)
                 delivery = dict(admission=init["admission"], request=work, proofs=done["proofs"])
                 submitted = await call("task_submit", **target, **delivery)
                 self.assertEqual(submitted["submission"]["planVersion"], version)
@@ -425,13 +417,21 @@ class Closure(unittest.IsolatedAsyncioTestCase):
                 inspection = await worker("transition", instance=token, request=review)
                 self.assertEqual((inspection["workspace"], inspection["instance"]), (init["workspace"], token))
                 self.assertEqual(inspection["criteria"], review["criteria"])
-                await worker("save", instance=token, revision=0, error="read-only")
-                await worker("call", instance=token, revision=0, action=dict(kind="write_text", text="x"),
-                             error="read-only")
-                excerpt = await worker("read_artifact", ref=review["outputs"][0])
-                self.assertEqual(excerpt["text"], f"draft{version}")
-                decision = dict(criterion=review["criteria"][0], passed=version == 2, reason="checked")
-                signed = await worker("deliver", request=review, decisions=[decision])
+                info = await worker("get_workspace_info", request=review, instance=token)
+                out = info["outputs"][0]
+                observed = git(out["repositoryPath"], "show", out["gitPath"])
+                self.assertEqual(observed, f"draft{version}")
+                report = self.reports / f"inspection-{version}.txt"
+                report.write_text(f"observed {observed}, expected draft2")
+                git(self.reports, "add", report.name)
+                git(self.reports, "commit", "-qm", "external inspection")
+                evidence = dict(repository="reports", file=report.name, version=tip(self.reports))
+                decision = dict(criterion=review["criteria"][0], passed=observed == "draft2", reason=report.read_text())
+                signed = await worker("deliver", request=review, decisions=[decision], artifacts=[evidence])
+                self.assertEqual(signed["receipt"]["artifacts"][0]["ref"], evidence)
+                checked = await worker("get_workspace_info", request=review, instance=token)
+                artifact, = checked["artifacts"]
+                self.assertEqual(git(artifact["repositoryPath"], "show", artifact["gitPath"]), report.read_text())
                 verdict = dict(request=review, admission=inspection["admission"], receipt=signed["receipt"])
                 self.assertEqual((edit.stat().st_mtime_ns, edit.read_bytes()), before)
                 self.assertEqual(git(self.repo, "worktree", "list", "--porcelain").count("worktree "), 2)
@@ -469,26 +469,25 @@ class Closure(unittest.IsolatedAsyncioTestCase):
     async def test_cancel_during_shared_review_protects_local_changes(self):
         async with self.server("studio") as worker:
             self.work["outputs"] = [self.source]
-            init = await worker("init", request=self.work)
+            init = await worker("init_workspace", request=self.work)
             tree = self.slot / init["workspace"]
             token = init["instance"]
             edit = tree / "source.txt"
             edit.write_bytes(b"delivered")
-            saved = await worker("save", instance=token, revision=0)
-            done = await worker("deliver", instance=token, revision=saved["revision"],
+            done = await worker("deliver", instance=token,
                                 request=self.work, keepWorkspace=True)
             req = self.review(done)
             await worker("transition", instance=token, request=req)
             edit.write_bytes(b"local edit")
-            read = await worker("read_artifact", ref=req["outputs"][0])
-            self.assertEqual(read["text"], "delivered")
+            out = (await worker("get_workspace_info", request=req, instance=token))["outputs"][0]
+            self.assertEqual(git(out["repositoryPath"], "show", out["gitPath"]), "delivered")
             await worker("cancel", request=req, instance=token, error="workspace changed")
             self.assertEqual(edit.read_bytes(), b"local edit")
             edit.write_bytes(b"delivered")
             await worker("cancel", request=req, instance=token)
             self.assertFalse(tree.exists())
             self.assertEqual(tip(self.repo), self.base)
-            self.assertEqual(tip(self.repo, self.ref), saved["saved"]["version"])
+            self.assertEqual(tip(self.repo, self.ref), done["proofs"][0]["source"]["version"])
 
     async def production_planner(self, stack):
         keys = [b64(key.public_key().public_bytes_raw()) for key in self.keys.values()]
@@ -498,7 +497,7 @@ class Closure(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(planner.stop)
         await planner.start()
         tools = await planner.connect(stack)
-        self.assertEqual(len(tools), 22)
+        self.assertEqual(len(tools), 21)
         call = planner.call
         await call("project_start", project="p", goal="QA", repositories=["content", "reports"])
         await call("activity_create", project="p", activity="a", purpose="QA")
@@ -529,12 +528,11 @@ class Closure(unittest.IsolatedAsyncioTestCase):
             work = await record("task_request", **target, ability="writing")
             ref = GitRepository.task_ref(task["id"])
             async with self.server("studio") as worker:
-                opened = await worker("init", request=work)
+                opened = await worker("init_workspace", request=work)
                 tree = self.slot / opened["workspace"]
                 (tree / "source.txt").write_bytes(b"approved")
                 token = opened["instance"]
-                saved = await worker("save", instance=token, revision=0)
-                done = await worker("deliver", request=work, instance=token, revision=saved["revision"])
+                done = await worker("deliver", request=work, instance=token)
                 await record("task_submit", **target, admission=opened["admission"], request=work, proofs=done["proofs"])
                 review = await record("task_request", **target, ability="artifact_review")
                 if moved:
@@ -558,7 +556,7 @@ class Closure(unittest.IsolatedAsyncioTestCase):
                 await record("task_review", **target, **verdict, deny=True)
                 self.assertEqual((await record("project_get", project="p"))["tasks"][0]["state"], "validating")
                 self.assertEqual(tip(self.repo), self.base)
-                self.assertEqual(tip(self.repo, ref), saved["saved"]["version"])
+                self.assertEqual(tip(self.repo, ref), done["proofs"][0]["source"]["version"])
                 content = b"approved" if moved else b"private retained edit"
                 self.assertEqual((tree / "source.txt").read_bytes(), content)
                 if moved:
@@ -582,7 +580,7 @@ class Closure(unittest.IsolatedAsyncioTestCase):
                     final = await record("task_review", **target, **verdict)
                     self.assertEqual(final["state"], "success")
                     self.assertEqual(final["meta"], dict(cleanupException=cleanup))
-                    await agent("destroy", request=review, error="Preserve changes")
+                    await agent("destroy_workspace", request=review, error="Preserve changes")
                     self.assertEqual((tree / "source.txt").read_bytes(), content)
                 # Explicit native recovery by the Agent. Preserve the draft on
                 # its own branch before removing this registration without force.
@@ -593,11 +591,11 @@ class Closure(unittest.IsolatedAsyncioTestCase):
                     private = tree / "private"
                     (self.repo / ".git/info/exclude").write_text("private\n")
                     private.write_bytes(b"ignored private")
-                    await agent("destroy", request=review, error="Preserve changes")
+                    await agent("destroy_workspace", request=review, error="Preserve changes")
                     private.rename(self.root / "private")
-                    self.assertTrue((await agent("destroy", request=review))["released"])
+                    self.assertTrue((await agent("destroy_workspace", request=review))["released"])
                     self.assertFalse(tree.exists())
-                    await agent("destroy", request=review, error="Expected one registered")
+                    await agent("destroy_workspace", request=review, error="Expected one registered")
                     row, = (await record("project_get", project="p"))["tasks"]
                     self.assertEqual(row["state"], "success")
                     self.assertEqual(row["meta"], final["meta"])
@@ -630,15 +628,14 @@ class Closure(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(await record("task_request", **target, ability="writing"), work)
                 self.assertNotIn("meta", await record("task_block", **block, reason=None))
                 await record("task_block", **block, reason="auditing source")
-                init = await agent("init", request=work)
+                init = await agent("init_workspace", request=work)
                 token = init["instance"]
                 tree = self.slot / init["workspace"]
-                args = dict(request=work, instance=token, revision=0)
-                await agent("destroy", **dict(args, revision=1), error="Stale")
+                args = dict(request=work, instance=token)
+                await agent("destroy_workspace", **dict(args, instance="stale"), error="current phase")
                 if state == "fail":
                     (tree / "source.txt").write_bytes(b"pending")
-                    saved = await agent("save", instance=token, revision=0)
-                    done = await agent("deliver", **dict(args, revision=saved["revision"]))
+                    done = await agent("deliver", **args)
                     submitted = await record("task_submit", **target, admission=init["admission"],
                                              request=work, proofs=done["proofs"])
                     self.assertNotIn("meta", submitted)
@@ -665,10 +662,10 @@ class Closure(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(row, await record(op, **decision))
                 await record(op, **block, reason="stopping", deny=True)
                 await record("task_block", **block, reason="invalid", deny=True)
-                await agent("destroy", **args, error="Unexpected")
+                await agent("destroy_workspace", **args, error="Unexpected")
                 self.assertEqual(private.read_bytes(), b"keep")
                 private.rename(self.root / state)
-                self.assertTrue((await agent("destroy", **args))["released"])
+                self.assertTrue((await agent("destroy_workspace", **args))["released"])
                 self.assertFalse(tree.exists())
                 self.assertEqual(tip(self.repo), self.base)
                 view = await record("studio_workbench_open", project="p")
@@ -683,12 +680,11 @@ class Closure(unittest.IsolatedAsyncioTestCase):
                                 files=dict(source=self.source, outputs=dict(doc=self.source)), prerequisites={})
             target = dict(project="p", task=task["id"])
             work = await record("task_request", **target, ability="writing")
-            opened = await agent("init", request=work)
+            opened = await agent("init_workspace", request=work)
             token = opened["instance"]
             tree = self.slot / opened["workspace"]
             (tree / "source.txt").write_bytes(b"approved")
-            saved = await agent("save", instance=token, revision=0)
-            done = await agent("deliver", request=work, instance=token, revision=saved["revision"])
+            done = await agent("deliver", request=work, instance=token)
             await record("task_submit", **target, admission=opened["admission"], request=work, proofs=done["proofs"])
             review = await record("task_request", **target, ability="artifact_review")
             init = await agent("transition", instance=token, request=review)
@@ -708,10 +704,10 @@ class Closure(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(final["state"], "success")
             self.assertEqual(final["meta"], dict(cleanupException=result["receipt"]["cleanupException"]))
             self.assertIn(str(tree), final["meta"]["cleanupException"]["locations"])
-            await agent("destroy", request=review, instance=token, error="Unexpected")
+            await agent("destroy_workspace", request=review, instance=token, error="Unexpected")
             self.assertEqual(private.read_bytes(), b"keep")
             private.rename(self.root / "private")
-            self.assertTrue((await agent("destroy", request=review, instance=token))["released"])
+            self.assertTrue((await agent("destroy_workspace", request=review, instance=token))["released"])
             self.assertFalse(tree.exists())
             row, = (await record("project_get", project="p"))["tasks"]
             self.assertEqual((row["state"], row["meta"]), ("success", final["meta"]))
@@ -785,8 +781,8 @@ class Closure(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(task["state"], "working")
                     target = dict(project="p", task=task["id"])
                     request = await call("task_request", **target, ability="writing")
-                    init = await worker("init", request=request)
-                    await worker("cancel", request=request, instance=init["instance"], revision=0)
+                    init = await worker("init_workspace", request=request)
+                    await worker("cancel", request=request, instance=init["instance"])
                     self.assertFalse((self.slot / init["workspace"]).exists())
                     result = await call(operation, **target, expectedState="working", reason="stopped")
                     self.assertEqual(result["state"], state)
@@ -797,42 +793,52 @@ class Closure(unittest.IsolatedAsyncioTestCase):
         # Record the exact RGB frames of a disposable compiled program. No project or editor.
         ffmpeg = os.environ["STUDIO_TEST_FFMPEG"]
         src = dict(repository="content", file="frames.py")
+        (self.repo / ".gitattributes").write_text("*.mp4 filter=lfs -text\n")
+        git(self.repo, "commit", "-qam", "track videos in LFS")
         work = dict(self.work, source=src, outputs=[dict(src, file=f) for f in ("frames.pyc", "view.mp4")])
         async with self.server("studio") as call:
-            init = await call("init", request=work)
+            init = await call("init_workspace", request=work)
             tree = self.slot / init["workspace"]
             program = tree / "frames.py"
             program.write_text("import sys\nfor i in range(12): sys.stdout.buffer.write(bytes([i*20,10,60])*4096)\n")
-            binary = tree / ".outputs/0"
+            binary = Path(init["outputs"][0]["path"])
             py_compile.compile(str(program), cfile=str(binary), doraise=True)
             frames = subprocess.check_output([sys.executable, "-I", binary])
             subprocess.run([ffmpeg, "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "64x64",
                             "-r", "12", "-i", "-", "-c:v", "libx264rgb", "-crf", "0", "-f", "mp4",
-                            tree / ".outputs/1"], input=frames, check=True)
-            saved = await call("save", instance=init["instance"], revision=0)
-            done = await call("deliver", request=work, instance=init["instance"], revision=saved["revision"], keepWorkspace=False)
+                            Path(init["outputs"][1]["path"])], input=frames, check=True)
+            done = await call("deliver", request=work, instance=init["instance"], keepWorkspace=False)
         self.assertFalse(tree.exists())
         req = self.review(done)
-        async with self.server("peer") as call:
-            await call("init", request=req)
-            await call("materialize", ref=req["source"], error="initialized validation output")
-            paths = [Path((await call("materialize", ref=out))["path"]) for out in req["outputs"]]
-            self.assertEqual(set(paths[0].parent.iterdir()), set(paths))
-            self.assertEqual(git(self.repo, "worktree", "list", "--porcelain").count("worktree "), 1)
-            self.assertEqual(sha256(paths[0].read_bytes()).hexdigest(), done["proofs"][0]["output"]["sha256"])
-            decoded = subprocess.check_output([ffmpeg, "-v", "error", "-i", paths[1], "-f", "rawvideo",
+        version = req["outputs"][1]["version"]
+        pointer = git(self.repo, "show", version + ":view.mp4")
+        self.assertIn("oid sha256:", pointer)
+        self.assertIn("view.mp4", git(self.repo, "lfs", "ls-files", version))
+        (self.repo / "view.mp4").write_bytes(b"unrelated HEAD video")
+        git(self.repo, "add", "view.mp4")
+        git(self.repo, "commit", "-qm", "different same-name movie")
+        async with self.server("peer") as agent:
+            opened = await agent("init_workspace", request=req)
+            args = dict(request=req, instance=opened["instance"])
+            info = await agent("get_workspace_info", **args)
+            self.assertIsNone(info["workspace"])
+            binary, movie = info["outputs"]
+            self.assertEqual(movie["ref"], req["outputs"][1])
+            data = subprocess.check_output(["git", "-C", binary["repositoryPath"], "show", binary["gitPath"]])
+            self.assertEqual(sha256(data).hexdigest(), done["proofs"][0]["output"]["sha256"])
+            path = Path(movie["lfsPath"])
+            self.assertEqual(path.name, pointer.split("sha256:")[1].splitlines()[0])
+            decoded = subprocess.check_output([ffmpeg, "-v", "error", "-i", path, "-f", "rawvideo",
                                                "-pix_fmt", "rgb24", "-"])
             self.assertEqual(decoded, frames)
-            await call("cancel", request=dict(req, attempt=uuid4().hex), error="current phase")
-            self.assertTrue(paths[0].exists())
-            await call("cancel", request=req)
-            self.assertFalse(paths[0].parent.exists())
-            await call("cancel", request=req, error="No active")
-            await call("init", request=req)
-            path = Path((await call("materialize", ref=req["outputs"][1]))["path"])
-            decisions = [dict(criterion="inspect", passed=True, reason="decoded")]
-            passed = dict(request=req, **await call("deliver", request=req, decisions=decisions))
-            self.assertFalse(path.parent.exists())
-            await call("finish", **self.merge_args(passed))
-            movie = (self.repo / "view.mp4").read_bytes()
-            self.assertEqual(sha256(movie).hexdigest(), done["proofs"][1]["output"]["sha256"])
+            self.assertEqual(git(self.repo, "worktree", "list", "--porcelain").count("worktree "), 1)
+            hidden = path.rename(self.root / "offline")
+            await agent("get_workspace_info", **args, error="LFS object")
+            decisions = [dict(criterion="inspect", passed=True, reason="decoded frames match program")]
+            await agent("deliver", **args, decisions=decisions, error="LFS object")
+            hidden.rename(path)
+            signed = await agent("deliver", **args, decisions=decisions)
+            await agent("finish", request=req, receipt=signed["receipt"], workAttempt=work["attempt"],
+                        error="Main changed")
+            await agent("destroy_workspace", **args)
+            self.assertTrue(path.is_file())

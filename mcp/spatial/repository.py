@@ -14,7 +14,6 @@ from pathlib import Path, PureWindowsPath
 import re
 import subprocess
 import tempfile
-from typing import Protocol
 from unicodedata import normalize
 from uuid import uuid4
 
@@ -41,13 +40,6 @@ def validate_file_id(file_id: str) -> str:
                 or part.casefold().endswith((".key", ".pem", ".p12", ".pfx", ".env"))):
             raise ValueError("Invalid repository file ID")
     return file_id
-
-
-class Repository(Protocol):
-    def read(self, file_id: str, version: str) -> bytes: ...
-    def size(self, file_id: str, version: str) -> int: ...
-    def exists(self, file_id: str, version: str) -> bool: ...
-    def write(self, file_id: str, data: bytes, base_version: str | None) -> str: ...
 
 
 def _local(path: Path) -> Path:
@@ -278,6 +270,16 @@ class GitRepository:
             registered.append(path)
         return registered
 
+    def location(self, file_id: str, version: str) -> dict:
+        """Address the pinned blob, never a same-named file from the current checkout."""
+        _, oid = self._blob(file_id, version)
+        size, digest = self._pointer(oid)
+        result = dict(repositoryPath=str(self.root), gitPath=f"{version}:{file_id}", bytes=size)
+        if digest:
+            self.size(file_id, version)  # Includes local object size and SHA-256 verification.
+            result.update(lfsPath=str(self._lfs_path(digest)), sha256=digest)
+        return result
+
     def check_task_worktrees(self, task: str, retained: Path | None = None):
         paths = self.task_worktrees(task)
         if paths != ([retained] if retained else []):
@@ -307,7 +309,7 @@ class GitRepository:
         self._git("worktree", "remove", str(path))
         self.check_task_worktrees(task)
 
-    def detached(self, path: Path, commit: str, files: dict[Path, bytes | None]):
+    def detached(self, path: Path, commit: str, files: dict[Path, bytes]):
         """Own one registration for the lifetime of this no-checkout Edit."""
         self._published(commit)
         self._git("worktree", "add", "--detach", "--no-checkout", str(path), commit)
@@ -327,17 +329,18 @@ class GitRepository:
                 raise ValueError("Working checkout ownership or HEAD changed; workspace retained")
             if not verify_files:
                 return
+            if linked._git("ls-files", "--stage", "-z"):
+                raise ValueError(f"Preserve staged changes at {path} with native Git before cleanup")
             for name, digest in files.items():
-                if digest is not None:
-                    item = _local(path / name)
-                    with item.open("rb") as stream:
-                        if hashlib.file_digest(stream, "sha256").digest() != digest:
-                            raise ValueError("Delivered workspace changed; preserve local edits before cleanup")
+                item = _local(path / name)
+                with item.open("rb") as stream:
+                    if hashlib.file_digest(stream, "sha256").digest() != digest:
+                        raise ValueError(f"Delivered workspace changed at {item}. Preserve edits before cleanup")
 
             for item in path.rglob("*"):
                 if (item.is_symlink() or item.is_junction() or
                         (not item.is_dir() and item != path / ".git" and item.relative_to(path) not in files)):
-                    raise ValueError("Unexpected Working checkout contents; preserve files before cleanup")
+                    raise ValueError(f"Unexpected checkout contents at {item}. Preserve files before cleanup")
 
         def remove():
             check()

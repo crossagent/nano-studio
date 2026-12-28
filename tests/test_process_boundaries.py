@@ -33,9 +33,8 @@ else:
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
     os.environ["STUDIO_SIGNING_KEY"] = base64.b64encode(
         Ed25519PrivateKey.generate().private_bytes_raw()).decode()
-    config = WorkflowConfig(role=role, root=str(root/"slot"), repositories={"reports":str(repo)},
-                            evidence="reports")
-    forbidden.update({"planning", "infrastructure", "psycopg"})
+    config = WorkflowConfig(role=role, root=str(root/"slot"), repositories={"reports":str(repo)})
+    forbidden.update({"planning", "infrastructure", "psycopg", "working", "validation", "av", "bpy"})
 if role == "planning":
     with patch("planning.store.Store") as store:
         bootstrap(config, 19451)
@@ -45,7 +44,7 @@ else:
 assert not forbidden.intersection(sys.modules), forbidden.intersection(sys.modules)
 assert "STUDIO_SIGNING_KEY" not in os.environ
 assert "STUDIO_POSTGRES_DSN" not in os.environ
-assert ({"planning"} if role == "planning" else {"workflow", "working", "validation"}) <= sys.modules.keys()
+assert ({"planning"} if role == "planning" else {"workflow", "spatial"}) <= sys.modules.keys()
 """
         with tempfile.TemporaryDirectory() as tmp:
             for role in ("planning", "task_workflow"):

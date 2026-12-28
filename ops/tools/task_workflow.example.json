@@ -4,10 +4,5 @@
   "repositories": {
     "demo": "X:/example/content",
     "reports": "X:/example/reports"
-  },
-  "evidence": "reports",
-  "level": 5,
-  "capabilities": {
-    "ue_level_validation": null
   }
 }

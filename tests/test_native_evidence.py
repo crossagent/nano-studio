@@ -6,13 +6,12 @@ import os
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
-from types import SimpleNamespace
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 KIT = Path(os.environ.get("STUDIO_TEST_UE_RUNTIME", ROOT / "ops/tools/validation/ue/runtime"))
 sys.path[:0] = [str(Path(os.environ.get("STUDIO_TEST_PACKAGED_APP", ROOT)) / "mcp"), str(KIT)]
-from validation.evidence import clock_matches, clock_offsets, programme, verify
+from evidence import clock_matches, clock_offsets, programme, verify
 from mux_scoped import SPEC
 from scoped_audio import verify_audio
 
@@ -318,7 +317,7 @@ class NativeEvidence(unittest.TestCase):
         from PIL import Image
         import av as player
         import struct
-        from validation.native import _mux as mux
+        from mux_scoped import mux
         from movie_audit import validate_movie
 
         ffmpeg = Path(os.environ["STUDIO_TEST_FFMPEG"])
@@ -348,9 +347,8 @@ class NativeEvidence(unittest.TestCase):
                 (root / "delivered-video.csv").write_text("source_qpc100,byte_offset,length\n"+
                     "".join(f"{t},{i*buf.tell()},{buf.tell()}\n" for i,t in enumerate(pts)))
                 raw = {p:sha256(p.read_bytes()).digest() for p in root.iterdir()}
-                stage = SimpleNamespace(runtime=str(KIT))
                 if native:
-                    mux(stage, root, ffmpeg)
+                    mux(root, ffmpeg, native=True)
                 else:
                     from mux_scoped import mux as preview
                     preview(root, ffmpeg, native=False)
@@ -405,7 +403,7 @@ class NativeEvidence(unittest.TestCase):
     def check_mux(self, video_delay_ms, gaps=None):
         from io import BytesIO
         from PIL import Image
-        from validation.native import _mux as mux
+        from mux_scoped import mux
         from movie_audit import validate_movie
         av, pic, window = self.packets(gaps or {20:5950000, 60:4570000, 100:4590000})
         if gaps:
@@ -423,8 +421,7 @@ class NativeEvidence(unittest.TestCase):
         (av / "delivered-video.csv").write_text("source_qpc100,byte_offset,length\n"+
             "".join(f"{q},{i*len(jpeg)},{len(jpeg)}\n" for i,q in enumerate(pts)))
         raw = {p:p.read_bytes() for p in av.iterdir()}
-        stage = SimpleNamespace(runtime=str(KIT))
-        mux(stage, av, ffmpeg)
+        mux(av, ffmpeg, native=True)
         audit = json.loads((av / "mux.json").read_bytes())
         self.assertEqual(audit["audio"], verify_audio(av, SPEC, pic, window))
         if gaps:
@@ -479,4 +476,4 @@ class NativeEvidence(unittest.TestCase):
         for change in (dict(state="failed"), dict(released=False), dict(nativePID=33),
                        dict(instance="b" * 32), dict(returnCode=1)):
             with self.assertRaisesRegex(ValueError, "unconfirmed"):
-                verify(None, dict(receipts=str(self.root)), self.root, start, dict(release, **change), None)
+                verify(dict(receipts=str(self.root)), self.root, start, dict(release, **change))

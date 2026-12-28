@@ -17,24 +17,18 @@ def stage_code(repo, commit, dst):
     tree = git(repo,"rev-parse",commit+"^{tree}").decode().strip()
     names = git(repo,"ls-tree","-r","--name-only",commit).decode().splitlines()
     files = {}
-    ue_files = {"ops/tools/validation/ue/runtime/" + module + ".py" for module in (
-        "scoped_capture", "scoped_audio", "mux_scoped", "movie_audit",
-        "workspace_budget", "win_owner", "ue_workspace", "native_entry",
-        "map_ready_capture", "round_timeline")}
-    ue_files.update("ops/tools/validation/ue/clock/" + f for f in ("ClockScoped.cpp", "ClockBeacon.cpp", "build.cmd"))
     for name in names:
         if (name in {"mcp/server.py","mcp/exchange.py","mcp/review_local.py","mcp/delivery.py","mcp/transport.py","requirements.txt"}
                 or (name.startswith("mcp/planning/app/")
                     and name.endswith((".html", ".css", ".js")))
-                or (name.startswith(("mcp/planning/","mcp/workflow/","mcp/working/","mcp/validation/","mcp/spatial/")) and name.endswith(".py"))):
+                or (name.startswith(("mcp/planning/","mcp/workflow/","mcp/spatial/")) and name.endswith(".py"))):
             files[name] = "app/"+name
         if name.startswith("ops/windows/"):
             files[name] = "control/"+name.removeprefix("ops/windows/")
-        if name in ue_files or (name.startswith("ops/tools/") and name.endswith(".example.json")) or name == "docs/local-tools.md":
+        if name in {"ops/tools/task_workflow.example.json", "docs/local-tools.md"}:
             files[name] = name
-    for key in ("mcp/server.py","mcp/working/tools.py","mcp/planning/tools.py","mcp/workflow/tools.py","mcp/workflow/task.py","mcp/workflow/workspace.py","mcp/validation/report.py","mcp/spatial/repository.py","mcp/transport.py","mcp/delivery.py","ops/windows/codex_client.py","ops/windows/Start-Studio.ps1"):
+    for key in ("mcp/server.py","mcp/planning/tools.py","mcp/workflow/tools.py","mcp/workflow/task.py","mcp/workflow/workspace.py","mcp/spatial/repository.py","mcp/transport.py","mcp/delivery.py","ops/windows/codex_client.py","ops/windows/Start-Studio.ps1"):
         if key not in files: raise ValueError("missing runtime component")
-    if not ue_files <= files.keys(): raise ValueError("missing UE validation tool dependency")
     dst.mkdir()
     manifest = {}
     for name,target in files.items():

@@ -25,9 +25,6 @@ class ReleaseTest(unittest.TestCase):
             self.assertEqual(manifest["tree"], release.git(ROOT, "rev-parse", commit + "^{tree}").decode().strip())
             for name, digest in manifest["files"].items():
                 self.assertEqual(hashlib.sha256((dst / name).read_bytes()).hexdigest(), digest)
-            self.assertIn("app/mcp/validation/report.py", manifest["files"])
-            self.assertIn("app/mcp/validation/native.py", manifest["files"])
-            self.assertIn("app/mcp/validation/artifacts.py", manifest["files"])
             self.assertIn("app/mcp/workflow/workspace.py", manifest["files"])
             self.assertNotIn("app/mcp/task_closeout.py", manifest["files"])
             self.assertNotIn("app/mcp/validation/owned.py", manifest["files"])
@@ -35,16 +32,8 @@ class ReleaseTest(unittest.TestCase):
             self.assertEqual({p for p in manifest["files"] if p.startswith("docs/")}, {"docs/local-tools.md"})
             self.assertIn("ops/tools/task_workflow.example.json", manifest["files"])
             self.assertIn("app/mcp/workflow/tools.py", manifest["files"])
-            for obsolete in ("app/mcp/working/service.py", "app/mcp/validation/service.py", "ops/tools/working.example.json"):
-                self.assertNotIn(obsolete, manifest["files"])
-            self.assertNotIn("ops/tools/validation.example.json", manifest["files"])
-            self.assertIn("ops/tools/validation/ue/profile.example.json", manifest["files"])
-            self.assertIn("docs/local-tools.md", manifest["files"])
-            for name in ("clock/ClockScoped.cpp", "clock/ClockBeacon.cpp", "clock/build.cmd",
-                         "runtime/scoped_audio.py", "runtime/scoped_capture.py", "runtime/movie_audit.py"):
-                self.assertIn("ops/tools/validation/ue/" + name, manifest["files"])
-            for module in ("ue_workspace", "native_entry", "map_ready_capture", "round_timeline"):
-                self.assertIn("ops/tools/validation/ue/runtime/" + module + ".py", manifest["files"])
+            self.assertFalse(any(p.startswith(("app/mcp/working/", "app/mcp/validation/", "ops/tools/validation/"))
+                                 for p in manifest["files"]))
             self.assertIn("app/mcp/planning/workbench.py", manifest["files"])
             for asset in stage_starter.APP_FILES:
                 self.assertIn("app/" + asset, manifest["files"])

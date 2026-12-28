@@ -1,12 +1,16 @@
 """Read local UE workspace evidence, WGC frame clock and process-tree WASAPI packets."""
 import csv
 from hashlib import file_digest
-from importlib.util import module_from_spec, spec_from_file_location
+import native_entry
+import scoped_audio
+import scoped_capture
+import round_timeline
+import mux_scoped
+import movie_audit
 import json
 import math
 from pathlib import Path
 import re
-import sys
 
 
 def require(ok, reason):
@@ -28,28 +32,6 @@ def read(path):
         return json.loads(path.read_bytes())
     except (ValueError, RecursionError):
         raise ValueError("malformed UE record") from None
-
-
-def ue_runtime_dir(capability=None):
-    if capability is not None and getattr(capability, "runtime", None):
-        return Path(capability.runtime).resolve(strict=True)
-    here = Path(__file__).resolve()
-    for parent in (here.parents[2], here.parents[3]):
-        candidate = parent / "ops/tools/validation/ue/runtime"
-        if candidate.is_dir():
-            return candidate
-    raise ValueError("missing bundled UE capability directory")
-
-
-def audit(capability, name):
-    directory = ue_runtime_dir(capability)
-    text = str(directory)
-    if text not in sys.path:
-        sys.path.insert(0, text)
-    spec = spec_from_file_location(name, directory / (name + ".py"))
-    module = module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def clock_offsets(av, picture):
@@ -99,13 +81,13 @@ def clock_matches(av, pic):
             "native clock or owner mismatch")
 
 
-def native_evidence(capability, profile, run, started, release, lines, pic):
+def native_evidence(profile, run, started, release, lines, pic):
     entry, instance = profile["entry"], started["instance"]
     ports = started["ports"]
     require(ports in profile["portPairs"], "unexpected UE port pair")
-    expected = audit(capability, "native_entry").argv(profile, instance, run, ports, started.get("gamePort"))
+    expected = native_entry.argv(profile, instance, run, ports, started.get("gamePort"))
     require(started["argv"] == expected, "foreign UE launch command")
-    timeline = audit(capability, "round_timeline").timeline(lines, instance, expected, entry.get("markers"))
+    timeline = round_timeline.timeline(lines, instance, expected, entry.get("markers"))
     offsets = clock_offsets(run / "av", pic)
     lo, hi = pic["firstVideoQpc100"], pic["lastVideoQpc100"]
     first, last = lo / 1e7 + max(offsets), hi / 1e7 + min(offsets)
@@ -134,24 +116,17 @@ def native_evidence(capability, profile, run, started, release, lines, pic):
         end = timeline["windowEndUtc"]
         require(ready / 1e7 + max(offsets) + minimum <= end <= last, "capture misses the native window boundary")
         window = [math.floor((end - minimum - max(offsets)) * 1e7), math.ceil((end - min(offsets)) * 1e7)]
-    timing = audit(capability, "scoped_capture").native_window(run, pic, entry, window)
+    timing = scoped_capture.native_window(run, pic, entry, window)
     require(timing == release["evidence"]["cadence"], "changed native cadence")
     timeline.update(firstVideoUtc=first, lastUtc=last, spanSeconds=(hi - lo) / 1e7,
                     captureReadyUtc=ready / 1e7 + max(offsets), cadence=timing)
     return timeline, window
 
 
-def audio_policy(request, entry):
-    if request is None or request.audioPolicy == "required":
-        return "required"
-    require(request.audioPolicy == "visual_only" and request.state == "validating"
-            and request.ability == "ue_level_validation"
-            and entry.get("scope") == "window", "visual_only requires a native validation window")
-    return request.audioPolicy
-
-
-def verify(capability, profile, run, started, release, mux, *, request=None):
-    policy = audio_policy(request, profile.get("entry", {}))
+def verify(profile, run, started, release, *, audio_policy="required"):
+    policy = audio_policy
+    require(policy == "required" or policy == "visual_only" and profile["entry"]["scope"] == "window",
+            "visual_only requires a native validation window")
     instance, pid = started["instance"], started["processPID"]
     receipt = Path(profile["receipts"]) / instance
     silent = release["state"] == "silent_window"
@@ -178,10 +153,10 @@ def verify(capability, profile, run, started, release, mux, *, request=None):
             and pic["nonBlackFrames"] >= 2 and pic["frames"] >= 2, "wrong capture owner or empty frames")
     clock_matches(av, pic)
     lines = (run / "Trip.log").read_text("utf-8-sig", errors="replace").splitlines()
-    timeline, window = native_evidence(capability, profile, run, started, release, lines, pic)
+    timeline, window = native_evidence(profile, run, started, release, lines, pic)
     require(timeline["map"].rsplit("/", 1)[-1] == Path(started["map"]).stem, "wrong recorded map")
     ready = timeline["cadence"]["readyQpc100"]
-    physical = audit(capability, "scoped_audio").verify_audio(av, profile["audio"], pic, window, ready)
+    physical = scoped_audio.verify_audio(av, profile["audio"], pic, window, ready)
     captured = release["evidence"]["audio"]
     require(all(a.get("physicalIntegrity") is True and type(a.get("peakS16")) is int
                 and 0 <= a["peakS16"] <= 32768 and a.get("nonSilent") is (a["peakS16"] > 80)
@@ -194,12 +169,12 @@ def verify(capability, profile, run, started, release, mux, *, request=None):
             and physical["drainPackets"] == captured.get("drainPackets"),
             "inconsistent programme, pre-roll or recorder drain")
     ffmpeg = Path(profile["files"]["ffmpeg"])
-    mux(capability, av, ffmpeg)
+    mux_scoped.mux(av, ffmpeg, native=True)
     require(read(av / "mux.json")["audio"] == captured, "mux changed the observed audio interval")
     movie = av / "review.mp4"
     for path in (movie, av / "mux.json"):
         contents["av/" + path.name] = dict(sha256=digest(path), bytes=path.stat().st_size)
-    decoded = audit(capability, "movie_audit").validate_movie(av, movie, ffmpeg, window)
+    decoded = movie_audit.validate_movie(av, movie, ffmpeg, window)
     for name in ("av/origin.json", "av/native-clock.txt", "av/delivered-video.csv", "av/audio-packets.csv",
                  "av/process-pcm.s16", "av/mux.json", "av/review.mp4", "capture-ready.json"):
         require(digest(run / name) == contents[name]["sha256"], "evidence changed during movie audit")

@@ -28,7 +28,7 @@
 
 ## 二、平台统一调用方式
 
-新任务由 [Nano Studio MCP App](../../docs/studio-design.md) 通过执行机配置启动 Blender，按任务登记输出。平台入口 `run.ps1` 可在 PowerShell 终端中独立排查：
+Task Agent 直接启动 Blender，并按[交付说明](../../docs/local-tools.md)保存到绑定位置。平台入口 `run.ps1` 可在 PowerShell 终端中独立排查：
 
 ```powershell
 # 1. 运行任务专有 Python 脚本（默认无头后台执行）

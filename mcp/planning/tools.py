@@ -3,22 +3,16 @@ from typing import Any, Literal
 from mcp.types import ToolAnnotations
 from exchange import Admission, CleanupException, DeliveryProof, Id, Inspection, Level, SessionRef, Text, WorkRequest
 from .models import ArtifactFiles, Plan, TaskFiles
-from .registry import Registry, ToolGroup
 from .lifecycle import Lifecycle
 from .workbench import register as workbench
 
 
 def register(mcp, store, repositories, public_keys, profiles=None):
-    registry = Registry(profiles or {})
+    settings = dict(profiles=[dict(id=name, **item.model_dump()) for name, item in (profiles or {}).items()])
     lifecycle = Lifecycle(store, public_keys)
     # References can grow: check project visibility in the operation's own
     # snapshot, not in a separate preflight transaction.
     allowed = store.repository_scope = frozenset(repositories)
-
-    @mcp.tool()
-    def registry_list(group: ToolGroup | None = None) -> dict[str, Any]:
-        """Read manual profiles and MCP-backed capabilities. No live status, dispatch or reservation."""
-        return registry.listing(group)
 
     @mcp.tool()
     def project_start(project: Id, goal: Text, repositories: list[Id]) -> dict[str, Any]:
@@ -130,8 +124,8 @@ def register(mcp, store, repositories, public_keys, profiles=None):
     @mcp.tool()
     def task_review(project: Id, task: Id, receipt: Inspection, admission: Admission,
                     request: WorkRequest) -> dict[str, Any]:
-        """Report rejection for rework, or use the final receipt from agent_finish with its signed cleanup outcome."""
+        """Report rejection for rework, or use the final receipt from finish with its signed cleanup outcome."""
         return lifecycle.review(project, task, receipt, admission, request)
 
-    return workbench(mcp, project_get, lambda: store.projects(allowed), registry.listing,
+    return workbench(mcp, project_get, lambda: store.projects(allowed), settings,
                      lambda: store.dashboard(allowed))

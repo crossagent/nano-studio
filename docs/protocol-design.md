@@ -18,7 +18,7 @@ Planner 和本机 Task Workflow 各用独立配置与令牌。安装 requirement
 
 规划端用 publicKeys 验签。STUDIO_POSTGRES_DSN 由服务私下读取。签名端在本机通过 STUDIO_SIGNING_KEY 读取 32 字节 Ed25519 私钥的 Base64 形式。凭据不能作为模型输入、URL 参数或日志内容。静态 Profile 不授予签名权限。
 
-本机只启动 [Task Workflow](local-tools.md)。独立验收可由另一个 Task Agent 按固定提交执行。示例配置见 [task_workflow.example.json](../ops/tools/task_workflow.example.json)。证据仓库也要加入项目。
+本机只启动 [Task Workflow](local-tools.md)。独立验收可由另一个 Task Agent 按固定提交执行。示例配置见 [task_workflow.example.json](../ops/tools/task_workflow.example.json)。用于报告的仓库也要加入项目。
 
 ## 计划与实际文件
 
@@ -46,7 +46,7 @@ Planner 按提交的 `planVersion` 从原 Plan 重建验收 WorkRequest。`visua
 
 默认音频策略在序列化时省略。改变策略需要另发 Plan 修订，已有提交仍按原版核验。需要采用新策略时使用 task_update 重新对齐并重验。
 
-Task Agent 通过 task_request 读取当前状态对应的一组标准。能力与等级由调用者选择，默认为 1 级。制作依据绑定时的 Plan，验收依据提交时的 Plan。
+Task Agent 通过 task_request 读取当前状态对应的一组标准。ability 和 abilityLevel 记录调用者的选择并参与请求签名，不会触发工具路由。制作依据绑定时的 Plan，验收依据提交时的 Plan。
 
 执行与验收的 `inputs` 分别对应 Task 中的 `files.inputs` 和 `files.references`。所有交付物均参与验收。每个输入可声明 `upstream: {"checkpoint":"prior","slot":"approved-copy"}`，此时 `dependsOn` 须包含 prior，实际输入须与其已经批准的对应提交完全一致。格式约束是小写扩展名，不含点。绑定和文件版本只在 Task 中出现。
 
@@ -62,25 +62,24 @@ Task Agent 通过 task_request 读取当前状态对应的一组标准。能力�
 }
 ```
 
-`task_create` 采用上面的参数。现有 Edit 在 `source` 上直接绑定精确版本；新建 Edit 只给目的地。制作输入和验收参考按 slot 绑定 FileRef，均须版本；现有输出要更新时在对应 `outputs` 目标上给基线版本，不再传独立 bases。若交付就是编辑文件，把该输出指向 source 的同仓库同路径；Save 后 Deliver 签署该固定版本的真实字节，不另写一份。也可声明多个独立导出或与 Edit 混合交付。文件编码、编辑器能力和导出格式由本机工具决定，规划端不根据第一个输入或扩展名选择 Edit。
+`task_create` 采用上面的参数。现有 Edit 在 `source` 上直接绑定精确版本；新建 Edit 只给目的地。制作输入和验收参考按 slot 绑定 FileRef，均须版本；现有输出要更新时在对应 `outputs` 目标上给基线版本，不再传独立 bases。若交付就是编辑文件，把该输出指向 source 的同仓库同路径；原生工具保存后由 deliver 签署该固定版本的真实字节，不另写一份。也可声明多个独立导出或与 Edit 混合交付。文件编码、编辑器能力和导出格式由本机工具决定，规划端不根据第一个输入或扩展名选择 Edit。
 
 ## 签名与执行
 
 | 操作 | 单向汇报 |
 |---|---|
 | 读取标准 | task_request(project, task, ability, abilityLevel=1) 根据 state 返回目标、标准和文件。|
-| 能力查询 | 本机 agent_describe(ability?) 和 agent_preflight(request)。 |
-| 开始制作 | agent_init(request) 签发 admission，句柄和 revision 只留本机。 |
-| 制作 | 直接编辑或调用 agent_call(instance, action, revision)，再 agent_save(instance, revision)、agent_deliver(request, instance, revision)。 |
+| 打开 | init_workspace(request) 签发 admission，get_workspace_info(request, instance) 返回工作区、绑定路径和实际状态。 |
+| 制作 | Agent 直接使用原生文件工具或专业 Tool MCP 编辑与保存，调用 deliver(request, instance) 固定已产生的文件。 |
 | 提交 | task_submit(project,task,proofs,admission,request) 验证原请求、文件顺序、共同源和签名，在标准相容时记录提交版本。 |
 | 既有交付 | 纯验收通过 task_submit_artifacts(project,planId,checkpoint,version,files,prerequisites) 直接提交固定 FileRef。 |
-| 验收 | 取 submission 版本的 验收请求，用 agent_transition(instance, request) 切换，独立空间用 agent_init(request)。保留验收 admission。只读检查后以 agent_deliver(request, decisions) 取得有序签名结论。 |
-| 返工 | 否定回执交 task_review，立即回到 working。标准和绑定未变时取新请求并以 agent_transition 复用工作树。|
-| 收尾 | 核对提交仍有效，再按[本机说明](local-tools.md)执行 agent_finish。冲突留在 validating，内容变化须重新提交验收。|
-| 通过 | 只把 agent_finish 返回的 receipt 连同原 admission 和验收请求交给 task_review。需要人工确认时保持 validating，直到操作员明确批准或拒绝。|
+| 验收 | 取 submission 版本的 验收请求，用 transition(instance, request) 切换，独立空间用 init_workspace(request)。保留验收 admission。只读检查后以 deliver(request, decisions=判定, artifacts=证据引用) 取得有序签名结论。 |
+| 返工 | 否定回执交 task_review，立即回到 working。标准和绑定未变时取新请求并以 transition 复用工作树。|
+| 收尾 | 核对提交仍有效，再按[本机说明](local-tools.md)执行 finish。冲突留在 validating，内容变化须重新提交验收。|
+| 通过 | 只把 finish 返回的 receipt 连同原 admission 和验收请求交给 task_review。需要人工确认时保持 validating，直到操作员明确批准或拒绝。|
 | 阻塞 | task_block 记录 working 或 validating 的 meta.block，解除时传 reason=null，不改变状态。|
 | 终止 | 先保全用户资产，尝试清理持有的工作空间，再调用 task_fail 或 task_cancel。如须保留现场，一并传 cleanupException。|
-| 销毁 | 本地 agent_destroy 可单独释放实例，不写 Planner 或改变业务状态。|
+| 销毁 | 本地 destroy_workspace 可单独释放实例，不写 Planner 或改变业务状态。|
 
 每次 Init 与相应结果必须使用同一密钥，分别签署同一份请求摘要。Planner 重建标准、目标、文件和版本，核对有序判定与证据。制作验收的通过决定只授权尝试合入。工作流复核合入内容后签发最终回执。正常收尾须确认清理完成。清理失败且明确选择保留现场时，最终回执一并签署 cleanupException，终态 meta.cleanupException 留存原因、实际错误和已知位置。两种签名的消息域不同。验收既有固定文件无需制作树或合并。
 

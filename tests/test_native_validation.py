@@ -32,7 +32,7 @@ class NativeValidation(unittest.IsolatedAsyncioTestCase):
                 STUDIO_CLOUD_HOST="test.onrender.com",
                 STUDIO_MCP_TOKEN="planning", STUDIO_LOCAL_TOKEN="local", STUDIO_WORKFLOW_PORT="19290")):
             self.assertEqual(review_mcp.public_keys(),dict(publicKey=public(key)))
-            self.assertEqual(review_mcp.endpoint("agent_init"),("http://127.0.0.1:19290/mcp","local"))
+            self.assertEqual(review_mcp.endpoint("init_workspace"),("http://127.0.0.1:19290/mcp","local"))
             self.assertEqual(review_mcp.endpoint("task_review"),("https://test.onrender.com/mcp","planning"))
             with self.assertRaises(ValueError):
                 review_mcp.endpoint("dispatch")
@@ -71,7 +71,7 @@ class NativeValidation(unittest.IsolatedAsyncioTestCase):
         async with AsyncExitStack() as stack:
             tools = await planner.connect(stack)
             self.assertIn("task_submit_artifacts",tools)
-            self.assertNotIn("agent_deliver",tools)
+            self.assertNotIn("deliver",tools)
             await planner.call("project_start",project="other",goal="NOT_IN_VIEW",repositories=["levels","reports"])
             await planner.call("project_start",project="demo",goal="QA </script><img src=x>",repositories=["levels","reports"])
             await planner.call("activity_create",project="demo",activity="check",purpose="Review existing levels")
@@ -105,22 +105,23 @@ class NativeValidation(unittest.IsolatedAsyncioTestCase):
                 reports = root / f"reports{i}"
                 git(root, "init", "-q", str(reports))
                 client=Remote(root/("reader"+str(i)),dict(role="task_workflow",
-                              repositories={"levels":str(repo), "reports":str(reports)},level=1,
-                              evidence="reports",root=str(root/f"slot{i}")),evidence[i])
+                              repositories={"levels":str(repo), "reports":str(reports)},root=str(root/f"slot{i}")),evidence[i])
                 clients.append(client)
                 self.addCleanup(client.stop)
             await asyncio.gather(*(client.start() for client in clients))
             for i, client in enumerate(clients):
                 names=await client.connect(stack)
-                self.assertTrue({"agent_init", "agent_read_artifact", "agent_save", "agent_finish"} <= names)
-                await client.call("agent_init",request=dict(requests[1-i], abilityLevel=2),deny=True)
-                await client.call("agent_read_artifact",ref=artifacts[i],deny=True)
+                self.assertEqual(names, {"init_workspace","get_workspace_info","destroy_workspace",
+                                         "deliver","transition","finish","cancel"})
             async def init(i):
                 req=requests[i]
-                result=await clients[i].call("agent_init",request=req)
-                item=await clients[i].call("agent_read_artifact",ref=artifacts[i])
-                self.assertIn(data[i],item["text"])
-                await clients[i].call("agent_read_artifact",ref=artifacts[1-i],deny=True)
+                result=await clients[i].call("init_workspace",request=req)
+                self.assertIsNone(result["workspace"])
+                info=await clients[i].call("get_workspace_info",request=req,instance=result["instance"])
+                item,=info["outputs"]
+                text=subprocess.check_output(["git","-C",item["repositoryPath"],"show",item["gitPath"]],text=True)
+                self.assertIn(data[i],text)
+                await clients[i].call("get_workspace_info",request=requests[1-i],instance=result["instance"],deny=True)
                 return result["admission"]
             admissions=await asyncio.gather(init(0),init(1))
             url=planner.url.removesuffix("/mcp")+"/workbench"
@@ -155,14 +156,13 @@ class NativeValidation(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual([p["project"] for p in snapshot(page)["projects"]],["demo"])
                 async def deliver(i):
                     req=requests[i]
-                    result=await clients[i].call("agent_deliver",request=req,decisions=[
+                    result=await clients[i].call("deliver",request=req,decisions=[
                         dict(criterion="Clear objective",passed=i==0,reason="Read pinned text")])
-                    await clients[i].call("agent_read_artifact",ref=artifacts[i],deny=True)
                     await planner.call("task_review",**targets[1-i],admission=admissions[i],receipt=result["receipt"],request=req,deny=True)
                     if i == 0:
-                        await clients[i].call("agent_finish", request=req, receipt=result["receipt"])
+                        await clients[i].call("finish", request=req, receipt=result["receipt"])
                     else:
-                        await clients[i].call("agent_cancel", request=req)
+                        await clients[i].call("cancel", request=req)
                     return await planner.call("task_review",**targets[i],admission=admissions[i],receipt=result["receipt"],request=req)
                 final=await asyncio.gather(deliver(0),deliver(1))
                 self.assertEqual([t["state"] for t in final],["success","working"])

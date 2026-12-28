@@ -32,8 +32,8 @@ flowchart TB
   X -->|提交文件版本与结果| T
   X --> W[本机 Task Workflow]
   W --> I[Workspace Instance]
-  W --> ETools[Working Tools]
-  W --> VTools[Validation Tools]
+  X --> ETools[编辑器 / Harness]
+  X --> VTools[独立录制与验收工具]
   I --> F[(Git / LFS)]
   VTools -->|只读交付物，另存验收证据| F
   X -->|冲突处理| F
@@ -43,7 +43,7 @@ Planner 编辑标准。Task Agent 按阶段选择指令与能力，决定在同�
 
 ## 人机界面归属
 
-规划端 `studio_workbench_open` 与鉴权 `GET /workbench` 共用独立四页。Project 展示项目目标，逐项进入 Activity；Activity 展示沟通背景、授权的 Thread 引用（仅 harness/scope/session）与零至多个独立 Plan；Plan 展示 Checkpoint DAG、制作/验收标准与关联 Task 入口；Task 单独展示可筛选的登记状态、文件版本、交付和验收结果。Checkpoint 不是第五个一级页。鉴权浏览器维持原有较窄投影，不含原生 Thread；它与 MCP App 的页面导航一致，但不扩大数据权限。制作中、验收中仅表示记录阶段，不跟踪实际 Agent 在线执行。Task Agent 可直接使用 Editor MCP 和原生工具。编辑、验收能力由同一个 Task Workflow 入口提供，两个工具包不注册服务。
+规划端 `studio_workbench_open` 与鉴权 `GET /workbench` 共用独立四页。Project 展示项目目标，逐项进入 Activity；Activity 展示沟通背景、授权的 Thread 引用（仅 harness/scope/session）与零至多个独立 Plan；Plan 展示 Checkpoint DAG、制作/验收标准与关联 Task 入口；Task 单独展示可筛选的登记状态、文件版本、交付和验收结果。Checkpoint 不是第五个一级页。鉴权浏览器维持原有较窄投影，不含原生 Thread；它与 MCP App 的页面导航一致，但不扩大数据权限。制作中、验收中仅表示记录阶段，不跟踪实际 Agent 在线执行。Task Agent 可直接使用 Editor MCP 和原生工具。Workflow 只接受文件交付和结果引用。
 
 规划端由 [workbench.py](../mcp/planning/workbench.py) 将静态资源内联成完整文档。MCP 和鉴权浏览器共用工作台模板，后者单独注入快照和 nonce。公开首页只内联自己的样式。新增规划端资源时同步检查 Dockerfile、.dockerignore 和 [云端打包清单](../ops/cloud/stage_starter.py)。[本机发行包](../ops/task_workflow_release.py) 收录工作台和本机工作流代码。
 
@@ -55,10 +55,10 @@ Planner 编辑标准。Task Agent 按阶段选择指令与能力，决定在同�
 | 具体文件匹配与工作请求 | `planning/bindings.py` | 文件按 slot 对齐，申请工作时才适配具体源文件和交付 |
 | 工作状态、提交、校验、人工门槛 | `planning/lifecycle.py` | 签名验证与审批独立，实际结果属于 Task |
 | 版本及原子写入 | `planning/store.py` | 每个 (project, planId) 独立，历史标准与当前任务分开查询 |
-| Settings | `planning/config.py` 中的 Profile 配置与 `planning/registry.py` | 手工配置和只读筛选，无运行时注册表 |
+| Settings | `planning/config.py` 中的静态 Profile | 手工配置和只读筛选，无运行时注册表 |
 | MCP 与只读视图 | `planning/tools.py`、`planning/workbench.py` | MCP App 和网页共用四页模板，按各自原投影/授权范围只读导航 |
 | 本机实例与阶段 | workflow/task.py、workflow/workspace.py、workflow/integration.py | 初始化、保留、切换、合入和清理。仅工作流注册本机 MCP 工具 |
-| 制作与验收能力 | working/tools.py、validation/report.py | 类型化编辑、固定版本观测和报告，均不决定工作树生命周期 |
+| 制作与验收 | Task Agent 直接调用原生工具 | 文件读写、保存、检查与证据生成均在工作流之外完成 |
 | 跨端凭据 | `exchange.py` | 按冻结请求验签 Init、交付证明和逐条验收结果 |
 
 ## 版本与审批

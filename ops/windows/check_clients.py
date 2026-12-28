@@ -29,16 +29,15 @@ async def main(config, project, render_host=None):
                 if any(n.startswith(("studio_service_","service_")) for n in names):
                     raise ValueError("legacy API reachable")
                 if role=="planning":
-                    if any(n.startswith("agent_") for n in names): raise ValueError("mixed roles")
+                    if "init_workspace" in names: raise ValueError("mixed roles")
                     if not {"task_request","task_submit","task_review","studio_workbench_open"} <= names:
                         raise ValueError("incomplete planning endpoint")
                     await client.read_resource("ui://studio/workbench.html")
                     if project and (await client.call_tool("project_get",{"project":project})).isError:
                         raise ValueError("project inaccessible")
                 else:
-                    if not {"agent_describe","agent_init","agent_transition","agent_finish","agent_cancel","agent_destroy","agent_deliver"} <= names:
+                    if names != {"init_workspace","get_workspace_info","destroy_workspace","transition","finish","cancel","deliver"}:
                         raise ValueError("incomplete Task Workflow endpoint")
-                    if (await client.call_tool("agent_describe",{})).isError: raise ValueError("describe failed")
                 print(name, "verified", len(names), "tools")
 
 

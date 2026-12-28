@@ -14,7 +14,6 @@ from planning.config import Planning, Profile
 from server import bootstrap
 from planning.lifecycle import Lifecycle
 from planning.models import ArtifactFiles, Checkpoint, Plan
-from planning.registry import Registry
 from planning.store import Store, UnsupportedProjectMetadata
 from pg_fixture import isolated_dsn
 
@@ -36,13 +35,9 @@ class Contracts(unittest.IsolatedAsyncioTestCase):
         config = json.loads((Path(__file__).parents[1]/"ops/cloud/profiles.example.json").read_text())
         planning = Planning(role="planning",databaseBackend="postgres",repositories=[],publicKeys=[],**config)
         self.assertFalse(planning.publicKeys)
-        registry = Registry(planning.profiles)
-        self.assertEqual(len(registry.listing()["profiles"]),4)
-        jobs = registry.listing("validation")["profiles"]
-        self.assertEqual({row["rules"]["validation"] for row in jobs},{"Preferred","Allowed","Forbidden"})
-        for item in jobs:
-            self.assertEqual(set(item),{"id","label","rules","capabilities"})
-            self.assertEqual(set(item["capabilities"]),{"validation"})
+        self.assertEqual(len(planning.profiles),4)
+        self.assertEqual({p.rules["validation"] for p in planning.profiles.values() if "validation" in p.rules},
+                         {"Preferred","Allowed","Forbidden"})
         good=dict(label="Reader",capabilities={"validation":{"artifact_review":1}},rules={"validation":"Allowed"})
         for bad in (dict(good,harness="host"),dict(good,workspaces=["Home"]),dict(good,rules={}),
                     dict(good,rules={"validation":"auto"}),dict(good,quota=10)):

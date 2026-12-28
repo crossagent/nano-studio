@@ -66,7 +66,7 @@ def stdio(path, raw):
                 unchanged = False
             if not unchanged:
                 tools.close()
-                raise ValueError("local tools config changed or withdrawn, restart with a new config")
+                raise ValueError("Task Workflow config changed or withdrawn, restart with a new config")
             return await super().call_tool(name, arguments)
 
     app = LocalMCP("Nano Studio · task_workflow")

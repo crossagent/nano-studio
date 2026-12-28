@@ -1,4 +1,4 @@
-"""Generic UE5 in-process capability, timeline, capture cadence, audio policy, and replay tests."""
+"""Independent UE5 entry, timeline, capture cadence, audio policy, and replay tests."""
 from hashlib import sha256
 import json
 import os
@@ -9,12 +9,10 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, Mock, patch
 
-import test_workflow_stdio as stdio
-from validation import evidence
-from validation.artifacts import observe as stdio_observe
-
-KIT = Path(os.environ.get("STUDIO_TEST_UE_RUNTIME", stdio.ROOT / "ops/tools/validation/ue/runtime")).resolve()
+ROOT = Path(__file__).resolve().parents[1]
+KIT = Path(os.environ.get("STUDIO_TEST_UE_RUNTIME", ROOT / "ops/tools/validation/ue/runtime")).resolve()
 sys.path.insert(0, str(KIT))
+import evidence
 import native_entry as entry
 import scoped_capture as capture
 import ue_workspace
@@ -29,31 +27,42 @@ def write(path, value):
 
 class GenericUE(unittest.TestCase):
     def setUp(self):
-        t = self.t = stdio.WorkflowStdio()
-        t.base = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        c, self.profile_path = t.stage_files(KIT)
-        self.c = c
-        self.root = t.base
-        world = t.repo / "world"
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        def root(name):
+            path = self.root / name
+            path.mkdir(exist_ok=True)
+            return str(path)
+        files = {}
+        for name in ("recorder", "ffmpeg", "capturePython", "project"):
+            path = self.root / (name + (".uproject" if name == "project" else ""))
+            path.write_bytes(b"{}" if name == "project" else b"test only")
+            files[name] = str(path)
+        editor = self.root / "UnrealEditor.exe"
+        editor.write_bytes(b"fake editor")
+        files["editor"] = str(editor)
+        files["map"] = str(self.root / "level.umap")
+        c = dict(
+            version=1, profile="synthetic",
+            entry=dict(scope="window", map="/Game/level", seconds=60, minSeconds=30),
+            repositories=[dict(path=str(self.root), commit="a"*40)],
+            portPairs=[[27101, 27102]], slots=["local-ue"],
+            budget=dict(gpu="GPU-TEST", minVramMiB=1024, minRamMiB=1024, minDiskMiB=1024),
+            audio=dict(pcm="process-pcm.s16", index="audio-packets.csv"),
+            files=files,
+            runs=root("runs"), receipts=root("records"), machineBudgetDirectory=root("budget"),
+        )
+        profile_path = self.root / "profile.json"
+        profile_path.write_text(json.dumps(c), encoding="utf8")
+        self.c, self.profile_path = c, profile_path
+        world = self.root / "world"
         level = world / "Plugins/Room/Content/Maps/A.umap"
         c["files"]["map"] = write(level, b"test map")
         write(level.parents[2] / "Room.uplugin", {})
         c["files"]["project"] = write(world / "Example.uproject", {})
-        src = "world/Source/Play/Play.cpp"
-        write(t.repo / src, b"int count = 7;\n")
-        stdio.git(t.repo, "add", ".")
-        stdio.git(t.repo, "commit", "-qm", "test candidate")
-        head = stdio.git(t.repo, "rev-parse", "HEAD")
-        c["repositories"] = [dict(path=str(t.repo), commit=head)]
         c["entry"] = dict(scope="window", map="/Room/Maps/A", seconds=60, minSeconds=30,
                           gamePort=27777, extraArgs=["-Run={instance}", "-PortA={port0}", "-PortB={port1}"],
                           passEnv=["DEMO_FLAG"])
-        t.request.update(
-            outputs=[dict(t.ref, file=src, version=head)],
-            references=[dict(t.ref, file=level.relative_to(t.repo).as_posix(), version=head)],
-        )
-        t.write_profile(c, self.profile_path)
-        self.head = head
+        write(self.profile_path, c)
 
     @staticmethod
     def ledger(run, pic, pts):
@@ -72,7 +81,7 @@ class GenericUE(unittest.TestCase):
         c["entry"]["scope"] = scope
         if markers is not None:
             c["entry"]["markers"] = markers
-        self.t.write_profile(c, self.profile_path)
+        write(self.profile_path, c)
         args = entry.argv(c, sid, run, ports, c["entry"]["gamePort"])
         self.assertEqual(args[2:5], ["/Room/Maps/A", "-game", "-d3d12"])
         self.assertIn("-Run=" + sid, args)
@@ -105,7 +114,7 @@ class GenericUE(unittest.TestCase):
             "[2026.01.01-00.00.06:100][  0]LogGlobalStatus: UEngine::LoadMap Load map complete /Room/Maps/A",
             "[2026.01.01-00.01.00:200][400]LogExit: Exiting.",
         ]
-        return self.t.review().config.capabilities.ue_level_validation, c, run, start, release, lines, pic
+        return c, run, start, release, lines, pic
 
     def test_validate_supports_multiple_ports_and_rejects_studio_env(self):
         self.c["portPairs"] = [[27101, 27102], [27201, 27202]]
@@ -128,7 +137,7 @@ class GenericUE(unittest.TestCase):
 
     def test_generic_timeline_and_optional_markers(self):
         values = self.sample("round", preroll=True, markers=dict(start=r"ROUND_BEGIN", end=r"ROUND_END"))
-        lines = values[5]
+        lines = values[4]
         lines[-1:-1] = [
             "[2026.01.01-00.00.26:000][100]ROUND_BEGIN",
             "[2026.01.01-00.00.55:000][300]ROUND_END",
@@ -143,41 +152,14 @@ class GenericUE(unittest.TestCase):
 
     def test_generic_window_end_marker(self):
         values = self.sample("window", preroll=True, markers=dict(windowEnd=r"WINDOW_SEALED"))
-        lines = values[5]
+        lines = values[4]
         lines.insert(-1, "[2026.01.01-00.00.56:000][300]WINDOW_SEALED")
         _, window = evidence.native_evidence(*values)
         self.assertEqual(window, [270000000, 570000000])
 
-    def test_preflight_allows_omitted_repo_commit(self):
-        self.c["repositories"] = [dict(path=str(self.t.repo))]
-        self.t.write_profile(self.c, self.profile_path)
-        req = stdio.WorkRequest.model_validate(self.t.request)
-        ready = self.t.review().preflight(req)
-        self.assertEqual(ready["mountedHeads"], {self.t.alias: self.head})
-
-    def test_preflight_checks_delivered_at_when_commit_pinned(self):
-        repo = stdio.GitRepository(self.t.repo)
-        script, data = "world/Scripts/round.py", b"# candidate\n"
-        published = repo.write(script, data, None)
-        write(self.t.repo / script, data)
-        stdio.git(self.t.repo, "add", "--", script)
-        stdio.git(self.t.repo, "commit", "-qm", "freeze")
-        head = stdio.git(self.t.repo, "rev-parse", "HEAD")
-        self.c["repositories"][0]["commit"] = head
-        self.t.write_profile(self.c, self.profile_path)
-        self.t.request["outputs"] = [dict(self.t.ref, file=script, version=published)]
-        req = stdio.WorkRequest.model_validate(self.t.request)
-        ready = self.t.review().preflight(req)
-        self.assertEqual(ready["mountedHeads"], {self.t.alias: head})
-        self.assertEqual(ready["map"], self.t.request["references"][0])
-
     def test_visual_only_requires_native_window(self):
-        req = stdio.WorkRequest(**dict(self.t.request, audioPolicy="visual_only"))
-        self.assertEqual(self.t.review().preflight(req)["audioPolicy"], "visual_only")
-        self.c["entry"]["scope"] = "round"
-        self.t.write_profile(self.c, self.profile_path)
         with self.assertRaisesRegex(ValueError, "native validation window"):
-            self.t.review().preflight(req)
+            evidence.verify(dict(entry=dict(scope="round")), None, {}, {}, audio_policy="visual_only")
 
     def test_observe_replays_closed_session_after_deadline(self):
         workspace = object.__new__(ue_workspace.NativeWorkspace)
@@ -224,8 +206,8 @@ class GenericUE(unittest.TestCase):
         self.assertEqual(pic["recorderSHA256"], expected_sha)
         self.assertEqual(capture.native_window(root, pic, self.c["entry"])["firstQpc100"], pts[1])
 
-    def test_in_process_native_report_and_signed_inspection(self):
-        cap, c, run, start, release, lines, pic = self.sample()
+    def test_native_report(self):
+        c, run, start, release, lines, pic = self.sample()
         pid, sid = start["processPID"], start["instance"]
         start.update(state="started", nativeMediaDir=str(run / "av"), log=str(run / "Trip.log"))
         av = run / "av"
@@ -248,46 +230,16 @@ class GenericUE(unittest.TestCase):
         write(records / "started.json", start)
         write(records / "release.json", release)
 
-        review = self.t.review()
-        req = stdio.WorkRequest.model_validate(self.t.request)
-        self.addCleanup(review.clear)
-        review._bind(req)
-        review.capability.preflight(stdio_observe(review.inputs, req))
-        review.capability.instance, review.capability.run = sid, run
-        review.report_id = sid
-        review.init_result = dict(files=list(stdio_observe(review.inputs, req)))
-        review.capability.started = start
-        ws = Mock()
-        ws.observe.return_value = release
-        ws.release.return_value = release
-        review.capability.workspace, review.capability.lease = ws, dict(i=sid, t="tok")
-        real = evidence.audit
-
-        def fake_audit(capability_, name):
-            if name == "scoped_audio":
-                return Mock(verify_audio=lambda *args: audio)
-            if name == "movie_audit":
-                return Mock(validate_movie=lambda *args: dict(fullyDecoded=True))
-            return real(capability_, name)
-
-        def fake_mux(*args):
+        def fake_mux(*args, **kwargs):
             write(av / "review.mp4", b"CPU only")
             write(av / "mux.json", dict(audio=audio))
 
-        with patch("validation.evidence.audit", fake_audit), patch("validation.native._mux", fake_mux):
-            result = review.validate()
+        with patch.object(evidence.scoped_audio, "verify_audio", return_value=audio), \
+                patch.object(evidence.movie_audit, "validate_movie", return_value=dict(fullyDecoded=True)), \
+                patch.object(evidence.mux_scoped, "mux", fake_mux):
+            result = evidence.verify(c, run, start, release)
         self.assertEqual(result["mode"], "native-window")
-        self.assertEqual(result["decisions"], [])
         self.assertIsNone(result["productVerdict"])
-        ws.shutdown.assert_called_once()
-        decision = stdio.Decision(criterion=req.criteria[0], passed=True, reason="In-process pass")
-        from exchange import IntegrationApproval, sign_inspection
-        key = stdio.Ed25519PrivateKey.generate()
-        files, artifacts = review.deliver([decision])
-        receipt = sign_inspection(key, req, files, [decision], artifacts, integrate=True)
-        inspection = IntegrationApproval.model_validate(receipt)
-        inspection.verify(key.public_key(), req)
-        self.assertEqual([r.ref.model_dump() for r in inspection.files], req.model_dump()["outputs"] + req.model_dump()["references"])
 
     @unittest.skipUnless(os.name == "nt", "Windows process ownership")
     def test_cpu_job_ownership(self):

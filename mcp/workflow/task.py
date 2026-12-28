@@ -1,11 +1,11 @@
 """One Task Agent, one active phase, optionally one retained checkout."""
+from hashlib import sha256
 from secrets import token_hex
 from threading import Lock
 
 from delivery import local, signing_key
-from exchange import Admission, CleanupException, Inspection, IntegrationApproval, WorkRequest, sign_inspection
-from spatial.repository import GitRepository, WorktreeError
-from validation.report import Review
+from exchange import Admission, CleanupException, FileRef, Inspection, IntegrationApproval, WorkRequest, sign_inspection
+from spatial.repository import GitRepository, WorktreeError, validate_file_id
 from workflow.config import WorkflowConfig
 from workflow.integration import integrate
 from workflow.workspace import Workspace
@@ -20,48 +20,65 @@ class TaskWorkflow:
         repos = {name: GitRepository(local(path)) for name, path in config.repositories.items()}
         if any(root.is_relative_to(p) or p.is_relative_to(root) for r in repos.values() for p in r.storage_roots):
             raise ValueError("Workspace and repositories must be disjoint")
-        if config.evidence not in repos:
-            raise ValueError("Bind evidence to a separate repository in repositories")
-        evidence = repos.pop(config.evidence)
         self.repos = repos
-        self.review = Review(config, repos, evidence)
         self.workspace: Workspace | None = None
         self.request: WorkRequest | None = None
         self.instance = None
         self.result = None
-        self.delivery_revision = None
         self.closed = False
 
     def close(self):
-        # Disconnect is not permission to discard the user's draft.
         with self.lock:
             self.closed = True
-            try:
-                self.review.clear()
-            finally:
-                if self.workspace:
-                    self.workspace.close(remove=False)
+            if self.workspace:
+                self.workspace.close(remove=False)
 
-    def state(self):
-        ws = self.workspace
-        req = self.request
+    def _repository(self, ref):
+        if ref.repository not in self.repos:
+            raise ValueError(f"Unknown content repository: {ref.repository}")
+        return self.repos[ref.repository]
+
+    def _location(self, ref):
+        repo = self._repository(ref)
+        validate_file_id(ref.file)
+        location = dict(ref=ref.model_dump(), repositoryPath=str(repo.root))
+        if isinstance(ref, FileRef):
+            location.update(repo.location(ref.file, ref.version))
+        return location
+
+    def _bindings(self, req):
+        return dict(source=self._location(req.source) if req.source else None,
+                    inputs=[self._location(x) for x in req.inputs],
+                    outputs=[self._location(x) for x in req.outputs],
+                    references=[self._location(x) for x in req.references])
+
+    def info(self, bindings=None):
+        req, ws = self.request, self.workspace
+        if ws:
+            self._repository(req.source).check_task_worktrees(req.task, ws.path)
+            ws.check(False)
+        bindings = bindings or self._bindings(req)
+        source, outputs = bindings["source"], bindings["outputs"]
+        if self.result and "proofs" in self.result:
+            proofs = self.result["proofs"]
+            bindings["source"] = self._location(FileRef.model_validate(proofs[0]["source"]))
+            bindings["outputs"] = [self._location(FileRef.model_validate(p["output"]["ref"])) for p in proofs]
+        elif self.result:
+            bindings["artifacts"] = [self._location(FileRef.model_validate(a["ref"]))
+                                     for a in self.result["receipt"]["artifacts"]]
+        elif req.state == "working":
+            source["path"] = str(ws.path / ws.source_path)
+            for item, out in zip(outputs, req.outputs, strict=True):
+                item["path"] = str(ws.path / ws.outputs.get(out.key(), ws.source_path))
         return dict(task=req.task, state=req.state, goal=req.goal, criteria=req.criteria,
-                    instance=self.instance, workspace=ws.path.name if ws else None,
-                    revision=ws.revision if ws and req.state == "working" else 0,
-                    dirty=bool(ws and ws.dirty), source=ws.source.model_dump() if ws and ws.source else None)
+                    instance=self.instance, workspace=str(ws.path) if ws else None,
+                    **bindings, result=self.result)
 
     def require(self, request, instance=None):
         if self.request is None:
             raise ValueError("No active workspace")
         if request != self.request or instance is not None and instance != self.instance:
             raise ValueError("Request or instance does not match the current phase")
-
-    def editable(self, instance, revision):
-        if not self.workspace or instance != self.instance or self.request.state != "working" or self.result:
-            raise ValueError("Expected current work instance. Delivered edits are frozen and validation is read-only")
-        if revision != self.workspace.revision:
-            raise ValueError(f"Stale workspace revision, current revision={self.workspace.revision}")
-        return self.workspace
 
     def init(self, request: WorkRequest, instance: str | None = None):
         retained = self.workspace
@@ -79,75 +96,65 @@ class TaskWorkflow:
                         or [x.model_dump() for x in request.outputs] != [p["output"]["ref"] for p in proofs]):
                     raise ValueError("Validation must match the delivered source and ordered outputs")
                 retained.check()
-        extras = {}
+        bindings = self._bindings(request)
         if request.state == "working":
             ws = retained or Workspace(self.config, self.repos, request)
             try:
                 ws.start(request, reuse=bool(retained))
             except Exception:
                 if retained:
-                    ws.stop_editing()
+                    ws.writers.close()
                 else:
                     ws.close(remove=True)
                 raise
             self.workspace = ws
-        else:
-            try:
-                extras = self.review.observe_request(request)
-            except Exception:
-                self.review.clear()
-                raise
         self.instance = token_hex(24) if request.state == "working" or not retained else instance
         self.request = request
-        self.result = self.delivery_revision = None
-        return dict(**self.state(), **extras, reused=bool(retained),
-                    admission=Admission.signed(self.key, request))
+        self.result = None
+        return dict(**self.info(bindings), reused=bool(retained), admission=Admission.signed(self.key, request))
 
-    def deliver(self, request, instance, revision, decisions, keep):
+    def _observation(self, ref: FileRef):
+        data = self._repository(ref).read(ref.file, ref.version)
+        return dict(ref=ref.model_dump(), sha256=sha256(data).hexdigest(), bytes=len(data))
+
+    def deliver(self, request, instance, decisions, artifacts, keep):
         self.require(request, instance)
         if request.state == "working":
-            if not instance or revision is None or decisions is not None:
-                raise ValueError("Work requires instance and revision without decisions")
+            if not instance or decisions is not None or artifacts is not None:
+                raise ValueError("Work delivery requires instance and existing files, without review results")
             if self.result:
-                if revision != self.delivery_revision or not keep:
-                    raise ValueError("Work delivery already frozen")
-                return self.result
-            ws = self.editable(instance, revision)
-            proofs = ws.publish(self.key)
-            self.delivery_revision = revision
-            self.result = dict(proofs=proofs, released=False)
-            if not keep:
-                self.release()
-                self.result["released"] = True
-        else:
-            if revision is not None or not decisions or not keep:
-                raise ValueError("Validation requires ordered decisions without editing options")
-            if self.result:
-                if [d.model_dump() for d in decisions] != self.result["receipt"]["decisions"]:
-                    raise ValueError("Decisions differ from completed review")
-                return self.result
-            if self.workspace:
                 self.workspace.check()
-            files, artifacts = self.review.deliver(decisions)
-            approval = request.source is not None and all(d.passed for d in decisions)
-            receipt = sign_inspection(self.key, request, files, decisions, artifacts, integrate=approval)
-            self.review.clear()
-            self.result = dict(receipt=receipt)
+                if not keep:
+                    raise ValueError("Already delivered. Use destroy_workspace for handoff")
+                return self.result
+            result = dict(proofs=self.workspace.publish(self.key), released=False)
+            self.result = result
+            if not keep:
+                self._destroy()
+                result["released"] = True
+            return result
+        if not decisions or not keep:
+            raise ValueError("Validation requires ordered decisions without editing options")
+        if self.workspace:
+            self.workspace.check()
+        files = [self._observation(ref) for ref in request.observed]
+        evidence = [self._observation(ref) for ref in artifacts or []]
+        approval = request.source is not None and all(d.passed for d in decisions)
+        receipt = sign_inspection(self.key, request, files, decisions, evidence, integrate=approval)
+        if self.result and receipt != self.result["receipt"]:
+            raise ValueError("Decisions or artifacts differ from completed review")
+        self.result = dict(receipt=receipt)
         return self.result
 
-    def release(self):
+    def _destroy(self):
         if self.workspace:
             self.workspace.close(remove=True)
         self.workspace = self.request = self.instance = None
-
-    def _destroy(self):
-        self.review.clear()
-        self.release()
         self.result = None
 
-    def destroy(self, request: WorkRequest, instance, revision):
+    def destroy(self, request: WorkRequest, instance):
         if not self.request:
-            if instance is not None or revision is not None or not request.source:
+            if instance is not None or not request.source:
                 raise ValueError("No active instance. For a disconnected Task checkout supply only its request")
             repo = self.repos.get(request.source.repository)
             if not repo:
@@ -156,35 +163,31 @@ class TaskWorkflow:
                 repo.remove_disconnected(request.task)
             return dict(released=True)
 
-        self._check_destroy(request, instance, revision)
+        self._check_destroy(request, instance)
         self._destroy()
         return dict(released=True)
 
-    def _check_destroy(self, request, instance, revision):
+    def _check_destroy(self, request, instance):
         self.require(request, instance)
         if self.workspace and instance is None:
             raise ValueError("Destroy requires the current workspace instance")
-        if request.state == "working" and not self.result:
-            self.editable(instance, revision)
 
-    def cancel(self, request: WorkRequest, instance, revision, cleanup_reason: str | None = None):
-        self._check_destroy(request, instance, revision)
+    def cancel(self, request: WorkRequest, instance, cleanup_reason: str | None = None):
+        self._check_destroy(request, instance)
         try:
             self._destroy()
         except (ValueError, OSError) as exc:
             if not cleanup_reason:
                 raise
-            paths = [self.review.excerpts] if self.review.excerpts else []
-            errors = [str(exc)]
-            if self.workspace:
-                repo = self.repos[request.source.repository]
-                try:
-                    paths.extend(repo.task_worktrees(request.task) or [self.workspace.path])
-                except (ValueError, OSError) as fault:
-                    errors.append(str(fault))
-                    paths.extend(fault.paths if isinstance(fault, WorktreeError) else [repo.common_dir])
-            if not paths:
+            if not self.workspace:
                 raise
+            errors = [str(exc)]
+            repo = self._repository(request.source)
+            try:
+                paths = repo.task_worktrees(request.task) or [self.workspace.path]
+            except (ValueError, OSError) as fault:
+                errors.append(str(fault))
+                paths = fault.paths if isinstance(fault, WorktreeError) else [repo.common_dir]
             cleanup = CleanupException(reason=cleanup_reason, error="; ".join(errors), locations=list(map(str, paths)))
             return dict(released=False, cleanupException=cleanup.model_dump())
         return dict(status="cancelled", released=True)
@@ -199,6 +202,9 @@ class TaskWorkflow:
             self.require(request)
             if not self.result or receipt.model_dump() != self.result["receipt"]:
                 raise ValueError("Finish requires the completed review of this submission")
+        for item in receipt.artifacts:
+            if self._observation(item.ref)["sha256"] != item.sha256:
+                raise ValueError("Validation evidence differs from the signed version")
         if self.workspace and attempt != self.workspace.request.attempt:
             raise ValueError("Expected retained work attempt")
         if request.source:

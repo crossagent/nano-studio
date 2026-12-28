@@ -16,21 +16,14 @@ class ArchitectureTests(unittest.TestCase):
         for source, target in [
             ("planning.lifecycle", "workflow.workspace"),
             ("planning.lifecycle", "spatial.repository"),
-            ("validation.report", "planning.lifecycle"),
-            ("validation.report", "mcp.client.stdio"),
             ("planning.tools", "infrastructure.storage"),
             ("workflow.workspace", "planning.store"),
+            ("workflow.tools", "subprocess"),
+            ("workflow.task", "bpy"),
+            ("workflow.workspace", "av"),
             ("workflow.workspace", "application.tasks"),
-            ("exchange", "working.tools"),
             ("server", "transition"),
-            ("server", "working.tools"),
-            ("server", "validation.report"),
-            ("working.tools", "spatial.repository"),
             ("planning.tools", "workflow.task"),
-            ("validation.report", "workflow.workspace"),
-            ("planning.tools", "validation.report"),
-            ("working.tools", "validation.artifacts"),
-            ("working.editor", "infrastructure.services.resources"),
             ("workflow.workspace", "mcp.client.stdio"),
             ("workflow.workspace", "mcp.client.streamable_http"),
             ("planning.tools", "mcp.client.streamable_http"),
@@ -40,7 +33,6 @@ class ArchitectureTests(unittest.TestCase):
         ]:
             with self.subTest(source=source, target=target):
                 self.assertTrue(checks.violation(source, target, self.rules))
-        self.assertIsNone(checks.violation("working.cutlass_editor", "mcp.client.stdio", self.rules))
 
     def test_relative_and_local_imports_and_missing_modules(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -63,8 +55,8 @@ class ArchitectureTests(unittest.TestCase):
         errors = list(checks.cycles(edges, self.rules))
         self.assertEqual(len(errors), 1)
         self.assertIn("一级模块", errors[0])
-        errors = list(checks.cycles([("working.a", "planning.b", 1),
-                                     ("planning.c", "working.d", 2)], self.rules))
+        errors = list(checks.cycles([("workflow.a", "planning.b", 1),
+                                     ("planning.c", "workflow.d", 2)], self.rules))
         self.assertEqual(len(errors), 1)
         self.assertIn("层循环", errors[0])
         self.assertTrue(list(checks.cycles([("tools.a", "tools.b", 1),

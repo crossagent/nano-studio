@@ -13,7 +13,6 @@ mcp/**
 mcp/planning/**
 !mcp/planning/__init__.py
 !mcp/planning/bindings.py
-!mcp/planning/registry.py
 !mcp/planning/store.py
 !mcp/planning/models.py
 !mcp/planning/lifecycle.py
