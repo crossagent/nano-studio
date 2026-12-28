@@ -32,31 +32,43 @@ flowchart TD
   n8 --> n9
 ```
 
+## workflow 层内依赖
+
+```mermaid
+flowchart TD
+  n0["workflow.config"]
+  n1["workflow.integration"]
+  n2["workflow.task"]
+  n3["workflow.tools"]
+  n4["workflow.workspace"]
+  n2 --> n0
+  n2 --> n1
+  n2 --> n4
+  n3 --> n0
+  n3 --> n2
+  n4 --> n0
+```
+
 ## working 层内依赖
 
 ```mermaid
 flowchart TD
   n0["working.actions"]
   n1["working.blender_worker"]
-  n2["working.config"]
-  n3["working.cutlass_bundle"]
-  n4["working.cutlass_editor"]
-  n5["working.cutlass_fcpxml"]
-  n6["working.editor"]
-  n7["working.service"]
-  n8["working.tools"]
-  n9["working.workspace"]
-  n4 --> n3
-  n5 --> n3
-  n7 --> n8
-  n7 --> n9
-  n8 --> n0
-  n8 --> n9
-  n9 --> n0
-  n9 --> n3
-  n9 --> n4
-  n9 --> n5
-  n9 --> n6
+  n2["working.cutlass_bundle"]
+  n3["working.cutlass_editor"]
+  n4["working.cutlass_fcpxml"]
+  n5["working.editor"]
+  n6["working.measure"]
+  n7["working.tools"]
+  n3 --> n2
+  n4 --> n2
+  n6 --> n2
+  n6 --> n4
+  n7 --> n0
+  n7 --> n3
+  n7 --> n4
+  n7 --> n5
 ```
 
 ## validation 层内依赖
@@ -64,18 +76,12 @@ flowchart TD
 ```mermaid
 flowchart TD
   n0["validation.artifacts"]
-  n1["validation.config"]
-  n2["validation.evidence"]
-  n3["validation.native"]
-  n4["validation.report"]
-  n5["validation.service"]
-  n6["validation.tools"]
+  n1["validation.evidence"]
+  n2["validation.native"]
+  n3["validation.report"]
+  n2 --> n1
+  n3 --> n0
   n3 --> n2
-  n4 --> n0
-  n4 --> n3
-  n5 --> n4
-  n5 --> n6
-  n6 --> n0
 ```
 
 ## spatial 层内依赖
@@ -89,7 +95,6 @@ flowchart TD
 
 | 导入方 | 直接依赖 |
 | --- | --- |
-| `delivery` | `exchange` |
 | `planning.bindings` | `exchange` |
 | `planning.config` | `exchange` |
 | `planning.lifecycle` | `exchange` |
@@ -99,15 +104,13 @@ flowchart TD
 | `planning.tools` | `exchange` |
 | `planning.workbench` | `exchange` |
 | `review_local` | `planning.review_local` |
-| `server` | `planning.config`、`planning.service`、`planning.workbench`、`transport`、`validation.config`、`validation.service`、`working.config`、`working.service` |
+| `server` | `planning.config`、`planning.service`、`planning.workbench`、`transport`、`workflow.config`、`workflow.tools` |
 | `transport` | `exchange` |
-| `validation.config` | `delivery`、`exchange` |
 | `validation.native` | `delivery`、`spatial.repository` |
 | `validation.report` | `exchange` |
-| `validation.service` | `delivery`、`spatial.repository` |
-| `validation.tools` | `exchange` |
+| `workflow.config` | `exchange` |
+| `workflow.integration` | `exchange`、`spatial.repository` |
+| `workflow.task` | `delivery`、`exchange`、`spatial.repository`、`validation.report` |
+| `workflow.tools` | `exchange`、`working.actions`、`working.measure`、`working.tools` |
+| `workflow.workspace` | `exchange`、`spatial.repository`、`working.tools` |
 | `working.actions` | `exchange` |
-| `working.config` | `delivery`、`exchange` |
-| `working.service` | `delivery`、`spatial.repository` |
-| `working.tools` | `exchange` |
-| `working.workspace` | `exchange`、`spatial.repository` |

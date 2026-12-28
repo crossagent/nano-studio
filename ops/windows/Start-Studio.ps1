@@ -1,11 +1,11 @@
-param([ValidateSet('planning','working_agent','both')][string]$Role='both')
+param([ValidateSet('planning','task_workflow','both')][string]$Role='both')
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 $python=Join-Path $root 'venv\Scripts\python.exe'
 $private=Join-Path $root 'private'
 $app=Join-Path $root 'app'
 $server=Join-Path $app 'mcp\server.py'
-$ports=[ordered]@{planning=19251;working_agent=19252}
+$ports=[ordered]@{planning=19251;task_workflow=19252}
 Add-Type -AssemblyName System.Security
 function Get-StudioPrivateValue([string]$Name) {
   $bytes=[IO.File]::ReadAllBytes((Join-Path $private "$Name.dpapi"))
@@ -30,7 +30,7 @@ foreach ($r in $roles) {
     $env:STUDIO_MCP_TOKEN=Get-StudioPrivateValue $r
     if ($r -eq 'planning') {
       $env:STUDIO_POSTGRES_DSN=Get-StudioPrivateValue 'postgres'
-    } elseif ($r -eq 'working_agent') {
+    } elseif ($r -eq 'task_workflow') {
       $env:STUDIO_SIGNING_KEY=Get-StudioPrivateValue 'signing'
     }
     $child=Start-Process -FilePath $python -WindowStyle Hidden -WorkingDirectory $app -ArgumentList @('-B','-E','-s','-X','utf8',('"'+$server+'"'),'--config',('"'+$cfg+'"'),'--port',"$port") -PassThru -RedirectStandardOutput "$prefix.out" -RedirectStandardError "$prefix.err"

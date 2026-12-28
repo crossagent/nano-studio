@@ -114,9 +114,9 @@ try {
   assert.equal(await view.getByLabel("Checkpoint",{exact:true}).inputValue(),"geometry");
   assert.equal(await view.getByLabel("Plan",{exact:true}).inputValue(),"main");
   assert.equal(await view.locator("svg:not(.edges),svg [onload],svg[onload],img").count(),0);
-  await tab("Working Agent"); await see("Dot"); await see("Codex on Home");
+  await tab("Working Tools"); await see("Dot"); await see("Codex on Home");
   assert.equal(await view.getByText("Codex on Mac",{exact:true}).count(),0);
-  await see("Preferred"); await tab("Validation Agent"); await see("Codex on Mac"); await see("Codex on xicel-laptop"); await tab("Project Settings"); await see("demo");
+  await see("Preferred"); await tab("Validation Tools"); await see("Codex on Mac"); await see("Codex on xicel-laptop"); await tab("Project Settings"); await see("demo");
   await tab("活动");
   await tab("切换项目");
   await view.getByRole("heading",{name:"选择项目",exact:true}).waitFor();

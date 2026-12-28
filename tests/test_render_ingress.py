@@ -68,7 +68,7 @@ class RenderIngress(unittest.TestCase):
                 self.assertEqual(relay.secret("planning",HOST),"test-remote")
                 self.assertEqual(relay.secret("planning"),"test-local")
                 with self.assertRaises(ValueError):relay.secret("planning","other.onrender.com")
-                with self.assertRaises(ValueError):relay.secret("working_agent",HOST)
+                with self.assertRaises(ValueError):relay.secret("task_workflow",HOST)
 
     def test_relay_targets_and_credential_separation(self):
         with patch.object(relay.http.client,"HTTPSConnection") as https, \
@@ -77,7 +77,7 @@ class RenderIngress(unittest.TestCase):
             for fn in (https,http):
                 resp=fn.return_value.getresponse.return_value
                 resp.status=202; resp.read.return_value=b""
-            for role,credential in (("working_agent","same"),("planning","working_agent")):
+            for role,credential in (("task_workflow","same"),("planning","task_workflow")):
                 with self.assertRaises(ValueError):relay.post(role,{},credential=credential,render_host=HOST)
             https.assert_not_called(); http.assert_not_called();secret.assert_not_called()
             self.assertEqual(relay.post("planning",{},render_host=HOST),(202,None))
@@ -86,9 +86,9 @@ class RenderIngress(unittest.TestCase):
             self.assertEqual(kw["context"].verify_mode, ssl.CERT_REQUIRED)
             secret.assert_called_once_with("planning",HOST); owner.assert_not_called()
             self.assertEqual(https.return_value.request.call_args.args[:2],("POST","/mcp"))
-            relay.post("working_agent",{})
+            relay.post("task_workflow",{})
             http.assert_called_once_with("127.0.0.1",19252,timeout=300)
-            owner.assert_called_once_with(19252); secret.assert_called_with("working_agent",None)
+            owner.assert_called_once_with(19252); secret.assert_called_with("task_workflow",None)
 
 if __name__ == "__main__":
     unittest.main()

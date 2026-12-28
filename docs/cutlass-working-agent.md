@@ -1,35 +1,19 @@
-# Cutlass Working Agent: direct native toolbox
+# Cutlass editing in Task Workflow
 
-This capability extends the existing split Planning / Working Agent design. It does not
-restore a Service, adapter registry, legacy session business object or global editor.
-
-```mermaid
-flowchart LR
-  P["Planning MCP: Task / Plan / Checkpoint, frozen versions and review gate"]
-  D["External caller selects a local endpoint"]
-  W["Working Agent MCP: video_editing, revision + local slot"]
-  C["Cutlass 0.9.2: one native stdio MCP session"]
-  G["Content repository: immutable .cutlass / MP4 / FCPXML"]
-  R["Independent read-only Working Agent: inspect exact bytes"]
-  P -->|WorkRequest| D -->|agent_init / call / save / deliver| W
-  W -->|native editor commands only| C
-  W -->|versioned outputs + signed proof| G
-  G -->|separate replica| R
-  R -->|signed inspection + reviewer decision| P
-```
+Task Agent uses the optional video_editing capability for native editing. Validation reads pinned exports through the same workflow, locally or after handoff.
 
 ## Operator configuration (new candidate only, not a live migration)
 
-The local Working Agent config may include the existing operator-verified Windows
+The local Task Workflow config may include the existing operator-verified Windows
 Cutlass executable, for example:
 
 ```json
 {
-  "role": "working_agent",
+  "role": "task_workflow",
   "agent": "worker",
   "root": "D:/isolated-editor-slot",
-  "repositories": {"assets": "D:/content-replica"},
-  "readOnly": false,
+  "repositories": {"assets": "D:/content-replica", "reports": "D:/evidence"},
+  "evidence": "reports",
   "abilities": {"writing": 3, "modeling": 3, "video_editing": 2},
   "cutlass": "D:/nano-video-studio/local/cutlass/0.9.2/cutlass.exe"
 }
@@ -39,9 +23,7 @@ The tool checks the historical pin, SHA-256
 `bdb7eac60feea3368d5a256fa48b90ab4f13fcf1609b84e6c1d9bbe217de186b`.
 It checks the actual native MCP server name/version/required operations again on
 connection. Do not copy executables, secrets, or operator config to the source repo.
-The independent validation endpoint declares `video_editing`, `readOnly: true`
-and its own signing identity/repository; it does not require the editor.
-No actual deployment configuration is modified by this candidate.
+Independent review can use a separate workflow without the editor.
 
 ## First production request and subsequent saves
 
@@ -66,16 +48,15 @@ the returned lease and outer revision for every call. Direct semantic actions:
   and the same-version actual native MP4 into a portable `.cutlass` ZIP. This
   is not a generated CapCut `.draft`. Native render must succeed; a stub or
   CPU test input is never a production preview.
-- `agent_deliver` produces a distinct declared MP4 (the native video, decoded to
+- `agent_save` prepares a distinct declared MP4 (the native video, decoded to
   verify frames and audio) or the strict editable [FCPXML interchange subset](cutlass-interchange.md)
   from the exact pinned `.cutlass`. FCPXML is not native Cutlass rendering; unpack
   its same-version source's Media/ directory beside the XML. Unsupported
   timeline features fail instead of silently flattening or dropping edits.
 - Deliver uses the saved version for every declared output. Planning verifies
   signer, same editable version, exact output destinations and later independent
-  review. Native mutation after export is refused. Expired, cancelled or released
-  Cutlass leases close the process and remove the private editor workspace.
-  Only immutable repository versions survive; no task silently resumes a dirty
+  review. Native mutation after export is refused. Delivery and cancellation close the process and remove the private editor workspace.
+  The sparse checkout is retained by default, with immutable versions in Git. no task silently resumes a dirty
   session or reuses a private Cutlass project across callers.
 
 Bounds: one local slot, 300-second native timeline, 1920-pixel maximum edge,
@@ -87,7 +68,7 @@ not invoke native preview/render on GPU-shared Home.
 
 ## Preview and review
 
-The Working MCP workspace provider owns the edit lease. Use its current
+Task Workflow owns the checkout. Use its current
 revision, even when Cutlass reports a different native revision. If a change
 loses its response, query the lease with `agent_status` before retrying.
 
@@ -98,7 +79,7 @@ loses its response, query the lease with `agent_status` before retrying.
   edits make it stale. Reopen the pinned source to check the timeline and
   text placement.
 - **Review.** For video review declare an MP4 output. Inspect the exact
-  delivered version on an authorized read-only endpoint. A source reference
+  delivered version in the read-only validation phase. A source reference
   alone grants no access to the editable project or its embedded preview.
   Keep the original inspection tied to that submission across later edits.
 

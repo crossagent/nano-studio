@@ -26,10 +26,13 @@ from exchange import Destination, FileRef, WorkRequest, Inspection, DeliveryProo
 from working.actions import CutlassEdit, CutlassImport, CutlassInspect, CutlassLook, Inspect, CutlassHistory
 from working.cutlass_editor import Cutlass, verify, prepare_edits
 from working.cutlass_bundle import NATIVE, pack, unpack, measure_mp4
-from working.workspace import Provider
+from workflow.config import WorkflowConfig
+from workflow.task import TaskWorkflow
+from working.tools import edit, editor_for
+from working.measure import measure
 from spatial.repository import GitRepository
 from pg_fixture import isolated_dsn
-from test_split_mcp import git, sync, Remote, b64
+from test_split_mcp import git, sync, Remote, b64, seed, local_config
 from contextlib import AsyncExitStack
 import asyncio
 
@@ -214,17 +217,12 @@ class CutlassCPU(unittest.TestCase):
         out = Destination(repository="assets", file="Output/video.mp4")
         draft = Destination(repository="assets", file="Output/new.draft")
         with tempfile.TemporaryDirectory() as tmp:
-            provider = Provider("maker", Path(tmp), {"assets":None}, None, key, {"video_editing":2})
-            try:
-                args = dict(task="task", planVersion=1, attempt="attempt", mode="work",
-                            ability="video_editing", abilityLevel=2, goal="Edit", criteria=["Correct"])
-                for files, outputs in [([source], [out]), ([native, source], [out]), ([native], [draft])]:
-                    req = WorkRequest(**args, source=files[0], inputs=files[1:], outputs=outputs)
-                    with self.assertRaisesRegex(ValueError, "Legacy"):
-                        provider.init(req)
-                    self.assertIsNone(provider.active)
-            finally:
-                provider.close()
+            args = dict(task="task", planVersion=1, attempt="attempt", mode="work",
+                        ability="video_editing", abilityLevel=2, goal="Edit", criteria=["Correct"])
+            for files, outputs in [([source], [out]), ([native, source], [out]), ([native], [draft])]:
+                req = WorkRequest(**args, source=files[0], inputs=files[1:], outputs=outputs)
+                with self.assertRaisesRegex(ValueError, "Legacy"):
+                    editor_for(None, req, Path(tmp))
 
     def test_cpu_mp4_real_measure_and_independent_signature(self):
         data=synthetic()
@@ -242,30 +240,26 @@ class CutlassCPU(unittest.TestCase):
             ref=FileRef(repository="assets",file=file,version=repo.write(file,data,None))
             # A later export must never replace the submitted revision.
             repo.write(file, synthetic(indices=range(5)), ref.version)
-            sync(writer,reader)
+            git(reader, "fetch", "--no-tags", str(writer), "refs/heads/studio-deliveries:refs/heads/studio-deliveries")
             key=Ed25519PrivateKey.generate()
-            review=Provider("independent",root/"reviewSlot",{"assets":GitRepository(reader)},
-                            None,key,{"video_editing":2},read_only=True)
+            with patch.dict(os.environ, STUDIO_SIGNING_KEY=b64(key.private_bytes_raw())):
+                review=TaskWorkflow(WorkflowConfig(**local_config(root,"independent",reader)))
             try:
-                advertised=review.describe()["abilities"][0]
-                self.assertEqual(advertised["purposes"],["validation"])
-                self.assertIn(".mp4",advertised["validation"])
                 req=WorkRequest(task="review",planVersion=1,attempt="one",mode="validation",
                                 ability="video_editing",abilityLevel=2,
                                 # The edit is deliberately unavailable to the reviewer.
                                 source=FileRef(repository="assets", file="Source/cut.cutlass", version="b"*40),
                                 goal="Inspect synthetic CPU input, not native output",criteria=["Real bytes"],outputs=[ref])
-                state=review.open(req)
-                with self.assertRaisesRegex(ValueError, "Validation is read-only"):
-                    review.call(state["instance"], CutlassLook(kind="cutlass_look", time_us=0), 0)
-                result=review.call(state["instance"],Inspect(kind="inspect"),0)
-                self.assertEqual(len(result["files"]), 1)
-                self.assertEqual(result["files"][0]["frames"],10)
+                state=review.init(req)
+                with self.assertRaisesRegex(ValueError, "read-only"):
+                    review.editable(state["instance"], 0)
+                self.assertEqual(len(state["files"]), 1)
+                self.assertEqual(measure("video_editing",GitRepository(reader).read(file,ref.version),file)["frames"],10)
                 decision=Decision(criterion="Real bytes",passed=True,reason="Observed ten frames")
-                receipt=Inspection.model_validate(review.deliver(req,state["instance"],0,[decision])["receipt"])
+                receipt=Inspection.model_validate(review.deliver(req,state["instance"],None,[decision],True)["receipt"])
                 receipt.verify(key.public_key(),req)
                 self.assertEqual(receipt.files[0].sha256,hashlib.sha256(data).hexdigest())
-                review.deliver(req,state["instance"],0)
+                review.cancel(req,state["instance"],None)
             finally: review.close()
 
     def test_cpu_calibration_detector_positive_and_negative_controls(self):
@@ -318,24 +312,24 @@ class CutlassCPU(unittest.TestCase):
     def test_real_native_lease_revision_and_denial(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);repository=root/"repo";repository.mkdir();git(repository,"init","-q")
-            provider=Provider("maker",root/"slot",{"assets":GitRepository(repository)},None,
-                              Ed25519PrivateKey.generate(),{"video_editing":2},cutlass=Path(EXE))
-            req=WorkRequest(task="cut",planVersion=1,attempt="one",mode="work",source=Destination(repository="assets",file="Source/cut.cutlass"),
+            seed(repository)
+            config=WorkflowConfig(**local_config(root,"maker",repository,cutlass=EXE))
+            with patch.dict(os.environ, STUDIO_SIGNING_KEY=b64(Ed25519PrivateKey.generate().private_bytes_raw())):
+                provider=TaskWorkflow(config)
+            req=WorkRequest(task="T-"+"1"*32,planVersion=1,attempt="1"*32,mode="work",source=Destination(repository="assets",file="Source/cut.cutlass"),
                             ability="video_editing",abilityLevel=2,goal="Native edit only",criteria=["Timeline"],
                             outputs=[Destination(repository="assets",file=x) for x in ("Exports/cut.mp4",)])
             try:
-                lease=provider.open(req);token=lease["instance"]
-                self.assertEqual(provider.describe()["abilities"][0]["work"],[".cutlass"])
-                self.assertNotIn("service",str(provider.describe()))
-                state=provider.call(token,CutlassEdit(kind="cutlass_edit",requests=SETUP,dry_run=True),0)
-                self.assertEqual(state["revision"],0)
-                state=provider.call(token,CutlassEdit(kind="cutlass_edit",requests=SETUP),0)
-                self.assertEqual(state["revision"],1)
-                with self.assertRaises(ValueError):provider.call(token,Inspect(kind="inspect"),0)
-                with self.assertRaises(ValueError):provider.deliver(req,token,1)
-                with self.assertRaises(ValueError):provider.release(token,1)
-                provider.release(token,1,discard=True)
-                with self.assertRaises(ValueError):provider.call(token,Inspect(kind="inspect"),1)
+                token=provider.init(req)["instance"]
+                ws=provider.workspace
+                edit(ws,CutlassEdit(kind="cutlass_edit",requests=SETUP,dry_run=True))
+                self.assertEqual(ws.revision,0)
+                edit(ws,CutlassEdit(kind="cutlass_edit",requests=SETUP))
+                self.assertEqual(ws.revision,1)
+                with self.assertRaises(ValueError):provider.editable(token,0)
+                with self.assertRaises(ValueError):provider.deliver(req,token,1,None,True)
+                provider.cancel(req,token,1)
+                with self.assertRaises(ValueError):provider.editable(token,1)
             finally:provider.close()
 
 
@@ -346,6 +340,7 @@ class NativeMCP(unittest.IsolatedAsyncioTestCase):
         root=Path(tmp.name);work=root/"workRepo";review=root/"reviewRepo"
         for repo in (work,review):
             repo.mkdir();git(repo,"init","-q")
+        seed(work)
         repo=GitRepository(work)
         raw=synthetic(calibration())
         media=FileRef(repository="assets",file="Inputs/raw.mp4",version=repo.write("Inputs/raw.mp4",raw,None))
@@ -354,13 +349,11 @@ class NativeMCP(unittest.IsolatedAsyncioTestCase):
         xml=dict(repository="assets",file="Exports/cut.fcpxml")
         keys={n:Ed25519PrivateKey.generate() for n in ("maker","reviewer")}
         planner=Remote(root/"planning",dict(role="planning",databaseBackend="postgres",
-            repositories=["assets"],providers={n:dict(publicKey=b64(k.public_key().public_bytes_raw()),
+            repositories=["assets","reports"],providers={n:dict(publicKey=b64(k.public_key().public_bytes_raw()),
                 modes=["work" if n=="maker" else "validation"]) for n,k in keys.items()}))
         planner.dsn = self.enterContext(isolated_dsn())
-        maker=Remote(root/"maker",dict(role="working_agent",agent="maker",root=str(root/"makerSlot"),
-            readOnly=False,abilities={"video_editing":2},repositories={"assets":str(work)},cutlass=EXE),keys["maker"])
-        reader=Remote(root/"reader",dict(role="working_agent",agent="reviewer",root=str(root/"reviewSlot"),
-            readOnly=True,abilities={"video_editing":2},repositories={"assets":str(review)}),keys["reviewer"])
+        maker = Remote(root/"maker", local_config(root,"maker",work, abilities={"video_editing":2},cutlass=EXE),keys["maker"])
+        reader = Remote(root/"reader", local_config(root,"reviewer",review),keys["reviewer"])
         for r in (planner,maker,reader):self.addCleanup(r.stop)
         await asyncio.gather(*(r.start() for r in (planner,maker,reader)))
         async with AsyncExitStack() as stack:
@@ -372,7 +365,7 @@ class NativeMCP(unittest.IsolatedAsyncioTestCase):
             cp = dict(id="cut",goal="Cut two true native excerpts",human=False,
                       executionRequirement=dict(criteria=["Preserve the source timeline"],inputs=[dict(slot="input",purpose="Editing material")]),
                       validationRequirement=dict(criteria=["Native movie"]),outputs=[dict(slot=k,purpose=k) for k in outputs])
-            await planner.call("project_start",project="run",goal="fixture",repositories=["assets"])
+            await planner.call("project_start",project="run",goal="fixture",repositories=["assets","reports"])
             await planner.call("activity_create",project="run",activity="qa",purpose="Native delivery")
             await planner.call("plan_start",project="run",activity="qa",planId="main",plan=dict(checkpoints=[cp]))
             task=await planner.call("task_create",project="run",planId="main",checkpoint="cut",version=1,
@@ -409,14 +402,16 @@ class NativeMCP(unittest.IsolatedAsyncioTestCase):
                 compare_reexport(movie,movie2)
                 print("Native audio calibration",calibration_result,flush=True)
             finally:reopened.close()
+            await maker.call("agent_cancel",request=req,instance=token)
             sync(work,review)
             check=await planner.call("task_request",**target,mode="validation",ability="video_editing",abilityLevel=2)
             v=await reader.call("agent_init",request=check)
             observed=await reader.call("agent_call",instance=v["instance"],revision=0,action=dict(kind="inspect"))
             self.assertEqual(observed["files"][0]["frames"],6)
             self.assertEqual(observed["files"][1]["cuts"],2)
-            delivered=await reader.call("agent_deliver",request=check,instance=v["instance"],revision=0,
+            delivered=await reader.call("agent_deliver",request=check,
                 decisions=[dict(criterion="Native movie",passed=True,reason="Decoded frozen delivery on independent repo")])
+            await reader.call("agent_finish",request=check,receipt=delivered["receipt"],workAttempt=req["attempt"])
             approved=await planner.call("task_review",**target,admission=v["admission"],receipt=delivered["receipt"],request=check)
             self.assertEqual(approved["state"],"success")
             print("native signed source",saved_ref.model_dump(),"export",export_ref.model_dump(),flush=True)
@@ -445,19 +440,18 @@ class NativeInterchangeMCP(unittest.IsolatedAsyncioTestCase):
             archive = pack(editor.root, fixture)
         finally:
             editor.close()
+        seed(work)
         repo = GitRepository(work)
         source_name = "Source/cut.cutlass"
-        source = FileRef(repository="assets", file=source_name, version=repo.write(source_name, archive, None))
+        source = FileRef(repository="assets", file=source_name, version=repo.write(source_name, archive, None, task="T-"+"0"*32))
         out = dict(repository="assets", file="Exports/cut.fcpxml")
         keys = {n: Ed25519PrivateKey.generate() for n in ("maker","reviewer")}
         planner = Remote(root/"planning",dict(role="planning", databaseBackend="postgres",
-            repositories=["assets"], providers={n:dict(publicKey=b64(k.public_key().public_bytes_raw()),
+            repositories=["assets","reports"], providers={n:dict(publicKey=b64(k.public_key().public_bytes_raw()),
                 modes=["work" if n=="maker" else "validation"]) for n,k in keys.items()}))
         planner.dsn = self.enterContext(isolated_dsn())
-        maker = Remote(root/"maker", dict(role="working_agent", agent="maker", root=str(root/"makerSlot"),
-            readOnly=False, abilities={"video_editing":2}, repositories={"assets":str(work)}, cutlass=EXE),keys["maker"])
-        reader = Remote(root/"reader", dict(role="working_agent", agent="reviewer", root=str(root/"reviewSlot"),
-            readOnly=True, abilities={"video_editing":2}, repositories={"assets":str(review)}),keys["reviewer"])
+        maker = Remote(root/"maker", local_config(root,"maker",work, abilities={"video_editing":2},cutlass=EXE),keys["maker"])
+        reader = Remote(root/"reader", local_config(root,"reviewer",review),keys["reviewer"])
         for remote in (planner,maker,reader):self.addCleanup(remote.stop)
         await asyncio.gather(*(r.start() for r in (planner,maker,reader)))
         async with AsyncExitStack() as stack:
@@ -467,13 +461,13 @@ class NativeInterchangeMCP(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(tools & working)
             self.assertTrue({"agent_call","agent_save","agent_deliver"} <= working)
             offer=(await maker.call("agent_describe",ability="video_editing"))["abilities"][0]
-            self.assertEqual(offer["delivery"],[".mp4",".fcpxml"])
+            self.assertEqual(offer["abilityLevel"],2)
 
             outputs = dict(xml=out)
             cp = dict(id="cut",goal="Convert a real native neutral timeline",human=False,
                       executionRequirement=dict(criteria=["Preserve the source timeline"],inputs=[dict(slot="input",purpose="Editing material")]),
                       validationRequirement=dict(criteria=["Exact source trims"]),outputs=[dict(slot=k,purpose=k) for k in outputs])
-            await planner.call("project_start",project="run",goal="fixture",repositories=["assets"])
+            await planner.call("project_start",project="run",goal="fixture",repositories=["assets","reports"])
             await planner.call("activity_create",project="run",activity="qa",purpose="Native delivery")
             await planner.call("plan_start",project="run",activity="qa",planId="main",plan=dict(checkpoints=[cp]))
             task=await planner.call("task_create",project="run",planId="main",checkpoint="cut",version=1,
@@ -485,23 +479,26 @@ class NativeInterchangeMCP(unittest.IsolatedAsyncioTestCase):
             actual=await maker.call("agent_call",instance=token,revision=0,action=dict(kind="cutlass_inspect",query="track main"))
             self.assertIn("one@0+600000 two@600000+600000",actual["timeline"])
             # FCPXML may be exported from a clean pinned source without render.
-            done=await maker.call("agent_deliver",request=req,instance=token,revision=0)
+            saved=await maker.call("agent_save",instance=token,revision=0)
+            done=await maker.call("agent_deliver",request=req,instance=token,revision=saved["revision"])
             proof=DeliveryProof.model_validate(done["proofs"][0])
             proof.verify(keys["maker"].public_key(),WorkRequest.model_validate(req))
             self.assertEqual(proof.source,source)
             await maker.call("agent_call",instance=token,revision=0,action=dict(kind="inspect"),deny=True)
             await planner.call("task_submit",**target,admission=lease["admission"],proofs=done["proofs"],request=req)
+            await maker.call("agent_cancel",request=req,instance=token)
             sync(work,review)
             validation=await planner.call("task_request",**target,mode="validation",ability="video_editing",abilityLevel=2)
             checked=await reader.call("agent_init",request=validation)
             result=await reader.call("agent_call",instance=checked["instance"],revision=0,action=dict(kind="inspect"))
             self.assertEqual(result["files"][0]["cuts"],2)
             self.assertEqual(result["files"][0]["frames"],6)
-            done=await reader.call("agent_deliver",request=validation,instance=checked["instance"],revision=0,
+            done=await reader.call("agent_deliver",request=validation,
                 decisions=[dict(criterion="Exact source trims",passed=True,reason="Checked pinned interchange")])
             observed=Inspection.model_validate(done["receipt"])
             observed.verify(keys["reviewer"].public_key(),WorkRequest.model_validate(validation))
             self.assertEqual(observed.files[0].sha256,proof.output.sha256)
+            await reader.call("agent_finish",request=validation,receipt=done["receipt"],workAttempt=req["attempt"])
             task=await planner.call("task_review",**target,admission=checked["admission"],receipt=done["receipt"],request=validation)
             self.assertEqual(task["state"],"success")
             print("native FCPXML signed handoff, 6 frames/2 cuts; CPU fixture only, no render",flush=True)
@@ -520,7 +517,7 @@ class NativeInterchangeMCP(unittest.IsolatedAsyncioTestCase):
             cp = dict(id="initial",goal="Start from pinned original media",human=False,
                       executionRequirement=dict(criteria=["Preserve the source timeline"],inputs=[dict(slot="input",purpose="Editing material")]),
                       validationRequirement=dict(criteria=["One editable source"]),outputs=[dict(slot=k,purpose=k) for k in outputs])
-            await planner.call("project_start",project="new",goal="fixture",repositories=["assets"])
+            await planner.call("project_start",project="new",goal="fixture",repositories=["assets","reports"])
             await planner.call("activity_create",project="new",activity="qa",purpose="Native delivery")
             await planner.call("plan_start",project="new",activity="qa",planId="main",plan=dict(checkpoints=[cp]))
             task=await planner.call("task_create",project="new",planId="main",checkpoint="initial",version=1,

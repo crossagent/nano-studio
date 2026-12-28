@@ -14,9 +14,9 @@ from mcp.client.streamable_http import streamable_http_client
 
 
 PLANNING = {"project_start", "activity_create", "plan_start", "plan_get", "registry_list",
-            "task_submit_artifacts", "task_request", "task_fail",
+            "task_create", "task_update", "task_submit", "task_submit_artifacts", "task_request", "task_fail",
             "task_review", "studio_workbench_open"}
-LOCAL = {"agent_describe", "agent_init", "agent_read_artifact", "agent_validate", "agent_cancel", "agent_deliver"}
+LOCAL = {"agent_describe", "agent_transition", "agent_finish", "agent_save", "agent_status", "agent_call", "agent_materialize", "agent_preflight", "agent_init", "agent_read_artifact", "agent_validate", "agent_cancel", "agent_deliver"}
 
 
 def public_keys():
@@ -28,9 +28,9 @@ def public_keys():
 
 def endpoint(name):
     if name in LOCAL:
-        port = int(os.environ["STUDIO_VALIDATOR_PORT"])
+        port = int(os.environ["STUDIO_WORKFLOW_PORT"])
         if not 1024 <= port <= 65535:
-            raise ValueError("invalid validator port")
+            raise ValueError("invalid workflow port")
         return f"http://127.0.0.1:{port}/mcp", os.environ["STUDIO_LOCAL_TOKEN"]
     if name not in PLANNING:
         raise ValueError("unsupported tool")

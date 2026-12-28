@@ -25,16 +25,19 @@ class ReleaseTest(unittest.TestCase):
             self.assertEqual(manifest["tree"], release.git(ROOT, "rev-parse", commit + "^{tree}").decode().strip())
             for name, digest in manifest["files"].items():
                 self.assertEqual(hashlib.sha256((dst / name).read_bytes()).hexdigest(), digest)
-            self.assertIn("app/mcp/validation/tools.py", manifest["files"])
+            self.assertIn("app/mcp/validation/report.py", manifest["files"])
             self.assertIn("app/mcp/validation/native.py", manifest["files"])
             self.assertIn("app/mcp/validation/artifacts.py", manifest["files"])
-            self.assertIn("app/mcp/working/workspace.py", manifest["files"])
+            self.assertIn("app/mcp/workflow/workspace.py", manifest["files"])
             self.assertNotIn("app/mcp/task_closeout.py", manifest["files"])
             self.assertNotIn("app/mcp/validation/owned.py", manifest["files"])
             self.assertFalse(any(p.startswith("ops/" + "providers/") for p in manifest["files"]))
             self.assertEqual({p for p in manifest["files"] if p.startswith("docs/")}, {"docs/local-tools.md"})
-            self.assertIn("ops/tools/working.example.json", manifest["files"])
-            self.assertIn("ops/tools/validation.example.json", manifest["files"])
+            self.assertIn("ops/tools/task_workflow.example.json", manifest["files"])
+            self.assertIn("app/mcp/workflow/tools.py", manifest["files"])
+            for obsolete in ("app/mcp/working/service.py", "app/mcp/validation/service.py", "ops/tools/working.example.json"):
+                self.assertNotIn(obsolete, manifest["files"])
+            self.assertNotIn("ops/tools/validation.example.json", manifest["files"])
             self.assertIn("ops/tools/validation/ue/profile.example.json", manifest["files"])
             self.assertIn("docs/local-tools.md", manifest["files"])
             for name in ("clock/ClockScoped.cpp", "clock/ClockBeacon.cpp", "clock/build.cmd",
@@ -59,7 +62,7 @@ class ReleaseTest(unittest.TestCase):
             stage_starter.stage(ROOT, commit, dst)
             files = {p.relative_to(dst).as_posix() for p in dst.rglob("*") if p.is_file()}
             self.assertEqual(files, {*stage_starter.FILES, *stage_starter.APP_FILES, "main.py", "requirements.txt"})
-            self.assertFalse(any(x.startswith(("mcp/working/", "mcp/validation/", "mcp/spatial/")) for x in files))
+            self.assertFalse(any(x.startswith(("mcp/workflow/", "mcp/working/", "mcp/validation/", "mcp/spatial/")) for x in files))
             self.assertNotIn("mcp/task_closeout.py", files)
             for asset in stage_starter.APP_FILES:
                 self.assertEqual((dst / asset).read_bytes(), release.git(ROOT, "show", f"{commit}:{asset}"))

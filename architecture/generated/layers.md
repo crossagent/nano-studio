@@ -12,14 +12,13 @@ flowchart TD
   n5["spatial"]
   n6["transport"]
   n7["validation"]
-  n8["working"]
-  n0 --> n1
+  n8["workflow"]
+  n9["working"]
   n2 --> n1
   n2 --> n6
   n3 --> n2
   n4 --> n2
   n4 --> n6
-  n4 --> n7
   n4 --> n8
   n6 --> n1
   n7 --> n0
@@ -28,4 +27,7 @@ flowchart TD
   n8 --> n0
   n8 --> n1
   n8 --> n5
+  n8 --> n7
+  n8 --> n9
+  n9 --> n1
 ```

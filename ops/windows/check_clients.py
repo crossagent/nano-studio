@@ -14,7 +14,7 @@ BASE = Path(__file__).resolve().parents[1]
 async def main(config, project, render_host=None):
     entries = tomllib.loads(config.read_text(encoding="utf8"))["mcp_servers"]
     if "studio_service" in entries: raise ValueError("obsolete binding still present")
-    for name, role in (("studio","planning"), ("studio_working_agent","working_agent")):
+    for name, role in (("studio","planning"), ("studio_task_workflow","task_workflow")):
         expected = dict(command=(BASE/"venv/Scripts/python.exe").as_posix(),
                         args=["-B","-I","-X","utf8",(BASE/"control/codex_client.py").as_posix(),role])
         if role=='planning' and render_host is not None:
@@ -36,8 +36,8 @@ async def main(config, project, render_host=None):
                     if project and (await client.call_tool("project_get",{"project":project})).isError:
                         raise ValueError("project inaccessible")
                 else:
-                    if not {"agent_describe","agent_init","agent_cancel","agent_deliver"} <= names:
-                        raise ValueError("incomplete Working Agent endpoint")
+                    if not {"agent_describe","agent_init","agent_transition","agent_finish","agent_cancel","agent_deliver"} <= names:
+                        raise ValueError("incomplete Task Workflow endpoint")
                     if (await client.call_tool("agent_describe",{})).isError: raise ValueError("describe failed")
                 print(name, "verified", len(names), "tools")
 

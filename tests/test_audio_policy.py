@@ -17,8 +17,8 @@ from planning.bindings import request_for
 from planning.lifecycle import Lifecycle
 from planning.models import Plan
 from ops.checkpoint_cutover import canonical_spec
-from validation.config import ValidationGrant
-from working.workspace import Provider
+from validation.report import Review
+from workflow.config import WorkflowConfig
 
 
 class FrozenAudio(unittest.TestCase):
@@ -78,17 +78,15 @@ class FrozenAudio(unittest.TestCase):
             with self.assertRaises(ValueError):
                 Plan(checkpoints=[dict(self.cp, executionRequirement=dict(work, audioPolicy=value))])
             with self.assertRaises(ValueError):
-                ValidationGrant(request=self.old, audioPolicy=value)
+                WorkflowConfig(role="task_workflow", root="slot", agent="a", repositories={}, evidence="reports", audioPolicy=value)
         for bad in (None, False, 1, "optional", "Visual_Only", "visual_only "):
             with self.assertRaises(ValueError):
                 Plan(checkpoints=[dict(self.cp, validationRequirement=dict(self.standard, audioPolicy=bad))])
             with self.assertRaises(ValueError):
                 WorkRequest(**self.old.model_dump(), audioPolicy=bad)
-        self.assertEqual(ValidationGrant(request=self.new).model_dump(), dict(request=self.new.model_dump()))
-        with self.assertRaises(ValueError):
-            ValidationGrant(request=dict(self.new.model_dump(), ability="artifact_review"))
+        review = Mock(config=Mock(level=5), inputs={ref.repository: None for ref in self.new.observed}, evidence="reports")
         with self.assertRaisesRegex(ValueError, "native validation"):
-            Provider._check(Mock(abilities={"writing": 1}), WorkRequest(**dict(self.new.model_dump(), ability="writing")))
+            Review._bind(review, WorkRequest(**dict(self.new.model_dump(), ability="artifact_review")))
 
     def test_signed_policy_cannot_be_stripped_added_or_relabelled(self):
         key = Ed25519PrivateKey.generate()

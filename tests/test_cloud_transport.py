@@ -14,7 +14,7 @@ from pydantic import ValidationError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp"))
 from planning.config import Planning
-from working.config import LocalAgent
+from workflow.config import WorkflowConfig
 from server import authorize, bootstrap
 
 HOST = "nano-fixture-123.us-central1.run.app"
@@ -294,8 +294,8 @@ class CloudTransport(unittest.TestCase):
         with self.assertRaises(ValidationError):
             Planning(role="planning", databaseBackend="postgres", database=DSN,
                      repositories=["art"], providers={})
-        worker = LocalAgent(role="working_agent", agent="worker", repositories={"art": "/repo"},
-                            root="/work", readOnly=False, abilities={"writing": 2})
+        worker = WorkflowConfig(role="task_workflow", agent="worker", repositories={"art": "/repo"},
+                            root="/work", evidence="reports", abilities={"writing": 2})
         with self.assertRaisesRegex(ValueError, "planning-only"):
             bootstrap(worker, 8080, cloud_host=HOST)
         config = Planning(role="planning", databaseBackend="postgres", repositories=["art"], providers={})

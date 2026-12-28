@@ -6,6 +6,10 @@ component api "planning" {
     include "element.tag==scope_planning"
     autoLayout tb
 }
+component api "workflow" {
+    include "element.tag==scope_workflow"
+    autoLayout tb
+}
 component api "working" {
     include "element.tag==scope_working"
     autoLayout tb

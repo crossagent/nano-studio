@@ -39,9 +39,9 @@ function openProject(project, page="project", target=null){
 function settings(info,role){
   const cards=add(root,"section");
   const profiles=info.settings.profiles.filter(p=>p.capabilities[role]);
-  add(cards,"h1",role==="work"?"Working Agent":"Validation Agent");
-  add(cards,"p","静态能力与使用规则。执行安排由外部决定。","meta");
-  if(!profiles.length)add(cards,"p","尚未配置此角色。");
+  add(cards,"h1",role==="work"?"Working Tools":"Validation Tools");
+  add(cards,"p","Task Agent 在当前阶段可选的能力与使用规则。","meta");
+  if(!profiles.length)add(cards,"p","尚未配置此阶段的能力。");
   for(const p of profiles){
     const box=add(cards,"article");
     row(box,p.label,p.id);
@@ -102,8 +102,8 @@ function render(info,page="project",target=null){
     if(key===page)b.setAttribute("aria-current","page");
   }
   if(info.settings){
-    button(tools,"Working Agent",()=>navigate("work"),page==="work");
-    button(tools,"Validation Agent",()=>navigate("validation"),page==="validation");
+    button(tools,"Working Tools",()=>navigate("work"),page==="work");
+    button(tools,"Validation Tools",()=>navigate("validation"),page==="validation");
   }
   if(info.project && page!=="project"){
     button(tools,"切换项目",()=>openProject(null,page,{choose:true}));

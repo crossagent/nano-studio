@@ -2,7 +2,7 @@
 import argparse, ctypes as ct, getpass, http.client, json, re, socket, ssl, struct, sys
 from pathlib import Path
 BASE=Path(__file__).resolve().parents[1]
-PORTS={'planning':19251,'working_agent':19252}
+PORTS={'planning':19251,'task_workflow':19252}
 def owner(port):
     import win32api, win32security
     size=ct.c_ulong()

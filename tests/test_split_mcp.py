@@ -23,7 +23,6 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
 ROOT = Path(__file__).resolve().parents[1]
-REF = "refs/heads/studio-deliveries"
 
 
 def git(folder, *args):
@@ -33,7 +32,21 @@ def git(folder, *args):
 
 
 def sync(source, target):
-    git(target, "fetch", "--no-tags", str(source), REF+":"+REF)
+    git(target, "fetch", "--no-tags", str(source), "refs/heads/*:refs/remotes/fixture/*",
+        "refs/studio/*:refs/studio/*")
+    git(target, "switch", "-c", "main", "refs/remotes/fixture/main")
+
+
+def seed(repo):
+    git(repo, "init", "-q", "-b", "main")
+    git(repo, "-c", "user.name=QA", "-c", "user.email=qa@localhost", "commit", "--allow-empty", "-qm", "base")
+
+
+def local_config(root, name, repo, **options):
+    reports = root / (name + "-reports")
+    git(root, "init", "-q", str(reports))
+    return dict(role="task_workflow", agent=name, root=str(root/name/"editor"), evidence="reports",
+                repositories={"assets": str(repo), "reports": str(reports)}, **options)
 
 
 def b64(data):
@@ -109,16 +122,15 @@ class Split(unittest.IsolatedAsyncioTestCase):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         repo = root / "repo"
         repo.mkdir()
-        git(repo, "init", "-q")
-        config = dict(role="working_agent", root=str(root / "shared"), readOnly=False,
-                      abilities={"writing": 1}, repositories={"assets": str(repo)})
+        seed(repo)
+        config = local_config(root, "shared", repo, abilities={"writing": 1})
         a, b = [Remote(root / name, dict(config, agent=name), Ed25519PrivateKey.generate())
                 for name in ("first", "second")]
         for remote in (a, b):
             self.addCleanup(remote.stop)
         await asyncio.gather(a.start(), b.start())
         self.assertNotEqual(a.proc.pid, b.proc.pid)
-        req = dict(task="T-test", planVersion=1, attempt="T-test", mode="work", source=dict(repository="assets",file="source.txt"),
+        req = dict(task="T-"+"1"*32, planVersion=1, attempt="T-"+"1"*32, mode="work", source=dict(repository="assets",file="source.txt"),
                    ability="writing", abilityLevel=1, goal="Draft", criteria=["Write text"],
                    outputs=[dict(repository="assets", file=f) for f in ("result.txt",)])
         async with AsyncExitStack() as stack:
@@ -151,17 +163,18 @@ class Split(unittest.IsolatedAsyncioTestCase):
         for name in keys:
             repo = root/("repo"+name)
             repo.mkdir()
-            git(repo, "init", "-q")
+            if name == "C":
+                git(repo, "init", "-q", "-b", "empty")
+            else:
+                seed(repo)
             if not native and name == "A":
                 (repo/".gitattributes").write_bytes(b"Exports/*.txt filter=lfs -text\n")
                 git(repo,"add",".gitattributes")
                 git(repo,"-c","user.name=test","-c","user.email=test@example.invalid","commit","-qm","LFS")
-            remotes[name] = Remote(root/name, dict(
-                role="working_agent", agent=name, root=str(root/name/"editor"), readOnly=name=="C",
+            remotes[name] = Remote(root/name, local_config(root,name,repo,
                 abilities={capability: 2 if name == "C" else 3},
-                blender=os.getenv("STUDIO_TEST_BLENDER") if native and name != "C" else None,
-                repositories={"assets": str(repo)}), keys[name])
-        config = dict(role="planning", databaseBackend="postgres", repositories=["assets","other"],
+                blender=os.getenv("STUDIO_TEST_BLENDER") if native and name != "C" else None), keys[name])
+        config = dict(role="planning", databaseBackend="postgres", repositories=["assets","other","reports"],
                       providers={n: dict(publicKey=b64(k.public_key().public_bytes_raw()),
                                          modes=(["work","validation"] if n=="A" else ["validation" if n=="C" else "work"])) for n,k in keys.items()})
         config["profiles"] = {"home":dict(label="QA",rules=dict(work="Preferred",validation="Allowed"),
@@ -194,12 +207,13 @@ class Split(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(planning & spatial)
             self.assertFalse(any(n.startswith(("service_", "studio_service_")) for n in planning | spatial))
             self.assertEqual(spatial, {"agent_describe","agent_init","agent_status","agent_cancel",
-                                       "agent_call","agent_save","agent_deliver"})
+                                       "agent_call","agent_save","agent_deliver","agent_transition","agent_finish",
+                                       "agent_preflight","agent_validate","agent_read_artifact","agent_materialize"})
             self.assertNotIn("task_prepare_handoff",planning)
             profiles=await planner.call("registry_list",role="validation")
             self.assertEqual(profiles["profiles"][0]["rules"],{"validation":"Allowed"})
             self.assertNotIn("work",profiles["profiles"][0]["capabilities"])
-            await planner.call("project_start",project="demo",goal="Role checks",repositories=["assets"])
+            await planner.call("project_start",project="demo",goal="Role checks",repositories=["assets","reports"])
             await planner.call("activity_create",project="demo",activity="production",purpose="Make it")
             await planner.call("plan_start",project="demo",activity="production",planId="one",plan=plan)
             args=dict(project="demo",planId="one",checkpoint="first",version=1,
@@ -234,6 +248,8 @@ class Split(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(validation["criteria"],cp["validationRequirement"]["criteria"])
             self.assertNotIn("Use the agreed source",str(validation))
             await c.call("agent_init",request=validation,deny=True)
+            await a.call("agent_cancel", request=request, instance=handle)
+            # The independent agent can use the same content repo after sync.
             sync(root/"repoA",root/"repoC")
             if not native:
                 error = await c.call("agent_init",request=validation,deny=True)
@@ -243,18 +259,19 @@ class Split(unittest.IsolatedAsyncioTestCase):
             await c.call("agent_call",instance=check["instance"],revision=0,action=act,deny=True)
             inspected=await c.call("agent_call",instance=check["instance"],revision=0,action={"kind":"inspect"})
             self.assertEqual(inspected["files"][0]["sha256"],delivered["proofs"][0]["output"]["sha256"])
-            result=await c.call("agent_deliver",request=validation,instance=check["instance"],revision=0,
+            result=await c.call("agent_deliver",request=validation,
                                 decisions=[dict(criterion=validation["criteria"][0],passed=True,reason="Checked")])
             original=result["receipt"]
-            self.assertEqual(result,await c.call("agent_status",request=validation,instance=check["instance"]))
+            self.assertEqual(result,(await c.call("agent_status",request=validation,instance=check["instance"]))["result"])
             tampered=deepcopy(original)
             tampered["decisions"][0]["passed"]=False
             await planner.call("task_review",deny=True,**target,admission=check["admission"],receipt=tampered,request=validation)
+            await c.call("agent_finish", request=validation, receipt=original, workAttempt=request["attempt"])
             final=await planner.call("task_review",**target,admission=check["admission"],receipt=original,request=validation)
             self.assertEqual(final,await planner.call("task_review",**target,admission=check["admission"],receipt=original,request=validation))
             self.assertEqual(final["state"],"success")
             if not native:
-                keep("local",root/"repoA",b"A line",request,delivered["proofs"][0],original,
+                keep("local",root/"repoC",b"A line",request,delivered["proofs"][0],original,
                      dict(task=final,validation=validation,publicKeys={n:t["publicKey"] for n,t in config["providers"].items()}))
             for field in ("authorization","actor","history","handoffs","responses","instance","session","caller","selection"):
                 self.assertNotIn(field,final)
@@ -276,12 +293,13 @@ class Split(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(done["proofs"][0]["output"]["ref"],saved["saved"])
             await planner.call("task_submit",**second_target,admission=lease["admission"],proofs=done["proofs"],request=work)
             read=await planner.call("task_request",**second_target,mode="validation",ability=capability,abilityLevel=2)
-            check=await a.call("agent_init",request=read)
+            check=await a.call("agent_transition",instance=lease["instance"],request=read)
             await a.call("agent_save",instance=check["instance"],revision=0,deny=True)
             await a.call("agent_call",instance=check["instance"],revision=0,action={"kind":"inspect"})
-            done=await a.call("agent_deliver",request=read,instance=check["instance"],revision=0,
+            done=await a.call("agent_deliver",request=read,
                               decisions=[dict(criterion=read["criteria"][0],passed=False,reason="Rejected")])
             self.assertEqual((await planner.call("task_review",**second_target,admission=check["admission"],receipt=done["receipt"],request=read))["state"],"rejected")
+            await a.call("agent_cancel", request=read, instance=check["instance"])
             await planner.call("task_fail",**second_target,expectedState="rejected",reason="Final decision")
             await planner.call("task_request",**second_target,mode="work",ability=capability,abilityLevel=2,deny=True)
             await planner.call("project_close",project="demo")

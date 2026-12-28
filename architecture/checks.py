@@ -73,8 +73,8 @@ def declarations(rules, modules):
     for group, names in rules["public"].items():
         if not names or not set(names) <= rules["internal"].get(group, {}).keys():
             yield f"无效的公开入口：{group}"
-    if set(rules["siblings"]) != {"planning", "working", "validation", "spatial"}:
-        yield "必须声明规划端与工作端的一级模块"
+    if set(rules["siblings"]) != {"planning", "workflow", "working", "validation", "spatial"}:
+        yield "必须声明规划端、工作流、工具及仓库的一级模块"
     for name in sorted({layer(m) for m in modules} ^ layers.keys()):
         yield f"顶层模块声明与源码不一致：{name}"
     for group, table in [("layers", layers), *rules["siblings"].items(), *rules["internal"].items()]:

@@ -39,9 +39,9 @@ def verify(folder):
                                             "-C",tmp,*args],stderr=subprocess.PIPE)
         git("init","-q")
         git("fetch","--no-tags",str((folder/"deliveries.bundle").resolve()),
-            "refs/heads/studio-deliveries:refs/heads/studio-deliveries")
+            "refs/heads/main:refs/remotes/fixture/main")
         for ref in (proof.source,proof.output.ref):
-            git("merge-base","--is-ancestor",ref.version,"refs/heads/studio-deliveries")
+            git("merge-base","--is-ancestor",ref.version,"refs/remotes/fixture/main")
             blob = git("show",ref.version+":"+ref.file)
             if ref == proof.source:
                 assert blob == content  # These text fixtures export their exact saved source.

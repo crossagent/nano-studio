@@ -1,63 +1,89 @@
-"""One local toolbox. Only opaque local handles control the temporary workspace."""
-from typing import Any
+"""Optional editing operations on the current sparse checkout."""
+from pathlib import Path
 
-from exchange import Decision, Id, WorkRequest
-from working.actions import Action, Revision
-from working.workspace import Provider
+from working.actions import (Action, AddCube, Inspect, WriteText, CutlassInspect,
+                             CutlassLook, CutlassEdit, CutlassImport, CutlassHistory)
+from working.cutlass_editor import Cutlass, MEDIA_EXT, verify
+from working.cutlass_fcpxml import convert
+from working.editor import Blender
 
 
-def register(mcp, agent: Provider):
-    @mcp.tool()
-    def agent_describe(ability: Id | None = None) -> dict[str, Any]:
-        """Read configured capabilities and formats. Only agent_init checks workspace access."""
-        return agent.describe(ability)
+def editor_for(config, req, root: Path):
+    if req.ability == "modeling" and config.blender:
+        if not req.source.file.lower().endswith(".blend") or any(
+                o.key() != req.source.key() and not o.file.lower().endswith(".obj") for o in req.outputs):
+            raise ValueError("Blender requires .blend source and .obj exports")
+        return Blender(Path(config.blender), root)
+    if req.ability == "video_editing":
+        if any(x.file.lower().endswith(".draft") for x in [req.source, *req.inputs, *req.outputs]):
+            raise ValueError("Legacy .draft is not executable")
+        if config.cutlass:
+            if (not req.source.file.lower().endswith(".cutlass")
+                    or any(o.key() != req.source.key() and not o.file.lower().endswith((".mp4", ".fcpxml"))
+                           for o in req.outputs)
+                    or any(x.key() != req.source.key() and Path(x.file).suffix.lower() not in MEDIA_EXT
+                           for x in req.inputs)):
+                raise ValueError("Invalid Cutlass source, pinned media or export format")
+            verify(Path(config.cutlass))
+            return Cutlass(Path(config.cutlass), root)
+    return None
 
-    if agent.work_spine:
-        @mcp.tool(name="agent_init")
-        def init_work(request: WorkRequest, reuse: str | None = None) -> dict[str, Any]:
-            """Start work. To continue a retained edit on a new attempt, pass its prior instance as reuse."""
-            return agent.init(request, reuse=reuse)
+
+def export(editor, source: bytes, name: str):
+    if isinstance(editor, Cutlass) and name.lower().endswith(".fcpxml"):
+        editor.assert_saved()
+        return convert(source)
+    return editor.serialize("export")
+
+
+def edit(draft, action: Action):
+    editor = draft.editor
+    if isinstance(action, Inspect):
+        if isinstance(editor, Cutlass):
+            return dict(files=[editor.inspect()])
+        if editor:
+            return dict(files=[editor.request("inspect")])
+        return dict(files=[draft.inspect_source()])
+    if draft.proofs:
+        raise ValueError("Exported attempt is frozen")
+    if isinstance(action, WriteText) and draft.request.ability == "writing":
+        if any(not x.file.lower().endswith((".txt", ".md", ".json", ".py"))
+               for x in [draft.request.source, *draft.request.outputs]):
+            raise ValueError("write_text requires text source and text exports")
+        data = action.text.encode("utf8")
+        draft.replace(draft.source_path, data)
+        for path in draft.outputs.values():
+            draft.replace(path, data)
+        draft.revision += 1
+        draft.dirty = True
+        return {}
+    if isinstance(action, AddCube) and isinstance(editor, Blender):
+        draft.revision += 1
+        draft.dirty = True
+        editor.request(**action.model_dump())
+        return {}
+    if not isinstance(editor, Cutlass) or isinstance(action, (WriteText, AddCube)):
+        raise ValueError("Action incompatible with this ability or editor")
+    if isinstance(action, CutlassInspect):
+        return editor.inspect(action.query)
+    if isinstance(action, CutlassLook):
+        return dict(timeUs=action.time_us, image=editor.look(action.time_us))
+    if isinstance(action, CutlassEdit) and action.dry_run:
+        return dict(result=editor.edit(action.requests, dry=True))
+    if isinstance(action, CutlassImport):
+        source = action.source
+        if source not in draft.request.inputs or source.key() == draft.request.source.key():
+            raise ValueError("Import requires an independently pinned media input")
+        data = draft.read(source)
+    # Even a lost response can follow a native mutation.
+    draft.revision += 1
+    draft.dirty = True
+    if isinstance(action, CutlassEdit):
+        editor.edit(action.requests)
+    elif isinstance(action, CutlassImport):
+        editor.import_media(action.material_id, Path(source.file).suffix.lower(), data, action.media_type)
+    elif isinstance(action, CutlassHistory):
+        editor.history(action.direction)
     else:
-        @mcp.tool()
-        def agent_init(request: WorkRequest) -> dict[str, Any]:
-            """Initialize the exact role and pinned versions. Return a signed Init and private local handle."""
-            return agent.init(request)
-
-    @mcp.tool()
-    def agent_status(request: WorkRequest, instance: str) -> dict[str, Any]:
-        """Read the current local revision or recover a completed delivery."""
-        return agent.status(request, instance)
-
-    @mcp.tool()
-    def agent_call(instance: str, action: Action, revision: Revision) -> dict[str, Any]:
-        """Inspect pinned files or make one semantic edit. Validation permits only inspect."""
-        return agent.call(instance, action, revision)
-
-    if not agent.read_only:
-        @mcp.tool()
-        def agent_save(instance: str, revision: Revision) -> dict[str, Any]:
-            """Persist pending editable changes and return an immutable reference."""
-            return agent.save(instance, revision)
-
-    if agent.work_spine:
-        @mcp.tool(name="agent_deliver")
-        def deliver_work(request: WorkRequest, instance: str, revision: Revision,
-                         keepWorkspace: bool = False) -> dict[str, Any]:
-            """Deliver saved commits. Optionally retain the frozen checkout for review and iteration."""
-            return agent.deliver(request, instance, revision, keep_workspace=keepWorkspace)
-
-        @mcp.tool()
-        def agent_release(instance: str) -> dict[str, Any]:
-            """Release a retained checkout after integration or cancellation. Preserve published commits."""
-            return agent.release_workspace(instance)
-    else:
-        @mcp.tool()
-        def agent_deliver(request: WorkRequest, instance: str, revision: Revision,
-                          decisions: list[Decision] | None = None) -> dict[str, Any]:
-            """Publish signed work from Save, or sign observations and ordered decisions for validation."""
-            return agent.deliver(request, instance, revision, decisions)
-
-    @mcp.tool()
-    def agent_cancel(request: WorkRequest, instance: str, revision: Revision) -> dict[str, Any]:
-        """Discard pending edits and release this handle. Persisted versions remain intact."""
-        return agent.cancel(request, instance, revision)
+        raise ValueError("Action incompatible with Cutlass")
+    return {}

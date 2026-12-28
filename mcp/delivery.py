@@ -1,18 +1,8 @@
-"""Inputs shared only by local execution roles."""
+"""Local path and signing inputs."""
 import base64
 import os
 from pathlib import Path
-from typing import Literal
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-
-from exchange import Contract, Id
-
-
-class WorkingAgent(Contract):
-    role: Literal["working_agent"]
-    agent: Id
-    environment: Id | None = None
-    repositories: dict[Id, str]
 
 
 def local(value):

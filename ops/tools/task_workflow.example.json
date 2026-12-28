@@ -1,14 +1,14 @@
 {
-  "role": "working_agent",
-  "tool": "validation",
-  "agent": "example-inspector",
-  "environment": "station-b",
-  "level": 5,
+  "role": "task_workflow",
+  "agent": "studio",
+  "environment": "station",
+  "root": "X:/example/edit",
   "repositories": {
     "demo": "X:/example/content",
     "reports": "X:/example/reports"
   },
   "evidence": "reports",
+  "level": 5,
   "capabilities": {
     "ue_level_validation": null
   }

@@ -250,7 +250,7 @@ class GenericUE(unittest.TestCase):
 
         review = self.t.review()
         req = stdio.WorkRequest.model_validate(self.t.request)
-        self.addCleanup(review.close)
+        self.addCleanup(review.clear)
         review._bind(req)
         review.capability.preflight(stdio_observe(review.inputs, req))
         review.capability.instance, review.capability.run = sid, run
@@ -275,13 +275,13 @@ class GenericUE(unittest.TestCase):
             write(av / "mux.json", dict(audio=audio))
 
         with patch("validation.evidence.audit", fake_audit), patch("validation.native._mux", fake_mux):
-            result = review.invoke(req, "validate")
+            result = review.validate()
         self.assertEqual(result["mode"], "native-window")
         self.assertEqual(result["decisions"], [])
         self.assertIsNone(result["productVerdict"])
         ws.shutdown.assert_called_once()
         decision = stdio.Decision(criterion=req.criteria[0], passed=True, reason="In-process pass")
-        receipt = review.invoke(req, "deliver", [decision])["receipt"]
+        receipt = review.deliver([decision])["receipt"]
         inspection = stdio.Inspection.model_validate(receipt)
         inspection.verify(review.key.public_key(), req)
         self.assertEqual([r.ref.model_dump() for r in inspection.files], req.model_dump()["outputs"] + req.model_dump()["references"])

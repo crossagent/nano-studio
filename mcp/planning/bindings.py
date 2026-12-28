@@ -50,7 +50,7 @@ def validate_artifacts(cp, files, repositories, upstream):
         raise ValueError("expected distinct versioned files for review")
     for pin in pins:
         if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", pin.version):
-            raise ValueError("existing artifacts require a full Git commit identifier")
+            raise ValueError("existing artifacts require an immutable 40- or 64-digit hex version")
         if pin.repository not in repositories:
             raise ValueError("repository outside project")
         for prior in upstream.values():
@@ -73,5 +73,5 @@ def request_for(task, checkpoint, version, attempt=None, *, ability, ability_lev
                       outputs=ordered(checkpoint.outputs, files.outputs))
     return WorkRequest(
         task=task["id"], planVersion=version, attempt=attempt["id"] if reading else task.get("workAttempt", task["id"]),
-        goal=task["goal"], criteria=req.criteria, mode="validation" if reading else "work",
+        goal=checkpoint.goal, criteria=req.criteria, mode="validation" if reading else "work",
         ability=ability, abilityLevel=ability_level, **fields)

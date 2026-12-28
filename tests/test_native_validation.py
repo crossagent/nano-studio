@@ -1,4 +1,4 @@
-"""Two real loopback MCP validators over synthetic Git levels. No native model or editor."""
+"""Two real loopback Task Workflows over synthetic Git levels. No native model or editor."""
 from contextlib import AsyncExitStack
 import asyncio
 import hashlib
@@ -30,7 +30,7 @@ class NativeValidation(unittest.IsolatedAsyncioTestCase):
         key = Ed25519PrivateKey.generate()
         with patch.dict(os.environ, dict(STUDIO_SIGNING_KEY=b64(key.private_bytes_raw()),
                 STUDIO_CLOUD_HOST="test.onrender.com",
-                STUDIO_MCP_TOKEN="planning", STUDIO_LOCAL_TOKEN="local", STUDIO_VALIDATOR_PORT="19290")):
+                STUDIO_MCP_TOKEN="planning", STUDIO_LOCAL_TOKEN="local", STUDIO_WORKFLOW_PORT="19290")):
             self.assertEqual(review_mcp.public_keys(),dict(provider=public(key)))
             self.assertEqual(review_mcp.endpoint("agent_init"),("http://127.0.0.1:19290/mcp","local"))
             self.assertEqual(review_mcp.endpoint("task_review"),("https://test.onrender.com/mcp","planning"))
@@ -56,7 +56,7 @@ class NativeValidation(unittest.IsolatedAsyncioTestCase):
         (repo/"level-0.json").write_text("DIRTY",encoding="utf8")
         evidence = [Ed25519PrivateKey.generate() for _ in data]
         trust = {f"reader-{i}":dict(publicKey=public(key),modes=["validation"]) for i,key in enumerate(evidence)}
-        planner = Remote(root/"planner", dict(role="planning",databaseBackend="postgres",repositories=["levels"],
+        planner = Remote(root/"planner", dict(role="planning",databaseBackend="postgres",repositories=["levels","reports"],
                                                providers=trust))
         planner.dsn = self.enterContext(isolated_dsn())
         planner.view_key = secrets.token_hex(32)
@@ -72,8 +72,8 @@ class NativeValidation(unittest.IsolatedAsyncioTestCase):
             tools = await planner.connect(stack)
             self.assertIn("task_submit_artifacts",tools)
             self.assertNotIn("agent_deliver",tools)
-            await planner.call("project_start",project="other",goal="NOT_IN_VIEW",repositories=["levels"])
-            await planner.call("project_start",project="demo",goal="QA </script><img src=x>",repositories=["levels"])
+            await planner.call("project_start",project="other",goal="NOT_IN_VIEW",repositories=["levels","reports"])
+            await planner.call("project_start",project="demo",goal="QA </script><img src=x>",repositories=["levels","reports"])
             await planner.call("activity_create",project="demo",activity="check",purpose="Review existing levels")
             await planner.call("activity_add_thread",project="demo",activity="check",thread=origin)
             work = dict(cp,id="production",executionRequirement=dict(criteria=["Draft a level"]))
@@ -103,16 +103,18 @@ class NativeValidation(unittest.IsolatedAsyncioTestCase):
                 await planner.call("task_request",**targets[i],mode="work",ability="writing",deny=True)
                 request=await planner.call("task_request",**targets[i],mode="validation",ability="artifact_review")
                 requests.append(request)
-                client=Remote(root/("reader"+str(i)),dict(role="working_agent",agent=f"reader-{i}",
-                              repositories={"levels":str(repo)},level=1,
-                              validationGrant=dict(request=request)),evidence[i])
+                reports = root / f"reports{i}"
+                git(root, "init", "-q", str(reports))
+                client=Remote(root/("reader"+str(i)),dict(role="task_workflow", agent=f"reader-{i}",
+                              repositories={"levels":str(repo), "reports":str(reports)},level=1,
+                              evidence="reports",root=str(root/f"slot{i}")),evidence[i])
                 clients.append(client)
                 self.addCleanup(client.stop)
             await asyncio.gather(*(client.start() for client in clients))
             for i, client in enumerate(clients):
                 names=await client.connect(stack)
-                self.assertEqual(names,{"agent_describe","agent_init","agent_read_artifact","agent_deliver","agent_cancel"})
-                await client.call("agent_init",request=requests[1-i],deny=True)
+                self.assertTrue({"agent_init", "agent_read_artifact", "agent_save", "agent_finish"} <= names)
+                await client.call("agent_init",request=dict(requests[1-i], abilityLevel=2),deny=True)
                 await client.call("agent_read_artifact",ref=artifacts[i],deny=True)
             async def init(i):
                 req=requests[i]
@@ -158,6 +160,10 @@ class NativeValidation(unittest.IsolatedAsyncioTestCase):
                         dict(criterion="Clear objective",passed=i==0,reason="Read pinned text")])
                     await clients[i].call("agent_read_artifact",ref=artifacts[i],deny=True)
                     await planner.call("task_review",**targets[1-i],admission=admissions[i],receipt=result["receipt"],request=req,deny=True)
+                    if i == 0:
+                        await clients[i].call("agent_finish", request=req, receipt=result["receipt"])
+                    else:
+                        await clients[i].call("agent_cancel", request=req)
                     return await planner.call("task_review",**targets[i],admission=admissions[i],receipt=result["receipt"],request=req)
                 final=await asyncio.gather(deliver(0),deliver(1))
                 self.assertEqual([t["state"] for t in final],["success","rejected"])

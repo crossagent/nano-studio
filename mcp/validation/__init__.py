@@ -1,1 +1,1 @@
-"""Immutable artifact validation provider."""
+"""Validation Tools for fixed artifacts and native evidence."""

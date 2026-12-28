@@ -7,7 +7,7 @@ from pathlib import Path
 
 try:
     import uvicorn
-    from pydantic import TypeAdapter
+    from pydantic import TypeAdapter, ValidationError
     from mcp.server.transport_security import TransportSecuritySettings
     from transport import StartupError, StudioMCP, authorize
 except (ImportError, OSError):
@@ -29,18 +29,12 @@ def bootstrap(config, port, *, cloud_host=None, cloud_origin=None):
         if not isinstance(config, Planning):
             raise ValueError("unsupported role")
         configure(server, config, cloud_host)
-    elif hasattr(config, "validationGrant"):
-        from validation.config import NativeValidator
-        from validation.service import configure
-        if not isinstance(config, NativeValidator):
-            raise ValueError("unsupported role")
-        configure(server, config)
     else:
-        from working.config import LocalAgent
-        from working.service import configure
-        if not isinstance(config, LocalAgent):
+        from workflow.config import WorkflowConfig
+        from workflow.tools import configure
+        if not isinstance(config, WorkflowConfig):
             raise ValueError("unsupported role")
-        configure(server, config)
+        server.workflow = configure(server, config)
     return server
 
 
@@ -58,18 +52,12 @@ def ingress(render, host, origin):
 def stdio(path, raw):
     """Local child process only. No planner, HTTP listener or transport credential."""
     try:
-        kind = json.loads(raw)["tool"]
-        if kind == "working":
-            from working.config import WorkingTools as Model
-            from working.service import configure_working_tools as configure
-        elif kind == "validation":
-            from validation.config import ValidationTools as Model
-            from validation.service import configure_validation_tools as configure
-        else:
-            raise ValueError
-        config = Model.model_validate_json(raw)
-    except (TypeError, KeyError, ValueError):
-        raise SystemExit("local tools: invalid working or validation config") from None
+        from workflow.config import WorkflowConfig
+        from workflow.tools import configure
+        config = WorkflowConfig.model_validate_json(raw)
+    except ValidationError as exc:
+        raise SystemExit("Task Workflow: invalid config: " + str(exc.errors(include_input=False))) from None
+
     class LocalMCP(StudioMCP):
         async def call_tool(self, name, arguments):
             try:
@@ -81,11 +69,11 @@ def stdio(path, raw):
                 raise ValueError("local tools config changed or withdrawn, restart with a new config")
             return await super().call_tool(name, arguments)
 
-    app = LocalMCP("Nano Studio · " + kind + "_tools")
+    app = LocalMCP("Nano Studio · task_workflow")
     try:
         tools = configure(app, config)
-    except (OSError, ValueError, KeyError):
-        raise SystemExit("local tools: check role, signing environment and separate local roots") from None
+    except (OSError, ValueError, KeyError) as exc:
+        raise SystemExit(f"Task Workflow setup failed: {exc}") from None
     try:
         app.run(transport="stdio")
     finally:
@@ -97,7 +85,7 @@ def main():
     parser.add_argument("--config", required=True, type=Path)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--port", type=int, help="loopback port")
-    mode.add_argument("--stdio", action="store_true", help="local working or validation tools only")
+    mode.add_argument("--stdio", action="store_true", help="local Task Workflow")
     mode.add_argument("--cloud-run", action="store_true", help="HTTPS ingress supplied by Cloud Run; planning only")
     mode.add_argument("--render", action="store_true", help="Render HTTPS ingress; planning only")
     args = parser.parse_args()
@@ -135,12 +123,11 @@ def main():
         if cloud or hints.get("role") == "planning":
             from planning.config import Planning
             model = Planning
-        elif "validationGrant" in hints:
-            from validation.config import NativeValidator
-            model = NativeValidator
+        elif hints.get("role") == "task_workflow":
+            from workflow.config import WorkflowConfig
+            model = WorkflowConfig
         else:
-            from working.config import LocalAgent
-            model = LocalAgent
+            raise ValueError("expected planning or task_workflow")
         config = TypeAdapter(model).validate_json(raw)
     except Exception:
         parser.error("startup failed: stage=config_parse")
@@ -163,9 +150,13 @@ def main():
                              view_project=os.environ.pop("STUDIO_VIEW_PROJECT", None))
     except ValueError:
         parser.error("startup failed: stage=view_configuration")
-    uvicorn.run(endpoint,
-                host="0.0.0.0" if cloud else "127.0.0.1", port=port,
-                workers=1, proxy_headers=False, access_log=False, ws="none", log_level="warning")
+    try:
+        uvicorn.run(endpoint,
+                    host="0.0.0.0" if cloud else "127.0.0.1", port=port,
+                    workers=1, proxy_headers=False, access_log=False, ws="none", log_level="warning")
+    finally:
+        if config.role == "task_workflow":
+            app.workflow.close()
 
 
 if __name__ == "__main__":

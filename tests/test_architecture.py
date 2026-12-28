@@ -14,25 +14,29 @@ class ArchitectureTests(unittest.TestCase):
 
     def test_rejects_wrong_layer_sibling_or_interface(self):
         for source, target in [
-            ("planning.lifecycle", "working.workspace"),
+            ("planning.lifecycle", "workflow.workspace"),
             ("planning.lifecycle", "spatial.repository"),
             ("validation.report", "planning.lifecycle"),
             ("validation.report", "mcp.client.stdio"),
             ("planning.tools", "infrastructure.storage"),
-            ("working.workspace", "planning.store"),
-            ("working.workspace", "application.tasks"),
+            ("workflow.workspace", "planning.store"),
+            ("workflow.workspace", "application.tasks"),
             ("exchange", "working.tools"),
             ("server", "transition"),
-            ("validation.tools", "working.workspace"),
-            ("planning.tools", "validation.tools"),
+            ("server", "working.tools"),
+            ("server", "validation.report"),
+            ("working.tools", "spatial.repository"),
+            ("planning.tools", "workflow.task"),
+            ("validation.report", "workflow.workspace"),
+            ("planning.tools", "validation.report"),
             ("working.tools", "validation.artifacts"),
             ("working.editor", "infrastructure.services.resources"),
-            ("working.workspace", "mcp.client.stdio"),
-            ("working.workspace", "mcp.client.streamable_http"),
+            ("workflow.workspace", "mcp.client.stdio"),
+            ("workflow.workspace", "mcp.client.streamable_http"),
             ("planning.tools", "mcp.client.streamable_http"),
             ("planning.tools", "subprocess"),
             ("exchange", "pathlib"),
-            ("spatial.repository", "working.workspace"),
+            ("spatial.repository", "workflow.workspace"),
         ]:
             with self.subTest(source=source, target=target):
                 self.assertTrue(checks.violation(source, target, self.rules))

@@ -1,9 +1,8 @@
 """Service-owned content storage. File IDs are never opened as OS paths.
 
 The operator grants access to a *whole*, trusted local content repository.
-Existing HEAD and V8 Studio history remain readable. Working Tools publish
-selected bytes to task refs; Validation Tools can integrate approved changes into main. Legacy
-providers retain studio-deliveries. Replicate the relevant ref and LFS objects
+Existing HEAD and V8 Studio history remain readable. Task Workflow writes task refs and integrates approved changes into main.
+Evidence and historical files remain on studio-deliveries. Replicate the relevant ref and LFS objects
 to provision a separate read replica.
 """
 from __future__ import annotations
@@ -247,7 +246,6 @@ class GitRepository:
     def read(self, file_id: str, version: str) -> bytes:
         return self._content(file_id, version, count_only=False)
 
-    @contextmanager
     def detached(self, path: Path, commit: str, files: dict[Path, bytes | None]):
         """Own one registration for the lifetime of this no-checkout Edit."""
         self._published(commit)
@@ -273,15 +271,16 @@ class GitRepository:
                         if hashlib.file_digest(stream, "sha256").digest() != digest:
                             raise ValueError("Delivered workspace changed; preserve local edits before cleanup")
 
-        try:
-            yield check
-        finally:
-            check()
             for item in path.rglob("*"):
                 if (item.is_symlink() or item.is_junction() or
                         (not item.is_dir() and item != path / ".git" and item.relative_to(path) not in files)):
                     raise ValueError("Unexpected Working checkout contents; preserve files before cleanup")
+
+        def remove():
+            check()
             self._git("worktree", "remove", "--force", str(path))
+
+        return check, remove
 
     def size(self, file_id: str, version: str) -> int:
         return self._content(file_id, version, count_only=True)
@@ -475,7 +474,7 @@ class GitRepository:
         for file_id in paths:
             current = self._entry(file_id, head)
             if current not in (self._entry(file_id, base), self._entry(file_id, tip)):
-                raise ValueError("Main changed an approved task path")
+                raise ValueError(f"Main changed approved path {file_id}. Resolve with Git and revalidate changed content")
             if current is None:
                 self._check_base(file_id, head, None)  # reject case aliases / file-directory conflicts
         if base == head:

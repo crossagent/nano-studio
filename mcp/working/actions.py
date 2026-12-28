@@ -1,4 +1,4 @@
-"""The provider's semantic command surface, independent of editor operation names."""
+"""Typed editing and inspection actions."""
 from typing import Annotated, Any, Literal
 
 from pydantic import Field
