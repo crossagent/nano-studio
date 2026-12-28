@@ -288,9 +288,12 @@ class Provider:
                         baseline = repo.task_base(request.task, source.version if source else None,
                                                   attempt=request.attempt)
                         if (self.root / self.workspace).exists():
-                            raise ValueError("Previous task workspace retained; recover or close this task explicitly")
-                        tree = locks.enter_context(repo.detached(self.root / self.workspace,
-                                                                  baseline, task=request.task))
+                            raise ValueError("Previous task workspace retained; inspect it with native Git")
+                        files = {Path(request.source.file),
+                                 *(Path(".inputs", str(i)) for i in range(len(request.inputs))),
+                                 *(Path(".outputs", str(i)) for i, out in enumerate(request.outputs)
+                                   if out.key() != request.source.key())}
+                        tree = locks.enter_context(repo.detached(self.root / self.workspace, baseline, files))
                         edit = tree / request.source.file
                         edit.parent.mkdir(parents=True, exist_ok=True)
                         edit.write_bytes(data or b"")

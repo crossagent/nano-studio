@@ -29,7 +29,7 @@ class ReleaseTest(unittest.TestCase):
             self.assertIn("app/mcp/validation/native.py", manifest["files"])
             self.assertIn("app/mcp/validation/artifacts.py", manifest["files"])
             self.assertIn("app/mcp/working/workspace.py", manifest["files"])
-            self.assertIn("app/mcp/task_closeout.py", manifest["files"])
+            self.assertNotIn("app/mcp/task_closeout.py", manifest["files"])
             self.assertNotIn("app/mcp/validation/owned.py", manifest["files"])
             self.assertFalse(any(p.startswith("ops/" + "providers/") for p in manifest["files"]))
             self.assertEqual({p for p in manifest["files"] if p.startswith("docs/")}, {"docs/local-tools.md"})

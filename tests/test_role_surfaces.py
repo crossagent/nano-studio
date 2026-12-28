@@ -1,4 +1,4 @@
-"""Compare every advertised MCP Tool field over HTTP to the pinned release before repository registration."""
+"""Compare every advertised MCP Tool field over HTTP to the pinned release before task rebinding."""
 import contextlib
 import os
 from pathlib import Path
@@ -11,7 +11,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pg_fixture import isolated_dsn
 from test_split_mcp import ROOT, Remote
 
-BASE = "6bc28ddb92d3e7b7f5a64a33dc19f7cd00e1272a"
+BASE = "97618e2ddee4e904354dce2bec4dbba6059875d1"
 
 
 class Roles(unittest.IsolatedAsyncioTestCase):
@@ -60,7 +60,7 @@ class Roles(unittest.IsolatedAsyncioTestCase):
                             if label == "candidate" and role != "planning":
                                 await remote.call("project_add_repository", project="demo", repository="demo", deny=True)
                 if role == "planning":
-                    added = [t for t in catalogs[1] if t["name"] == "project_add_repository"]
+                    added = [t for t in catalogs[1] if t["name"] == "task_update"]
                     self.assertEqual(len(added), 1)
                     catalogs[1].remove(added[0])
                 self.assertEqual(catalogs[0], catalogs[1], role)

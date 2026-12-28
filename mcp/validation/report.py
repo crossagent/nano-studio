@@ -1,15 +1,18 @@
 """Standard Validation MCP spine with pluggable in-process capability modules."""
 from collections import OrderedDict
+from contextlib import ExitStack
 from copy import deepcopy
-from hashlib import sha256
+from hashlib import file_digest, sha256
 import json
+from pathlib import Path
+from tempfile import mkdtemp
 from threading import RLock
 from typing import Annotated, Any
 from uuid import uuid4
 
 from pydantic import Field
 
-from exchange import Admission, Decision, FileRef, WorkRequest, sign_inspection
+from exchange import Admission, Decision, FileRef, Id, Inspection, WorkRequest, sign_inspection
 from validation.artifacts import observe, read_excerpt
 from validation.native import NativeRun
 
@@ -32,6 +35,8 @@ class Review:
             raise ValueError("validation requires separate evidence and content repositories")
         self.closed = False
         self.completed = OrderedDict()
+        self.workspace: Path | None = None
+        self.copies: dict[Path, str] = {}
         self.request = None
         self.capability = None
         self.instance = uuid4().hex
@@ -65,6 +70,16 @@ class Review:
         if self.capability:
             self.capability.close()
         self.capability = None
+        if self.workspace:
+            try:
+                for path, digest in list(self.copies.items()):
+                    self._verify_copy(path, digest)
+                    path.unlink()
+                    del self.copies[path]
+                self.workspace.rmdir()
+            except OSError:
+                raise ValueError("Validation workspace cleanup failed; inspect the retained directory") from None
+            self.workspace = None
         self.request = None
         self.init_result = self.result = None
         self.instance = uuid4().hex
@@ -72,9 +87,7 @@ class Review:
     def close(self):
         with self.lock:
             self.closed = True
-            if self.capability:
-                self.capability.close()
-                self.capability = None
+            self._reset()
 
     def check(self, request):
         if self.closed:
@@ -140,6 +153,68 @@ class Review:
             observed = self.init_result["files"][self.request.observed.index(ref)]
             return read_excerpt(self.inputs, observed, ref, offset)
 
+    @staticmethod
+    def _verify_copy(path: Path, digest: str):
+        if path.resolve() != path or not path.is_file():
+            raise ValueError("Validation workspace path changed")
+        with path.open("rb") as stream:
+            if file_digest(stream, "sha256").hexdigest() != digest:
+                raise ValueError("Validation copy changed; preserve it before cleanup")
+
+    def materialize(self, ref: FileRef):
+        with self.lock:
+            if self.closed or not self.init_result or ref not in self.request.observed:
+                raise ValueError("Expected an initialized validation output or reference")
+            index = self.request.observed.index(ref)
+            digest = self.init_result["files"][index]["sha256"]
+            if self.workspace is None:
+                self.workspace = Path(mkdtemp(prefix="studio-review-")).resolve()
+            path = self.workspace / f"{index}{Path(ref.file).suffix}"
+            if path.resolve() != path:
+                raise ValueError("Validation workspace path changed")
+            if path not in self.copies:
+                data = self.inputs[ref.repository].read(ref.file, ref.version)
+                if sha256(data).hexdigest() != digest:
+                    raise ValueError("Artifact differs from admission")
+                with path.open("xb") as stream:
+                    stream.write(data)
+                self.copies[path] = digest
+            self._verify_copy(path, digest)
+            return dict(path=str(path), sha256=digest, ref=ref.model_dump())
+
+    def merge(self, request: WorkRequest, receipt: Inspection, work_attempt: str):
+        """Integrate only a passed production submission. No Planner or live workspace needed."""
+        with self.lock, ExitStack() as locks:
+            if self.closed or self.request is not None:
+                raise ValueError("Finish the active review and release its workspace before merging")
+            receipt.verify(self.key.public_key(), request)
+            if (receipt.provider != self.agent or not request.source
+                    or not all(item.passed for item in receipt.decisions)):
+                raise ValueError("Expected this validator's passing production inspection")
+            approved: dict[str, dict[str, str]] = {}
+            for ref in [request.source, *request.outputs]:
+                if ref.repository not in self.inputs:
+                    raise ValueError(f"Missing content repository: {ref.repository}")
+                paths = approved.setdefault(ref.repository, {})
+                if paths.setdefault(ref.file, ref.version) != ref.version:
+                    raise ValueError("Conflicting source and output versions")
+            prepared = {}
+            merged = {}
+            try:
+                for name, paths in approved.items():
+                    repo = self.inputs[name]
+                    locks.enter_context(repo.task_lock(request.task))
+                    prepared[name] = repo.prepare_merge(request.task, paths, attempt=work_attempt)
+                for name, plan in prepared.items():
+                    merged[name] = self.inputs[name].apply_merge(request.task, plan, attempt=work_attempt)
+                for name, paths in approved.items():
+                    head, tip, _ = self.inputs[name].prepare_merge(request.task, paths, attempt=work_attempt)
+                    if tip or head != merged[name]:
+                        raise ValueError("Main or work ref moved after integration")
+            except ValueError as exc:
+                raise ValueError(f"Integration incomplete in {name}; check all repositories before retry: {exc}") from None
+            return dict(main=merged)
+
     def validate(self):
         files = self.current()
         if self.result:
@@ -183,11 +258,11 @@ class Review:
         receipt = sign_inspection(self.key, self.agent, self.request, files, decisions, [artifact])
         result = dict(receipt=receipt)
         digest = self.request.digest()
+        self._reset()
         self.completed[digest] = deepcopy(result)
         self.completed.move_to_end(digest)
         while len(self.completed) > 16:
             self.completed.popitem(last=False)
-        self._reset()
         return result
 
     def invoke(self, request, op, decisions=None):
@@ -210,6 +285,8 @@ class Review:
             if op == "deliver" and self.capability and not self.result:
                 raise ValueError("complete the review and decide each criterion in order")
             if op == "cancel":
+                if self.request is None:
+                    raise ValueError("No active validation workspace")
                 self._reset()
                 return dict(status="cancelled")
             if op != "init" and not self.init_result:
@@ -230,10 +307,10 @@ class Review:
 def register(mcp, review):
     @mcp.tool()
     def agent_describe() -> dict[str, Any]:
-        """Describe this read-only Validation MCP endpoint and its mounted capabilities."""
+        """Describe immutable review inputs, local capabilities and explicit main integration."""
         cfg = review.config
         return dict(agent=review.agent, environment=cfg.environment or review.agent,
-                    readOnly=True, validationSpine=True, level=cfg.level,
+                    readOnly=False, validationSpine=True, immutableInputs=True, level=cfg.level,
                     capabilities=review.mounted_capabilities(),
                     repositories=sorted(review.inputs),
                     evidence=review.evidence,
@@ -257,6 +334,16 @@ def register(mcp, review):
     def agent_read_artifact(ref: FileRef, offset: Annotated[int, Field(ge=0)] = 0) -> dict[str, Any]:
         """Read a bounded UTF-8 excerpt from an initialized validation request."""
         return review.read_artifact(ref, offset)
+
+    @mcp.tool()
+    def agent_materialize(ref: FileRef) -> dict[str, Any]:
+        """Copy one pinned artifact to a temporary local file for an external viewer."""
+        return review.materialize(ref)
+
+    @mcp.tool()
+    def agent_merge(request: WorkRequest, receipt: Inspection, workAttempt: Id) -> dict[str, Any]:
+        """Merge the passing submission into main. Use the original work request's attempt."""
+        return review.merge(request, receipt, workAttempt)
 
     @mcp.tool()
     def agent_validate(request: WorkRequest) -> dict[str, Any]:

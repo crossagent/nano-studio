@@ -5,7 +5,7 @@ PostgreSQL 是 Plan、Pipeline、Checkpoint 与 Task 管理事实的唯一来源
 Nano 保存生产标准和交付事实。总调度 Agent 在 Nano 外决定谁来做、何时做、在哪个环境执行。规划端只提供 Streamable HTTP MCP 和只读工作台；本机采用 **标准流程底座 + 按需挂载能力模块**：
 
 - **Working Tools（MCP）**（`tool: "working"`）：标准 Git 交付流程底座（Init → Save → Deliver / Cancel，签 `DeliveryProof`）。Git 是底座流程的一部分，不是能力集条目。具体制作能力由外部 Worker Harness 直接使用的 Editor MCP（如 Blender、Unreal）及原生专业工具提供；Working Tools 不接管这些工具。
-- **Validation Tools（MCP）**（`tool: "validation"`）：标准只读观测与报告流程底座（Init → 只读查验 / 报告落盘 → Deliver / Cancel，签 `Inspection`），按 `request.ability` 路由到进程内挂载的能力模块（目前内置 `ue_level_validation`）。没有嵌套 MCP。
+- **Validation Tools（MCP）**（`tool: "validation"`）：独立查验固定产物，签发 `Inspection` 并释放验收空间。通过后可显式尝试合入制作差异，确认收尾后由外部调度汇报。按 `request.ability` 路由到进程内挂载的能力模块（目前内置 `ue_level_validation`）。没有嵌套 MCP。
 
 - Project 引用已有 Repository。Activity 有明确目的，可选关联原生讨论 Thread，只保存引用。
 - Activity 可暂时没有 Plan，也可启动多个独立版本的 Plan。每个 Checkpoint 只声明目标、文件用途、制作标准、验收标准与依赖，不指定工具或等级。

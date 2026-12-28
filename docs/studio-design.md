@@ -39,7 +39,7 @@ flowchart TB
   W -->|读写固定版本| F[(Git / LFS)]
   W -->|签名回执| X
   X -->|既有产物独验| U[本机 Validation Tools]
-  U -->|只读固定版本| F
+  U -->|只读固定版本，显式合入通过的制作差异| F
   X -->|交付或说明失败| D
 ```
 
@@ -55,7 +55,7 @@ flowchart TB
 |---|---|---|
 | Planning MCP | `mcp/planning/` · [planning/app](../mcp/planning/app/) | 标准、版本、任务事实与只读工作台 |
 | Working Tools (MCP) | `mcp/working/` · [working/app](../mcp/working/app/) | 标准 Git 交付流程底座（`tool: "working"`）。Git 不是能力集条目；具体制作能力归外部 Worker Harness 直接调用的 Editor MCP 与原生工具 |
-| Validation Tools (MCP) | `mcp/validation/` · [validation/app](../mcp/validation/app/) | 标准只读观测与报告流程底座（`tool: "validation"`）+ 进程内验证能力模块（如 `ue_level_validation`）。无嵌套 MCP |
+| Validation Tools (MCP) | `mcp/validation/` · [validation/app](../mcp/validation/app/) | 固定版本观测、报告和显式合并（`tool: "validation"`）+ 进程内验证能力模块（如 `ue_level_validation`）。无嵌套 MCP |
 
 各角色独立维护页面、脚本和样式。页面通过本角色的 MCP 工具读取数据，不跨目录引用业务代码。原生编辑器、媒体解析和验收逻辑留在对应本机工具一侧。
 
@@ -78,7 +78,7 @@ flowchart TB
 
 Planner 和管理工作台查看两组标准。Agent 的 WorkRequest 只有一组 criteria，对其所选角色生效。验收决定逐项匹配提交时的验收标准。修改任一角色的标准会产生新 Plan 版本。旧提交的审核依据和已签证据保持原样。旧记录只有验收标准时，工作台标示缺少制作标准，须通过新版本补齐才能开工。
 
-Task 的工作请求固定创建时版本。提交时在同一事务内比较当前检查点与完整上游依赖的标准。无关修改保留原请求及签名，提交历史另记实际提交版本。相关标准改变后，进行中的原任务不能提交旧证据，工作台提示重新对齐。已经提交的内容继续依据提交版本审核，失败后另建 Task 并显式指定新基线。
+Task 的工作请求固定创建时版本。提交时在同一事务内比较当前检查点与完整上游依赖的标准。无关修改保留原请求及签名，提交历史另记实际提交版本。相关标准改变后，进行中的原任务不能提交旧证据，工作台提示重新对齐。已经提交的内容继续依据提交版本审核，返工时可用 task_update 在原 ID 上重绑文件和前置依赖，更新后须使用新请求与签名。
 
 上游结果须来自同一 Plan、对应检查点且已获批准。指定 `upstream` 的输入必须精确匹配其交付槽和版本。受保护的检查点、逻辑交付和传递审批门槛不能通过普通换版移除，绑定真实文件时还校验受保护目标冲突。人工审批只在本机操作员界面进行。只有每个检查点都有相容且已批准的结果，才可显式升格该版本，模板只保存标准。
 
@@ -91,7 +91,7 @@ stateDiagram-v2
     [*] --> active: 新制作
     [*] --> pending: 提交已有固定产物
     active --> pending: 实际 Deliver 与该工具 Init 一起签验
-    pending --> success: 签名通过且无需人工
+    pending --> success: 调度者在收尾完成后汇报通过且无需人工
     pending --> human: 签名通过，待人工
     pending --> rejected: 签名不通过
     human --> success: 人工批准

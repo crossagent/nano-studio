@@ -15,6 +15,9 @@ class ArchitectureTests(unittest.TestCase):
     def test_rejects_wrong_layer_sibling_or_interface(self):
         for source, target in [
             ("planning.lifecycle", "working.workspace"),
+            ("planning.lifecycle", "spatial.repository"),
+            ("validation.report", "planning.lifecycle"),
+            ("validation.report", "mcp.client.stdio"),
             ("planning.tools", "infrastructure.storage"),
             ("working.workspace", "planning.store"),
             ("working.workspace", "application.tasks"),
@@ -34,7 +37,6 @@ class ArchitectureTests(unittest.TestCase):
             with self.subTest(source=source, target=target):
                 self.assertTrue(checks.violation(source, target, self.rules))
         self.assertIsNone(checks.violation("working.cutlass_editor", "mcp.client.stdio", self.rules))
-        self.assertIsNone(checks.violation("task_closeout", "mcp.client.stdio", self.rules))
 
     def test_relative_and_local_imports_and_missing_modules(self):
         with tempfile.TemporaryDirectory() as folder:

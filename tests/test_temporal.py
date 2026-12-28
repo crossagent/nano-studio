@@ -478,7 +478,7 @@ class TemporalTests(unittest.TestCase):
         self.flow.operator("p",task,entry["id"],True,"Good")
         next_id=self.create("final",source=DELIVERY,draft=task)
         self.store.revise("p","main",1,Plan(checkpoints=[checkpoint(human=True,criteria=["Different"]),final]))
-        with self.assertRaisesRegex(ValueError,"realign"):
+        with self.assertRaisesRegex(ValueError,"update this unfinished task"):
             self.flow.request("p",next_id,"work","writing",3)
         with self.assertRaisesRegex(ValueError,"upstream standard"):
             self.create("final",2,source=DELIVERY,draft=task)

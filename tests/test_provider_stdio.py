@@ -59,7 +59,7 @@ class Providers(unittest.IsolatedAsyncioTestCase):
         self.other = dict(self.ref, file="ref.json")
         self.pyref = dict(self.ref, file="app.py")
         self.work_req = dict(
-            task="T-" + "1"*32, planVersion=1, attempt="edit-01", mode="work",
+            task="T-" + "1"*32, planVersion=1, attempt="T-" + "1"*32, mode="work",
             ability="python_dev", abilityLevel=2, goal="Prepare files",
             criteria=["Save the edited file"],
             source=self.ref, inputs=[self.other],
@@ -146,7 +146,7 @@ class Providers(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(item.output.sha256, sha256(data).hexdigest())
 
             # Different ability on the same reusable Work MCP spine
-            w2 = dict(w1, task="T-" + "2"*32, attempt="edit-02", ability="ue_cpp",
+            w2 = dict(w1, task="T-" + "2"*32, attempt="3"*32, ability="ue_cpp",
                       source=self.pyref, inputs=[], outputs=[self.pyref])
             req2 = WorkRequest.model_validate(w2)
             init2 = await call("init", request=w2)
@@ -183,7 +183,7 @@ class Providers(unittest.IsolatedAsyncioTestCase):
         )
         async with self.server(self.config) as (call, names, key):
             self.assertEqual(names, {"agent_" + name for name in
-                             ("describe", "preflight", "init", "read_artifact", "validate", "deliver", "cancel")})
+                             ("describe", "preflight", "init", "read_artifact", "validate", "deliver", "cancel", "materialize", "merge")})
             desc = await call("describe")
             self.assertTrue(desc["validationSpine"])
             self.assertEqual(desc["capabilities"], [])

@@ -1,5 +1,4 @@
 """In-process UE5 validation capability module. No nested MCP transport."""
-from contextlib import suppress
 import os
 import re
 import subprocess
@@ -164,10 +163,10 @@ class NativeRun:
 
     def close(self):
         if self.workspace:
-            if self.lease:
-                with suppress(Exception):
+            try:
+                if self.lease:
                     self.workspace.release(**self.lease)
-                self.lease = None
-            with suppress(Exception):
+                    self.lease = None
+            finally:
                 self.workspace.shutdown()
-            self.workspace = None
+                self.workspace = None

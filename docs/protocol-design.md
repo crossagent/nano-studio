@@ -80,12 +80,13 @@ Planner 按提交的 `planVersion` 从原 Plan 重建验收 WorkRequest。`visua
 | 制作 | 在工作端用 `agent_call(instance,action,revision)` 编辑，再 `agent_save(instance,revision)` 固定源版本。使用最新 revision 调用 `agent_deliver(request,instance,revision)` 一次交付所有声明的目标。 |
 | 提交 | `task_submit(project,task,proofs,admission,request)` 验证 Init、完整文件顺序、共同源版本和签名。若当前检查点及其上游标准仍相容，在同一数据库事务内锁定当前 Plan 版本。 |
 | 既有交付 | 纯验收检查点通过 `task_submit_artifacts(project,planId,checkpoint,version,files,prerequisites)` 直接提交真实 Git FileRef，不要求制作步骤。 |
-| 验收 | 对 validation 请求重新 Init，保留本次 admission。工具端用 `agent_call` 的 inspect 只读固定版本，在 `agent_deliver` 提供有序 decisions。本机专用验证器只接受其获准的请求。 |
-| 汇报验收 | `task_review(project,task,receipt,admission,request)` 原子校验本次 Init 与整份签名结果。校验精确文件、提交版本、交付字节、各项决定与验收物。人审检查点仍由 `python mcp/review_local.py <project> --task <id>` 确认。 |
+| 验收 | 对 validation 请求重新 Init，保留本次 admission。Validation Tools 只读观测固定版本，按需调用 `agent_materialize(ref)` 取出产物，使用 `agent_deliver` 提供有序 decisions。本机专用验证器只接受其获准的请求。 |
+| 收尾 | 签名通过后，Validation Agent 按[本机流程](local-tools.md#验收与收尾)用 `agent_merge(request,receipt,workAttempt)` 尝试合入制作提交。纯验收跳过合并。被打断时由持有空间的 Agent 保全资产、清理本次空间。 |
+| 汇报验收 | 调度者确认批准差异已合入正式 main 且临时空间已清理，再汇报通过。否定回执可直接登记 rejected。 `task_review(project,task,receipt,admission,request)` 原子校验本次 Init 与整份签名结果。校验精确文件、提交版本、交付字节、各项决定与验收物。人审检查点仍由 `python mcp/review_local.py <project> --task <id>` 确认。 |
 
 Init、DeliveryProof 与 Inspection 分别签署请求摘要和对应事实。验收结论与报告引用在 Inspection 的签名内。签名者是受信工具，执行者、模型、会话、配额和租约都在 Nano 外部。具体工作者可连续承担两个角色，验收的 Init 和只读约束不会因此省略。不同工具必须先同步 Git refs 和实际 LFS 对象。使用 `agent_status` 与本机句柄恢复丢失的响应，已完成结果按原请求读回。
 
-提交结果时传回获得并实际签署的完整 request。规划端按当时的标准、目标、文件和版本重建请求，核对签名；不能借选择工具修改标准。旧签名不能用于不同请求。拒绝、Init 失败或本机取消都不写 Task；外部调度可将相同冻结请求交给其他获准工具。只有真实交付或验收才提供**产出该结果的工具**签署的 admission；不接受跨工具拼接。验收与人工拒绝保留真实结果，进入 rejected，不批准上游，也不覆盖原提交。需重做时可使用 `task_update(project,task,expectedState,version,files,prerequisites)` 显式按当前 Plan 更新同一未结束 Task，先前的签名与复核不再有效；只有调度者调用 `task_fail(project,task,expectedState,reason)` 明确终结原 Task，不能把一次工具失败直接映射为该调用。进行中或未处置的任务阻止关闭项目。
+提交结果时传回获得并实际签署的完整 request。规划端按当时的标准、目标、文件和版本重建请求，核对签名；不能借选择工具修改标准。旧签名不能用于不同请求。拒绝、Init 失败或本机取消都不写 Task；外部调度可将相同冻结请求交给其他获准工具。只有真实交付或验收才提供**产出该结果的工具**签署的 admission；不接受跨工具拼接。验收与人工拒绝保留真实结果，进入 rejected，不批准上游，也不覆盖原提交。需重做时可使用 `task_update(project,task,expectedState,version,files,prerequisites)` 显式按当前 Plan 更新同一未结束 Task，先前的签名与复核不再有效；明确放弃且完成资产保全和清理后，只有调度者调用 `task_fail(project,task,expectedState,reason)` 明确终结原 Task，不能把一次工具失败直接映射为该调用。进行中或未处置的任务阻止关闭项目。
 
 ## 从 3badae69 切换：先做离线检查
 

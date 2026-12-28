@@ -100,7 +100,6 @@ flowchart TD
 | `planning.workbench` | `exchange` |
 | `review_local` | `planning.review_local` |
 | `server` | `planning.config`、`planning.service`、`planning.workbench`、`transport`、`validation.config`、`validation.service`、`working.config`、`working.service` |
-| `task_closeout` | `delivery`、`exchange`、`spatial.repository`、`working.config`、`working.workspace` |
 | `transport` | `exchange` |
 | `validation.config` | `delivery`、`exchange` |
 | `validation.native` | `delivery`、`spatial.repository` |

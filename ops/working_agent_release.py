@@ -23,7 +23,7 @@ def stage_code(repo, commit, dst):
         "map_ready_capture", "round_timeline")}
     ue_files.update("ops/tools/validation/ue/clock/" + f for f in ("ClockScoped.cpp", "ClockBeacon.cpp", "build.cmd"))
     for name in names:
-        if (name in {"mcp/server.py","mcp/task_closeout.py","mcp/exchange.py","mcp/review_local.py","mcp/delivery.py","mcp/transport.py","requirements.txt"}
+        if (name in {"mcp/server.py","mcp/exchange.py","mcp/review_local.py","mcp/delivery.py","mcp/transport.py","requirements.txt"}
                 or (name.startswith(("mcp/planning/app/", "mcp/working/app/", "mcp/validation/app/"))
                     and name.endswith((".html", ".css", ".js")))
                 or (name.startswith(("mcp/planning/","mcp/working/","mcp/validation/","mcp/spatial/")) and name.endswith(".py"))):
@@ -32,7 +32,7 @@ def stage_code(repo, commit, dst):
             files[name] = "control/"+name.removeprefix("ops/windows/")
         if name in ue_files or (name.startswith("ops/tools/") and name.endswith(".example.json")) or name == "docs/local-tools.md":
             files[name] = name
-    for key in ("mcp/server.py","mcp/task_closeout.py","mcp/working/tools.py","mcp/planning/tools.py","mcp/validation/tools.py","mcp/spatial/repository.py","mcp/transport.py","mcp/delivery.py","ops/windows/codex_client.py","ops/windows/Start-Studio.ps1"):
+    for key in ("mcp/server.py","mcp/working/tools.py","mcp/planning/tools.py","mcp/validation/tools.py","mcp/spatial/repository.py","mcp/transport.py","mcp/delivery.py","ops/windows/codex_client.py","ops/windows/Start-Studio.ps1"):
         if key not in files: raise ValueError("missing runtime component")
     if not ue_files <= files.keys(): raise ValueError("missing UE validation tool dependency")
     dst.mkdir()

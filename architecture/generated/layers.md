@@ -10,27 +10,22 @@ flowchart TD
   n3["review_local"]
   n4["server"]
   n5["spatial"]
-  n6["task_closeout"]
-  n7["transport"]
-  n8["validation"]
-  n9["working"]
+  n6["transport"]
+  n7["validation"]
+  n8["working"]
   n0 --> n1
   n2 --> n1
-  n2 --> n7
+  n2 --> n6
   n3 --> n2
   n4 --> n2
+  n4 --> n6
   n4 --> n7
   n4 --> n8
-  n4 --> n9
-  n6 --> n0
   n6 --> n1
-  n6 --> n5
-  n6 --> n9
+  n7 --> n0
   n7 --> n1
+  n7 --> n5
   n8 --> n0
   n8 --> n1
   n8 --> n5
-  n9 --> n0
-  n9 --> n1
-  n9 --> n5
 ```

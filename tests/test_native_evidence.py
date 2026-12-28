@@ -349,7 +349,11 @@ class NativeEvidence(unittest.TestCase):
                     "".join(f"{t},{i*buf.tell()},{buf.tell()}\n" for i,t in enumerate(pts)))
                 raw = {p:sha256(p.read_bytes()).digest() for p in root.iterdir()}
                 stage = SimpleNamespace(runtime=str(KIT))
-                mux(stage, root, ffmpeg)
+                if native:
+                    mux(stage, root, ffmpeg)
+                else:
+                    from mux_scoped import mux as preview
+                    preview(root, ffmpeg, native=False)
                 movie = root / "review.mp4"
                 result = validate_movie(root, movie, ffmpeg, window)
                 self.assertEqual(result["decodedPCMSHA256"], sha256(expected).hexdigest())

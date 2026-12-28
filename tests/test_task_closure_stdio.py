@@ -1,404 +1,402 @@
-"""Candidate acceptance: actual Working Tools stdio entry, throwaway Git only."""
-import asyncio
-import base64
-from contextlib import asynccontextmanager
-from pathlib import Path
+"""Real Working and Validation stdio processes, disposable Git repositories only."""
+from contextlib import AsyncExitStack, asynccontextmanager
+from copy import deepcopy
+from hashlib import sha256
 import json
 import os
+import py_compile
+from pathlib import Path
 import subprocess
-import socket
-import secrets
-import time
 import sys
 import tempfile
 import unittest
 from uuid import uuid4
+
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
+from pg_fixture import isolated_dsn
+from test_split_mcp import Remote, b64
+
 ROOT = Path(__file__).resolve().parents[1]
+APP = Path(os.environ.get("STUDIO_TEST_PACKAGED_APP", ROOT))
+sys.path.insert(0, str(APP / "mcp"))
+from spatial.repository import GitRepository
+
 
 def git(root, *args):
-    return subprocess.run(["git", "-C", str(root), "-c", "user.name=Fixture",
-                           "-c", "user.email=fixture@localhost", "-c", "core.autocrlf=false", *args],
-                           capture_output=True, check=True).stdout.decode().strip()
+    return subprocess.check_output(
+        ["git", "-C", root, "-c", "user.name=Fixture", "-c", "user.email=fixture@localhost", *args],
+        env=dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
+                 GIT_ALLOW_PROTOCOL="file"), stderr=subprocess.PIPE).decode().strip()
+
+
+def tip(repo, ref="refs/heads/main"):
+    return git(repo, "for-each-ref", "--format=%(objectname)", ref)
+
 
 class Closure(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        self.tmp = self.enterContext(tempfile.TemporaryDirectory())
-        self.root = Path(self.tmp).resolve()
-        self.repo = self.root / "repo"
-        self.repo.mkdir()
-        git(self.repo, "init", "-q", "-b", "main")
-        (self.repo/"source.txt").write_bytes(b"old")
-        (self.repo/"large.bin").write_bytes(b"never checkout" * 400)
-        git(self.repo, "add", ".")
-        git(self.repo, "commit", "-qm", "base")
-        self.base = git(self.repo, "rev-parse", "HEAD")
-        self.workspace = self.root / "slot"
-        self.config = self.root / "working.json"
-        self.config.write_text(json.dumps(dict(tool="working", role="working_agent", agent="fixture", root=str(self.workspace),
-                                     repositories={"content":str(self.repo)})), encoding="utf8")
-        self.key = base64.b64encode(Ed25519PrivateKey.generate().private_bytes_raw()).decode()
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.repo = self.make("content")
+        self.base = tip(self.repo)
+        self.slot = self.root / "slot"
+        self.repos = {"content": str(self.repo)}
+        self.reports = self.make("reports")
+        self.keys = {role: Ed25519PrivateKey.generate() for role in ("working", "validation")}
         self.task = "T-" + uuid4().hex
+        self.ref = GitRepository.task_ref(self.task)
         self.source = dict(repository="content", file="source.txt", version=self.base)
         self.out = dict(repository="content", file="result.txt")
-        self.req = dict(task=self.task, attempt=self.task, planVersion=1, mode="work",
-                  source=self.source, inputs=[], references=[], ability="writing", abilityLevel=1,
-                  goal="edit", criteria=["correct"], outputs=[self.out])
-        self.ref = "refs/studio/tasks/"+self.task
+        self.work = dict(task=self.task, attempt=self.task, planVersion=1, mode="work",
+                         source=self.source, ability="writing", abilityLevel=1,
+                         goal="edit", criteria=["edit"], outputs=[self.out])
+
+    def make(self, name):
+        repo = self.root / name
+        repo.mkdir()
+        git(repo, "init", "-q", "-b", "main")
+        (repo / "source.txt").write_bytes(b"old")
+        (repo / "large.bin").write_bytes(b"never checkout" * 400)
+        (repo / ".gitattributes").write_bytes(b"*.asset filter=lfs -text\n")
+        (repo / ".gitignore").write_bytes(b"private\n")
+        git(repo, "add", ".")
+        git(repo, "commit", "-qm", "base")
+        return repo
 
     @asynccontextmanager
-    async def client(self):
-        params = StdioServerParameters(command=sys.executable,
-            args=["-B",str(ROOT/"mcp/server.py"),"--stdio","--config",str(self.config)],
-            env=dict(os.environ, STUDIO_SIGNING_KEY=self.key, PYTHONDONTWRITEBYTECODE="1"))
-        async with stdio_client(params) as (reader, writer):
-            async with ClientSession(reader, writer) as session:
-                await session.initialize()
-                yield session
-
-    async def call(self, session, name, deny=False, **args):
-        result = await session.call_tool(name, args)
-        self.assertEqual(bool(result.isError), deny, str(result.content)[:500])
-        return result.structuredContent
-
-    async def finalize(self, task, deny=False, token=None):
-        """Actual CLI + authenticated read-only MCP transport; disposable Planner record fixture."""
-        task = dict(task)
-        if task["state"] == "success":
-            task.setdefault("validation", {"receipt": {"decisions": [{"passed": True}]}})
-        if task["state"] == "fail":
-            task.setdefault("failure", {"fromState": "active", "reason": "fixture decision"})
-        record = self.root / "planner-record.json"
-        record.write_text(json.dumps({"project": "fixture", "repositories": ["content"], "tasks": [task]}), encoding="utf8")
-        fixture = self.root / "planner_fixture.py"
-        fixture.write_text("""
-import json, sys
-from typing import Any
-from pathlib import Path
-from mcp.server.fastmcp import FastMCP
-server = FastMCP("Nano Studio - planning" if sys.argv[2] == "ok" else "Nano Studio - working_agent")
-@server.tool()
-def project_get(project: str) -> dict[str, Any]:
-    return json.loads(Path(sys.argv[1]).read_text())
-@server.tool()
-def registry_list() -> dict:
-    return {}
-@server.tool()
-def plan_get() -> dict:
-    return {}
-server.run(transport="stdio")
-""", encoding="utf8")
-        planner = self.root / "codex.toml"
-        args = ["-B", str(fixture), str(record), "wrong" if token else "ok"]
-        planner.write_text("[mcp_servers.studio]\ncommand = " + json.dumps(sys.executable) +
-                           "\nargs = " + json.dumps(args), encoding="utf8")
-        result = await asyncio.to_thread(subprocess.run,
-            [sys.executable, "-B", str(ROOT/"mcp/task_closeout.py"), "--config", str(self.config),
-             "--codex-config", str(planner), "--project", "fixture", "--task", task["id"]],
-            capture_output=True, env=dict(os.environ, PYTHONPATH=str(ROOT/"mcp")),
-            text=True, timeout=45)
-        self.assertEqual(result.returncode != 0, deny, result.stdout + result.stderr)
-        return None if deny else json.loads(result.stdout)
-
-    async def deliver(self, session):
-        init = await self.call(session, "agent_init", request=self.req)
-        tree = self.workspace/init["workspace"]
-        self.assertFalse((tree/"large.bin").exists())
-        self.assertEqual((tree/"source.txt").read_bytes(), b"old")
-        (tree/"source.txt").write_bytes(b"new")
-        (tree/".outputs"/"0").write_bytes(b"result")
-        saved = await self.call(session,"agent_save", instance=init["instance"], revision=0)
-        delivered = await self.call(session,"agent_deliver", request=self.req, instance=init["instance"],
-                                    revision=saved["revision"])
-        self.assertFalse(tree.exists())
-        self.assertEqual(git(self.repo,"rev-parse","main"),self.base)
-        self.assertEqual((self.repo/"source.txt").read_bytes(),b"old")
-        self.assertFalse((self.repo/"result.txt").exists())
-        self.assertIn(self.ref, git(self.repo,"for-each-ref","--format=%(refname)"))
-        if not hasattr(self, "legacy_tip"):
-            self.assertNotIn("studio-deliveries", git(self.repo,"for-each-ref","--format=%(refname)"))
+    async def server(self, role, **options):
+        cfg = dict(role="working_agent", tool=role, agent=role, repositories=self.repos)
+        if role == "working":
+            cfg.update(root=str(self.slot))
         else:
-            self.assertEqual(git(self.repo,"rev-parse","studio-deliveries"), self.legacy_tip)
-        return dict(id=self.task, kind="production", state="success",
-                    files={"source":self.source, "outputs":{"result":self.out}},
-                    submission={"source":delivered["proofs"][0]["source"],
-                                "outputs":[delivered["proofs"][0]["output"]["ref"]]})
+            cfg.update(level=2, evidence="reports", repositories=dict(self.repos, reports=str(self.reports)))
+        path = self.root / (uuid4().hex + ".json")
+        path.write_text(json.dumps(dict(cfg, **options)), encoding="utf8")
+        params = StdioServerParameters(command=sys.executable,
+            args=["-B", str(APP / "mcp/server.py"), "--stdio", "--config", str(path)],
+            env=dict(STUDIO_SIGNING_KEY=b64(self.keys[role].private_bytes_raw()), TEMP=str(self.root)))
+        async with stdio_client(params) as streams, ClientSession(*streams) as session:
+            await session.initialize()
 
-    async def test_success_after_restart_and_unrelated_main_change(self):
-        async with self.client() as client:
-            task = await self.deliver(client)
-            await self.finalize(deny=True, task=dict(task,state="pending"))
-            await self.finalize(deny=True, task=dict(task,state="rejected"))
-            await self.finalize(deny=True, task=task, token="wrong")
-            self.assertNotIn("agent_finalize_task", {tool.name for tool in (await client.list_tools()).tools})
-            await self.call(client, "agent_finalize_task", deny=True, task=task)
-            self.assertIn(self.ref, git(self.repo,"for-each-ref","--format=%(refname)"))
-        (self.repo/"unrelated.txt").write_bytes(b"keep")
-        git(self.repo, "add", "unrelated.txt")
-        git(self.repo, "commit", "-qm", "unrelated main change")
-        async with self.client() as client:
-            result = await self.finalize(task=task)
-            self.assertTrue(result["closed"])
-            self.assertEqual(await self.finalize(task=task),result)
-        self.assertEqual((self.repo/"source.txt").read_bytes(),b"new")
-        self.assertEqual((self.repo/"result.txt").read_bytes(),b"result")
-        self.assertEqual((self.repo/"unrelated.txt").read_bytes(),b"keep")
-        self.assertEqual(git(self.repo,"status","--porcelain"),"")
-        self.assertNotIn(self.ref,git(self.repo,"for-each-ref","--format=%(refname)"))
-        for row in [task["submission"]["source"],*task["submission"]["outputs"]]:
-            git(self.repo,"merge-base","--is-ancestor",row["version"],"main")
+            async def call(name, error=None, **args):
+                result = await session.call_tool("agent_" + name, args)
+                self.assertEqual(result.isError, bool(error), str(result.content)[:600])
+                if error:
+                    self.assertIn(error, result.content[0].text)
+                return result.structuredContent
+            yield call
 
-    async def test_failure_and_foreign_ref_preservation(self):
-        async with self.client() as client:
-            task = await self.deliver(client)
-            other = "refs/studio/tasks/T-" + uuid4().hex
-            git(self.repo,"update-ref",other,self.base)
-            await self.finalize(task=dict(task,state="fail"))
-        self.assertEqual(git(self.repo,"rev-parse","main"),self.base)
-        self.assertEqual(git(self.repo,"rev-parse",other),self.base)
-        self.assertNotIn(self.ref,git(self.repo,"for-each-ref","--format=%(refname)"))
+    async def produce(self, request=None, data=b"new"):
+        request = request or self.work
+        async with self.server("working") as call:
+            init = await call("init", request=request)
+            tree = self.slot / init["workspace"]
+            self.assertFalse((tree / "large.bin").exists())
+            (tree / request["source"]["file"]).write_bytes(data)
+            for i, out in enumerate(request["outputs"]):
+                if out != request["source"]:
+                    (tree / ".outputs" / str(i)).write_bytes(b"result")
+            saved = await call("save", instance=init["instance"], revision=0)
+            done = await call("deliver", instance=init["instance"], revision=saved["revision"], request=request)
+            self.assertFalse(tree.exists())
+            return dict(proofs=done["proofs"], admission=init["admission"], request=request)
 
-    async def test_conflict_retains_candidate(self):
-        async with self.client() as client:
-            task = await self.deliver(client)
-            tip = git(self.repo,"rev-parse",self.ref)
-            (self.repo/"source.txt").write_bytes(b"someone else")
-            git(self.repo,"commit","-qam","conflict")
-            head = git(self.repo,"rev-parse","main")
-            await self.finalize(deny=True, task=task)
-        self.assertEqual(git(self.repo,"rev-parse",self.ref),tip)
-        self.assertEqual(git(self.repo,"rev-parse","main"),head)
-        self.assertEqual((self.repo/"source.txt").read_bytes(),b"someone else")
-        self.assertFalse((self.repo/"result.txt").exists())
+    def review(self, delivery):
+        proofs = delivery["proofs"]
+        return dict(self.work, mode="validation", attempt=uuid4().hex, ability="artifact_review",
+                    criteria=["inspect"], source=proofs[0]["source"], outputs=[p["output"]["ref"] for p in proofs])
 
-    async def test_approved_scope_and_dirty_main_retained(self):
-        async with self.client() as client:
-            task = await self.deliver(client)
-        tip = git(self.repo, "rev-parse", self.ref)
-        bad = json.loads(json.dumps(task))
-        bad["submission"]["outputs"][0]["version"] = self.base
-        await self.finalize(bad, deny=True)
-        self.assertEqual(git(self.repo, "rev-parse", self.ref), tip)
-        (self.repo/"source.txt").write_bytes(b"uncommitted")
-        await self.finalize(task, deny=True)
-        self.assertEqual(git(self.repo, "rev-parse", self.ref), tip)
-        self.assertEqual((self.repo/"source.txt").read_bytes(), b"uncommitted")
-        (self.repo/"source.txt").write_bytes(b"old")
-        sys.path.insert(0, str(ROOT/"mcp"))
-        from spatial.repository import GitRepository
+    async def inspect(self, call, request, passed=True):
+        init = await call("init", request=request)
+        decisions = [dict(criterion=request["criteria"][0], passed=passed, reason="checked")]
+        done = await call("deliver", request=request, decisions=decisions)
+        return dict(request=request, receipt=done["receipt"], admission=init["admission"])
+
+    def merge_args(self, reviewed):
+        return dict(request=reviewed["request"], receipt=reviewed["receipt"], workAttempt=self.work["attempt"])
+
+    async def test_approved_only_restart_legacy_and_next_edit(self):
         repo = GitRepository(self.repo)
-        unexpected = repo.write("extra.txt", b"unapproved", None, task=self.task)
-        await self.finalize(task, deny=True)
-        self.assertEqual(git(self.repo, "rev-parse", self.ref), unexpected)
-        self.assertEqual(git(self.repo, "rev-parse", "main"), self.base)
-        self.assertFalse((self.repo/"extra.txt").exists())
+        historic = {path: repo.write(path, b"archive", None) for path in ("old.txt", "old.asset")}
+        legacy = tip(self.repo, "refs/heads/studio-deliveries")
+        foreign = GitRepository.task_ref("T-" + uuid4().hex)
+        git(self.repo, "update-ref", foreign, self.base)
+        request = self.review(await self.produce())
+        async with self.server("validation") as call:
+            rejected = await self.inspect(call, dict(request, attempt=uuid4().hex), False)
+            await call("merge", error="passing", **self.merge_args(rejected))
+            args = self.merge_args(await self.inspect(call, request))
+            self.assertEqual(tip(self.repo), self.base)
+            tampered = deepcopy(args)
+            tampered["request"]["source"]["version"] = self.base
+            await call("merge", error="another request", **tampered)
+            forged = deepcopy(args)
+            forged["receipt"]["decisions"][0]["reason"] = "forged"
+            await call("merge", error="untrusted", **forged)
+        (self.repo / "other").write_bytes(b"unrelated")
+        git(self.repo, "add", "other")
+        git(self.repo, "commit", "-qm", "other")
+        async with self.server("validation") as call:
+            result = await call("merge", **args)
+            self.assertEqual(await call("merge", **args), result)
+            self.assertEqual(result["main"]["content"], tip(self.repo))
+        self.assertEqual(tip(self.repo, self.ref), "")
+        self.assertEqual(tip(self.repo, foreign), self.base)
+        self.assertEqual(tip(self.repo, "refs/heads/studio-deliveries"), legacy)
+        for path, version in historic.items():
+            self.assertEqual(repo.read(path, version), b"archive")
+        with self.assertRaisesRegex(ValueError, "reachable"):
+            repo.task_base(self.task, legacy)
+        self.assertEqual((self.repo / "other").read_bytes(), b"unrelated")
+        self.assertEqual((self.repo / "result.txt").read_bytes(), b"result")
+        self.assertEqual((self.repo / "source.txt").read_bytes(), b"new")
+        second = "T-" + uuid4().hex
+        src = dict(self.source, version=tip(self.repo))
+        next_work = dict(self.work, task=second, attempt=second, source=src, outputs=[src])
+        await self.produce(next_work, b"second")
+        self.assertEqual(repo.read("source.txt", request["source"]["version"]), b"new")
 
-    async def test_hard_crash_owned_worktree_cleanup(self):
-        # Use the actual stdio server process, terminate without graceful cleanup.
-        proc = subprocess.Popen([sys.executable,"-B",str(ROOT/"mcp/server.py"),"--stdio","--config",str(self.config)],
-                 env=dict(os.environ,STUDIO_SIGNING_KEY=self.key),stdin=subprocess.PIPE,
-                 stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True)
-        def rpc(message):
-            proc.stdin.write(json.dumps(message)+"\n")
-            proc.stdin.flush()
-            if "id" in message:
-                return json.loads(proc.stdout.readline())
-        try:
-            rpc(dict(jsonrpc="2.0",id=1,method="initialize",params=dict(protocolVersion="2025-06-18",
-                capabilities={},clientInfo=dict(name="fixture",version="1"))))
-            rpc(dict(jsonrpc="2.0",method="notifications/initialized"))
-            opened = rpc(dict(jsonrpc="2.0",id=2,method="tools/call",params=dict(
-                name="agent_init",arguments=dict(request=self.req))))
-            self.assertFalse(opened["result"].get("isError"),opened)
-            tree = self.workspace/opened["result"]["structuredContent"]["workspace"]
-            self.assertTrue(tree.exists())
-            (tree/"source.txt").write_bytes(b"uncommitted")
-        finally:
-            proc.kill()
-            proc.wait(timeout=30)
-            proc.stdin.close()
-            proc.stdout.close()
-        self.assertTrue(tree.exists())
-        foreign = self.root/"foreign"
-        git(self.repo,"worktree","add","--detach","--no-checkout",str(foreign),self.base)
-        async with self.client() as client:
-            await self.finalize(task=dict(id=self.task,kind="production",state="fail",
-                            files={"source":self.source,"outputs":{"result":self.out}}))
-        self.assertFalse(tree.exists())
-        self.assertTrue(foreign.exists())
-        self.assertNotIn(str(tree).replace("\\","/"),git(self.repo,"worktree","list","--porcelain"))
-        self.assertEqual(git(self.repo,"rev-parse","main"),self.base)
+    async def test_noop_dirty_wrong_branch_and_committed_drift(self):
+        self.work["outputs"] = [self.source]
+        request = self.review(await self.produce(data=b"old"))
+        self.assertFalse(tip(self.repo, self.ref))
+        async with self.server("validation") as call:
+            args = self.merge_args(await self.inspect(call, request))
+            f = self.repo / "source.txt"
+            f.write_bytes(b"unsaved")
+            await call("merge", error="clean", **args)
+            self.assertEqual(f.read_bytes(), b"unsaved")
+            f.write_bytes(b"old")
+            git(self.repo, "switch", "-qc", "other")
+            await call("merge", error="on main", **args)
+            git(self.repo, "switch", "-q", "main")
+            self.assertEqual((await call("merge", **args))["main"]["content"], self.base)
+            f.write_bytes(b"drift")
+            git(self.repo, "commit", "-qam", "drift")
+            await call("merge", error="approved bytes", **args)
 
-    async def test_legacy_lfs_receipt_still_readable_and_second_task_main_base(self):
-        sys.path.insert(0,str(ROOT/"mcp"))
-        from spatial.repository import GitRepository
-        (self.repo/".gitattributes").write_bytes(b"*.asset filter=lfs -text\n")
-        git(self.repo,"add",".gitattributes")
-        git(self.repo,"commit","-qm","attributes")
-        self.base = git(self.repo,"rev-parse","main")
-        self.source["version"] = self.base
-        legacy = GitRepository(self.repo)
-        old_lfs = b"old saved receipt: exact LFS bytes"
-        old_ver = legacy.write("archived.asset",old_lfs,None)
-        old_tip = self.legacy_tip = git(self.repo,"rev-parse","studio-deliveries")
-        self.assertEqual(legacy.read("archived.asset",old_ver),old_lfs)
-        async with self.client() as client:
-            task = await self.deliver(client)
-            git(self.repo,"merge-base","--is-ancestor",self.base,git(self.repo,"rev-parse",self.ref))
-            await self.finalize(task=task)
-        accepted = git(self.repo,"rev-parse","main")
-        self.assertEqual(legacy.read("archived.asset",old_ver),old_lfs)
-        self.assertEqual(git(self.repo,"rev-parse","studio-deliveries"),old_tip)
-        self.assertEqual(legacy.read("source.txt",task["submission"]["source"]["version"]),b"new")
-        self.assertTrue(legacy.delivered_at("source.txt",task["submission"]["source"]["version"],accepted))
-        # A second task edits the same path based on accepted main, no legacy-branch conflict.
-        task2 = "T-"+uuid4().hex
-        source2 = dict(self.source,version=accepted)
-        out2 = dict(self.out,version=accepted)
-        req2 = dict(self.req,task=task2,attempt=task2,source=source2,outputs=[out2])
-        async with self.client() as client:
-            init = await self.call(client,"agent_init",request=req2)
-            tree = self.workspace/init["workspace"]
-            self.assertFalse((tree/"large.bin").exists())
-            self.assertEqual((tree/"source.txt").read_bytes(),b"new")
-            (tree/"source.txt").write_bytes(b"second")
-            (tree/".outputs"/"0").write_bytes(b"result 2")
-            saved = await self.call(client,"agent_save",instance=init["instance"],revision=0)
-            result = await self.call(client,"agent_deliver",request=req2,instance=init["instance"],
-                                    revision=saved["revision"])
-            await self.finalize(task=dict(id=task2,kind="production",state="success",
-                  files={"source":source2,"outputs":{"result":out2}},
-                  submission={"source":result["proofs"][0]["source"],"outputs":[result["proofs"][0]["output"]["ref"]]}))
-        self.assertEqual((self.repo/"source.txt").read_bytes(),b"second")
-        self.assertEqual((self.repo/"result.txt").read_bytes(),b"result 2")
-        self.assertEqual(legacy.read("archived.asset",old_ver),old_lfs)
-        self.assertEqual(git(self.repo,"rev-parse","studio-deliveries"),old_tip)
-        self.assertEqual(legacy.read("source.txt",task["submission"]["source"]["version"]),b"new")
+    async def test_symbolic_work_ref_write_and_merge(self):
+        for attempt in (self.task, uuid4().hex):
+            ref = GitRepository.task_ref(self.task, attempt)
+            git(self.repo, "symbolic-ref", ref, "refs/heads/main")
+            with self.assertRaisesRegex(ValueError, "symbolic"):
+                GitRepository(self.repo).write("source.txt", b"bad", self.base, task=self.task, attempt=attempt)
+            req = dict(self.work, source=self.source, outputs=[self.source], mode="validation", attempt=uuid4().hex)
+            async with self.server("validation") as call:
+                args = self.merge_args(await self.inspect(call, req))
+                await call("merge", error="symbolic", **dict(args, workAttempt=attempt))
+            self.assertEqual(tip(self.repo), self.base)
+            self.assertEqual(git(self.repo, "symbolic-ref", ref), "refs/heads/main")
 
-    async def test_unaccepted_base_is_not_new_task_main(self):
-        sys.path.insert(0,str(ROOT/"mcp"))
-        from spatial.repository import GitRepository
+    async def test_work_cancel_replacement_and_cross_slot_lock(self):
+        async with self.server("working") as call:
+            init = await call("init", request=self.work)
+            tree = self.slot / init["workspace"]
+            async with self.server("working", root=str(self.root / "other-slot")) as other:
+                await other("init", request=dict(self.work, attempt=uuid4().hex), error="active")
+            moved = self.root / "moved"
+            git(self.repo, "worktree", "move", tree, moved)
+            git(self.repo, "worktree", "add", "--detach", tree, self.base)
+            (tree / "source.txt").write_bytes(b"private")
+            await call("cancel", request=self.work, instance=init["instance"], revision=0, error="ownership")
+        async with self.server("working") as call:
+            await call("init", request=self.work, error="retained")
+        self.assertTrue(moved.exists())
+        self.assertEqual((tree / "source.txt").read_bytes(), b"private")
+
+    async def test_independent_cancel_retains_private_files_and_saved_versions(self):
+        async with self.server("working") as worker, self.server("validation") as validator:
+            opened = await worker("init", request=self.work)
+            edit = self.slot / opened["workspace"]
+            (edit / "source.txt").write_bytes(b"draft")
+            (edit / ".outputs/0").write_bytes(b"preview")
+            saved = await worker("save", instance=opened["instance"], revision=0)
+            review = dict(self.work, mode="validation", source=None, outputs=[self.source], attempt=uuid4().hex)
+            await validator("init", request=review)
+            copy = Path((await validator("materialize", ref=self.source))["path"])
+            copy.write_bytes(b"private")
+            await validator("cancel", request=review, error="copy changed")
+            self.assertEqual(copy.read_bytes(), b"private")
+            self.assertTrue(edit.exists())
+            copy.write_bytes(b"old")
+            await validator("cancel", request=review)
+            self.assertFalse(copy.parent.exists())
+            args = dict(request=self.work, instance=opened["instance"], revision=saved["revision"])
+            await worker("cancel", **args)
+            self.assertFalse(edit.exists())
+            self.assertEqual(tip(self.repo, self.ref), saved["saved"]["version"])
+            self.assertEqual(tip(self.repo), self.base)
+
+    async def test_partial_real_lock_rechecks_every_main(self):
+        other = self.make("other")
+        self.repos["other"] = str(other)
+        self.out["repository"] = "other"
+        request = self.review(await self.produce())
+        heads = tip(self.repo, self.ref), tip(other), tip(other, self.ref)
+        async with self.server("validation") as call:
+            args = self.merge_args(await self.inspect(call, request))
+            lock = other / ".git/index.lock"
+            lock.write_bytes(b"fixture")
+            try:
+                await call("merge", error="incomplete in other", **args)
+            finally:
+                lock.unlink()
+        self.assertEqual((tip(self.repo), tip(other), tip(other, self.ref)), heads)
+        self.assertFalse(tip(self.repo, self.ref))
+        async with self.server("validation") as call:
+            f = self.repo / "source.txt"
+            f.write_bytes(b"private")
+            await call("merge", error="clean", **args)
+            self.assertEqual((tip(other), tip(other, self.ref)), heads[1:])
+            git(self.repo, "commit", "-qam", "drift")
+            await call("merge", error="approved bytes", **args)
+            self.assertEqual((tip(other), tip(other, self.ref)), heads[1:])
+            f.write_bytes(b"new")
+            git(self.repo, "commit", "-qam", "restore approved bytes")
+            self.assertEqual((await call("merge", **args))["main"]["other"], heads[2])
+            self.assertEqual((other / "result.txt").read_bytes(), b"result")
+
+    async def test_ignored_conflict_and_unreviewed_tip(self):
+        self.out["file"] = "private"
+        request = self.review(await self.produce())
+        async with self.server("validation") as call:
+            args = self.merge_args(await self.inspect(call, request))
+            private = self.repo / "private"
+            private.write_bytes(b"private")
+            await call("merge", error="Ignored", **args)
+            self.assertEqual(private.read_bytes(), b"private")
+            self.assertEqual(tip(self.repo), self.base)
+            (self.repo / "source.txt").write_bytes(b"someone else")
+            git(self.repo, "commit", "-qam", "conflict")
+            await call("merge", error="Main changed", **args)
+            repo = GitRepository(self.repo)
+            extra = repo.write("extra.txt", b"unapproved", None, task=self.task)
+            await call("merge", error="not a reviewed commit", **args)
+            self.assertEqual(tip(self.repo, self.ref), extra)
+            self.assertEqual((self.repo / "source.txt").read_bytes(), b"someone else")
+
+    def test_deleted_main_baseline_and_unaccepted_commit_refused(self):
         repo = GitRepository(self.repo)
-        pending = repo.write("source.txt",b"unaccepted",self.base,task=self.task)
-        different = "T-"+uuid4().hex
-        with self.assertRaisesRegex(ValueError,"reachable"):
-            repo.write("source.txt",b"not permitted",pending,task=different)
-        self.assertEqual(git(self.repo,"rev-parse","main"),self.base)
-        self.assertEqual(repo.read("source.txt",pending),b"unaccepted")
-        async with self.client() as client:
-            bad = dict(self.req, task=different, attempt=different, source=dict(self.source, version=pending))
-            await self.call(client, "agent_init", deny=True, request=bad)
-
-    async def test_noop_approved_bytes_changed_main(self):
-        self.req["outputs"] = [self.source]
-        async with self.client() as client:
-            init = await self.call(client, "agent_init", request=self.req)
-            saved = await self.call(client, "agent_save", instance=init["instance"], revision=0)
-            delivered = await self.call(client, "agent_deliver", request=self.req,
-                                        instance=init["instance"], revision=saved["revision"])
-        proof = delivered["proofs"][0]
-        task = dict(id=self.task, kind="production", state="success",
-                    files={"source": self.source, "outputs": {"source": self.source}},
-                    submission={"source": proof["source"], "outputs": [proof["output"]["ref"]]})
-        (self.repo/"source.txt").write_bytes(b"changed")
-        git(self.repo, "commit", "-qam", "changed")
-        await self.finalize(task, deny=True)
-        self.assertEqual((self.repo/"source.txt").read_bytes(), b"changed")
-
-    async def test_ignored_destination_untouched(self):
-        (self.repo/".gitignore").write_bytes(b"result.txt\n")
-        git(self.repo, "add", ".gitignore")
-        git(self.repo, "commit", "-qm", "ignore")
-        self.base = git(self.repo, "rev-parse", "main")
-        self.source["version"] = self.base
-        async with self.client() as client:
-            task = await self.deliver(client)
-        (self.repo/"result.txt").write_bytes(b"private ignored file")
-        await self.finalize(task, deny=True)
-        self.assertEqual((self.repo/"result.txt").read_bytes(), b"private ignored file")
-        self.assertEqual(git(self.repo, "rev-parse", "main"), self.base)
-
-    async def test_foreign_checkout_at_expected_path_refused(self):
-        self.workspace.mkdir()
-        tree = self.workspace/("task-" + self.task)
-        git(self.repo, "worktree", "add", "--detach", str(tree), self.base)
-        (tree/"source.txt").write_bytes(b"private unsaved")
-        await self.finalize(dict(id=self.task, kind="production", state="fail",
-                            files={"source": self.source, "outputs": {"result": self.out}}), deny=True)
-        self.assertEqual((tree/"source.txt").read_bytes(), b"private unsaved")
-
-    async def test_deleted_main_baseline_refused(self):
-        sys.path.insert(0, str(ROOT/"mcp"))
-        from spatial.repository import GitRepository
+        v = repo.write("extra.txt", b"pending", None, task=self.task)
+        with self.assertRaisesRegex(ValueError, "reachable"):
+            repo.task_base("T-" + uuid4().hex, v)
         git(self.repo, "rm", "source.txt")
         git(self.repo, "commit", "-qm", "deleted")
-        with self.assertRaisesRegex(ValueError, "version conflict"):
-            GitRepository(self.repo).write("source.txt", b"resurrection", self.base, task=self.task)
+        with self.assertRaisesRegex(ValueError, "removed"):
+            repo.write("source.txt", b"resurrect", self.base, task=self.task)
 
-    async def test_cross_slot_busy_refuses_closeout(self):
-        async with self.client() as client:
-            init = await self.call(client, "agent_init", request=self.req)
-            tree = self.workspace/init["workspace"]
-            config = json.loads(self.config.read_text())
-            config["root"] = str(self.root/"other-slot")
-            self.config.write_text(json.dumps(config))
-            await self.finalize(dict(id=self.task, kind="production", state="fail",
-                                files={"source": self.source, "outputs": {"result": self.out}}), deny=True)
-            self.assertTrue(tree.exists())
+    async def test_planner_rebind_and_report_only_after_integration(self):
+        providers = {role: dict(publicKey=b64(key.public_key().public_bytes_raw()),
+                                modes=["work" if role == "working" else "validation"])
+                     for role, key in self.keys.items()}
+        repos = ["content", "reports"]
+        planner = Remote(self.root / "planner", dict(role="planning", databaseBackend="postgres",
+                         repositories=repos, providers=providers))
+        planner.dsn = self.enterContext(isolated_dsn())
+        self.addCleanup(planner.stop)
+        await planner.start()
+        async with AsyncExitStack() as stack:
+            tools = await planner.connect(stack)
+            self.assertEqual(len(tools), 20)
+            call = planner.call
+            await call("project_start", project="p", goal="QA", repositories=repos)
+            await call("activity_create", project="p", activity="a", purpose="QA")
+            cp = dict(id="edit", goal="edit", executionRequirement=dict(criteria=["make"]),
+                      validationRequirement=dict(criteria=["inspect"]), human=False,
+                      outputs=[dict(slot="doc", purpose="read")])
+            await call("plan_start", project="p", activity="a", planId="plan", plan=dict(checkpoints=[cp]))
+            files = dict(source=self.source, outputs=dict(doc=self.out))
+            task = await call("task_create", project="p", planId="plan", checkpoint="edit", version=1,
+                              files=files, prerequisites={})
+            target = dict(project="p", task=task["id"])
+            old = await self.produce(await call("task_request", **target, mode="work", ability="writing"))
+            await call("task_submit", **target, **old)
+            review = await call("task_request", **target, mode="validation", ability="artifact_review")
+            async with self.server("validation") as validator:
+                rejected = await self.inspect(validator, review, False)
+                self.assertEqual((await call("task_review", **target, **rejected))["state"], "rejected")
+                updated = dict(files=dict(source=self.source, outputs=dict(doc=self.source)),
+                               version=1, prerequisites={})
+                rebound = await call("task_update", **target, **updated, expectedState="rejected")
+                self.assertEqual(rebound["id"], task["id"])
+                await call("task_submit", **target, **old, deny=True)
+                work = await call("task_request", **target, mode="work", ability="writing")
+                delivery = await self.produce(work, b"v2")
+                await call("task_submit", **target, **delivery)
+                await call("task_review", **target, **rejected, deny=True)
+                current = await call("task_request", **target, mode="validation", ability="artifact_review")
+                passed = await self.inspect(validator, current)
+                args = dict(request=current, receipt=passed["receipt"], workAttempt=work["attempt"])
+                f = self.repo / "source.txt"
+                f.write_bytes(b"private")
+                await validator("merge", error="clean", **args)
+                row, = (await call("project_get", project="p"))["tasks"]
+                self.assertEqual(row["state"], "pending")
+                self.assertEqual(f.read_bytes(), b"private")
+                f.write_bytes(b"old")
+                await validator("merge", **args)
+                self.assertEqual(f.read_bytes(), b"v2")
+                self.assertFalse((self.repo / "result.txt").exists())
+                self.assertEqual((await call("task_review", **target, **passed))["state"], "success")
+                await call("task_update", **target, **updated, expectedState="pending", deny=True)
+                await call("task_fail", **target, expectedState="pending", reason="late", deny=True)
+                pin = old["proofs"][0]["output"]["ref"]
+                self.assertEqual(GitRepository(self.repo).read(pin["file"], pin["version"]), b"result")
 
-    async def test_partial_retry_changed_approved_file_refuses(self):
-        sys.path.insert(0, str(ROOT/"mcp"))
-        from spatial.repository import GitRepository
-        from task_closeout import _close
-        other = self.root/"other-repo"
-        other.mkdir()
-        git(other, "init", "-q", "-b", "main")
-        (other/"file.txt").write_bytes(b"base")
-        git(other, "add", ".")
-        git(other, "commit", "-qm", "base")
-        a, b = GitRepository(self.repo), GitRepository(other)
-        source = a.write("source.txt", b"accepted A", self.base, task=self.task)
-        output = b.write("file.txt", b"accepted B", git(other, "rev-parse", "main"), task=self.task)
-        task = dict(id=self.task, kind="production", state="success",
-                    files={"source": self.source, "outputs": {"result": dict(repository="other",file="file.txt")}},
-                    submission={"source": dict(self.source, version=source),
-                                "outputs": [dict(repository="other", file="file.txt", version=output)]})
-        a.apply_success(self.task, a.prepare_success(self.task, {"source.txt": source}))
-        (self.repo/"source.txt").write_bytes(b"changed after partial")
-        git(self.repo, "commit", "-qam", "changed")
-        self.workspace.mkdir()
-        with self.assertRaisesRegex(ValueError, "partially integrated"):
-            _close(self.workspace, {"content":a, "other":b}, task)
-        self.assertEqual((other/"file.txt").read_bytes(), b"base")
-        self.assertEqual((self.repo/"source.txt").read_bytes(), b"changed after partial")
+            cancelled = await call("task_create", project="p", planId="plan", checkpoint="edit", version=1,
+                                   files=dict(source=self.out, outputs=dict(doc=self.out)), prerequisites={})
+            target = dict(project="p", task=cancelled["id"])
+            request = await call("task_request", **target, mode="work", ability="writing")
+            async with self.server("working") as worker:
+                init = await worker("init", request=request)
+                await worker("cancel", request=request, instance=init["instance"], revision=0)
+                self.assertFalse((self.slot / init["workspace"]).exists())
+            failed = await call("task_fail", **target, expectedState="active", reason="abandoned")
+            self.assertEqual(failed["state"], "fail")
+            await call("task_update", **target, **updated, expectedState="active", deny=True)
 
-    async def test_rebound_attempt_uses_current_main_and_only_approved_attempt(self):
-        async with self.client() as client:
-            old = await self.deliver(client)
-        old_tip = git(self.repo, "rev-parse", self.ref)
-        (self.repo/"source.txt").write_bytes(b"current main")
-        git(self.repo, "commit", "-qam", "main changed")
-        new_base = git(self.repo, "rev-parse", "main")
-        attempt = uuid4().hex
-        source = dict(self.source, version=new_base)
-        req = dict(self.req, source=source, attempt=attempt, planVersion=2)
-        async with self.client() as client:
-            opened = await self.call(client, "agent_init", request=req)
-            tree = self.workspace/opened["workspace"]
-            self.assertEqual((tree/"source.txt").read_bytes(), b"current main")
-            (tree/"source.txt").write_bytes(b"approved current")
-            (tree/".outputs"/"0").write_bytes(b"current result")
-            saved = await self.call(client, "agent_save", instance=opened["instance"], revision=0)
-            delivered = await self.call(client, "agent_deliver", request=req,
-                instance=opened["instance"], revision=saved["revision"])
-            self.assertEqual(git(self.repo, "rev-parse", self.ref), old_tip)
-        proof = delivered["proofs"][0]
-        new_task = dict(old, workAttempt=attempt, files={"source":source, "outputs":{"result":self.out}},
-                        submission={"source": proof["source"], "outputs":[proof["output"]["ref"]]})
-        await self.finalize(new_task)
-        self.assertEqual((self.repo/"source.txt").read_bytes(), b"approved current")
-        self.assertEqual((self.repo/"result.txt").read_bytes(), b"current result")
-        self.assertNotIn(self.task, git(self.repo, "for-each-ref", "--format=%(refname)", "refs/studio"))
+    @unittest.skipUnless(os.environ.get("STUDIO_TEST_FFMPEG"), "needs CPU FFmpeg for fixture recording")
+    async def test_lightweight_compiled_output_and_corresponding_video(self):
+        # Record the exact RGB frames of a disposable compiled program. No project or editor.
+        ffmpeg = os.environ["STUDIO_TEST_FFMPEG"]
+        src = dict(repository="content", file="frames.py")
+        work = dict(self.work, source=src, outputs=[dict(src, file=f) for f in ("frames.pyc", "view.mp4")])
+        async with self.server("working") as call:
+            init = await call("init", request=work)
+            tree = self.slot / init["workspace"]
+            program = tree / "frames.py"
+            program.write_text("import sys\nfor i in range(12): sys.stdout.buffer.write(bytes([i*20,10,60])*4096)\n")
+            binary = tree / ".outputs/0"
+            py_compile.compile(str(program), cfile=str(binary), doraise=True)
+            frames = subprocess.check_output([sys.executable, "-I", binary])
+            subprocess.run([ffmpeg, "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "64x64",
+                            "-r", "12", "-i", "-", "-c:v", "libx264rgb", "-crf", "0", "-f", "mp4",
+                            tree / ".outputs/1"], input=frames, check=True)
+            saved = await call("save", instance=init["instance"], revision=0)
+            done = await call("deliver", request=work, instance=init["instance"], revision=saved["revision"])
+        self.assertFalse(tree.exists())
+        req = self.review(done)
+        async with self.server("validation") as call:
+            await call("init", request=req)
+            await call("materialize", ref=req["source"], error="initialized validation output")
+            paths = [Path((await call("materialize", ref=out))["path"]) for out in req["outputs"]]
+            self.assertEqual(set(paths[0].parent.iterdir()), set(paths))
+            self.assertEqual(git(self.repo, "worktree", "list", "--porcelain").count("worktree "), 1)
+            self.assertEqual(sha256(paths[0].read_bytes()).hexdigest(), done["proofs"][0]["output"]["sha256"])
+            decoded = subprocess.check_output([ffmpeg, "-v", "error", "-i", paths[1], "-f", "rawvideo",
+                                               "-pix_fmt", "rgb24", "-"])
+            self.assertEqual(decoded, frames)
+            await call("cancel", request=dict(req, attempt=uuid4().hex), error="another review")
+            self.assertTrue(paths[0].exists())
+            await call("cancel", request=req)
+            self.assertFalse(paths[0].parent.exists())
+            await call("cancel", request=req, error="No active")
+            await call("init", request=req)
+            path = Path((await call("materialize", ref=req["outputs"][1]))["path"])
+            passed = await self.inspect(call, req)
+            self.assertFalse(path.parent.exists())
+            await call("merge", **self.merge_args(passed))
+            movie = (self.repo / "view.mp4").read_bytes()
+            self.assertEqual(sha256(movie).hexdigest(), done["proofs"][1]["output"]["sha256"])
