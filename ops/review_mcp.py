@@ -23,7 +23,7 @@ def public_keys():
     """Show only public halves from a local operator's injected signing environment."""
     raw = base64.b64decode(os.environ["STUDIO_SIGNING_KEY"], validate=True)
     pub = Ed25519PrivateKey.from_private_bytes(raw).public_key()
-    return dict(provider=base64.b64encode(pub.public_bytes_raw()).decode("ascii"))
+    return dict(publicKey=base64.b64encode(pub.public_bytes_raw()).decode("ascii"))
 
 
 def endpoint(name):

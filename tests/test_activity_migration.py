@@ -107,9 +107,10 @@ class OfflineCutover(unittest.TestCase):
         self.assertEqual(store.pipeline_get("template")["plan"]["checkpoints"][0]["outputs"][0]["slot"],"copy")
         self.assertEqual(len(project["activities"][0]["threads"]),1)
         self.assertNotIn("PRIVATE-",json.dumps(project))
-        self.assertEqual([t["legacyState"] for t in project["tasks"]],["approved","human","pending"])
-        self.assertEqual({t["state"] for t in project["tasks"]},{"historical"})
-        t = project["tasks"][0]
+        self.assertEqual([t["legacyState"] for t in project["history"]],["approved","human","pending"])
+        self.assertFalse(project["tasks"])
+        self.assertTrue(all("state" not in t for t in project["history"]))
+        t = project["history"][0]
         self.assertEqual(t["files"]["inputs"]["editable"]["version"],"a"*40)
         self.assertEqual(t["history"][0]["planVersion"],1)
         self.assertEqual(t["history"][0]["outputs"][0]["version"],"b"*40)
@@ -118,8 +119,8 @@ class OfflineCutover(unittest.TestCase):
             self.assertNotIn(forbidden, json.dumps(t))
         with self.assertRaises(ValueError):
             store.promote("demo","story",1,"unauthorized")
-        with self.assertRaisesRegex(ValueError,"historical"):
-            Lifecycle(store,{}).operator("demo",t["id"],t["history"][0]["id"],False,"change")
+        with self.assertRaisesRegex(ValueError,"unknown record"):
+            Lifecycle(store,[]).operator("demo",t["id"],t["history"][0]["id"],False,"change")
         with psycopg.connect(self.base) as db:
             use(db,self.schema2+"_archive")
             original = db.execute("SELECT payload FROM records WHERE sha256=%s",(t["legacyRef"],)).fetchone()[0]
@@ -137,10 +138,10 @@ class OfflineCutover(unittest.TestCase):
         successor_files=TaskFiles(source=legacy["inputs"]["editable"],inputs=legacy["inputs"],
                                   references=legacy["references"],outputs=legacy["outputs"])
         with self.assertRaisesRegex(ValueError,"missing production criteria"):
-            Lifecycle(store,{}).create("demo","story","draft",2,successor_files,{})
+            Lifecycle(store,[]).create("demo","story","draft",2,successor_files,{})
         current["checkpoints"][0]["executionRequirement"]["criteria"]=["Preserve the title"]
         store.revise("demo","story",2,Plan.model_validate(current))
-        successor = Lifecycle(store,{}).create("demo","story","draft",3,successor_files,{})
+        successor = Lifecycle(store,[]).create("demo","story","draft",3,successor_files,{})
         before = store.get("demo")
         link = storage.crosswalk(self.schema2,t["legacyRef"],"demo",successor["id"])
         self.assertEqual(link["original"]["task"],t["id"])

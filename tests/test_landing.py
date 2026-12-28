@@ -33,7 +33,7 @@ class Landing(unittest.TestCase):
             env["STUDIO_RENDER_ORIGIN"] = "https://" + host
         if basic:
             env.update(STUDIO_VIEW_TOKEN=VIEW, STUDIO_VIEW_PROJECT=PROJECT)
-        config = b'{"role":"planning","databaseBackend":"postgres","repositories":["private-repo"],"providers":{}}'
+        config = b'{"role":"planning","databaseBackend":"postgres","repositories":["private-repo"],"publicKeys":[]}'
         with patch.object(os, "environ", env), patch.object(sys, "argv", args), \
                 patch.object(Path, "read_bytes", return_value=config), \
                 patch("planning.store.Store") as store, patch("server.uvicorn.run") as run:

@@ -14,7 +14,7 @@ import server
 
 class Diagnostics(unittest.TestCase):
     canary = "PRIVATE_FIXTURE_DO_NOT_LOG"
-    config = b'{"role":"planning","databaseBackend":"postgres","repositories":["fixture"],"providers":{}}'
+    config = b'{"role":"planning","databaseBackend":"postgres","repositories":["fixture"],"publicKeys":[]}'
 
     def assert_cli(self, stage, *, config=None, dsn=None, invalid_read=None):
         env = {"STUDIO_CLOUD_HOST":"test.onrender.com","PORT":"14444",

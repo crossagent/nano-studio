@@ -8,7 +8,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "ops"))
-import working_agent_release as release
+import task_workflow_release as release
 from cloud import stage_starter
 
 
@@ -31,7 +31,7 @@ class ReleaseTest(unittest.TestCase):
             self.assertIn("app/mcp/workflow/workspace.py", manifest["files"])
             self.assertNotIn("app/mcp/task_closeout.py", manifest["files"])
             self.assertNotIn("app/mcp/validation/owned.py", manifest["files"])
-            self.assertFalse(any(p.startswith("ops/" + "providers/") for p in manifest["files"]))
+            self.assertEqual([p for p in manifest["files"] if p.endswith("server.py")], ["app/mcp/server.py"])
             self.assertEqual({p for p in manifest["files"] if p.startswith("docs/")}, {"docs/local-tools.md"})
             self.assertIn("ops/tools/task_workflow.example.json", manifest["files"])
             self.assertIn("app/mcp/workflow/tools.py", manifest["files"])
@@ -67,7 +67,7 @@ class ReleaseTest(unittest.TestCase):
             for asset in stage_starter.APP_FILES:
                 self.assertEqual((dst / asset).read_bytes(), release.git(ROOT, "show", f"{commit}:{asset}"))
             cfg = root / "config.json"
-            cfg.write_text(json.dumps(dict(role="planning", repositories=[], providers={}, databaseBackend="postgres")))
+            cfg.write_text(json.dumps(dict(role="planning", repositories=[], publicKeys=[], databaseBackend="postgres")))
             env = {k:v for k,v in os.environ.items() if not k.startswith(("STUDIO_", "PYTHONPATH"))}
             env["STUDIO_MCP_TOKEN"] = "x"*40
             proc = subprocess.run([sys.executable, "-B", dst/"mcp/server.py", "--config", cfg, "--port", "18220"],

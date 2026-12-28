@@ -24,21 +24,21 @@ for x in levels:
                   checkpoint=x["id"], version=plan["version"],
                   files=dict(artifacts=dict(level=ref)), prerequisites={})
     target = dict(project=project, task=task["id"])
-    request = invoke("task_request", **target, mode="validation", ability="ue_level_validation", abilityLevel=1)
+    request = invoke("task_request", **target, ability="ue_level_validation", abilityLevel=1)
     # 调用方分别保留 target 和 request，按本机流程进行验证。
 ```
 
-已存在项目、活动或计划时先通过 `studio_workbench_open` 和 `plan_get` 读回并使用相应 ID 与版本，勿重复创建。提交响应不明时先读回 Task 列表。文件必须属于项目仓库，使用完整 Git commit，读取 LFS 实体。源文件和交付目标只存在于实际 Task。工作端初始制作与单独验收的完整流程见[协议](protocol-design.md)。
+已存在项目、活动或计划时先通过 `studio_workbench_open` 和 `plan_get` 读回并使用相应 ID 与版本，勿重复创建。提交响应不明时先读回 Task 列表。文件必须属于项目仓库，使用完整 Git commit，读取 LFS 实体。源文件和交付目标只存在于实际 Task。本机初始制作与单独验收的完整流程见[协议](protocol-design.md)。
 
 ## 本机入口和签名
 
-使用和规划端相同的 [exchange.py](../mcp/exchange.py)。规划配置中 `providers` 授权该工具的公钥和 validation 模式。无需注册 Agent 或 Thread。仅向本机进程注入 STUDIO_SIGNING_KEY。用 `python -B ops/review_mcp.py public-keys` 在私有环境提取公钥。旧版签名序列化不可复用。
+使用和规划端相同的 [exchange.py](../mcp/exchange.py)。规划配置中 publicKeys 配置验签公钥。无需注册 Agent 或 Thread。仅向本机进程注入 STUDIO_SIGNING_KEY。用 `python -B ops/review_mcp.py public-keys` 在私有环境提取公钥。旧版签名序列化不可复用。
 
 使用[统一入口](local-tools.md)和独立的 reports 证据仓库。对上面每个 request，获取 agent_init(request) 的 admission。通过 agent_read_artifact 或 agent_materialize 查看固定内容。UE 专项验收必须配置原生能力并用 agent_validate(request) 实录，不能用指针或模拟数据替代证据。
 
 按标准逐项判定，agent_deliver(request, decisions) 签发回执。纯验收通过时用 agent_finish(request, receipt) 收尾，拒绝时可用 agent_cancel(request) 结束本地验收。再调用 task_review(**target, receipt=receipt, admission=admission, request=request)。
 
-签名回执本身作为 Task 的验收物保存在 PostgreSQL。额外文件必须属于项目仓库，不能与检查输入或已保存的源文件同名。真实操作者和会话由外部管理，规划端只验证授权工具和已签结果。
+签名回执本身作为 Task 的验收物保存在 PostgreSQL。额外文件必须属于项目仓库，不能与检查输入或已保存的源文件同名。真实操作者和会话由外部管理，规划端只验证冻结的请求和已签结果。
 
 ## 查看范围和授权
 

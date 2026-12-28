@@ -2,7 +2,7 @@
 
 PostgreSQL 是 Plan、Pipeline、Checkpoint 与 Task 管理事实的唯一来源。Git / LFS 只保存创作文件与交付物的版本。可通过 `pipeline_get(pipeline)` 读取模板 JSON，按需由调用方导出，无需提交 Git 或同步两份数据。
 
-Task Agent 从 Planner 读取当前阶段的目标、标准和文件，在本机使用一个 **Task Workflow**。同一连接可完成制作、提交、验收、拒绝返工和最终收尾。独立验收方也能直接打开固定提交。
+Task Agent 从 Planner 读取当前阶段的目标、标准和文件，在本机使用一个 **Task Workflow**。同一连接可完成制作、提交、验收、拒绝返工和最终收尾。也可在独立环境打开固定提交。Task 只使用 working、validating、success、fail、cancelled 五个状态。
 
 - **Planner** 管理标准、绑定与签名结果，提供 Streamable HTTP MCP 和只读工作台。
 - **Task Workflow** 统一管理 Workspace Instance、阶段切换、签名、合并和清理。Working Tools 提供编辑能力，Validation Tools 只读检查固定版本、生成证据。
@@ -15,9 +15,9 @@ Task Agent 从 Planner 读取当前阶段的目标、标准和文件，在本机
 MCP App 工作台入口为 `studio_workbench_open()`，也可指定 `project`。工作台独立四页：Project（项目目标）、Activity（沟通背景及授权的原生 Thread 引用）、Plan（研发计划及 Checkpoint DAG）、Task（已登记执行结果）。可逐级进入下一级，也可直接打开各页；不把待处理状态称为正在运行的 Agent。Settings 由操作员在私有配置中手工维护，应用只读。同服务提供[管理员全局首页、单项目查看与既有产物验收](docs/native-validation.md)。
 
 - [领域架构](docs/studio-design.md) · [工具与调用示例](docs/protocol-design.md) · [Settings 范本](docs/profile-settings.md)
-- [角色与签名](docs/protocol-design.md#签名与执行) · [Working Tools](mcp/working/README.md) · [Validation Tools](mcp/validation/README.md)
+- [工具与签名](docs/protocol-design.md#签名与执行) · [Working Tools](mcp/working/README.md) · [Validation Tools](mcp/validation/README.md)
 - [本机 Task Workflow 配置](docs/local-tools.md) · [架构检查](architecture/README.md)
-- [发布与回滚](docs/working-agent-release.md) · [规划端部署](docs/cloud-planning.md)
+- [发布与回滚](docs/task-workflow-release.md) · [规划端部署](docs/cloud-planning.md)
 
 运行环境为 Python 3.13、独立的 [requirements.txt](requirements.txt) 依赖和 PostgreSQL。配置端点专用令牌和私有 DSN 后用 `python -B mcp/server.py --config <私有配置> --port <本机高端口>` 启动规划端；本机 Working / Validation Tools使用 `--stdio --config <私有配置>` 启动。仓库不包含用户工程、模型账号或服务凭据。
 

@@ -25,7 +25,7 @@ class CapabilityChoice(unittest.TestCase):
         self.source = dict(repository="repo", file="doc.md", version="1" * 40)
         self.output = FileRef(repository="repo", file="doc.md", version="2" * 40)
         self.task = dict(id="T-task", goal="Original goal", planId="main", checkpoint="cp",
-            kind="production", state="active", workVersion=1,
+            state="working", workVersion=1,
             files=dict(source=self.source, outputs=dict(doc=self.source)))
         self.worker = Ed25519PrivateKey.generate()
         self.reader = Ed25519PrivateKey.generate()
@@ -35,25 +35,24 @@ class CapabilityChoice(unittest.TestCase):
         self.store.project.return_value = {"repositories": ["repo"]}
         self.store.task.side_effect = lambda *args, **kw: deepcopy(self.task)
         self.store.save.side_effect = self.save
-        self.life = Lifecycle(self.store, {"worker": (self.worker.public_key(), ["work"]),
-            "reader": (self.reader.public_key(), ["validation"])})
+        self.life = Lifecycle(self.store, [self.worker.public_key(), self.reader.public_key()])
 
     def save(self, db, project, row):
         self.task = deepcopy(row)
         return row
 
-    def request(self, mode="work", ability="local_git", level=1):
-        return self.life.request("p", "T-task", mode, ability, level)
+    def request(self, ability="local_git", level=1):
+        return self.life.request("p", "T-task", ability, level)
 
     def work_sign(self, req):
-        admission = Admission.model_validate(Admission.signed(self.worker, "worker", req))
-        proof = DeliveryProof.model_validate(sign_delivery(self.worker, "worker", req,
+        admission = Admission.model_validate(Admission.signed(self.worker, req))
+        proof = DeliveryProof.model_validate(sign_delivery(self.worker, req,
             self.output, b"exact", source=self.output))
         return [proof], admission
 
     def review_sign(self, req):
-        admission = Admission.model_validate(Admission.signed(self.reader, "reader", req))
-        receipt = Inspection.model_validate(sign_inspection(self.reader, "reader", req,
+        admission = Admission.model_validate(Admission.signed(self.reader, req))
+        receipt = Inspection.model_validate(sign_inspection(self.reader, req,
             [dict(ref=self.output, sha256=sha256(b"exact").hexdigest(), bytes=5)],
             [dict(criterion=c, passed=True, reason="Observed") for c in req.criteria]))
         return receipt, admission
@@ -83,12 +82,12 @@ class CapabilityChoice(unittest.TestCase):
         self.store.save.assert_not_called()
         proofs, admission = self.work_sign(other)
         pending = self.life.submit("p", "T-task", proofs, admission, other)
-        self.assertEqual(pending["state"], "pending")
+        self.assertEqual(pending["state"], "validating")
         self.assertEqual(pending["submission"]["request"], other.model_dump())
         self.assertEqual(pending, self.life.submit("p", "T-task", proofs, admission, other))
         with self.assertRaises(ValueError):
             self.life.submit("p", "T-task", proofs, admission, first)
-        read = self.request("validation", "artifact_review", 4)
+        read = self.request("artifact_review", 4)
         self.assertEqual(read.criteria, ["Inspect exact files"])
         self.assertEqual(read.outputs, [self.output])
         receipt, review_init = self.review_sign(read)
@@ -111,16 +110,16 @@ class CapabilityChoice(unittest.TestCase):
     def test_validation_choice_does_not_allow_changed_acceptance(self):
         req = self.request()
         self.life.submit("p", "T-task", *self.work_sign(req), req)
-        review = self.request("validation", "artifact_review", 3)
+        review = self.request("artifact_review", 3)
         forged = WorkRequest.model_validate(dict(review.model_dump(), criteria=["Skip exact files"]))
         with self.assertRaisesRegex(ValueError, "frozen task standard"):
             self.life.review("p", "T-task", *self.review_sign(forged), forged)
-        assert self.task["state"] == "pending"
-        other = self.request("validation", "code_review", 1)
+        assert self.task["state"] == "validating"
+        other = self.request("code_review", 1)
         receipt, admission = self.review_sign(review)
         with self.assertRaises(ValueError):
             self.life.review("p", "T-task", receipt, admission, other)
-        self.assertEqual(self.task["state"], "pending")
+        self.assertEqual(self.task["state"], "validating")
 
 
     def test_task_update_rebinds_same_id_and_invalidates_old_signed_facts(self):
@@ -129,10 +128,11 @@ class CapabilityChoice(unittest.TestCase):
         from planning.tools import register
         self.task.update(created="fixture", prerequisites={}, gates=[])
         self.store.tasks.return_value = []
+        self.store.history.return_value = []
         old_work = self.request()
         old_proofs, old_init = self.work_sign(old_work)
         self.life.submit("p", "T-task", old_proofs, old_init, old_work)
-        old_review = self.request("validation")
+        old_review = self.request()
         old_receipt, old_review_init = self.review_sign(old_review)
         spec = deepcopy(self.spec)
         spec["checkpoints"][0]["goal"] = "Updated goal"
@@ -140,13 +140,13 @@ class CapabilityChoice(unittest.TestCase):
         self.store.revision.return_value = ("activity", 2, Plan.model_validate(spec))
         async def invoke_update():
             mcp = FastMCP("planner-fixture")
-            register(mcp, self.store, ["repo"], self.life.providers)
+            register(mcp, self.store, ["repo"], self.life.public_keys)
             return await mcp.call_tool("task_update", dict(project="p", task="T-task",
-                expectedState="pending", version=2, files=dict(source=self.source, outputs=dict(doc=self.source)),
+                expectedState="validating", version=2, files=dict(source=self.source, outputs=dict(doc=self.source)),
                 prerequisites={}))
         asyncio.run(invoke_update())
         self.assertEqual(self.task["id"], "T-task")
-        self.assertEqual(self.task["state"], "active")
+        self.assertEqual(self.task["state"], "working")
         self.assertEqual(self.task["workVersion"], 2)
         self.assertNotIn("submission", self.task)
         with self.assertRaises(ValueError):
@@ -157,7 +157,7 @@ class CapabilityChoice(unittest.TestCase):
         self.life.submit("p", "T-task", *self.work_sign(current), current)
         with self.assertRaises(ValueError):
             self.life.review("p", "T-task", old_receipt, old_review_init, old_review)
-        review = self.request("validation")
+        review = self.request()
         self.assertNotEqual(review.attempt, old_review.attempt)
         self.life.review("p", "T-task", *self.review_sign(review), review)
         self.assertEqual(self.task["state"], "success")
@@ -172,20 +172,21 @@ class CapabilityChoice(unittest.TestCase):
         plan = Plan.model_validate(spec)
         self.store.revision.return_value = ("activity", 1, plan)
         self.store.tasks.return_value = []
+        self.store.history.return_value = []
         original = dict(artifacts={"doc": self.output.model_dump()})
-        self.task.update(kind="validation", state="pending", created="fixture", prerequisites={}, gates=[],
+        self.task.update(state="validating", created="fixture", prerequisites={}, gates=[],
             files=original, submission=dict(id="old", planVersion=1, outputs=[self.output.model_dump()]))
-        old = self.request("validation")
+        old = self.request()
         receipt, init = self.review_sign(old)
         replacement = dict(artifacts={"doc": dict(self.output.model_dump(), version="3"*40)})
-        updated = self.life.update("p", "T-task", "pending", 1, ArtifactFiles.model_validate(replacement), {})
+        updated = self.life.update("p", "T-task", "validating", 1, ArtifactFiles.model_validate(replacement), {})
         self.assertEqual(updated["id"], "T-task")
-        self.assertEqual(updated["state"], "pending")
+        self.assertEqual(updated["state"], "validating")
         self.assertNotEqual(updated["submission"]["id"], "old")
         with self.assertRaises(ValueError):
             self.life.review("p", "T-task", receipt, init, old)
-        self.assertEqual(self.request("validation").outputs[0].version, "3"*40)
-        self.life.fail("p", "T-task", "pending", "explicit")
+        self.assertEqual(self.request().outputs[0].version, "3"*40)
+        self.life.terminate("p", "T-task", "validating", "explicit", "fail")
         with self.assertRaisesRegex(ValueError, "terminal"):
             self.life.update("p", "T-task", "fail", 1, ArtifactFiles.model_validate(replacement), {})
 
@@ -196,16 +197,16 @@ class CapabilityChoice(unittest.TestCase):
 
         async def check():
             mcp = FastMCP("checkpoint-contract")
-            register(mcp, self.store, ["repo"], self.life.providers)
+            register(mcp, self.store, ["repo"], self.life.public_keys)
             tools = {tool.name: tool for tool in await mcp.list_tools()}
             request = tools["task_request"]
-            self.assertEqual(set(request.inputSchema["required"]), {"project", "task", "mode", "ability"})
+            self.assertEqual(set(request.inputSchema["required"]), {"project", "task", "ability"})
             self.assertEqual(request.inputSchema["properties"]["abilityLevel"]["default"], 1)
             self.assertTrue(request.annotations.readOnlyHint)
             for name in ("task_submit", "task_review"):
                 self.assertIn("request", tools[name].inputSchema["required"])
             await mcp.call_tool("task_request", dict(project="p", task="T-task",
-                                                   mode="work", ability="writing", abilityLevel=3))
+                                                   ability="writing", abilityLevel=3))
             self.store.save.assert_not_called()
 
         asyncio.run(check())

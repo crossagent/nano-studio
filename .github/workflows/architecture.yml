@@ -61,5 +61,5 @@ jobs:
         env:
           PYTHONPATH: tests
         run: >-
-          python -B -m unittest -v test_process_boundaries test_temporal test_working_agent_planner_upgrade
-          test_split_mcp.Split.test_text test_native_validation test_agent_mcp test_spatial_provider test_cloud_transport test_render_ingress
+          python -B -m unittest -v test_process_boundaries test_temporal test_legacy_planner_upgrade test_task_cutover test_task_catalog test_task_closure_stdio
+          test_split_mcp.Split.test_text test_native_validation test_agent_mcp test_workflow_workspace test_cloud_transport test_render_ingress

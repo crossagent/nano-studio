@@ -12,6 +12,6 @@ python -B -m unittest discover -s tests -p test_process_boundaries.py -v
 
 变更权限需独立评审。仅在确认新依赖后运行 `python -B -m architecture --write`，复核生成图。函数内和相对导入也会检查；原生程序、运行时启动路径和人工交互另由集成测试覆盖。完整旧图表和 V8 参考见[历史版本](../docs/activity-cutover.md)。
 
-### Comparing the planning surface to the pinned baseline
+### 检查 Planner 与本机入口
 
-Use the exact local `97618e2ddee4e904354dce2bec4dbba6059875d1` Git objects, the pinned requirements, and a **disposable private PostgreSQL** database (never the deployed DSN). Set `STUDIO_TEST_POSTGRES_DSN` for that database, `PYTHONPATH=tests` and `STUDIO_TEST_ROLE_PARITY=1`, then run `python -B -m unittest -v test_role_surfaces test_split_mcp.Split.test_text test_native_validation`. The parity test extracts the old source into a temporary directory and compares every serialized MCP Tool field in order (apart from the added task_update) over real loopback HTTP for Planner. The local catalog is asserted separately in test_task_closure_stdio. Both local transports use Task Workflow.
+Use a disposable private PostgreSQL database. Set STUDIO_TEST_POSTGRES_DSN and PYTHONPATH=tests. Run python -B -m unittest -v test_task_catalog test_task_closure_stdio test_split_mcp.Split.test_text test_native_validation test_task_cutover to check both local transports, the live Planner contract and offline conversion.

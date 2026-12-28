@@ -125,7 +125,7 @@ def available(ports, game_port=None):
             yield
 
 
-class Provider:
+class NativeWorkspace:
     def __init__(self, manifest):
         self.c = read(manifest)
         self.mx = threading.RLock()
@@ -370,7 +370,7 @@ class Provider:
         with self.mx:
             if self.s:
                 try:
-                    self._release(self.s, 'provider_exit')
+                    self._release(self.s, 'workspace_exit')
                 except Exception:
                     pass
 

@@ -40,7 +40,7 @@ class PlannerUpgradeTests(unittest.TestCase):
                            vertices=None, objects=None, lines=None, characters=None)
         pending_attempt = dict(id="attempt-2", planVersion=1, submitted="2026-01-02",
                                source=source, outputs=[output], outcome="pending", reviews=[],
-                               exports=[dict(provider="old-worker", sha256=observation["sha256"],
+                               exports=[dict(sha256=observation["sha256"],
                                              bytes=observation["bytes"])])
         approved_attempt = dict(pending_attempt, id="attempt-1", outcome="pass", reviewer="old-reader",
                                 observed=[observation], results=[dict(criterion="Clear", passed=True,
@@ -57,7 +57,7 @@ class PlannerUpgradeTests(unittest.TestCase):
                        mode="validation", file=[output], ability="review", abilityLevel=2,
                        goal=checkpoint["goal"], criteria=["Clear"], outputs=[])
         signer = Ed25519PrivateKey.generate()
-        old_receipt = dict(provider="old-reader", request=request, files=[observation])
+        old_receipt = dict(request=request, files=[observation])
         old_receipt["signature"] = base64.b64encode(signer.sign(json.dumps(
             old_receipt, sort_keys=True, separators=(",", ":")).encode())).decode()
 

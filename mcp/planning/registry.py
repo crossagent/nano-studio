@@ -1,20 +1,20 @@
-"""Role filtering over the operator-configured settings."""
+"""Tool group filtering over the operator-configured settings."""
 from typing import Literal
 
-Role = Literal["work", "validation"]
+ToolGroup = Literal["work", "validation"]
 
 
 class Registry:
     def __init__(self, profiles):
         self.profiles = profiles
 
-    def listing(self, role=None):
+    def listing(self, group=None):
         rows = []
         for name, profile in self.profiles.items():
-            if role is None or role in profile.capabilities:
+            if group is None or group in profile.capabilities:
                 row = profile.model_dump()
-                if role:
-                    row["capabilities"] = {role: profile.capabilities[role]}
-                    row["rules"] = {role: profile.rules[role]}
+                if group:
+                    row["capabilities"] = {group: profile.capabilities[group]}
+                    row["rules"] = {group: profile.rules[group]}
                 rows.append(dict(id=name, **row))
         return dict(profiles=rows)

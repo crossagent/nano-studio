@@ -18,11 +18,18 @@ def verify(folder):
                             [(WorkRequest,"request"),(DeliveryProof,"proof"),(Inspection,"inspection")])
     task = data["record"]["task"]
     validation = WorkRequest.model_validate(data["record"]["validation"])
-    keys = {n:Ed25519PublicKey.from_public_bytes(base64.b64decode(s,validate=True))
-            for n,s in data["record"]["publicKeys"].items()}
-    proof.verify(keys[proof.provider],work)
-    receipt.verify(keys[receipt.provider],validation)
-    assert proof.provider != receipt.provider and validation.mode == "validation"
+    keys = [Ed25519PublicKey.from_public_bytes(base64.b64decode(s,validate=True))
+            for s in data["record"]["publicKeys"]]
+    for fact, request in [(proof, work), (receipt, validation)]:
+        for key in keys:
+            try:
+                fact.verify(key, request)
+                break
+            except ValueError:
+                continue
+        else:
+            raise ValueError("untrusted evidence")
+    assert validation.state == "validating"
     assert task["state"] == "success" and work.task == task["id"] == validation.task
     last = task["submission"]
     assert work.planVersion == validation.planVersion == last["planVersion"]
@@ -48,7 +55,7 @@ def verify(folder):
             else:
                 assert blob == content or blob.decode("ascii").splitlines() == [
                     "version https://git-lfs.github.com/spec/v1","oid sha256:"+checksum,"size "+str(len(content))]
-    print(folder.name, proof.provider, "->",receipt.provider, proof.output.ref.version, checksum, "verified")
+    print(folder.name, proof.output.ref.version, checksum, "verified")
 
 
 if __name__ == "__main__":

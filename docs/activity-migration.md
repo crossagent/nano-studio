@@ -49,11 +49,11 @@ if ($LASTEXITCODE) { throw "Original export or scratch restore failed" }
 
 该命令在新建的 nano_restore_* schema 通过固定 e03d97ca DDL 和参数化写入重建旧表。拒绝同名 schema，按八表列和约束逐行重读。JSON 只含记录，没有原库序列、权限、DDL 或未提交写入。下一序号用各表最大 ordinal 加一，报告中写明 `sequenceBasis`。保留服务端原库和备份，不能将 JSON 当作完整物理备份。确认恢复后沿用上面的映射副本步骤。若需重建已核准的快照，保持相同的恢复 schema 名和输入，或使用核准的私有 snapshot 目录。
 
-## 角色标准和历史兼容
+## 分阶段标准与历史证据
 
 旧 Checkpoint 顶层 criteria 只作为原验收标准保留，逐项写入 validationRequirement.criteria。原有制作要求保留能力和输入，executionRequirement.criteria 显式为 null，缺失状态阻止开工。历史确认仍按原提交版本验收。原本只验收的 Checkpoint 保持纯验收。新开工须通过 plan_replace 明确填写真实制作标准，产生新版本，历史任务不会自动复活。
 
-同一 Activity 数据库中已经存在的旧 Plan 和 Pipeline 只在读取时作以上解释，不改写原 JSON TEXT、原签名或历史请求。混合两种字段的歧义记录会报错。新写入只接受分角色结构。重新迁移应复用原始快照和已核实的映射，在新 schema 重新预检、独验并批准新 receipt。旧包、旧 receipt 不能替代新格式的验收。
+同一 Activity 数据库中已经存在的旧 Plan 和 Pipeline 经过[一次性标准迁移](checkpoint-cutover.md)，保全原 JSON TEXT、原签名和历史请求。混合两种字段的歧义记录会报错。新写入只接受按阶段划分的标准。重新迁移应复用原始快照和已核实的映射，在新 schema 重新预检、独验并批准新 receipt。旧包、旧 receipt 不能替代新格式的验收。
 
 ## 映射准则
 
@@ -126,7 +126,7 @@ if ($LASTEXITCODE) { throw "Restore failed" }
 
 ## 历史查阅和后续任务
 
-- 在隔离候选服务的专用连接中只设置新业务 schema 的 search_path。通过 `project_get` 查找旧 Task ID、legacyState、legacyRef 和历史提交，通过 `plan_get(project,planId,version)` 查阅映射后的标准。历史任务在核心中为 `imported=true`、`state=historical`，不能接单、审批、提升模板或充当新的已通过前置任务。原审批仍可查。
+- 在隔离候选服务的专用连接中只设置新业务 schema 的 search_path。通过 `project_get` 查找旧 Task ID、legacyState、legacyRef 和历史提交，通过 `plan_get(project,planId,version)` 查阅映射后的标准。映射后的历史记录在 task_history 表和 project_get.history 中单独列出，不能接单、审批、提升模板或充当新的已通过前置任务。原审批仍可查。
 - 私有原档表 `records(sha256,payload)` 以来源行哈希为主键，payload 是原表名和行。manifest 保留迁移清单、映射与校验报告。原档只供离线审计。应用账号必须与归档所有者分开，撤销其归档 schema 及表权限，验证业务角色无法读取原档。两套备份以不可改写方式另存。
 - 用下列命令把一条原始记录写入新的私有文件。若需继续处理，遵循当前标准和签名流程创建全新 Task。核准关联后用 crosswalk 导出明确对应关系。它只校验两端记录及同一项目，语义归属由操作员核实。这个文件不改变 Nano 事实、不构成审批。
 

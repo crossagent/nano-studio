@@ -27,8 +27,7 @@ def configure(server, config: WorkflowConfig):
     @tool
     def agent_describe(ability: Id | None = None) -> dict[str, Any]:
         """List configured working abilities and mounted validation capabilities."""
-        return dict(agent=config.agent, environment=config.environment,
-                    repositories=sorted(flow.repos), evidence=config.evidence,
+        return dict(repositories=sorted(flow.repos), evidence=config.evidence,
                     abilities=[dict(ability=k, abilityLevel=v) for k, v in config.abilities.items()
                                if ability is None or ability == k],
                     level=config.level, capabilities=flow.review.mounted_capabilities())
@@ -97,12 +96,12 @@ def configure(server, config: WorkflowConfig):
     @tool
     def agent_deliver(request: WorkRequest, instance: str | None = None, revision: Revision | None = None,
                       decisions: list[Decision] | None = None, keepWorkspace: bool = True) -> dict[str, Any]:
-        """Freeze saved work (keepWorkspace=false for handoff), or sign ordered validation decisions."""
+        """Freeze saved work (keepWorkspace=false for handoff), or sign decisions. Pass production approval to agent_finish before task_review."""
         return flow.deliver(request, instance, revision, decisions, keepWorkspace)
 
     @tool
     def agent_finish(request: WorkRequest, receipt: Inspection, workAttempt: Id | None = None) -> dict[str, Any]:
-        """Integrate passed production bytes and clean up before reporting success. Omit workAttempt for pure review."""
+        """Integrate approved bytes, clean up and return the final receipt for task_review. Omit workAttempt for pure review."""
         return flow.finish(request, receipt, workAttempt)
 
     @tool

@@ -108,7 +108,11 @@ try {
   for(const label of ["Model the cube","人工复核通过","交付 · demo / Exports/Cube.obj @ "+"b".repeat(40),"通过 · Only quads. · Checked geometry"])await see(label);
   await see("任务清单 · 12 / 12"); await click("下一页");
   assert.equal(await view.locator(".task-record").count(),2);
-  await view.getByLabel("任务状态").selectOption("fail"); await see("任务清单 · 11 / 12");
+  for (const [state, label] of Object.entries({working:"制作中", validating:"验收中", success:"通过", cancelled:"已取消", fail:"失败"})) {
+    await view.getByLabel("任务状态").selectOption(state);
+    assert.equal(await view.locator(".task-record .state").first().textContent(), label);
+  }
+  await see("任务清单 · 8 / 12");
   await view.getByRole("searchbox").fill("prior-9"); await see("任务清单 · 1 / 12"); await see("prior-9");
   await click("重置筛选"); await tab("计划"); await click("main"); await view.locator(".checkpoint").first().click(); await click("在清单中筛选");
   assert.equal(await view.getByLabel("Checkpoint",{exact:true}).inputValue(),"geometry");

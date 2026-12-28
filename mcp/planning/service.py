@@ -35,12 +35,9 @@ def configure(server, config, cloud_host):
     from psycopg import Error
     server._database_error = Error
     from planning.tools import register
-    def trust_roots(specs):
-        return {signer: (Ed25519PublicKey.from_public_bytes(
-            base64.b64decode(spec.publicKey, validate=True)), spec.modes)
-            for signer, spec in specs.items()}
     try:
-        trust = trust_roots(config.providers)
+        keys = [Ed25519PublicKey.from_public_bytes(base64.b64decode(key, validate=True))
+                for key in config.publicKeys]
     except ValueError:
         raise StartupError("stage=config_trust") from None
     dsn = os.environ.pop("STUDIO_POSTGRES_DSN", "")
@@ -58,4 +55,4 @@ def configure(server, config, cloud_host):
         raise StartupError("stage=db_schema category=unsupported_metadata") from None
     except Exception:
         raise StartupError("stage=db_init") from None
-    server.studio_view = register(server, store, config.repositories, trust, config.profiles)
+    server.studio_view = register(server, store, config.repositories, keys, config.profiles)

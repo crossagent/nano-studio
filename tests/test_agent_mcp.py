@@ -21,7 +21,7 @@ from pg_fixture import isolated_dsn
 
 class Contracts(unittest.IsolatedAsyncioTestCase):
     async def test_planner_schema_has_no_execution_routing(self):
-        config = Planning(role="planning",databaseBackend="postgres",repositories=["asset"],providers={})
+        config = Planning(role="planning",databaseBackend="postgres",repositories=["asset"],publicKeys=[])
         with patch.dict(os.environ,STUDIO_POSTGRES_DSN="test"),patch("planning.store.Store"):
             server = bootstrap(config,19999)
         tools = {tool.name:tool.inputSchema for tool in await server.list_tools()}
@@ -34,8 +34,8 @@ class Contracts(unittest.IsolatedAsyncioTestCase):
 
     def test_profile_rules_do_not_grant_access(self):
         config = json.loads((Path(__file__).parents[1]/"ops/cloud/profiles.example.json").read_text())
-        planning = Planning(role="planning",databaseBackend="postgres",repositories=[],providers={},**config)
-        self.assertFalse(planning.providers)
+        planning = Planning(role="planning",databaseBackend="postgres",repositories=[],publicKeys=[],**config)
+        self.assertFalse(planning.publicKeys)
         registry = Registry(planning.profiles)
         self.assertEqual(len(registry.listing()["profiles"]),4)
         jobs = registry.listing("validation")["profiles"]
@@ -60,22 +60,21 @@ class SignedReview(unittest.TestCase):
                            validationRequirement=dict(criteria=["A","B"]))
         self.store.start_plan("p","qa","plan",Plan(checkpoints=[self.cp]))
         self.key=Ed25519PrivateKey.generate()
-        self.flow=Lifecycle(self.store,{"reader":(self.key.public_key(),["validation"]),
-                                         "alias":(self.key.public_key(),["validation"])})
+        self.flow=Lifecycle(self.store,[self.key.public_key()])
         self.item=dict(repository="asset",file="input.md",version="1"*40)
         self.task=self.flow.create("p","plan","stage",1,ArtifactFiles(artifacts={"level":self.item}),{})
         self.tid=self.task["id"]
-        self.req=self.flow.request("p",self.tid,"validation","artifact_review")
+        self.req=self.flow.request("p",self.tid,"artifact_review")
         self.obs=dict(ref=self.item,bytes=1,sha256="a"*64)
         self.decisions=[Decision(criterion=c,passed=True,reason="Verified fixture") for c in self.req.criteria]
 
     def init(self):
-        init=Admission.model_validate(Admission.signed(self.key,"reader",self.req))
+        init=Admission.model_validate(Admission.signed(self.key,self.req))
         self.admission=init
 
     def receipt(self,**changes):
         data=dict(files=[self.obs],decisions=self.decisions)
-        return Inspection.model_validate(Inspection.signed(self.key,changes.pop("provider","reader"),self.req,
+        return Inspection.model_validate(Inspection.signed(changes.pop("key",self.key),self.req,
                                                           **dict(data,**changes)))
 
     def test_signed_artifact_order_scope_and_immutable_pin(self):
@@ -85,12 +84,12 @@ class SignedReview(unittest.TestCase):
         self.init()
         other=dict(self.obs,ref=dict(self.item,version="2"*40))
         bad=dict(self.obs,ref=dict(self.item,repository="other",file="report.txt"))
-        for r in (self.receipt(provider="alias"),self.receipt(files=[other]),self.receipt(artifacts=[other]),
+        for r in (self.receipt(key=Ed25519PrivateKey.generate()),self.receipt(files=[other]),self.receipt(artifacts=[other]),
                   self.receipt(artifacts=[bad]),self.receipt(decisions=self.decisions[::-1])):
             with self.assertRaises(ValueError):
                 self.flow.review("p",self.tid,r,self.admission,self.req)
         output=dict(self.obs,ref=dict(self.item,file="reports/result.txt",version="2"*40))
-        receipt=Inspection.model_validate(sign_inspection(self.key,"reader",self.req,[self.obs],self.decisions,[output]))
+        receipt=Inspection.model_validate(sign_inspection(self.key,self.req,[self.obs],self.decisions,[output]))
         forged=receipt.model_copy(deep=True)
         forged.artifacts.clear()
         with self.assertRaisesRegex(ValueError,"untrusted"):
@@ -102,6 +101,7 @@ class SignedReview(unittest.TestCase):
 
     def test_old_session_bound_task_requires_offline_decision(self):
         with self.store.transaction() as db:
+            db.execute("ALTER TABLE tasks DROP CONSTRAINT task_state")
             db.execute("""UPDATE tasks SET body=jsonb_set(body::jsonb,'{authorization}','{}')::text""")
         with self.assertRaises(UnsupportedProjectMetadata):
             Store(self.dsn)

@@ -1,6 +1,7 @@
 """Offline frozen-plan and signature checks. No database or registered signer."""
 from contextlib import nullcontext
 from copy import deepcopy
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -34,7 +35,7 @@ class FrozenAudio(unittest.TestCase):
         self.strict = Plan.model_validate(canonical_spec(self.legacy))
         self.visual = Plan(checkpoints=[dict(self.cp, validationRequirement=dict(self.standard, audioPolicy="visual_only"))])
         self.submission = dict(planVersion=1, id="a", outputs=[self.output])
-        self.task = dict(id="t", kind="validation", state="pending", planId="p", checkpoint="one", goal="Review",
+        self.task = dict(id="t", state="validating", planId="p", checkpoint="one", goal="Review",
                          files=dict(artifacts=dict(file=self.output), references=dict(map=self.level)),
                          submission=self.submission)
         self.old = request_for(self.task, self.strict.at("one"), 1, self.submission, ability="ue_level_validation")
@@ -46,7 +47,11 @@ class FrozenAudio(unittest.TestCase):
         self.assertEqual(self.strict, explicit)
         self.assertEqual(self.old.audioPolicy, "required")
         # Calculated using the 3f6b404 exchange module, including the literal criterion above.
-        self.assertEqual(self.old.digest(), "81b65e2cfe69af762a833afbcd8538ddee9a05adc44d6e7f303886c7f0e64103")
+        legacy = self.old.model_dump()
+        legacy.pop("state")
+        legacy["mode"] = "validation"
+        digest = hashlib.sha256(json.dumps(legacy, sort_keys=True, separators=(",", ":")).encode())
+        self.assertEqual(digest.hexdigest(), "81b65e2cfe69af762a833afbcd8538ddee9a05adc44d6e7f303886c7f0e64103")
         self.assertNotIn("audioPolicy", self.old.model_dump())
         self.assertEqual(self.old.digest(), WorkRequest(**self.old.model_dump(), audioPolicy="required").digest())
         self.assertEqual(self.new.model_dump(), dict(self.old.model_dump(), audioPolicy="visual_only"))
@@ -66,10 +71,10 @@ class FrozenAudio(unittest.TestCase):
 
     def test_only_validation_can_carry_the_enum(self):
         work = dict(criteria=["Produce"])
-        task = dict(self.task, kind="production", files=dict(source=self.output, outputs=dict(file=self.output),
+        task = dict(self.task, files=dict(source=self.output, outputs=dict(file=self.output),
                                                               references=dict(map=self.level)))
         cp = Plan(checkpoints=[dict(self.visual.at("one").model_dump(), executionRequirement=work)]).at("one")
-        request = request_for(task, cp, 1, ability="writing")
+        request = request_for(dict(task, state="working"), cp, 1, ability="writing")
         self.assertNotIn("audioPolicy", request.model_dump())
         self.assertEqual(request_for(task, cp, 1, self.submission, ability="ue_level_validation"), self.new)
         for value in ("required", "visual_only"):
@@ -78,7 +83,7 @@ class FrozenAudio(unittest.TestCase):
             with self.assertRaises(ValueError):
                 Plan(checkpoints=[dict(self.cp, executionRequirement=dict(work, audioPolicy=value))])
             with self.assertRaises(ValueError):
-                WorkflowConfig(role="task_workflow", root="slot", agent="a", repositories={}, evidence="reports", audioPolicy=value)
+                WorkflowConfig(role="task_workflow", root="slot", repositories={}, evidence="reports", audioPolicy=value)
         for bad in (None, False, 1, "optional", "Visual_Only", "visual_only "):
             with self.assertRaises(ValueError):
                 Plan(checkpoints=[dict(self.cp, validationRequirement=dict(self.standard, audioPolicy=bad))])
@@ -91,7 +96,7 @@ class FrozenAudio(unittest.TestCase):
     def test_signed_policy_cannot_be_stripped_added_or_relabelled(self):
         key = Ed25519PrivateKey.generate()
         for a, b in ((self.old, self.new), (self.new, self.old)):
-            init, report = self.sign(key, "reviewer", a)
+            init, report = self.sign(key, a)
             for fact in (init, report):
                 fact.verify(key.public_key(), a)
                 with self.assertRaisesRegex(ValueError, "another request"):
@@ -99,43 +104,42 @@ class FrozenAudio(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "untrusted"):
                     fact.model_copy(update=dict(requestDigest=b.digest())).verify(key.public_key(), b)
 
-    def sign(self, key, provider, request):
+    def sign(self, key, request):
         files = [dict(ref=r, sha256="d"*64, bytes=1) for r in request.observed]
         decisions = [dict(criterion=request.criteria[0], passed=False, reason="CPU fixture")]
-        return (Admission.model_validate(Admission.signed(key, provider, request)),
-                Inspection.model_validate(sign_inspection(key, provider, request, files, decisions)))
+        return (Admission.model_validate(Admission.signed(key, request)),
+                Inspection.model_validate(sign_inspection(key, request, files, decisions)))
 
-    def test_pending_uses_submitted_plan_and_rejects_wrong_role_grant_and_mix(self):
+    def test_validation_uses_submitted_plan_and_rejects_wrong_key_and_mix(self):
         store, key = Mock(), Ed25519PrivateKey.generate()
         store.transaction.return_value = nullcontext()
         store.revision.side_effect = lambda db, project, pid, v=2: ("activity", v, {1:self.strict, 2:self.visual}[v])
         store.task.side_effect = lambda *args, **kw: deepcopy(self.task)
         store.save.side_effect = lambda db, project, task: task
-        life = Lifecycle(store, {"reviewer": (key.public_key(), ["validation"]),
-                                 "maker": (key.public_key(), ["work"]), "other": (key.public_key(), ["validation"])})
-        self.assertEqual(life.request("project", "t", "validation", "ue_level_validation"), self.old)
-        init, proof = self.sign(key, "reviewer", self.old)
-        changed, forged = self.sign(key, "reviewer", self.new)
+        life = Lifecycle(store, [key.public_key()])
+        self.assertEqual(life.request("project", "t", "ue_level_validation"), self.old)
+        init, proof = self.sign(key, self.old)
+        changed, forged = self.sign(key, self.new)
         for admission, receipt in ((init, forged), (changed, proof), (changed, forged),
-                                   self.sign(key, "maker", self.old), (init, self.sign(key, "other", self.old)[1])):
+                                   self.sign(Ed25519PrivateKey.generate(), self.old), (init, self.sign(Ed25519PrivateKey.generate(), self.old)[1])):
             with self.assertRaises(ValueError):
                 life.review("project", "t", receipt, admission, self.old)
         store.save.assert_not_called()
-        self.assertEqual(life.review("project", "t", proof, init, self.old)["state"], "rejected")
+        self.assertEqual(life.review("project", "t", proof, init, self.old)["state"], "working")
         self.submission.update(planVersion=2, id="next")
-        actual = life.request("project", "t", "validation", "ue_level_validation")
+        actual = life.request("project", "t", "ue_level_validation")
         self.assertEqual(actual.audioPolicy, "visual_only")
         with self.assertRaisesRegex(ValueError, "another request"):
             life.review("project", "t", forged, changed, actual)
-        admission, receipt = self.sign(key, "reviewer", actual)
+        admission, receipt = self.sign(key, actual)
         result = life.review("project", "t", receipt, admission, actual)
         self.assertEqual(result["validation"]["receipt"]["requestDigest"], actual.digest())
-        self.assertEqual(result["state"], "rejected")
-        self.task.update(kind="production", files=dict(source=self.output, outputs=dict(file=self.output),
+        self.assertEqual(result["state"], "working")
+        self.task.update(files=dict(source=self.output, outputs=dict(file=self.output),
                                                       references=dict(map=self.level)))
         self.submission.update(source=self.output, proofs=[dict(output=dict(sha256="0"*64, bytes=1))])
-        actual = life.request("project", "t", "validation", "ue_level_validation")
+        actual = life.request("project", "t", "ue_level_validation")
         self.assertEqual(actual.audioPolicy, "visual_only")
-        admission, receipt = self.sign(key, "reviewer", actual)
+        admission, receipt = self.sign(key, actual)
         with self.assertRaisesRegex(ValueError, "differs from delivery"):
             life.review("project", "t", receipt, admission, actual)

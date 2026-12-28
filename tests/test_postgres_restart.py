@@ -48,21 +48,21 @@ class PostgreSQLRecovery(unittest.TestCase):
                 store.create_activity("committed", "qa", "Recovery")
                 store.start_plan("committed", "qa", "main", Plan(checkpoints=[checkpoint()]))
                 key = Ed25519PrivateKey.generate()
-                flow = Lifecycle(store,{"fixture":(key.public_key(),["work","validation"])})
+                flow = Lifecycle(store,[key.public_key()])
                 task = flow.create("committed","main","draft",1,bindings(),{})["id"]
 
                 def accept(mode):
-                    request=flow.request("committed",task,mode,"writing",3 if mode=="work" else 1)
-                    fact=Admission.model_validate(Admission.signed(key,"fixture",request))
+                    request=flow.request("committed",task,"writing",3 if mode=="work" else 1)
+                    fact=Admission.model_validate(Admission.signed(key,request))
                     return request, fact
 
                 req,init=accept("work")
-                proof=sign_delivery(key,"fixture",req,ref(DELIVERY,"out"),DATA,source=ref(SOURCE,"save"))
+                proof=sign_delivery(key,req,ref(DELIVERY,"out"),DATA,source=ref(SOURCE,"save"))
                 flow.submit("committed",task,[DeliveryProof.model_validate(proof)],init,req)
                 store.revise("committed","main",1,Plan(checkpoints=[checkpoint(criteria=["New"])]))
                 req,init=accept("validation")
                 seen=[dict(ref=f,bytes=len(DATA),sha256=hashlib.sha256(DATA).hexdigest()) for f in req.observed]
-                receipt=Inspection.model_validate(sign_inspection(key,"fixture",req,seen,decisions(*req.criteria)))
+                receipt=Inspection.model_validate(sign_inspection(key,req,seen,decisions(*req.criteria)))
                 flow.review("committed",task,receipt,init,req)
                 store.promote("committed","main",1,"baseline")
                 original=store.plan_get("committed","main",1)

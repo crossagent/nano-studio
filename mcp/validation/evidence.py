@@ -144,7 +144,7 @@ def native_evidence(capability, profile, run, started, release, lines, pic):
 def audio_policy(request, entry):
     if request is None or request.audioPolicy == "required":
         return "required"
-    require(request.audioPolicy == "visual_only" and request.mode == "validation"
+    require(request.audioPolicy == "visual_only" and request.state == "validating"
             and request.ability == "ue_level_validation"
             and entry.get("scope") == "window", "visual_only requires a native validation window")
     return request.audioPolicy

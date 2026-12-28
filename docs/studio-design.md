@@ -14,8 +14,8 @@ flowchart TB
     P --> C[Checkpoint · 目标 / 标准 / 文件用途 / 依赖]
     C --> E[executionRequirement.criteria · 制作标准]
     C --> VCriteria[validationRequirement.criteria · 验收标准]
-    E -->|仅 work| WR[制作请求]
-    VCriteria -->|仅 validation · 提交版本| VR[验收请求]
+    E -->|working| WR[制作请求]
+    VCriteria -->|validating · 提交版本| VR[验收请求]
     P -->|选定已通过的版本| L[Pipeline]
     L -.可选模板.-> P
     T[Task · 状态 / 文件绑定] -->|对齐| C
@@ -43,9 +43,9 @@ Planner 编辑标准。Task Agent 按阶段选择指令与能力，决定在同�
 
 ## 人机界面归属
 
-规划端 `studio_workbench_open` 与鉴权 `GET /workbench` 共用独立四页。Project 展示项目目标，逐项进入 Activity；Activity 展示沟通背景、授权的 Thread 引用（仅 harness/scope/session）与零至多个独立 Plan；Plan 展示 Checkpoint DAG、制作/验收标准与关联 Task 入口；Task 单独展示可筛选的登记状态、文件版本、交付和验收结果。Checkpoint 不是第五个一级页。鉴权浏览器维持原有较窄投影，不含原生 Thread；它与 MCP App 的页面导航一致，但不扩大数据权限。待制作、待验收仅表示记录阶段，不跟踪实际 Agent 在线执行。Task Agent 可直接使用 Editor MCP 和原生工具。编辑、验收能力由同一个 Task Workflow 入口提供，两个工具包不注册服务。
+规划端 `studio_workbench_open` 与鉴权 `GET /workbench` 共用独立四页。Project 展示项目目标，逐项进入 Activity；Activity 展示沟通背景、授权的 Thread 引用（仅 harness/scope/session）与零至多个独立 Plan；Plan 展示 Checkpoint DAG、制作/验收标准与关联 Task 入口；Task 单独展示可筛选的登记状态、文件版本、交付和验收结果。Checkpoint 不是第五个一级页。鉴权浏览器维持原有较窄投影，不含原生 Thread；它与 MCP App 的页面导航一致，但不扩大数据权限。制作中、验收中仅表示记录阶段，不跟踪实际 Agent 在线执行。Task Agent 可直接使用 Editor MCP 和原生工具。编辑、验收能力由同一个 Task Workflow 入口提供，两个工具包不注册服务。
 
-规划端由 [workbench.py](../mcp/planning/workbench.py) 将静态资源内联成完整文档。MCP 和鉴权浏览器共用工作台模板，后者单独注入快照和 nonce。公开首页只内联自己的样式。新增规划端资源时同步检查 Dockerfile、.dockerignore 和 [云端打包清单](../ops/cloud/stage_starter.py)。[本机发行包](../ops/working_agent_release.py) 收录工作台和本机工作流代码。
+规划端由 [workbench.py](../mcp/planning/workbench.py) 将静态资源内联成完整文档。MCP 和鉴权浏览器共用工作台模板，后者单独注入快照和 nonce。公开首页只内联自己的样式。新增规划端资源时同步检查 Dockerfile、.dockerignore 和 [云端打包清单](../ops/cloud/stage_starter.py)。[本机发行包](../ops/task_workflow_release.py) 收录工作台和本机工作流代码。
 
 ## 代码职责
 
@@ -59,11 +59,11 @@ Planner 编辑标准。Task Agent 按阶段选择指令与能力，决定在同�
 | MCP 与只读视图 | `planning/tools.py`、`planning/workbench.py` | MCP App 和网页共用四页模板，按各自原投影/授权范围只读导航 |
 | 本机实例与阶段 | workflow/task.py、workflow/workspace.py、workflow/integration.py | 初始化、保留、切换、合入和清理。仅工作流注册本机 MCP 工具 |
 | 制作与验收能力 | working/tools.py、validation/report.py | 类型化编辑、固定版本观测和报告，均不决定工作树生命周期 |
-| 跨端凭据 | `exchange.py` | 按角色验签 Init、交付证明和逐条验收结果 |
+| 跨端凭据 | `exchange.py` | 按冻结请求验签 Init、交付证明和逐条验收结果 |
 
 ## 版本与审批
 
-Planner 和管理工作台查看两组标准。Agent 的 WorkRequest 只有一组 criteria，对当前阶段生效。同一 Task Agent 可在同一会话和工作空间顺序切换职能，验收只读固定交付物。拒绝后可在原 Task 上更新并返回制作。验收决定逐项匹配提交时的验收标准。修改任一角色的标准会产生新 Plan 版本。旧提交的审核依据和已签证据保持原样。旧记录只有验收标准时，工作台标示缺少制作标准，须通过新版本补齐才能开工。
+Planner 和管理工作台查看两组标准。Agent 的 WorkRequest 只有一组 criteria，对当前阶段生效。同一 Task Agent 可在同一会话和工作空间顺序切换职能，验收只读固定交付物。拒绝后直接返回制作，需要换绑时再更新原 Task。验收决定逐项匹配提交时的验收标准。修改任一组标准会产生新 Plan 版本。旧提交的审核依据和已签证据保持原样。旧记录只有验收标准时，工作台标示缺少制作标准，须通过新版本补齐才能开工。
 
 Task 的工作请求固定创建时版本。提交时在同一事务内比较当前检查点与完整上游依赖的标准。无关修改保留原请求及签名，提交历史另记实际提交版本。相关标准改变后，进行中的原任务不能提交旧证据，工作台提示重新对齐。已经提交的内容继续依据提交版本审核，返工时可用 task_update 在原 ID 上重绑文件和前置依赖，更新后须使用新请求与签名。
 
@@ -71,22 +71,20 @@ Task 的工作请求固定创建时版本。提交时在同一事务内比较当
 
 ## 隐私与单向汇报
 
-Activity 只登记可选讨论引用。执行上下文和交接正文留在 Nano 外。任务仅保存此次生产或验收的文件、状态和签名事实。复用同一个工具或切换到另一个获授权的验收工具，遵循相同的准入规则。签名证明的是工具对本次请求的观测和判定，不能证明使用了哪个人、会话或模型。
+Activity 只登记可选讨论引用。执行上下文和交接正文留在 Nano 外。任务仅保存此次生产或验收的文件、状态和签名事实。签名覆盖冻结的请求、观测和判定。
 
 ```mermaid
 stateDiagram-v2
-    [*] --> active: 新制作
-    [*] --> pending: 提交已有固定产物
-    active --> pending: 实际 Deliver 与该工具 Init 一起签验
-    pending --> success: Task Agent 在收尾完成后汇报通过且无需人工
-    pending --> human: 签名通过，待人工
-    pending --> rejected: 签名不通过
-    human --> success: 人工批准
-    human --> rejected: 人工拒绝
-    active --> fail: 完成清理后明确终结
-    pending --> fail: 完成清理后明确终结
-    human --> fail: 完成清理后明确终结
-    rejected --> fail: 完成清理后明确终结
+    [*] --> working: task_create
+    working --> validating: 提交固定交付物
+    validating --> working: 退回返工或更新制作绑定
+    validating --> validating: 合并或清理失败，保留待验提交
+    validating --> success: 验收通过、完成收尾并满足人工门槛
+    working --> fail: 清理后明确失败
+    validating --> fail: 清理后明确失败
+    working --> cancelled: 清理后主动取消
+    validating --> cancelled: 清理后主动取消
+    cancelled --> [*]
     success --> [*]
     fail --> [*]
 ```

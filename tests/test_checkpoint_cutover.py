@@ -66,7 +66,7 @@ class CheckpointCutover(unittest.TestCase):
         original = json.dumps(legacy(), indent=2, ensure_ascii=False) + "\n"
         shared = "\n" + json.dumps(legacy(shared=True), separators=(", ", ": ")) + " "
         canonical = json.dumps(canonical_spec(legacy()), indent=3)
-        task = """{ "fileContract":2, "state":"active", "request": {"ability":"writing"},
+        task = """{ "state":"working", "request": {"ability":"writing"},
                    "signedReceipt":{"signature":"exact synthetic bytes"}, "source":{"version":"one"},
                    "artifacts":{"result":{"version":"two"}} }"""
         with psycopg.connect(dsn) as db:

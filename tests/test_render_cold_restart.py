@@ -58,7 +58,7 @@ class RenderColdRestart(unittest.TestCase):
                                 password=pw,sslmode="verify-full",sslrootcert=str(cert),channel_binding="require")
             cfg=root/"plan.json"
             cfg.write_text(json.dumps(dict(role="planning",databaseBackend="postgres",
-                                           repositories=["fixture"],providers={})))
+                                           repositories=["fixture"],publicKeys=[])))
             token=secrets.token_urlsafe(36); appport=port()
             # Do not inherit any real Studio DSN, tokens, destinations or signing keys.
             env={k:os.environ[k] for k in ("PATH","HOME","LANG","SYSTEMROOT") if k in os.environ}

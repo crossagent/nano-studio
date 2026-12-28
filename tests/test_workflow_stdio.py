@@ -36,7 +36,7 @@ def git(root, *args):
                                     *args], cwd=root, env=env).decode().strip()
 
 
-class Providers(unittest.IsolatedAsyncioTestCase):
+class WorkflowStdio(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -58,17 +58,17 @@ class Providers(unittest.IsolatedAsyncioTestCase):
         self.other = dict(self.ref, file="ref.json")
         self.pyref = dict(self.ref, file="app.py")
         self.work_req = dict(
-            task="T-" + "1"*32, planVersion=1, attempt="T-" + "1"*32, mode="work",
+            task="T-" + "1"*32, planVersion=1, attempt="T-" + "1"*32, state="working",
             ability="python_dev", abilityLevel=2, goal="Prepare files",
             criteria=["Save the edited file"],
             source=self.ref, inputs=[self.other],
             outputs=[self.ref, dict(repository=self.alias, file="out.json")],
         )
         self.work = example("task_workflow")
-        self.work.update(environment=station, root=str(root / "edit"),
+        self.work.update(root=str(root / "edit"),
                          repositories={self.alias: str(self.repo), "reports": str(self.reports)})
         self.request = dict(
-            task="T-" + "1"*32, planVersion=1, attempt="inspect-01", mode="validation",
+            task="T-" + "1"*32, planVersion=1, attempt="inspect-01", state="validating",
             ability="ue_level_validation", abilityLevel=1, goal="Review level",
             criteria=["Level opens cleanly"],
             source=dict(self.ref, file="unread.json"),
@@ -81,7 +81,7 @@ class Providers(unittest.IsolatedAsyncioTestCase):
     @asynccontextmanager
     async def server(self, config):
         key = Ed25519PrivateKey.generate()
-        path = self.base / (config["agent"] + ".json")
+        path = self.base / "workflow.json"
         path.write_text(json.dumps(config), encoding="utf8")
         env = {"STUDIO_SIGNING_KEY": base64.b64encode(key.private_bytes_raw()).decode()}
         params = StdioServerParameters(
@@ -105,7 +105,7 @@ class Providers(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 WorkflowConfig.model_validate(dict(config, tool=tool))
             with self.assertRaises(ValueError):
-                WorkflowConfig.model_validate(dict(config, role="working_agent"))
+                WorkflowConfig.model_validate(dict(config, role="invalid"))
 
     async def test_work_multiple_abilities_and_tasks(self):
         self.prepare("alpha")
@@ -175,12 +175,12 @@ class Providers(unittest.IsolatedAsyncioTestCase):
     async def test_validation_and_missing_capability_guard(self):
         self.prepare("gamma")
         r_py = dict(
-            task="code-01", planVersion=1, attempt="rev-01", mode="validation",
+            task="code-01", planVersion=1, attempt="rev-01", state="validating",
             ability="artifact_review", abilityLevel=2, goal="Review Python module",
             criteria=["Prints ok"], outputs=[self.pyref], references=[],
         )
         r_py2 = dict(
-            task="code-02", planVersion=1, attempt="rev-02", mode="validation",
+            task="code-02", planVersion=1, attempt="rev-02", state="validating",
             ability="code_review", abilityLevel=2, goal="Review JSON ref",
             criteria=["Valid JSON"], outputs=[self.other], references=[],
         )
@@ -229,7 +229,7 @@ class Providers(unittest.IsolatedAsyncioTestCase):
         config = WorkflowConfig.model_validate(self.config)
         repos = {k: GitRepository(Path(v)) for k, v in config.repositories.items()}
         evidence = repos.pop(config.evidence)
-        return Review(config, repos, evidence, Ed25519PrivateKey.generate())
+        return Review(config, repos, evidence)
 
     def stage_files(self, kit=None):
         self.prepare("native")
@@ -292,7 +292,7 @@ class Providers(unittest.IsolatedAsyncioTestCase):
     def test_report_readback_before_signature(self):
         self.prepare("epsilon")
         r = WorkRequest.model_validate(dict(
-            task="doc-01", planVersion=1, attempt="d-01", mode="validation",
+            task="doc-01", planVersion=1, attempt="d-01", state="validating",
             ability="artifact_review", abilityLevel=1, goal="Check doc",
             criteria=["Readable"], outputs=[self.ref], references=[],
         ))

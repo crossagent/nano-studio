@@ -36,7 +36,7 @@ class RenderIngress(unittest.TestCase):
         self.assertEqual(ingress(False,"demo.run.app",None),("demo.run.app",None))
 
     def test_same_origin_still_requires_bearer(self):
-        config = Planning(role="planning", databaseBackend="postgres", repositories=["qa"], providers={})
+        config = Planning(role="planning", databaseBackend="postgres", repositories=["qa"], publicKeys=[])
         for origin in (None, ORIGIN):
             with patch.dict(os.environ, {"STUDIO_POSTGRES_DSN": DSN}), patch("planning.store.Store", FakeStore):
                 server = bootstrap(config, 10000, cloud_host=HOST, cloud_origin=origin)

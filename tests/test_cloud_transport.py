@@ -47,7 +47,7 @@ class FakeStore:
 
 class CloudTransport(unittest.TestCase):
     def test_restrictions_and_workbench(self):
-        config = Planning(role="planning", databaseBackend="postgres", repositories=["art"], providers={})
+        config = Planning(role="planning", databaseBackend="postgres", repositories=["art"], publicKeys=[])
         with patch.dict(os.environ, {"STUDIO_POSTGRES_DSN": DSN}), patch("planning.store.Store", FakeStore):
             planner = bootstrap(config, 8080, cloud_host=HOST)
         app = authorize(planner.streamable_http_app(), 8080, TOKEN, cloud_host=HOST)
@@ -72,7 +72,7 @@ class CloudTransport(unittest.TestCase):
             res = client.post("/mcp", json=req, headers=headers)
             self.assertEqual(res.status_code, 200, res.text)
             tools = {tool["name"] for tool in res.json()["result"]["tools"]}
-            self.assertEqual(len(tools), 20)
+            self.assertEqual(len(tools), 21)
             self.assertIn("task_update", tools)
             self.assertIn("project_add_repository", tools)
             self.assertTrue({"studio_workbench_open", "project_get", "activity_create", "activity_add_thread"} <= tools)
@@ -95,7 +95,7 @@ class CloudTransport(unittest.TestCase):
             self.assertNotIn(DSN, res.text)
 
     def test_single_viewer_is_opt_in_and_cannot_write(self):
-        cfg = Planning(role="planning", databaseBackend="postgres", repositories=["art"], providers={})
+        cfg = Planning(role="planning", databaseBackend="postgres", repositories=["art"], publicKeys=[])
         def build(**options):
             with patch.dict(os.environ, {"STUDIO_POSTGRES_DSN": DSN}), patch("planning.store.Store", FakeStore):
                 planner = bootstrap(cfg, 8080, cloud_host=HOST)
@@ -144,7 +144,7 @@ class CloudTransport(unittest.TestCase):
         # TLS enforcement is separately tested; this does not claim TLS QA.
         from pg_fixture import isolated_dsn
         public = base64.b64encode(Ed25519PrivateKey.generate().public_key().public_bytes_raw()).decode("ascii")
-        config = Planning(role="planning", databaseBackend="postgres", repositories=["art","evidence"], providers={})
+        config = Planning(role="planning", databaseBackend="postgres", repositories=["art","evidence"], publicKeys=[])
         session = {"harness": "test", "scope": "fixture:tenant", "session": "original-thread"}
         extra = dict(session, session="second-thread")
         source = {"repository": "art", "file": "source.txt"}
@@ -200,7 +200,7 @@ class CloudTransport(unittest.TestCase):
                 self.assertEqual(task["activity"],"align")
                 self.assertNotIn("thread",task)
                 self.assertNotIn("routing",task)
-                work=call(client,"task_request",project="fixture",task=task["id"],mode="work",ability="writing")
+                work=call(client,"task_request",project="fixture",task=task["id"],ability="writing")
                 self.assertEqual(work["goal"],"Fixture")
                 before_metadata = call(client, "project_get", project="fixture")
                 call(client, "activity_add_thread", project="fixture", activity="review", thread=extra)
@@ -234,7 +234,7 @@ class CloudTransport(unittest.TestCase):
             # Restart the application (mimics no process-local timeline state).
             with build() as client:
                 self.assertEqual(call(client, "project_get", project="fixture"), snapshot)
-                self.assertEqual(call(client, "task_request", project="fixture", task=task["id"], mode="work",ability="writing"), work)
+                self.assertEqual(call(client, "task_request", project="fixture", task=task["id"], ability="writing"), work)
                 view = call(client, "studio_workbench_open", project="fixture")
                 self.assertEqual([row["id"] for row in view["tasks"]], [task["id"]])
                 self.assertEqual(view["activities"], snapshot["activities"])
@@ -251,7 +251,7 @@ class CloudTransport(unittest.TestCase):
             def get(self, project, version=None):
                 raise psycopg.OperationalError(DSN)
 
-        config = Planning(role="planning", databaseBackend="postgres", repositories=["art"], providers={})
+        config = Planning(role="planning", databaseBackend="postgres", repositories=["art"], publicKeys=[])
         with patch.dict(os.environ, {"STUDIO_POSTGRES_DSN": DSN}), patch("planning.store.Store", BrokenStore):
             planner = bootstrap(config, 8080, cloud_host=HOST)
         app = authorize(planner.streamable_http_app(), 8080, TOKEN, cloud_host=HOST)
@@ -267,17 +267,15 @@ class CloudTransport(unittest.TestCase):
     def test_only_evidence_is_trusted_and_harness_configuration_is_rejected(self):
         raw = Ed25519PrivateKey.generate().public_key().public_bytes_raw()
         public = base64.b64encode(raw).decode("ascii")
-        key = dict(publicKey=public, modes=["work"])
+        key = dict(publicKey=public)
         identity = dict(key, harness="native-host", scope="tenant:workspace/one")
         config = Planning(role="planning", databaseBackend="postgres", repositories=["art"],
-                          providers={"evidence": key})
+                          publicKeys=[public])
         with patch.dict(os.environ, {"STUDIO_POSTGRES_DSN": DSN}), \
                 patch("planning.store.Store", FakeStore), patch("planning.tools.register") as register:
             bootstrap(config, 8080, cloud_host=HOST)
-        _, _, _, providers, profiles = register.call_args.args
-        self.assertEqual(set(providers), {"evidence"})
-        self.assertEqual(providers["evidence"][0].public_bytes_raw(), raw)
-        self.assertEqual(providers["evidence"][1:], (["work"],))
+        keys = register.call_args.args[3]
+        self.assertEqual([k.public_bytes_raw() for k in keys], [raw])
 
         for bad in (key, dict(key, harness="native-host"),
                     dict(key, scope="tenant"),
@@ -285,20 +283,20 @@ class CloudTransport(unittest.TestCase):
                     dict(identity, scope="/local/path")):
             with self.subTest(attestor=bad), self.assertRaises(ValidationError):
                 Planning(role="planning", databaseBackend="postgres", repositories=["art"],
-                         providers={}, attestors={"external": bad})
+                         publicKeys=[], attestors={"external": bad})
         with self.assertRaises(ValidationError):
             Planning(role="planning", databaseBackend="postgres", repositories=["art"],
-                     providers={"evidence": identity})
+                     publicKeys=[identity])
 
     def test_strict_cloud_configuration(self):
         with self.assertRaises(ValidationError):
             Planning(role="planning", databaseBackend="postgres", database=DSN,
-                     repositories=["art"], providers={})
-        worker = WorkflowConfig(role="task_workflow", agent="worker", repositories={"art": "/repo"},
+                     repositories=["art"], publicKeys=[])
+        worker = WorkflowConfig(role="task_workflow", repositories={"art": "/repo"},
                             root="/work", evidence="reports", abilities={"writing": 2})
         with self.assertRaisesRegex(ValueError, "planning-only"):
             bootstrap(worker, 8080, cloud_host=HOST)
-        config = Planning(role="planning", databaseBackend="postgres", repositories=["art"], providers={})
+        config = Planning(role="planning", databaseBackend="postgres", repositories=["art"], publicKeys=[])
         with patch.dict(os.environ, {"STUDIO_POSTGRES_DSN": DSN.replace("verify-full", "require")}), patch("planning.store.Store") as store:
             with self.assertRaisesRegex(ValueError, "verify-full"):
                 bootstrap(config, 8080, cloud_host=HOST)

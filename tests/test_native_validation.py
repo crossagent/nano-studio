@@ -31,7 +31,7 @@ class NativeValidation(unittest.IsolatedAsyncioTestCase):
         with patch.dict(os.environ, dict(STUDIO_SIGNING_KEY=b64(key.private_bytes_raw()),
                 STUDIO_CLOUD_HOST="test.onrender.com",
                 STUDIO_MCP_TOKEN="planning", STUDIO_LOCAL_TOKEN="local", STUDIO_WORKFLOW_PORT="19290")):
-            self.assertEqual(review_mcp.public_keys(),dict(provider=public(key)))
+            self.assertEqual(review_mcp.public_keys(),dict(publicKey=public(key)))
             self.assertEqual(review_mcp.endpoint("agent_init"),("http://127.0.0.1:19290/mcp","local"))
             self.assertEqual(review_mcp.endpoint("task_review"),("https://test.onrender.com/mcp","planning"))
             with self.assertRaises(ValueError):
@@ -55,9 +55,9 @@ class NativeValidation(unittest.IsolatedAsyncioTestCase):
         # A local dirty working tree must not affect the signed contents.
         (repo/"level-0.json").write_text("DIRTY",encoding="utf8")
         evidence = [Ed25519PrivateKey.generate() for _ in data]
-        trust = {f"reader-{i}":dict(publicKey=public(key),modes=["validation"]) for i,key in enumerate(evidence)}
+        keys = [public(k) for k in evidence]
         planner = Remote(root/"planner", dict(role="planning",databaseBackend="postgres",repositories=["levels","reports"],
-                                               providers=trust))
+                                               publicKeys=keys))
         planner.dsn = self.enterContext(isolated_dsn())
         planner.view_key = secrets.token_hex(32)
         planner.view_project = "demo"
@@ -98,14 +98,13 @@ class NativeValidation(unittest.IsolatedAsyncioTestCase):
                 await planner.call("task_submit_artifacts",**dict(args,files=bad),checkpoint=f"stage{i}",deny=True)
                 task=await planner.call("task_submit_artifacts",**args,checkpoint=f"stage{i}")
                 targets.append(dict(project="demo",task=task["id"]))
-                self.assertEqual(task["state"],"pending")
+                self.assertEqual(task["state"],"validating")
                 self.assertEqual(task["submission"]["outputs"],[item])
-                await planner.call("task_request",**targets[i],mode="work",ability="writing",deny=True)
-                request=await planner.call("task_request",**targets[i],mode="validation",ability="artifact_review")
+                request=await planner.call("task_request",**targets[i],ability="artifact_review")
                 requests.append(request)
                 reports = root / f"reports{i}"
                 git(root, "init", "-q", str(reports))
-                client=Remote(root/("reader"+str(i)),dict(role="task_workflow", agent=f"reader-{i}",
+                client=Remote(root/("reader"+str(i)),dict(role="task_workflow",
                               repositories={"levels":str(repo), "reports":str(reports)},level=1,
                               evidence="reports",root=str(root/f"slot{i}")),evidence[i])
                 clients.append(client)
@@ -138,8 +137,8 @@ class NativeValidation(unittest.IsolatedAsyncioTestCase):
                 home=snapshot(page)
                 by_id={p["project"]:p for p in home["projects"]}
                 self.assertEqual(set(by_id),{"demo","other"})
-                self.assertEqual([t["state"] for t in by_id["demo"]["tasks"]],["pending"]*2)
-                self.assertEqual(by_id["other"]["tasks"][0]["state"],"pending")
+                self.assertEqual([t["state"] for t in by_id["demo"]["tasks"]],["validating"]*2)
+                self.assertEqual(by_id["other"]["tasks"][0]["state"],"validating")
                 self.assertNotIn("settings",home)
                 self.assertNotIn("threads",by_id["demo"]["activities"][0])
                 self.assertNotIn("signature",str(home))
@@ -166,9 +165,9 @@ class NativeValidation(unittest.IsolatedAsyncioTestCase):
                         await clients[i].call("agent_cancel", request=req)
                     return await planner.call("task_review",**targets[i],admission=admissions[i],receipt=result["receipt"],request=req)
                 final=await asyncio.gather(deliver(0),deliver(1))
-                self.assertEqual([t["state"] for t in final],["success","rejected"])
+                self.assertEqual([t["state"] for t in final],["success","working"])
                 detail=snapshot(await http.get(url,auth=auth))
-                self.assertEqual([t["state"] for t in detail["tasks"]],["success","rejected"])
+                self.assertEqual([t["state"] for t in detail["tasks"]],["success","working"])
                 for i,t in enumerate(detail["tasks"]):
                     self.assertEqual(t["validation"]["observations"][0]["ref"],artifacts[i])
                     self.assertEqual(t["validation"]["decisions"][0]["passed"],i==0)

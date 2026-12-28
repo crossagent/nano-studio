@@ -85,7 +85,7 @@ class WorkRequest(Contract):
     task: Id
     planVersion: int = Field(ge=1)
     attempt: Id
-    mode: Literal["work", "validation"]
+    state: Literal["working", "validating"]
     source: FileRef | Destination | None = None
     inputs: list[FileRef] = Field(default_factory=list, max_length=32)
     references: list[FileRef] = Field(default_factory=list, max_length=32)
@@ -102,7 +102,7 @@ class WorkRequest(Contract):
 
     @model_validator(mode="after")
     def scope(self):
-        if self.mode == "validation":
+        if self.state == "validating":
             if (self.source is not None and not isinstance(self.source, FileRef) or self.inputs
                     or not all(isinstance(x, FileRef) for x in self.outputs)):
                 raise ValueError("validation requires fixed deliveries and references only")
@@ -118,7 +118,7 @@ class WorkRequest(Contract):
     @property
     def observed(self):
         """Ordered validation subjects followed by independent pinned references."""
-        if self.mode != "validation":
+        if self.state != "validating":
             raise ValueError("not a validation request")
         return [*self.outputs, *self.references]
 
@@ -142,13 +142,12 @@ class Decision(Contract):
 
 class Evidence(Contract):
     """A tool signs facts about one frozen request, never the identity of a human or session."""
-    provider: Id
     requestDigest: Digest
     signature: str = Field(max_length=128)
 
     def message(self):
         data = json.dumps(self.model_dump(exclude={"signature"}), sort_keys=True, separators=(",", ":"))
-        return b"nano.evidence.v2\0" + type(self).__name__.encode() + b"\0" + data.encode()
+        return b"nano.evidence.v3\0" + type(self).__name__.encode() + b"\0" + data.encode()
 
     def verify(self, key: Ed25519PublicKey, expected: WorkRequest):
         if self.requestDigest != expected.digest():
@@ -159,8 +158,8 @@ class Evidence(Contract):
             raise ValueError("untrusted MCP evidence") from None
 
     @classmethod
-    def signed(cls, key, provider, request, **fields):
-        fact = cls(provider=provider, requestDigest=request.digest(), signature="", **fields)
+    def signed(cls, key, request, **fields):
+        fact = cls(requestDigest=request.digest(), signature="", **fields)
         return dict(fact.model_dump(), signature=base64.b64encode(key.sign(fact.message())).decode())
 
 
@@ -174,7 +173,7 @@ class DeliveryProof(Evidence):
 
     def verify(self, key, expected):
         super().verify(key, expected)
-        if expected.mode != "work":
+        if expected.state != "working":
             raise ValueError("expected a work request")
 
 
@@ -185,7 +184,7 @@ class Inspection(Evidence):
     artifacts: list[Observation] = Field(default_factory=list, max_length=32)
 
     def check(self, expected):
-        if expected.mode != "validation" or [item.ref for item in self.files] != expected.observed:
+        if expected.state != "validating" or [item.ref for item in self.files] != expected.observed:
             raise ValueError("inspection must cover the exact pinned input versions")
         if [d.criterion for d in self.decisions] != expected.criteria:
             raise ValueError("decide each frozen criterion in order")
@@ -200,15 +199,20 @@ class Inspection(Evidence):
         self.check(expected)
 
 
-def sign_inspection(key, provider, request, files, decisions, artifacts=()):
-    receipt = Inspection.signed(key, provider, request, files=list(files), decisions=list(decisions),
+class IntegrationApproval(Inspection):
+    """The signature covers approval to integrate. Planner accepts only completed inspections."""
+
+
+def sign_inspection(key, request, files, decisions, artifacts=(), *, integrate=False):
+    contract = IntegrationApproval if integrate else Inspection
+    receipt = contract.signed(key, request, files=list(files), decisions=list(decisions),
                                 artifacts=list(artifacts))
     Inspection.model_validate(receipt).check(request)
     return receipt
 
 
-def sign_delivery(key, provider, request, delivered: FileRef, data: bytes, *, source: FileRef):
-    if request.mode != "work":
+def sign_delivery(key, request, delivered: FileRef, data: bytes, *, source: FileRef):
+    if request.state != "working":
         raise ValueError("expected a work request")
     output = Observation(ref=delivered, sha256=hashlib.sha256(data).hexdigest(), bytes=len(data))
-    return DeliveryProof.signed(key, provider, request, source=source, output=output)
+    return DeliveryProof.signed(key, request, source=source, output=output)

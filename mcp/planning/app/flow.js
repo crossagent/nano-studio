@@ -34,7 +34,7 @@ function checkpointStatus(card, {cp, tasks, parents}) {
   const latest = tasks.at(-1);
   if (latest) {
     statusBadge(card,latest);
-    card.title = latest.id+" · "+phase(latest);
+    card.title = latest.id+" · "+taskStatus(latest);
     const outstanding = tasks.slice(0,-1).filter(unfinished).length;
     if (outstanding) add(card,"small","另有 "+outstanding+" 项未结");
   } else {
@@ -159,7 +159,7 @@ function showPlan(area, plan, tasks, openTasks, observer) {
       button(line,"在清单中筛选",()=>openTasks({planId:plan.planId, checkpoint:node.cp.id}));
       if (!node.tasks.length) add(attempts,"p","暂无对齐当前标准的任务记录","meta");
       for (const t of node.tasks.slice().reverse()) {
-        const link = add(attempts,"a",t.id+" · "+phase(t));
+        const link = add(attempts,"a",t.id+" · "+taskStatus(t));
         link.href = "#"+t.id;
         link.addEventListener("click",event=>{
           // srcdoc fragments can resolve against the host page.

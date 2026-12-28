@@ -180,7 +180,7 @@ class Workspace:
             ref = self.source if name == self.source_path else self._write(out, data)
             if self.read(ref) != data:
                 raise ValueError("Published Git bytes differ from saved Edit")
-            self.proofs[out.key()] = sign_delivery(key, self.config.agent, self.request, ref, data, source=self.source)
+            self.proofs[out.key()] = sign_delivery(key, self.request, ref, data, source=self.source)
             self.revision += 1
         self.files.update(self.saved)
         self.check()

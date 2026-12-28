@@ -25,7 +25,7 @@ def register(mcp, project_get, projects, registry, dashboard):
               annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
                                           idempotentHint=True, openWorldHint=False))
     def studio_workbench_open(project: Id | None = None) -> dict[str, Any]:
-        """打开项目首页与角色设置，或查看指定项目的计划、任务与历史验收。"""
+        """打开项目首页与工具设置，或查看指定项目的计划、任务与历史验收。"""
         listing = projects()
         if project is None:
             return dict(projects=listing, settings=registry())
@@ -37,7 +37,7 @@ def register(mcp, project_get, projects, registry, dashboard):
         for task in info["tasks"]:
             summary = {k: task[k] for k in ("id", "goal", "state", "checkpoint", "activity", "planId",
                                               "workVersion", "aligned", "files", "prerequisites", "created",
-                                              "failure") if k in task}
+                                              "reason") if k in task}
             if submission := task.get("submission"):
                 summary["submission"] = {k: submission[k] for k in ("planVersion", "source", "outputs",
                                                                      "submitted") if k in submission}

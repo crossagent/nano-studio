@@ -38,7 +38,7 @@ def main():
             return
     else:
         task = next((t for t in snapshot["tasks"] if t["id"] == args.task), None)
-        if not task or task["state"] != "human" or task.get("imported"):
+        if not task or task["state"] != "validating" or not task.get("validation"):
             parser.error("no human decision pending")
         attempt = task["submission"]
         print(json.dumps({"goal": task["goal"], "attempt": attempt, "validation": task["validation"]}, ensure_ascii=True, indent=2))
@@ -46,7 +46,7 @@ def main():
         choice = input("Confirm with approve or reject followed by the attempt ID: ")
         for action in ("approve", "reject"):
             if choice == action + " " + attempt["id"]:
-                Lifecycle(store, {}).operator(args.project, args.task, attempt["id"], action == "approve", note)
+                Lifecycle(store, []).operator(args.project, args.task, attempt["id"], action == "approve", note)
                 return
     parser.error("not confirmed, no change")
 

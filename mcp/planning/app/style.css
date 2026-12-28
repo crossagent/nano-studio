@@ -67,8 +67,8 @@ section+section{margin-top:20px}
 .state::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
 .state[data-state=idle]::before{background:transparent;border:1.5px solid var(--rail)}
 .state[data-state=success]{color:var(--accent)}
-.state[data-state=active],.state[data-state=pending],.state[data-state=human]{color:var(--waiting)}
-.state[data-state=blocked],.state[data-state=rejected],.state[data-state=fail],.warning{color:var(--warn)}
+.state[data-state=working],.state[data-state=validating]{color:var(--waiting)}
+.state[data-state=blocked],.state[data-state=cancelled],.state[data-state=fail],.warning{color:var(--warn)}
 .cp-body{display:grid;gap:12px;padding:15px 18px}
 .cp-body h4{margin:0 0 4px;font-size:13px;color:var(--accent)}
 .cp-body p,.cp-body li{white-space:pre-wrap}

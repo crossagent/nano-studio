@@ -3,22 +3,22 @@ from typing import Any, Literal
 from mcp.types import ToolAnnotations
 from exchange import Admission, DeliveryProof, Id, Inspection, Level, SessionRef, Text, WorkRequest
 from .models import ArtifactFiles, Plan, TaskFiles
-from .registry import Registry, Role
+from .registry import Registry, ToolGroup
 from .lifecycle import Lifecycle
 from .workbench import register as workbench
 
 
-def register(mcp, store, repositories, providers, profiles=None):
+def register(mcp, store, repositories, public_keys, profiles=None):
     registry = Registry(profiles or {})
-    lifecycle = Lifecycle(store, providers)
+    lifecycle = Lifecycle(store, public_keys)
     # References can grow: check project visibility in the operation's own
     # snapshot, not in a separate preflight transaction.
     allowed = store.repository_scope = frozenset(repositories)
 
     @mcp.tool()
-    def registry_list(role: Role | None = None) -> dict[str, Any]:
+    def registry_list(group: ToolGroup | None = None) -> dict[str, Any]:
         """Read manual profiles and MCP-backed capabilities. No live status, dispatch or reservation."""
-        return registry.listing(role)
+        return registry.listing(group)
 
     @mcp.tool()
     def project_start(project: Id, goal: Text, repositories: list[Id]) -> dict[str, Any]:
@@ -60,7 +60,7 @@ def register(mcp, store, repositories, providers, profiles=None):
 
     @mcp.tool()
     def plan_replace(project: Id, planId: Id, expected: int, plan: Plan) -> dict[str, Any]:
-        """Revise role-specific criteria. Existing submissions keep their original validation criteria."""
+        """Revise production or validation criteria. Existing submissions keep their original validation criteria."""
         return store.revise(project, planId, expected, plan)
 
     @mcp.tool()
@@ -91,23 +91,29 @@ def register(mcp, store, repositories, providers, profiles=None):
         return lifecycle.create(project, planId, checkpoint, version, files, prerequisites)
 
     @mcp.tool()
-    def task_update(project: Id, task: Id, expectedState: Literal["active", "pending", "rejected"],
+    def task_update(project: Id, task: Id, expectedState: Literal["working", "validating"],
                     version: int, files: TaskFiles | ArtifactFiles,
                     prerequisites: dict[Id, Id]) -> dict[str, Any]:
         """Rebind the same unfinished Task to current plan/files; invalidate its prior attempts and review."""
         return lifecycle.update(project, task, expectedState, version, files, prerequisites)
 
     @mcp.tool()
-    def task_fail(project: Id, task: Id, expectedState: Literal["active", "pending", "human", "rejected"],
+    def task_fail(project: Id, task: Id, expectedState: Literal["working", "validating"],
                   reason: Text) -> dict[str, Any]:
-        """External scheduler's explicit final failure decision; not an Init or refusal callback."""
-        return lifecycle.fail(project, task, expectedState, reason)
+        """Report final failure after releasing any retained workspace."""
+        return lifecycle.terminate(project, task, expectedState, reason, "fail")
+
+    @mcp.tool()
+    def task_cancel(project: Id, task: Id, expectedState: Literal["working", "validating"],
+                    reason: Text) -> dict[str, Any]:
+        """Report deliberate cancellation after releasing any retained workspace."""
+        return lifecycle.terminate(project, task, expectedState, reason, "cancelled")
 
     @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
                                           idempotentHint=True, openWorldHint=False))
-    def task_request(project: Id, task: Id, mode: Role, ability: Id, abilityLevel: Level = 1) -> dict[str, Any]:
+    def task_request(project: Id, task: Id, ability: Id, abilityLevel: Level = 1) -> dict[str, Any]:
         """Build a read-only WorkRequest from the frozen standard for the caller’s selected capability."""
-        return lifecycle.request(project, task, mode, ability, abilityLevel).model_dump()
+        return lifecycle.request(project, task, ability, abilityLevel).model_dump()
 
     @mcp.tool()
     def task_submit(project: Id, task: Id, proofs: list[DeliveryProof], admission: Admission,
@@ -118,7 +124,7 @@ def register(mcp, store, repositories, providers, profiles=None):
     @mcp.tool()
     def task_review(project: Id, task: Id, receipt: Inspection, admission: Admission,
                     request: WorkRequest) -> dict[str, Any]:
-        """Verify frozen inputs, signed observations, validation artifacts and ordered decisions."""
+        """Report rejection for rework, or use the final receipt from agent_finish after successful cleanup."""
         return lifecycle.review(project, task, receipt, admission, request)
 
     return workbench(mcp, project_get, lambda: store.projects(allowed), registry.listing,

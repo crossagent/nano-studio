@@ -16,8 +16,6 @@ class ValidationCapabilities(Contract):
 
 class WorkflowConfig(Contract):
     role: Literal["task_workflow"]
-    agent: Id
-    environment: Id | None = None
     root: str
     repositories: dict[Id, str]
     evidence: Id

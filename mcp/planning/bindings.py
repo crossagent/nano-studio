@@ -60,8 +60,10 @@ def validate_artifacts(cp, files, repositories, upstream):
 
 
 def request_for(task, checkpoint, version, attempt=None, *, ability, ability_level=1):
-    files = (ArtifactFiles if task["kind"] == "validation" else TaskFiles).model_validate(task["files"])
-    reading = attempt is not None
+    files = (ArtifactFiles if "artifacts" in task["files"] else TaskFiles).model_validate(task["files"])
+    reading = task["state"] == "validating"
+    if reading != (attempt is not None):
+        raise ValueError("validation requires the current submission")
     if not reading:
         checkpoint.require_ready()
     req = checkpoint.validationRequirement if reading else checkpoint.executionRequirement
@@ -73,5 +75,5 @@ def request_for(task, checkpoint, version, attempt=None, *, ability, ability_lev
                       outputs=ordered(checkpoint.outputs, files.outputs))
     return WorkRequest(
         task=task["id"], planVersion=version, attempt=attempt["id"] if reading else task.get("workAttempt", task["id"]),
-        goal=checkpoint.goal, criteria=req.criteria, mode="validation" if reading else "work",
+        goal=checkpoint.goal, criteria=req.criteria, state=task["state"],
         ability=ability, abilityLevel=ability_level, **fields)

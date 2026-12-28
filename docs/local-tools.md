@@ -2,25 +2,25 @@
 
 ## 离线安装
 
-1. 在已有源码仓运行 `python -B ops/working_agent_release.py stage-code <仓库> <完整commit> <新绝对目录>`。按 release.json 核对 commit、tree、文件哈希。在独立 Python 3.13 环境安装包内 app/requirements.txt，确认 Git 和 LFS 对象可用。
-2. 将 [task_workflow.example.json](../ops/tools/task_workflow.example.json) 复制到私有目录。root 是独立工作目录，repositories 用绝对路径绑定内容仓库与独立证据仓库。evidence 指定证据别名，Planner 项目也要包含它。agent 是工具签名标识。父进程通过 STUDIO_SIGNING_KEY 注入 Base64 Ed25519 私钥，Planner 只配公钥，可授权同一标识的 work、validation 两种模式。
+1. 在已有源码仓运行 `python -B ops/task_workflow_release.py stage-code <仓库> <完整commit> <新绝对目录>`。按 release.json 核对 commit、tree、文件哈希。在独立 Python 3.13 环境安装包内 app/requirements.txt，确认 Git 和 LFS 对象可用。
+2. 将 [task_workflow.example.json](../ops/tools/task_workflow.example.json) 复制到私有目录。root 是独立工作目录，repositories 用绝对路径绑定内容仓库与独立证据仓库。evidence 指定证据别名，Planner 项目也要包含它。父进程通过 STUDIO_SIGNING_KEY 注入 Base64 Ed25519 私钥，Planner 的 publicKeys 只配验签公钥。
 3. 启动 **一个** `python -B -X utf8 <发行目录>/app/mcp/server.py --stdio --config <绝对配置路径>`。也可用同一配置启动回环 HTTP，Windows 发行包用 `control/Start-Studio.ps1 -Role task_workflow`，对应 private/task_workflow.json、task_workflow.dpapi、signing.dpapi 和 task_workflow-tmp。两种传输挂载相同工具。规划端独立部署。
 4. `agent_describe()` 查看能力。abilities 可限制制作能力及等级，省略时允许外部专业工具直接编辑声明的文件。可配置 blender、cutlass 绝对路径。level 是验收等级，capabilities 挂载专项验证能力。未配置 UE 能力时明确拒绝 UE 验收。
 
 ## 同一个 Task Agent 完成闭环
 
-每次从 Planner 取完整 `task_request(project, task, mode, ability, abilityLevel)`。Task Agent 以当前返回的 goal、criteria 和文件作为阶段指令，保留原请求和 admission 供对应签名校验。工作流仅使用本机数据，调用方负责向 Planner 登记结果。
+每次从 Planner 取完整 `task_request(project, task, ability, abilityLevel)`。Task Agent 以当前返回的 goal、criteria 和文件作为阶段指令，保留原请求和 admission 供对应签名校验。工作流仅使用本机数据，调用方负责向 Planner 登记结果。
 
-1. 制作阶段取 work 请求，`agent_init(request)` 创建 detached --no-checkout 工作树。只写入 root/workspace 下的 Edit 和 .inputs/序号。直接编辑源文件，另行导出到 .outputs/序号，序号从 0 起按完整 outputs 顺序。也可用 `agent_call(instance, action, revision)` 调用已配置的编辑操作。
+1. 制作阶段取 working 请求，`agent_init(request)` 创建 detached --no-checkout 工作树。只写入 root/workspace 下的 Edit 和 .inputs/序号。直接编辑源文件，另行导出到 .outputs/序号，序号从 0 起按完整 outputs 顺序。也可用 `agent_call(instance, action, revision)` 调用已配置的编辑操作。
 2. `agent_save(instance, revision)` 固定源和导出字节。用返回的新 revision 调用 `agent_deliver(request, instance, revision)`。将 proofs、admission 和原请求交给 task_submit。默认保留冻结工作树，禁止继续编辑。当前阶段与结果可用 `agent_status(request, instance)` 核对。
-3. 取 validation 请求，`agent_transition(instance, request)` 校验本次源和有序输出，观测固定提交，签发该阶段 admission。检查依据是 submission.planVersion，后续 Plan 修订不替换已提交的标准。验收不写 Edit。优先看对应的编译或打包产物与真实录像。用 `agent_read_artifact(ref, offset)` 读取文本，`agent_materialize(ref)` 仅提取一份已固定文件并返回 SHA-256。需要原生观测时先用 `agent_preflight(request)` 核对环境，再在验收阶段用 `agent_validate(request)` 执行或轮询。
-4. 关闭查看器，用 `agent_deliver(request, decisions)` 逐项签署 Inspection，校验证据回读，释放观测副本。拒绝时可直接 task_review 登记 rejected。用 task_update 按当前 Plan 更新同一未结束任务，再取 work 请求。文件绑定未变时 `agent_transition(instance, request)` 复用原工作树和草稿，返回新制作句柄，旧句柄失效。若需换绑，保全资产、取消原空间再初始化。
-5. 通过后先核对 Planner 当前待验请求，避免并发换绑。人工门槛须在合入前获得人工同意。用 `agent_finish(request, receipt, workAttempt)` 尝试合入并清理。request 为验收请求，workAttempt 来自制作请求的 attempt。只有确认各仓 main 与批准内容一致且所有相关空间已清理后才 task_review 汇报通过。保留 Planner 的人工审批步骤。
-6. 明确放弃时先保全资产，`agent_cancel(request, instance, revision)` 清理本次空间，制作中必须带当前 revision。验收中可省略 revision。确认清理完成才 task_fail。工具失败不会自动终结任务。
+3. 取 validating 请求，`agent_transition(instance, request)` 校验本次源和有序输出，观测固定提交，签发该阶段 admission。检查依据是 submission.planVersion，后续 Plan 修订不替换已提交的标准。验收不写 Edit。优先看对应的编译或打包产物与真实录像。用 `agent_read_artifact(ref, offset)` 读取文本，`agent_materialize(ref)` 仅提取一份已固定文件并返回 SHA-256。需要原生观测时先用 `agent_preflight(request)` 核对环境，再在验收阶段用 `agent_validate(request)` 执行或轮询。
+4. 关闭查看器，用 `agent_deliver(request, decisions)` 逐项签署结论，校验证据回读，释放观测副本。拒绝时 task_review 直接返回 working，再取制作请求。标准或文件改变时以 task_update 更新同一任务。文件绑定未变时 `agent_transition(instance, request)` 复用原工作树和草稿，返回新制作句柄，旧句柄失效。若需换绑，保全资产、取消原空间再初始化。
+5. 通过后先核对 Planner 当前待验请求，避免并发换绑。人工门槛须在合入前获得人工同意。用 `agent_finish(request, receipt, workAttempt)` 尝试合入并清理。request 为验收请求，workAttempt 来自制作请求的 attempt。只有确认各仓 main 与批准内容一致且所有相关空间已清理后才用 agent_finish 返回的最终 receipt 调用 task_review 汇报通过。保留 Planner 的人工审批步骤。
+6. 明确放弃时先保全资产，`agent_cancel(request, instance, revision)` 清理本次空间，制作中必须带当前 revision。验收中可省略 revision。确认清理完成后，主动取消调用 task_cancel，决定最终失败调用 task_fail。工具失败不会自动终结任务。
 
 ## 独立验收与中断
 
-- 交给独立空间时制作交付显式传 keepWorkspace=false，释放本次工作树。同步首次提交 refs/studio/tasks/&lt;task&gt; 或后续 refs/studio/task-attempts/&lt;task&gt;/&lt;workAttempt&gt; 及所需 LFS 对象。验收方用同一个入口 `agent_init(validation请求)`，无需创建制作树。已有固定产物走 task_submit_artifacts，纯验收通过时 agent_finish 省略 workAttempt，跳过合并。独立验收被拒绝或放弃时用 agent_cancel 释放本机阶段。
+- 交给独立空间时制作交付显式传 keepWorkspace=false，释放本次工作树。同步首次提交 refs/studio/tasks/&lt;task&gt; 或后续 refs/studio/task-attempts/&lt;task&gt;/&lt;workAttempt&gt; 及所需 LFS 对象。Task Agent 用同一个入口 `agent_init(验收请求)`，无需创建制作树。已有固定产物走 task_submit_artifacts，纯验收通过时 agent_finish 省略 workAttempt，跳过合并。独立验收被拒绝或放弃时用 agent_cancel 释放本机阶段。
 - 标准合并逐仓预检，跨仓不原子。冲突、异常或归属不明时，Task Agent 用原生 Git 核对提交、注册、路径和本地修改，自行处理。内容变化必须更新、重交并重验。保持批准内容时可用原验收请求、同一签名密钥和回执重试 agent_finish，逐仓复核。只移除匹配的本次直接引用，历史版本和 LFS 保留。
 - 进程断开不会授权丢弃制作树。重启后不自动认领遗留路径，由 Task Agent 保全并核对实际登记后处理。没有遗留制作树时可凭已签通过回执重试收尾。禁止把一次签发回执、一次工具失败或临时目录消失直接当作终态。
 

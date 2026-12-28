@@ -15,7 +15,7 @@ OLD = dict(projects="id body ordinal", pipelines="id spec ordinal", activities="
            threads="harness scope session", activity_threads="project activity harness scope session",
            activity_thread_roles="project activity harness scope session role",
            plans="project version spec ordinal", tasks="project id body ordinal")
-NEW = {**OLD, "plans": "project plan_id activity version spec ordinal"}
+NEW = {**OLD, "task_history": OLD["tasks"], "plans": "project plan_id activity version spec ordinal"}
 del NEW["activity_thread_roles"]
 SERIAL = ("projects", "pipelines", "plans", "tasks")
 

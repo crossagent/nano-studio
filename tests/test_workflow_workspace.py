@@ -33,7 +33,7 @@ class WorkspaceTests(unittest.TestCase):
         self.src = dict(repository="assets", file="source.txt")
         task = "T-" + uuid4().hex
         self.req = WorkRequest(task=task, planVersion=1, attempt=task, goal="Check formatting",
-                               criteria=["Readable"], mode="work", ability="writing", abilityLevel=1,
+                               criteria=["Readable"], state="working", ability="writing", abilityLevel=1,
                                source=self.src, outputs=[dict(self.src, file="first.txt"), self.src,
                                                          dict(self.src, file="second.txt")])
 
@@ -93,7 +93,7 @@ class WorkspaceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "vertex"):
             measure("modeling", b"v nan 1 0")
         ref = dict(self.src, version="a"*40)
-        review = WorkRequest(**dict(self.req.model_dump(), mode="validation", source=None, outputs=[ref]))
+        review = WorkRequest(**dict(self.req.model_dump(), state="validating", source=None, outputs=[ref]))
         with self.assertRaises(ValueError):
             self.flow.init(review)
         self.assertIsNone(self.flow.review.request)
@@ -111,7 +111,7 @@ class WorkspaceTests(unittest.TestCase):
         for p in proofs:
             p.verify(self.key.public_key(), self.req)
             self.assertEqual(p.source.model_dump(), saved)
-        review = WorkRequest(**dict(self.req.model_dump(), attempt=uuid4().hex, mode="validation",
+        review = WorkRequest(**dict(self.req.model_dump(), attempt=uuid4().hex, state="validating",
                                     source=saved, outputs=[p.output.ref for p in proofs]))
         self.flow.init(review, token)
         with self.assertRaisesRegex(ValueError, "read-only"):
@@ -122,12 +122,16 @@ class WorkspaceTests(unittest.TestCase):
         decision = Decision(criterion="Readable", passed=True, reason="Two lines")
         signed = self.flow.deliver(review, token, None, [decision], True)
         receipt = Inspection.model_validate(signed["receipt"])
-        receipt.verify(self.key.public_key(), review)
+        with self.assertRaisesRegex(ValueError, "untrusted"):
+            receipt.verify(self.key.public_key(), review)
         self.assertEqual(receipt.files[0].sha256, proofs[0].output.sha256)
         with self.assertRaises(ValueError):
             receipt.verify(self.key.public_key(), review.model_copy(update={"attempt":"forged"}))
         with self.assertRaises(ValueError):
             self.flow.deliver(review, token, None, [decision.model_copy(update={"passed":False})], True)
+
+        result = self.flow.finish(review, receipt, self.req.attempt)
+        Inspection.model_validate(result["receipt"]).verify(self.key.public_key(), review)
 
     def test_terminal_replay_and_no_handle_recovery_by_request(self):
         token, ws = self.write()

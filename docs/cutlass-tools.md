@@ -10,7 +10,6 @@ Cutlass executable, for example:
 ```json
 {
   "role": "task_workflow",
-  "agent": "worker",
   "root": "D:/isolated-editor-slot",
   "repositories": {"assets": "D:/content-replica", "reports": "D:/evidence"},
   "evidence": "reports",

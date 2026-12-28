@@ -36,30 +36,33 @@ function openProject(project, page="project", target=null){
   pending={id:++nextId, page, target};
   send({id:pending.id,method:"tools/call",params:{name:"studio_workbench_open",arguments:project?{project}:{}}});
 }
-function settings(info,role){
+function settings(info,group){
   const cards=add(root,"section");
-  const profiles=info.settings.profiles.filter(p=>p.capabilities[role]);
-  add(cards,"h1",role==="work"?"Working Tools":"Validation Tools");
+  const profiles=info.settings.profiles.filter(p=>p.capabilities[group]);
+  add(cards,"h1",group==="work"?"Working Tools":"Validation Tools");
   add(cards,"p","Task Agent 在当前阶段可选的能力与使用规则。","meta");
   if(!profiles.length)add(cards,"p","尚未配置此阶段的能力。");
   for(const p of profiles){
     const box=add(cards,"article");
     row(box,p.label,p.id);
-    add(box,"p",levels(p.capabilities[role]));
-    add(box,"small",p.rules[role]);
+    add(box,"p",levels(p.capabilities[group]));
+    add(box,"small",p.rules[group]);
   }
 }
-const unfinished=t=>["active","pending","human","rejected"].includes(t.state);
+const unfinished=t=>["working","validating"].includes(t.state);
 const stateLabels = {
-  active:"待制作", pending:"待验收", human:"待人工确认", rejected:"待调度决定",
-  success:"通过", fail:"未通过", historical:"历史记录"
+  working:"制作中", validating:"验收中", success:"通过", fail:"失败", cancelled:"已取消"
 };
-function phase(task) {
-  const label = task.state === "rejected" ? "未获批准，待调度决定" : stateLabels[task.state];
-  return (label || task.state)+" · "+task.state;
+function taskLabel(task) {
+  const detail = task.state==="validating" && task.validation ? " · 待人工确认" :
+                 task.state==="working" && task.validation ? " · 返工" : "";
+  return stateLabels[task.state]+detail;
+}
+function taskStatus(task) {
+  return taskLabel(task)+" · "+task.state;
 }
 function statusBadge(parent,task) {
-  const badge = add(parent,"span",stateLabels[task.state] || task.state,"state");
+  const badge = add(parent,"span",taskLabel(task),"state");
   badge.dataset.state = task.state;
 }
 const flowObserver = new ResizeObserver(entries => {
@@ -216,7 +219,7 @@ function render(info,page="project",target=null){
   }
   if(page==="task"){
     heading(root,"Task · 执行观察","任务");
-    add(root,"p","仅显示已登记的任务、交付和验收结果；待制作或待验收不代表 Agent 正在执行。","meta");
+    add(root,"p","仅显示已登记的任务、交付和验收结果；状态不反映 Agent 是否在线。","meta");
     const panel=add(root,"div",undefined,"task-list");
     const locate=taskList(panel,info.tasks,target);
     if(target)locate(target);

@@ -2,6 +2,6 @@
   "role": "planning",
   "databaseBackend": "postgres",
   "repositories": ["example-repository"],
-  "providers": {},
+  "publicKeys": [],
   "profiles": {}
 }

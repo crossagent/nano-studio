@@ -107,8 +107,8 @@ function taskRecord(tasks,task) {
 
   add(box,"p",task.goal);
   add(box,"small",[task.activity,task.planId,task.checkpoint,"Plan v"+task.workVersion].join(" / "));
-  if(!task.aligned)add(box,"small",task.state==="active"?"标准已变，需重新对齐":"历史标准");
-  if(task.failure)add(box,"p",task.failure.reason);
+  if(!task.aligned)add(box,"small",task.state==="working"?"标准已变，需重新对齐":"历史标准");
+  if(task.reason)add(box,"p",task.reason);
   const bindings=add(box,"details");
   if(task.files.artifacts)bindings.open=true;
   add(bindings,"summary","实际文件与版本");

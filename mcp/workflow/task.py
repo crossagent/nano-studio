@@ -3,7 +3,7 @@ from secrets import token_hex
 from threading import Lock
 
 from delivery import local, signing_key
-from exchange import Admission, Inspection, WorkRequest
+from exchange import Admission, Inspection, IntegrationApproval, WorkRequest, sign_inspection
 from spatial.repository import GitRepository
 from validation.report import Review
 from workflow.config import WorkflowConfig
@@ -24,7 +24,7 @@ class TaskWorkflow:
             raise ValueError("Bind evidence to a separate repository in repositories")
         evidence = repos.pop(config.evidence)
         self.repos = repos
-        self.review = Review(config, repos, evidence, self.key)
+        self.review = Review(config, repos, evidence)
         self.workspace: Workspace | None = None
         self.request: WorkRequest | None = None
         self.instance = None
@@ -45,9 +45,9 @@ class TaskWorkflow:
     def state(self):
         ws = self.workspace
         req = self.request
-        return dict(task=req.task, phase=req.mode, goal=req.goal, criteria=req.criteria,
+        return dict(task=req.task, state=req.state, goal=req.goal, criteria=req.criteria,
                     instance=self.instance, workspace=ws.path.name if ws else None,
-                    revision=ws.revision if ws and req.mode == "work" else 0,
+                    revision=ws.revision if ws and req.state == "working" else 0,
                     dirty=bool(ws and ws.dirty), source=ws.source.model_dump() if ws and ws.source else None)
 
     def require(self, request, instance=None):
@@ -57,7 +57,7 @@ class TaskWorkflow:
             raise ValueError("Request or instance does not match the current phase")
 
     def editable(self, instance, revision):
-        if not self.workspace or instance != self.instance or self.request.mode != "work" or self.result:
+        if not self.workspace or instance != self.instance or self.request.state != "working" or self.result:
             raise ValueError("Expected current work instance. Delivered edits are frozen and validation is read-only")
         if revision != self.workspace.revision:
             raise ValueError(f"Stale workspace revision, current revision={self.workspace.revision}")
@@ -71,16 +71,16 @@ class TaskWorkflow:
         else:
             if not retained or not self.result or self.instance != instance or request.task != self.request.task:
                 raise ValueError("Expected current retained workspace after delivery")
-            if request.mode == self.request.mode:
+            if request.state == self.request.state:
                 raise ValueError("Transition must switch work and validation phases")
-            if request.mode == "validation":
+            if request.state == "validating":
                 proofs = self.result["proofs"]
                 if (request.source is None or request.source.model_dump() != proofs[0]["source"]
                         or [x.model_dump() for x in request.outputs] != [p["output"]["ref"] for p in proofs]):
                     raise ValueError("Validation must match the delivered source and ordered outputs")
                 retained.check()
         extras = {}
-        if request.mode == "work":
+        if request.state == "working":
             ws = retained or Workspace(self.config, self.repos, request)
             try:
                 ws.start(request, reuse=bool(retained))
@@ -97,15 +97,15 @@ class TaskWorkflow:
             except Exception:
                 self.review.clear()
                 raise
-        self.instance = token_hex(24) if request.mode == "work" or not retained else instance
+        self.instance = token_hex(24) if request.state == "working" or not retained else instance
         self.request = request
         self.result = self.delivery_revision = None
         return dict(**self.state(), **extras, reused=bool(retained),
-                    admission=Admission.signed(self.key, self.config.agent, request))
+                    admission=Admission.signed(self.key, request))
 
     def deliver(self, request, instance, revision, decisions, keep):
         self.require(request, instance)
-        if request.mode == "work":
+        if request.state == "working":
             if not instance or revision is None or decisions is not None:
                 raise ValueError("Work requires instance and revision without decisions")
             if self.result:
@@ -128,9 +128,11 @@ class TaskWorkflow:
                 return self.result
             if self.workspace:
                 self.workspace.check()
-            result = self.review.deliver(decisions)
+            files, artifacts = self.review.deliver(decisions)
+            approval = request.source is not None and all(d.passed for d in decisions)
+            receipt = sign_inspection(self.key, request, files, decisions, artifacts, integrate=approval)
             self.review.clear()
-            self.result = result
+            self.result = dict(receipt=receipt)
         return self.result
 
     def release(self):
@@ -142,7 +144,7 @@ class TaskWorkflow:
         self.require(request, instance)
         if self.workspace and instance is None:
             raise ValueError("Cancellation requires the current workspace instance")
-        if request.mode == "work" and not self.result:
+        if request.state == "working" and not self.result:
             self.editable(instance, revision)
         self.review.clear()
         self.release()
@@ -150,9 +152,10 @@ class TaskWorkflow:
         return dict(status="cancelled", released=True)
 
     def finish(self, request: WorkRequest, receipt: Inspection, attempt: str | None):
-        receipt.verify(self.key.public_key(), request)
-        if receipt.provider != self.config.agent or not all(item.passed for item in receipt.decisions):
+        if not all(item.passed for item in receipt.decisions):
             raise ValueError("Expected this workflow's passing inspection")
+        approval = IntegrationApproval.model_validate(receipt.model_dump()) if request.source else receipt
+        approval.verify(self.key.public_key(), request)
         if self.request:
             self.require(request)
             if not self.result or receipt.model_dump() != self.result["receipt"]:
@@ -173,4 +176,5 @@ class TaskWorkflow:
             result = dict(main={})
         self.release()
         self.result = None
-        return dict(**result, released=True)
+        final = sign_inspection(self.key, request, receipt.files, receipt.decisions, receipt.artifacts)
+        return dict(**result, released=True, receipt=final)

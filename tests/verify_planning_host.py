@@ -59,10 +59,12 @@ def fixture(dsn):
                            outputs={"mesh":output},references={},bases=[]))
     with store.transaction() as conn:
         # Earlier attempts exercise history, filtering and the second page.
-        for i in range(11):
+        for i, state in enumerate(["working", "validating", "cancelled"] + ["fail"] * 8):
             previous = dict(id=f"prior-{i}", goal="Earlier attempt", activity="design",
-                            planId="main", workVersion=1, state="fail", checkpoint="geometry",
+                            planId="main", workVersion=1, state=state, checkpoint="geometry",
                             prerequisites={}, files=task["files"])
+            if state == "validating":
+                previous["submission"] = task["submission"]
             conn.execute("INSERT INTO tasks(project,id,body) VALUES (%s,%s,%s)",
                          ("fixture", previous["id"], encode(previous)))
         conn.execute("INSERT INTO tasks(project,id,body) VALUES (%s,%s,%s)",("fixture","T-1",encode(task)))
@@ -76,7 +78,7 @@ def main():
         before = fixture(db)
         config = home / "config.json"
         config.write_text(json.dumps(dict(role="planning", databaseBackend="postgres", repositories=["demo"],
-                                          providers={},**profiles())), encoding="utf8")
+                                          publicKeys=[],**profiles())), encoding="utf8")
         env = {k: v for k, v in os.environ.items() if k.upper() in {
             "SYSTEMROOT", "PATH", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "PATHEXT", "PROGRAMFILES",
             "PROGRAMFILES(X86)", "PROGRAMDATA", "COMMONPROGRAMFILES", "COMMONPROGRAMW6432", "COMMONPROGRAMFILES(X86)", "PROGRAMW6432", "COMPUTERNAME", "PUBLIC", "USERNAME", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "PLAYWRIGHT_MODULE", "CHROME_PATH", "LANG"}}

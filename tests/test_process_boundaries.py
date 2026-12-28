@@ -23,7 +23,7 @@ root = Path(folder)
 forbidden = {"application", "tools", "ui", "domain", "transition", "v8_fixture"}
 if role == "planning":
     from planning.config import Planning
-    config = Planning(role=role, databaseBackend="postgres", repositories=[], providers={})
+    config = Planning(role=role, databaseBackend="postgres", repositories=[], publicKeys=[])
     os.environ["STUDIO_POSTGRES_DSN"] = "postgresql://fixture.invalid/test"
     forbidden.update({"workflow", "working", "validation", "spatial", "infrastructure"})
 else:
@@ -34,7 +34,7 @@ else:
     os.environ["STUDIO_SIGNING_KEY"] = base64.b64encode(
         Ed25519PrivateKey.generate().private_bytes_raw()).decode()
     config = WorkflowConfig(role=role, root=str(root/"slot"), repositories={"reports":str(repo)},
-                            agent="A", evidence="reports")
+                            evidence="reports")
     forbidden.update({"planning", "infrastructure", "psycopg"})
 if role == "planning":
     with patch("planning.store.Store") as store:

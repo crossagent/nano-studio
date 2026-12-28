@@ -8,14 +8,9 @@ from .store import encode, now
 
 
 class Lifecycle:
-    def __init__(self, store, providers):
+    def __init__(self, store, public_keys):
         self.store = store
-        self.providers = providers
-
-    def key(self, provider, mode):
-        if provider not in self.providers or mode not in self.providers[provider][1]:
-            raise ValueError("provider not trusted for this operation")
-        return self.providers[provider][0]
+        self.public_keys = public_keys
 
     def create(self, project, plan_id, checkpoint, version, files, prerequisites):
         with self.store.transaction() as db:
@@ -24,11 +19,11 @@ class Lifecycle:
     def update(self, project, task_id, expected_state, version, files, prerequisites):
         with self.store.transaction() as db:
             self.store.project(db, project, writing=True)
-            task = self.store.task(db, project, task_id, writing=True)
-            if task["state"] != expected_state or expected_state not in ("active", "pending", "rejected"):
+            task = self.store.task(db, project, task_id)
+            if task["state"] != expected_state or expected_state not in ("working", "validating"):
                 raise ValueError("stale or terminal task")
-            if isinstance(files, ArtifactFiles) != (task["kind"] == "validation"):
-                raise ValueError("cannot change task kind")
+            if isinstance(files, ArtifactFiles) != ("artifacts" in task["files"]):
+                raise ValueError("cannot switch between editable files and pinned artifacts")
             return self._bind(db, project, task["planId"], task["checkpoint"], version, files,
                               prerequisites, previous=task)
 
@@ -62,15 +57,13 @@ class Lifecycle:
             validate_files(c, files, info["repositories"], upstream)
         self._protect_destinations(db, project, files, plan_id, checkpoint, gates, upstream)
         task = dict(id=previous["id"] if previous else "T-"+uuid4().hex, goal=c.goal, planId=plan_id, checkpoint=checkpoint,
-                    activity=activity, state="active", fileContract=2, created=previous["created"] if previous else now(), workVersion=version, gates=gates,
+                    activity=activity, state="working", created=previous["created"] if previous else now(), workVersion=version, gates=gates,
                     files=files.model_dump(), prerequisites=prerequisites)
         if review_only:
-            task.update(kind="validation", state="pending")
+            task["state"] = "validating"
             submitted = dict(id=uuid4().hex, planVersion=version, submitted=now(),
                              outputs=artifacts)
             task["submission"] = submitted
-        else:
-            task.update(kind="production")
         if previous:
             task["workAttempt"] = uuid4().hex
             return self.store.save(db, project, task)
@@ -89,10 +82,10 @@ class Lifecycle:
             source = files.source.key()
             if any(files.source in selected.values() for selected in upstream.values()):
                 source = None
-        for prior in self.store.tasks(db, project):
+        for prior in self.store.tasks(db, project) + self.store.history(db, project):
             if (prior["planId"], prior["checkpoint"]) == (plan_id, checkpoint) or not (gates or prior["gates"]):
                 continue
-            if prior["kind"] == "validation":
+            if "artifacts" in prior["files"]:
                 previous = ArtifactFiles.model_validate(prior["files"])
                 old = {f.key() for f in previous.artifacts.values()}
                 protected = old
@@ -107,7 +100,7 @@ class Lifecycle:
                 raise ValueError("destination conflicts with a protected approval gate")
 
     def _work(self, db, project, task):
-        if task["state"] != "active":
+        if task["state"] != "working" or "source" not in task["files"]:
             raise ValueError("not open for work")
         pid = task["planId"]
         _, version, current = self.store.revision(db, project, pid)
@@ -116,39 +109,35 @@ class Lifecycle:
             raise ValueError("checkpoint or prerequisite changed, update this unfinished task to the current standard")
         return original.at(task["checkpoint"]), version
 
-    def _pending(self, db, project, task):
-        if task["state"] != "pending":
+    def _submitted(self, db, project, task):
+        if task["state"] != "validating" or task.get("validation"):
             raise ValueError("no submission awaiting review")
         last = task["submission"]
         plan = self.store.revision(db, project, task["planId"], last["planVersion"])[2]
         return plan.at(task["checkpoint"]), last
 
-    def _request(self, db, project, task, mode, ability, ability_level=1):
-        if mode == "work":
-            return request_for(task, self._work(db, project, task)[0], task["workVersion"],
-                               ability=ability, ability_level=ability_level)
-        if mode != "validation":
-            raise ValueError("unknown role")
-        c, last = self._pending(db, project, task)
-        return request_for(task, c, last["planVersion"], last, ability=ability, ability_level=ability_level)
-
-    def request(self, project, task_id, mode, ability, ability_level=1):
+    def request(self, project, task_id, ability, ability_level=1):
         with self.store.transaction(read_only=True) as db:
             self.store.project(db, project, writing=True)
-            task = self.store.task(db, project, task_id, writing=True)
-            return self._request(db, project, task, mode, ability, ability_level)
+            task = self.store.task(db, project, task_id)
+            if task["state"] == "working":
+                cp, _ = self._work(db, project, task)
+                return request_for(task, cp, task["workVersion"], ability=ability, ability_level=ability_level)
+            cp, last = self._submitted(db, project, task)
+            return request_for(task, cp, last["planVersion"], last, ability=ability, ability_level=ability_level)
 
-    def fail(self, project, task_id, expected_state, reason):
-        """Explicit final decision by the external scheduler, never a tool failure callback."""
+    def terminate(self, project, task_id, expected_state, reason, result):
+        """Record an explicit final decision after the caller has released any workspace."""
+        if result not in ("fail", "cancelled"):
+            raise ValueError("expected failure or cancellation")
         with self.store.transaction() as db:
             self.store.project(db, project, writing=True)
-            task = self.store.task(db, project, task_id, writing=True)
-            decision = dict(fromState=expected_state, reason=reason)
-            if task.get("failure") == decision and task["state"] == "fail":
+            task = self.store.task(db, project, task_id)
+            if task["state"] == result and task.get("reason") == reason:
                 return task
-            if task["state"] != expected_state or expected_state not in ("active", "pending", "human", "rejected"):
+            if task["state"] != expected_state or expected_state not in ("working", "validating"):
                 raise ValueError("stale or terminal task")
-            task.update(state="fail", failure=decision)
+            task.update(state=result, reason=reason)
             return self.store.save(db, project, task)
 
     @staticmethod
@@ -159,19 +148,24 @@ class Lifecycle:
     def _initialized(self, init, request, evidence):
         if not init:
             raise ValueError("signed MCP Init required")
-        key = self.key(init.provider, request.mode)
-        init.verify(key, request)
-        for fact in evidence:
-            if fact.provider != init.provider:
-                raise ValueError("result signer differs from Init")
-            fact.verify(key, request)
+        if init.requestDigest != request.digest():
+            raise ValueError("Init belongs to another request")
+        for key in self.public_keys:
+            try:
+                init.verify(key, request)
+            except ValueError:
+                continue
+            for fact in evidence:
+                fact.verify(key, request)
+            return
+        raise ValueError("untrusted MCP Init signature")
 
     def submit(self, project, task_id, proofs, admission, request: WorkRequest):
         with self.store.transaction() as db:
             self.store.project(db, project, writing=True)
-            task = self.store.task(db, project, task_id, writing=True)
+            task = self.store.task(db, project, task_id)
             signed = [p.model_dump() for p in proofs]
-            if (task.get("submission", {}).get("proofs") == signed and admission and
+            if (task["state"] != "working" and task.get("submission", {}).get("proofs") == signed and admission and
                     task["submission"]["init"] == admission.model_dump()):
                 self._same_request(request, task["submission"]["init"])
                 return task
@@ -193,24 +187,26 @@ class Lifecycle:
                                       source=source.model_dump(), request=expected.model_dump(),
                                       init=admission.model_dump(), proofs=signed,
                                       outputs=[p.output.ref.model_dump() for p in proofs])
-            task["state"] = "pending"
+            task.pop("operator", None)
+            task.pop("validation", None)
+            task["state"] = "validating"
             return self.store.save(db, project, task)
 
     def review(self, project, task_id, receipt, admission, request: WorkRequest):
         with self.store.transaction() as db:
             info = self.store.project(db, project, writing=True)
-            task = self.store.task(db, project, task_id, writing=True)
+            task = self.store.task(db, project, task_id)
             if (task.get("validation", {}).get("receipt") == receipt.model_dump() and admission and
                     task["validation"]["init"] == admission.model_dump()):
                 self._same_request(request, task["validation"]["init"])
                 return task
-            cp, submission = self._pending(db, project, task)
+            cp, submission = self._submitted(db, project, task)
             expected = request_for(task, cp, submission["planVersion"], submission,
                                    ability=request.ability, ability_level=request.abilityLevel)
             if expected != request:
                 raise ValueError("request differs from frozen task standard")
             self._initialized(admission, request, [receipt])
-            if task["kind"] == "production":
+            if "source" in submission:
                 for observed, proof in zip(receipt.files, submission["proofs"]):
                     saved = proof["output"]
                     if (observed.sha256, observed.bytes) != (saved["sha256"], saved["bytes"]):
@@ -224,15 +220,22 @@ class Lifecycle:
             task["validation"] = dict(request=expected.model_dump(), init=admission.model_dump(),
                                       receipt=receipt.model_dump(), reviewed=now())
             passed = all(d.passed for d in receipt.decisions)
-            task["state"] = ("human" if cp.human else "success") if passed else "rejected"
+            if not passed:
+                task.update(state="working", workAttempt=uuid4().hex)
+            elif not cp.human:
+                task["state"] = "success"
             return self.store.save(db, project, task)
 
     def operator(self, project, task_id, attempt, approve, note):
         with self.store.transaction() as db:
             self.store.project(db, project, writing=True)
-            task = self.store.task(db, project, task_id, writing=True)
-            if task["state"] != "human" or task["submission"]["id"] != attempt or not note.strip():
+            task = self.store.task(db, project, task_id)
+            if (task["state"] != "validating" or not task.get("validation")
+                    or task["submission"]["id"] != attempt or not note.strip()):
                 raise ValueError("expected current human review and reason")
             task["operator"] = dict(approved=approve, note=note, utc=now())
-            task["state"] = "success" if approve else "rejected"
+            if approve:
+                task["state"] = "success"
+            else:
+                task.update(state="working", workAttempt=uuid4().hex)
             return self.store.save(db, project, task)

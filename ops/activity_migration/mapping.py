@@ -147,12 +147,12 @@ def historic_task(row, link, versions, repositories, old_tasks):
                 and FileRef.model_validate(attempt["source"]).key() == files.source.key(), "delivery mismatch")
         # The immutable archive retains the exact evidence. Never project authorizations or replay proofs.
         entry = {k:attempt[k] for k in ("id","planVersion","source","submitted","outcome","outputs",
-                                         "results","reviewed","observed","exports") if k in attempt}
+                                         "results","reviewed","observed") if k in attempt}
         entry["reviews"] = [{"action":r["action"]} for r in attempt["reviews"]]
         entry["legacyHash"] = digest(attempt)
         history.append(entry)
     return dict(id=t["id"], goal=t["goal"], activity=t["activity"], planId=link["planId"], checkpoint=key,
-                imported=True, kind="production", state="historical", legacyState=t["state"],
+                legacyState=t["state"],
                 legacyRef=row_id("tasks",row), workVersion=version, created=t["created"], history=history,
                 files=files.model_dump(), prerequisites=t["prerequisites"], gates=sorted(plan.gates(key)), responses={})
 
@@ -182,7 +182,7 @@ def prepare(source, mapping):
         key = row_id(table,row)
         require(key not in items, "duplicate original row")
         if target is not None:
-            live[table].append(target)
+            live["task_history" if table == "tasks" else table].append(target)
         for field in ("body","spec"):
             if field in row:
                 facts["textSha256"] = hashlib.sha256(row[field].encode("utf8")).hexdigest()
@@ -292,7 +292,8 @@ def prepare(source, mapping):
     next_ordinal = {k:max(source["nextOrdinal"][k],max((r["ordinal"] for r in data[k]),default=0)+1)
                     for k in SERIAL}
     archive_only = {k:len(rows)-len(live.get(k,[])) for k,rows in data.items()}
-    report = dict(original=source.get("original"),archivedRows=len(items),archiveOnlyCounts=archive_only,sourceHash=digest(source),targetBase=TARGET,targetFormat="role-criteria-v1",mappingHash=digest(mapping),ready=not issues,
+    archive_only["tasks"] -= len(live["task_history"])
+    report = dict(original=source.get("original"),archivedRows=len(items),archiveOnlyCounts=archive_only,sourceHash=digest(source),targetBase=TARGET,targetFormat="task-history",mappingHash=digest(mapping),ready=not issues,
                   sourceCounts={k:len(rows) for k,rows in data.items()},
                   targetCounts={k:len(rows) for k,rows in live.items()},
                   nextOrdinal=next_ordinal,targetHash=digest(live),items=items,issues=issues)

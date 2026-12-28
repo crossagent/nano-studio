@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, Mock, patch
 
-import test_provider_stdio as stdio
+import test_workflow_stdio as stdio
 from validation import evidence
 from validation.artifacts import observe as stdio_observe
 
@@ -29,7 +29,7 @@ def write(path, value):
 
 class GenericUE(unittest.TestCase):
     def setUp(self):
-        t = self.t = stdio.Providers()
+        t = self.t = stdio.WorkflowStdio()
         t.base = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         c, self.profile_path = t.stage_files(KIT)
         self.c = c
@@ -119,8 +119,8 @@ class GenericUE(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "map mount"):
                 entry.validate(self.c)
 
-    def test_in_process_workspace_provider_stops_watch_thread(self):
-        ws = ue_workspace.Provider(str(self.profile_path))
+    def test_in_process_workspace_stops_watch_thread(self):
+        ws = ue_workspace.NativeWorkspace(str(self.profile_path))
         self.assertTrue(ws.worker.is_alive())
         ws.shutdown()
         ws.worker.join(timeout=3)
@@ -180,12 +180,12 @@ class GenericUE(unittest.TestCase):
             self.t.review().preflight(req)
 
     def test_observe_replays_closed_session_after_deadline(self):
-        provider = object.__new__(ue_workspace.Provider)
+        workspace = object.__new__(ue_workspace.NativeWorkspace)
         expected = dict(state="finished", instance="abc", released=True)
-        provider.closed = {("abc", "tok"): expected}
-        provider.s = None
-        provider.mx = __import__("threading").RLock()
-        self.assertEqual(provider.observe("abc", "tok"), expected)
+        workspace.closed = {("abc", "tok"): expected}
+        workspace.s = None
+        workspace.mx = __import__("threading").RLock()
+        self.assertEqual(workspace.observe("abc", "tok"), expected)
 
     def test_scoped_reader_computes_recorder_hash_dynamically(self):
         from struct import pack
@@ -254,7 +254,7 @@ class GenericUE(unittest.TestCase):
         review._bind(req)
         review.capability.preflight(stdio_observe(review.inputs, req))
         review.capability.instance, review.capability.run = sid, run
-        review.instance = sid
+        review.report_id = sid
         review.init_result = dict(files=list(stdio_observe(review.inputs, req)))
         review.capability.started = start
         ws = Mock()
@@ -281,9 +281,12 @@ class GenericUE(unittest.TestCase):
         self.assertIsNone(result["productVerdict"])
         ws.shutdown.assert_called_once()
         decision = stdio.Decision(criterion=req.criteria[0], passed=True, reason="In-process pass")
-        receipt = review.deliver([decision])["receipt"]
-        inspection = stdio.Inspection.model_validate(receipt)
-        inspection.verify(review.key.public_key(), req)
+        from exchange import IntegrationApproval, sign_inspection
+        key = stdio.Ed25519PrivateKey.generate()
+        files, artifacts = review.deliver([decision])
+        receipt = sign_inspection(key, req, files, [decision], artifacts, integrate=True)
+        inspection = IntegrationApproval.model_validate(receipt)
+        inspection.verify(key.public_key(), req)
         self.assertEqual([r.ref.model_dump() for r in inspection.files], req.model_dump()["outputs"] + req.model_dump()["references"])
 
     @unittest.skipUnless(os.name == "nt", "Windows process ownership")

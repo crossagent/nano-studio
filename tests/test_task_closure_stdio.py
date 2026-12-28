@@ -49,7 +49,7 @@ class Closure(unittest.IsolatedAsyncioTestCase):
         self.ref = GitRepository.task_ref(self.task)
         self.source = dict(repository="content", file="source.txt", version=self.base)
         self.out = dict(repository="content", file="result.txt")
-        self.work = dict(task=self.task, attempt=self.task, planVersion=1, mode="work",
+        self.work = dict(task=self.task, attempt=self.task, planVersion=1, state="working",
                          source=self.source, ability="writing", abilityLevel=1,
                          goal="edit", criteria=["edit"], outputs=[self.out])
 
@@ -67,7 +67,7 @@ class Closure(unittest.IsolatedAsyncioTestCase):
 
     @asynccontextmanager
     async def server(self, name, **options):
-        cfg = dict(role="task_workflow", agent=name, root=str(self.slot), level=2,
+        cfg = dict(role="task_workflow", root=str(self.slot), level=2,
                    evidence="reports", repositories=dict(self.repos, reports=str(self.reports)))
         path = self.root / (uuid4().hex + ".json")
         path.write_text(json.dumps(dict(cfg, **options)), encoding="utf8")
@@ -106,7 +106,7 @@ class Closure(unittest.IsolatedAsyncioTestCase):
 
     def review(self, delivery):
         proofs = delivery["proofs"]
-        return dict(self.work, mode="validation", attempt=uuid4().hex, ability="artifact_review",
+        return dict(self.work, state="validating", attempt=uuid4().hex, ability="artifact_review",
                     criteria=["inspect"], source=proofs[0]["source"], outputs=[p["output"]["ref"] for p in proofs])
 
     async def inspect(self, call, request, passed=True):
@@ -128,7 +128,6 @@ class Closure(unittest.IsolatedAsyncioTestCase):
         request = self.review(delivery)
         self.assertEqual(git(self.repo, "worktree", "list", "--porcelain").count("worktree "), 1)
         async with self.server("peer") as call:
-            self.assertNotEqual((await call("describe"))["agent"], delivery["admission"]["provider"])
             rejected = await self.inspect(call, dict(request, attempt=uuid4().hex), False)
             await call("finish", error="passing", **self.merge_args(rejected))
             await call("cancel", request=rejected["request"])
@@ -164,14 +163,40 @@ class Closure(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(repo.read("source.txt", request["source"]["version"]), b"new")
 
     async def test_conflict_resolved_by_agent_requires_new_content_review(self):
-        self.work["outputs"] = [self.source]
-        request = self.review(await self.produce())
-        async with self.server("peer") as call:
-            args = self.merge_args(await self.inspect(call, request))
+        planner = Remote(self.root / "planner", dict(role="planning", databaseBackend="postgres",
+                         repositories=["content", "reports"],
+                         publicKeys=[b64(key.public_key().public_bytes_raw()) for key in self.keys.values()]))
+        planner.dsn = self.enterContext(isolated_dsn())
+        self.addCleanup(planner.stop)
+        await planner.start()
+        async with AsyncExitStack() as stack:
+            await planner.connect(stack)
+            call = await stack.enter_async_context(self.server("peer"))
+            record = planner.call
+            await record("project_start", project="p", goal="QA", repositories=["content","reports"])
+            await record("activity_create", project="p", activity="a", purpose="QA")
+            cp = dict(id="edit", goal="edit", human=False, executionRequirement=dict(criteria=["edit"]),
+                      validationRequirement=dict(criteria=["inspect"]), outputs=[dict(slot="doc", purpose="read")])
+            await record("plan_start", project="p", activity="a", planId="plan", plan=dict(checkpoints=[cp]))
+            task = await record("task_create", project="p", planId="plan", checkpoint="edit", version=1,
+                                files=dict(source=self.source, outputs=dict(doc=self.source)), prerequisites={})
+            target = dict(project="p",task=task["id"])
+            self.ref = GitRepository.task_ref(task["id"])
+
+            async def submit(data):
+                work = await record("task_request", **target, ability="writing")
+                await record("task_submit", **target, **await self.produce(work, data))
+                return work, await record("task_request", **target, ability="artifact_review")
+
+            work, request = await submit(b"new")
+            verdict = await self.inspect(call, request)
+            args = dict(request=request, receipt=verdict["receipt"], workAttempt=work["attempt"])
             main = self.repo / "source.txt"
             main.write_bytes(b"another change")
             git(self.repo, "commit", "-qam", "parallel work")
             await call("finish", error="Main changed", **args)
+            await record("task_review", **target, **verdict, deny=True)
+            self.assertEqual((await record("project_get", project="p"))["tasks"][0]["state"], "validating")
             # The agent, outside the workflow, resolves a real Git conflict.
             with self.assertRaises(subprocess.CalledProcessError):
                 git(self.repo, "merge", "--no-commit", self.ref)
@@ -181,12 +206,16 @@ class Closure(unittest.IsolatedAsyncioTestCase):
             await call("finish", error="approved bytes", **args)
             await call("cancel", request=request)
             base = dict(self.source, version=tip(self.repo))
-            work = dict(self.work, attempt=uuid4().hex, source=base, outputs=[base])
-            updated = self.review(await self.produce(work, b"resolved"))
+            self.assertEqual((await record("project_get", project="p"))["tasks"][0]["state"], "validating")
+            await record("task_update", **target, expectedState="validating", version=1,
+                         files=dict(source=base,outputs=dict(doc=base)), prerequisites={})
+            work, updated = await submit(b"resolved")
             await call("finish", request=updated, receipt=args["receipt"],
                        workAttempt=work["attempt"], error="another request")
             verdict = await self.inspect(call, updated)
-            await call("finish", request=updated, receipt=verdict["receipt"], workAttempt=work["attempt"])
+            final = await call("finish", request=updated, receipt=verdict["receipt"], workAttempt=work["attempt"])
+            verdict["receipt"] = final["receipt"]
+            self.assertEqual((await record("task_review", **target, **verdict))["state"], "success")
             self.assertEqual(main.read_bytes(), b"resolved")
             self.assertEqual(git(self.repo, "worktree", "list", "--porcelain").count("worktree "), 1)
 
@@ -215,7 +244,7 @@ class Closure(unittest.IsolatedAsyncioTestCase):
             git(self.repo, "symbolic-ref", ref, "refs/heads/main")
             with self.assertRaisesRegex(ValueError, "symbolic"):
                 GitRepository(self.repo).write("source.txt", b"bad", self.base, task=self.task, attempt=attempt)
-            req = dict(self.work, source=self.source, outputs=[self.source], mode="validation", attempt=uuid4().hex)
+            req = dict(self.work, source=self.source, outputs=[self.source], state="validating", attempt=uuid4().hex)
             async with self.server("peer") as call:
                 args = self.merge_args(await self.inspect(call, req))
                 await call("finish", error="symbolic", **dict(args, workAttempt=attempt))
@@ -245,7 +274,7 @@ class Closure(unittest.IsolatedAsyncioTestCase):
             (edit / "source.txt").write_bytes(b"draft")
             (edit / ".outputs/0").write_bytes(b"preview")
             saved = await worker("save", instance=opened["instance"], revision=0)
-            review = dict(self.work, mode="validation", source=None, outputs=[self.source], attempt=uuid4().hex)
+            review = dict(self.work, state="validating", source=None, outputs=[self.source], attempt=uuid4().hex)
             await validator("init", request=review)
             copy = Path((await validator("materialize", ref=self.source))["path"])
             copy.write_bytes(b"private")
@@ -311,7 +340,7 @@ class Closure(unittest.IsolatedAsyncioTestCase):
 
     def test_deleted_main_baseline_and_unaccepted_commit_refused(self):
         repo = GitRepository(self.repo)
-        v = repo.write("extra.txt", b"pending", None, task=self.task)
+        v = repo.write("extra.txt", b"validating", None, task=self.task)
         with self.assertRaisesRegex(ValueError, "reachable"):
             repo.task_base("T-" + uuid4().hex, v)
         git(self.repo, "rm", "source.txt")
@@ -320,13 +349,11 @@ class Closure(unittest.IsolatedAsyncioTestCase):
             repo.write("source.txt", b"resurrect", self.base, task=self.task)
 
     async def test_same_session_rework_frozen_review_merge_and_release(self):
-        # One caller, one provider identity and signing key, one long-lived connection.
+        # One signing key and one long-lived connection.
         key = self.keys["studio"]
-        providers = dict(studio=dict(publicKey=b64(key.public_key().public_bytes_raw()),
-                                     modes=["work", "validation"]))
-        repos = ["content", "reports"]
+        keys = [b64(key.public_key().public_bytes_raw())]
         planner = Remote(self.root / "planner", dict(role="planning", databaseBackend="postgres",
-                         repositories=repos, providers=providers))
+                         repositories=["content", "reports"], publicKeys=keys))
         planner.dsn = self.enterContext(isolated_dsn())
         self.addCleanup(planner.stop)
         await planner.start()
@@ -340,7 +367,7 @@ class Closure(unittest.IsolatedAsyncioTestCase):
         async with AsyncExitStack() as stack:
             await planner.connect(stack)
             call = planner.call
-            await call("project_start", project="p", goal="QA", repositories=repos)
+            await call("project_start", project="p", goal="QA", repositories=["content", "reports"])
             await call("activity_create", project="p", activity="a", purpose="QA")
             await call("plan_start", project="p", activity="a", planId="draft", plan=plan(1))
             files = dict(source=self.source, outputs=dict(doc=self.source))
@@ -350,12 +377,12 @@ class Closure(unittest.IsolatedAsyncioTestCase):
             worker = await stack.enter_async_context(self.server("studio"))
             for version in (1, 2):
                 if version == 2:
-                    rebound = await call("task_update", **target, expectedState="rejected",
+                    rebound = await call("task_update", **target, expectedState="working",
                                          version=2, files=files, prerequisites={})
-                    self.assertEqual((rebound["id"], rebound["state"]), (task["id"], "active"))
+                    self.assertEqual((rebound["id"], rebound["state"]), (task["id"], "working"))
                     await call("task_submit", **target, **delivery, deny=True)
-                await call("task_request", **target, mode="validation", ability="artifact_review", deny=True)
-                work = await call("task_request", **target, mode="work", ability="writing")
+                work = await call("task_request", **target, ability="writing")
+                self.assertEqual(work["state"], "working")
                 self.assertEqual(work["goal"], f"draft{version}")
                 self.assertEqual((work["planVersion"], work["criteria"]), (version, [f"make{version}"]))
                 if version == 1:
@@ -374,7 +401,6 @@ class Closure(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(os.path.samestat(registration, (tree / ".git").stat()))
                     self.assertEqual(edit.read_bytes(), b"draft1")
                     await worker("cancel", request=work, instance=previous, revision=0, error="current phase")
-                self.assertEqual(init["admission"]["provider"], "studio")
                 token = init["instance"]
                 edit.write_bytes(f"draft{version}".encode())
                 saved = await worker("save", instance=token, revision=0)
@@ -385,9 +411,9 @@ class Closure(unittest.IsolatedAsyncioTestCase):
                 delivery = dict(admission=init["admission"], request=work, proofs=done["proofs"])
                 submitted = await call("task_submit", **target, **delivery)
                 self.assertEqual(submitted["submission"]["planVersion"], version)
-                await call("task_request", **target, mode="work", ability="writing", deny=True)
                 await call("plan_replace", project="p", planId="draft", expected=version, plan=plan(version+1))
-                review = await call("task_request", **target, mode="validation", ability="artifact_review")
+                review = await call("task_request", **target, ability="artifact_review")
+                self.assertEqual(review["state"], "validating")
                 self.assertEqual(review["goal"], f"draft{version}")
                 self.assertEqual((review["planVersion"], review["criteria"]), (version, [f"inspect{version}"]))
                 self.assertEqual(review["attempt"], submitted["submission"]["id"])
@@ -405,20 +431,20 @@ class Closure(unittest.IsolatedAsyncioTestCase):
                 decision = dict(criterion=review["criteria"][0], passed=version == 2, reason="checked")
                 signed = await worker("deliver", request=review, decisions=[decision])
                 verdict = dict(request=review, admission=inspection["admission"], receipt=signed["receipt"])
-                self.assertEqual(verdict["receipt"]["provider"], "studio")
                 self.assertEqual((edit.stat().st_mtime_ns, edit.read_bytes()), before)
                 self.assertEqual(git(self.repo, "worktree", "list", "--porcelain").count("worktree "), 2)
                 self.assertFalse((tree / "large.bin").exists())
                 if version == 1:
                     rejected = verdict
-                    self.assertEqual((await call("task_review", **target, **rejected))["state"], "rejected")
+                    self.assertEqual((await call("task_review", **target, **rejected))["state"], "working")
             await call("task_review", **target, **rejected, deny=True)
             args = dict(request=review, receipt=verdict["receipt"], workAttempt=work["attempt"])
             main = self.repo / "source.txt"
             main.write_bytes(b"unsaved")
+            await call("task_review", **target, **verdict, deny=True)
             await worker("finish", error="clean", **args)
             row, = (await call("project_get", project="p"))["tasks"]
-            self.assertEqual(row["state"], "pending")
+            self.assertEqual(row["state"], "validating")
             self.assertEqual(main.read_bytes(), b"unsaved")
             self.assertTrue(tree.exists())
             main.write_bytes(b"old")
@@ -427,11 +453,11 @@ class Closure(unittest.IsolatedAsyncioTestCase):
             await worker("finish", error="Unexpected", **args)
             self.assertEqual(extra.read_bytes(), b"keep")
             self.assertEqual(main.read_bytes(), b"old")
-            self.assertEqual((await call("project_get", project="p"))["tasks"][0]["state"], "pending")
+            self.assertEqual((await call("project_get", project="p"))["tasks"][0]["state"], "validating")
             extra.rename(self.root / "preserved")
-            await worker("finish", **args)
+            verdict["receipt"] = (await worker("finish", **args))["receipt"]
             self.assertEqual(main.read_bytes(), b"draft2")
-            self.assertEqual((await call("project_get", project="p"))["tasks"][0]["state"], "pending")
+            self.assertEqual((await call("project_get", project="p"))["tasks"][0]["state"], "validating")
             self.assertTrue((await worker("finish", **args))["released"])
             self.assertFalse(tree.exists())
             final = await call("task_review", **target, **verdict)
@@ -463,20 +489,17 @@ class Closure(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(tip(self.repo, self.ref), saved["saved"]["version"])
 
     async def test_planner_rebind_and_report_only_after_integration(self):
-        providers = {role: dict(publicKey=b64(key.public_key().public_bytes_raw()),
-                                modes=["work" if role == "studio" else "validation"])
-                     for role, key in self.keys.items()}
-        repos = ["content", "reports"]
+        keys = [b64(key.public_key().public_bytes_raw()) for key in self.keys.values()]
         planner = Remote(self.root / "planner", dict(role="planning", databaseBackend="postgres",
-                         repositories=repos, providers=providers))
+                         repositories=["content", "reports"], publicKeys=keys))
         planner.dsn = self.enterContext(isolated_dsn())
         self.addCleanup(planner.stop)
         await planner.start()
         async with AsyncExitStack() as stack:
             tools = await planner.connect(stack)
-            self.assertEqual(len(tools), 20)
+            self.assertEqual(len(tools), 21)
             call = planner.call
-            await call("project_start", project="p", goal="QA", repositories=repos)
+            await call("project_start", project="p", goal="QA", repositories=["content", "reports"])
             await call("activity_create", project="p", activity="a", purpose="QA")
             cp = dict(id="edit", goal="edit", executionRequirement=dict(criteria=["make"]),
                       validationRequirement=dict(criteria=["inspect"]), human=False,
@@ -486,52 +509,57 @@ class Closure(unittest.IsolatedAsyncioTestCase):
             task = await call("task_create", project="p", planId="plan", checkpoint="edit", version=1,
                               files=files, prerequisites={})
             target = dict(project="p", task=task["id"])
-            old = await self.produce(await call("task_request", **target, mode="work", ability="writing"))
+            old = await self.produce(await call("task_request", **target, ability="writing"))
             await call("task_submit", **target, **old)
-            review = await call("task_request", **target, mode="validation", ability="artifact_review")
+            review = await call("task_request", **target, ability="artifact_review")
             async with self.server("peer") as validator:
                 rejected = await self.inspect(validator, review, False)
-                self.assertEqual((await call("task_review", **target, **rejected))["state"], "rejected")
+                self.assertEqual((await call("task_review", **target, **rejected))["state"], "working")
                 await validator("cancel", request=review)
                 updated = dict(files=dict(source=self.source, outputs=dict(doc=self.source)),
                                version=1, prerequisites={})
-                rebound = await call("task_update", **target, **updated, expectedState="rejected")
-                self.assertEqual(rebound["id"], task["id"])
+                # Rework under the same standard needs no rebinding.
+                retry = await call("task_request", **target, ability="writing")
+                self.assertNotEqual(retry["attempt"], old["request"]["attempt"])
                 await call("task_submit", **target, **old, deny=True)
-                work = await call("task_request", **target, mode="work", ability="writing")
+                rebound = await call("task_update", **target, **updated, expectedState="working")
+                self.assertEqual(rebound["id"], task["id"])
+                work = await call("task_request", **target, ability="writing")
                 delivery = await self.produce(work, b"v2")
                 await call("task_submit", **target, **delivery)
                 await call("task_review", **target, **rejected, deny=True)
-                current = await call("task_request", **target, mode="validation", ability="artifact_review")
+                current = await call("task_request", **target, ability="artifact_review")
                 passed = await self.inspect(validator, current)
                 args = dict(request=current, receipt=passed["receipt"], workAttempt=work["attempt"])
                 f = self.repo / "source.txt"
                 f.write_bytes(b"private")
                 await validator("finish", error="clean", **args)
                 row, = (await call("project_get", project="p"))["tasks"]
-                self.assertEqual(row["state"], "pending")
+                self.assertEqual(row["state"], "validating")
                 self.assertEqual(f.read_bytes(), b"private")
                 f.write_bytes(b"old")
-                await validator("finish", **args)
+                passed["receipt"] = (await validator("finish", **args))["receipt"]
                 self.assertEqual(f.read_bytes(), b"v2")
                 self.assertFalse((self.repo / "result.txt").exists())
                 self.assertEqual((await call("task_review", **target, **passed))["state"], "success")
-                await call("task_update", **target, **updated, expectedState="pending", deny=True)
-                await call("task_fail", **target, expectedState="pending", reason="late", deny=True)
+                await call("task_update", **target, **updated, expectedState="validating", deny=True)
+                await call("task_fail", **target, expectedState="validating", reason="late", deny=True)
                 pin = old["proofs"][0]["output"]["ref"]
                 self.assertEqual(GitRepository(self.repo).read(pin["file"], pin["version"]), b"result")
 
-            cancelled = await call("task_create", project="p", planId="plan", checkpoint="edit", version=1,
-                                   files=dict(source=self.out, outputs=dict(doc=self.out)), prerequisites={})
-            target = dict(project="p", task=cancelled["id"])
-            request = await call("task_request", **target, mode="work", ability="writing")
             async with self.server("studio") as worker:
-                init = await worker("init", request=request)
-                await worker("cancel", request=request, instance=init["instance"], revision=0)
-                self.assertFalse((self.slot / init["workspace"]).exists())
-            failed = await call("task_fail", **target, expectedState="active", reason="abandoned")
-            self.assertEqual(failed["state"], "fail")
-            await call("task_update", **target, **updated, expectedState="active", deny=True)
+                for operation, state in (("task_cancel", "cancelled"), ("task_fail", "fail")):
+                    task = await call("task_create", project="p", planId="plan", checkpoint="edit", version=1,
+                                      files=dict(source=self.out, outputs=dict(doc=self.out)), prerequisites={})
+                    self.assertEqual(task["state"], "working")
+                    target = dict(project="p", task=task["id"])
+                    request = await call("task_request", **target, ability="writing")
+                    init = await worker("init", request=request)
+                    await worker("cancel", request=request, instance=init["instance"], revision=0)
+                    self.assertFalse((self.slot / init["workspace"]).exists())
+                    result = await call(operation, **target, expectedState="working", reason="stopped")
+                    self.assertEqual(result["state"], state)
+                    await call("task_update", **target, **updated, expectedState="working", deny=True)
 
     @unittest.skipUnless(os.environ.get("STUDIO_TEST_FFMPEG"), "needs CPU FFmpeg for fixture recording")
     async def test_lightweight_compiled_output_and_corresponding_video(self):

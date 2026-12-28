@@ -1,4 +1,4 @@
-"""Pinned Git bytes and bounded UTF-8 excerpts for the artifact-review provider."""
+"""Pinned Git bytes and bounded UTF-8 excerpts for the artifact review."""
 from hashlib import sha256
 
 

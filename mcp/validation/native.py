@@ -106,7 +106,7 @@ class NativeRun:
 
     def prepare(self):
         ue_workspace = audit(self.capability, "ue_workspace")
-        self.workspace = ue_workspace.Provider(str(local(self.capability.profile)))
+        self.workspace = ue_workspace.NativeWorkspace(str(local(self.capability.profile)))
         before = time.monotonic()
         ready = self.workspace.init()
         w = ready["workspace"]
