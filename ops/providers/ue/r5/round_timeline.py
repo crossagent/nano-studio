@@ -1,9 +1,92 @@
-"""Parse the native, single-map/round lifecycle emitted by the two scoped standalone entries. No inference of a quality verdict."""
+"""Parse the native, single-map/round lifecycle emitted by scoped standalone entries. No inference of a quality verdict."""
 from datetime import datetime,timezone
 import re
 TARGETS={'gold':('/CausalStageGoldHeist/L_GoldHeist','challenge.gold-heist.v1'),'glass':('/CausalStageGlassBridge/Environment/L_GlassBridge','challenge.fracture-span.v1')}
+MINORITY_MAP = '/CausalStageMinorityNight/Gameplay/L_MinorityNight'
+MINORITY_STAGE = 'challenge.minority-night.v1'
+MN_EVENT = r'^LogBlueprintUserMessages: \[([^\]]+)\] MN_(PASS_OPEN|MOVE_OPEN|LOCK|SEALED|FAULT)\b(.*)$'
+
+
 def req(v,txt):
     if not v:raise ValueError(txt)
+
+
+def _minority(all_, one, order, ident, world, leave, travels):
+    # Only the signed director emits these boundaries. Its seal follows successful ApplyResults.
+    log = r'^LogTemp: Display: '
+    guid = r'[A-Fa-f0-9]{32}'
+    uuid = r'[A-Fa-f0-9]{8}(?:-[A-Fa-f0-9]{4}){3}-[A-Fa-f0-9]{12}'
+    seconds = r'[0-9]+(?:\.[0-9]+)?'
+    stage = one(log + r'STAGE_STARTED\b(.*)')
+    req(re.fullmatch(fr' stage={re.escape(MINORITY_STAGE)} round={guid} cast=4(?: memory=[01] commentator=[01])?', stage[2][1]),
+        'wrong Minority stage or cast')
+    rid = ident[2][2].lower()
+    events = all_(MN_EVENT)
+    req([m[2] for _, _, m in events] == ['PASS_OPEN', 'MOVE_OPEN', 'LOCK'] * 3 + ['SEALED'],
+        'incomplete, duplicated or conflicting Minority lifecycle')
+    req(len({m[1] for _, _, m in events}) == 1 and re.fullmatch(r'BP_MNDirector_C_[0-9]+', events[0][2][1]),
+        'wrong Minority director')
+    order(ident, *events, leave)
+    def fields(row, rx):
+        m = re.fullmatch(rx, row[2][3])
+        req(m, 'invalid Minority ' + row[2][2])
+        return m
+    score = r' score=A ([0-3]), B ([0-3]), C ([0-3]), D ([0-3])'
+    used = {rid, '0'*32}
+    points = [0]*4
+    last_sample = -1
+    for i in range(3):
+        start, move, lock = events[3*i:3*i+3]
+        prefix = f' n={i+1} window='
+        window = fields(start, prefix + f'({guid})')[1].lower()
+        req(window not in used, 'reused Minority window')
+        used.add(window)
+        prefix += '(?i:' + window + ')'
+        elapsed = float(fields(move, prefix + fr' elapsed=({seconds})')[1])
+        m = fields(lock, prefix + fr' mark=({seconds}) previous=({seconds}) sample=({seconds})'
+                   + r' A=([0-3]) B=([0-3]) C=([0-3]) D=([0-3]) awardSeat=(-1|[0-3])' + score)
+        mark, previous, sample = map(float, m.groups()[:3])
+        req(last_sample < elapsed == mark <= previous < mark + 45 <= sample < float('inf'),
+            'invalid Minority lock threshold')
+        last_sample = sample
+        masks = list(map(int, m.groups()[3:7]))
+        # Masks 1 and 2 are exclusive zone choices; 0/3, a tie or unanimity awards no point.
+        winner = next((masks.index(v) for v in (1, 2) if masks.count(v) == 1), -1) if set(masks) <= {1, 2} else -1
+        if winner >= 0:
+            points[winner] += 1
+        req(int(m[8]) == winner and list(map(int, m.groups()[8:])) == points, 'contradictory Minority lock score')
+    sealed = events[-1]
+    m = fields(sealed, fr' receipt=({guid})' + score)
+    req(m[1].lower() not in used and list(map(int, m.groups()[1:])) == points, 'wrong Minority receipt or final score')
+
+    # Derive the four stable seat/session pairs from this world's actual runtime opens.
+    prefix = log + r'CAUSAL_STAGE_AGENT_'
+    identity = fr' game_round_id=({uuid}) agent_id=([^\s=]+) agent_session_id=({uuid}) attempt=([1-9][0-9]*) '
+    groups = []
+    for marker, tail in [('CONNECTION_OPENING', 'monotonic_seconds=' + seconds),
+                         ('SESSION_END', 'result=confirmed reason=session_ended'),
+                         ('CONNECTION_CLOSED', 'kind=session_ended reason=session_ended')]:
+        rows = all_(prefix + marker + r'\b(.*)')
+        group = {}
+        for row in rows:
+            m = re.fullmatch(identity + tail, row[2][1])
+            req(m and m[1].replace('-', '').lower() == rid and int(m[3].replace('-', ''), 16) != 0,
+                'wrong Minority round or session')
+            group[m[2], m[3].lower(), m[4]] = row
+        req(len(rows) == len({k[0] for k in group}) == len({k[1] for k in group}) == 4,
+            'missing or duplicated Minority seat')
+        groups.append(group)
+    opens, ends, closes = groups
+    req(opens.keys() == ends.keys() == closes.keys(), 'Minority seats or sessions changed')
+    drain = one(log + r'CAUSAL_STAGE_ROUND_COGNITION_PROXIES_RELEASED\b(.*)')
+    m = re.fullmatch(fr' game_round_id=({uuid}) proposed=(\d+) terminal=(\d+)', drain[2][1])
+    req(m and m[1].replace('-', '').lower() == rid and int(m[2]) == int(m[3]), 'incomplete Minority release')
+    for k in opens:
+        order(world, opens[k], sealed, ends[k], closes[k], drain, leave)
+    req(all(row[0] > drain[0] for row in travels), 'Minority changed worlds before release')
+    return events[0], sealed
+
+
 def timeline(lines,kind,instance,argv=None,scope=None):
     if kind=='native':
         req(argv and argv[3:5]==['-game','-d3d12'],'expected ordinary UE entry')
@@ -50,7 +133,15 @@ def timeline(lines,kind,instance,argv=None,scope=None):
         ident=one(log+r'STAGE_STARTED stage=(\S+) round=([a-fA-F0-9]{32})\b')
         rid=ident[2][2].lower()
         req(rid!='0'*32,'missing round identity')
-        if all_(log+r'STOCK_\w+'):
+        minority = target == MINORITY_MAP
+        req(minority == (ident[2][1] == MINORITY_STAGE) and (minority or not all_(MN_EVENT)),
+            'Minority evidence outside its map or stage')
+        if minority:
+            req(not all_(log+r'(?:STOCK_\w+|CAUSAL_STAGE_AGENT_AUTONOMY_POLICY phase=round\.)')
+                and not any(arg.lower().startswith(('-audience', '-execcmds', '-causalstageintegration')) for arg in argv),
+                'foreign policy or controlled Minority round')
+            first,final = _minority(all_,one,order,ident,worlds[0],leave,loads[1:]+worlds[1:]+complete[1:])
+        elif all_(log+r'STOCK_\w+'):
             # STOCK_START assembles the world. STOCK_OPENING is the first action, before STOCK_READY.
             born=one(log+r'STOCK_START round=([a-fA-F0-9]{32})\b')
             first=one(log+r'STOCK_OPENING\b')

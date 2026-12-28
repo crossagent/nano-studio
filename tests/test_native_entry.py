@@ -187,7 +187,7 @@ class Ordinary(unittest.TestCase):
             review.preflight()
         write(media, hydrated)
 
-        # The exception is confined to the one map reference, never an output or another reference.
+        # A historical reference is not a path-changing delivery and cannot be relabelled as an output.
         with patch.dict(t.request, outputs=[output, level], references=[]), self.assertRaisesRegex(ValueError, "outside frozen"):
             t.review().preflight()
         with patch.dict(t.request, references=[level, t.other]), self.assertRaisesRegex(ValueError, "outside frozen"):
@@ -202,6 +202,46 @@ class Ordinary(unittest.TestCase):
         path.write_bytes(hydrated)
         git(t.repo, "commit", "--allow-empty", "-qm", "HEAD moved")
         with self.assertRaisesRegex(ValueError, "outside frozen"):
+            t.review().preflight()
+
+    def test_sparse_delivered_map_in_full_native_freeze(self):
+        t, c, git = self.t, self.c, stdio.git
+        level, = t.request["references"]
+        path = t.repo / level["file"]
+        raw = b"new synthetic level"
+        oid = sha256(raw).hexdigest()
+        media = t.repo / ".git/lfs/objects" / oid[:2] / oid[2:4] / oid
+        # Sparse path-changing publication, not a full build tree.
+        # The historical map is a pointer; the real repository writer must publish a new LFS object.
+        old = path.read_bytes()
+        old_oid = sha256(old).hexdigest()
+        write(path, f"version https://git-lfs.github.com/spec/v1\noid sha256:{old_oid}\nsize {len(old)}\n".encode())
+        git(t.repo, "add", "--", level["file"])
+        git(t.repo, "commit", "-qm", "historical project with LFS map")
+        base = git(t.repo, "rev-parse", "HEAD")
+        repo = stdio.GitRepository(t.repo)
+        delivered = repo.write(level["file"], raw, base)
+        self.assertEqual(git(t.repo, "ls-tree", "-r", "--name-only", delivered), level["file"])
+        git(t.repo, "checkout", delivered, "--", level["file"])
+        git(t.repo, "commit", "-qm", "freeze full project")
+        head = git(t.repo, "rev-parse", "HEAD")
+        c["repositories"][0]["commit"] = self.manifest["base_commit"] = head
+        c["pins"]["map"] = write(path, raw)
+        pin = c["pins"]["buildManifest"] = write(self.root / "manifest.json", self.manifest)
+        t.config["stage"]["buildManifest"] = pin["sha256"]
+        t.freeze(c)
+        level["version"] = delivered
+        t.request.update(outputs=[level], references=[])
+        ready = t.review().preflight()
+        self.assertEqual((ready["map"], ready["mountedHeads"]), (level, {t.alias: head}))
+        # A published but unchanged version has the identical pointer; it is not a delivery of this path.
+        legacy = git(t.repo, "commit-tree", delivered+"^{tree}", "-p", delivered, "-m", "no map change")
+        git(t.repo, "update-ref", "refs/heads/studio-deliveries", legacy)
+        with patch.dict(level, version=legacy), self.assertRaisesRegex(ValueError, "outside frozen"):
+            t.review().preflight()
+        self.assertIsNone(ready["gameplayVerdict"])
+        media.unlink()
+        with self.assertRaisesRegex(ValueError, "local Git LFS object"):
             t.review().preflight()
 
     def test_lobby_twenty_linked_outputs_and_frozen_map(self):

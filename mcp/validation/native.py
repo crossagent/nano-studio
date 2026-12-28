@@ -103,7 +103,7 @@ class NativeRun:
                 if kind == "native" and ref == self.map and ref in self.request.references:
                     require(repo.same_entry_at_head(ref.file, ref.version, head), "map outside frozen R5 version")
                 else:
-                    require(ref != self.map and ref in self.request.outputs
+                    require((ref != self.map or kind == "native") and ref in self.request.outputs
                             and repo.delivered_at(ref.file, ref.version, head), "request outside frozen R5 version")
         if self.build:
             self._build_inputs()
