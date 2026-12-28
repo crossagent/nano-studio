@@ -32,7 +32,7 @@ def integrate(repositories: dict[str, GitRepository], request: WorkRequest, work
         try:
             for name, paths in approved.items():
                 repo = repositories[name]
-                locks.enter_context(repo.task_lock(request.task, closing_attempt=work_attempt))
+                locks.enter_context(repo.task_lock(request.task))
                 if not cleanup_reason:
                     expected = checkout if retained and name == request.source.repository else None
                     repo.check_task_worktrees(request.task, expected)

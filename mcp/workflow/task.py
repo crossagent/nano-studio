@@ -159,7 +159,7 @@ class TaskWorkflow:
             repo = self.repos.get(request.source.repository)
             if not repo:
                 raise ValueError("Unknown Task source repository")
-            with repo.task_lock(request.task, closing_attempt=request.attempt):
+            with repo.task_lock(request.task):
                 repo.remove_disconnected(request.task)
             return dict(released=True)
 

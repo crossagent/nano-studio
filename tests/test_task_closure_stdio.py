@@ -116,6 +116,58 @@ class Closure(unittest.IsolatedAsyncioTestCase):
     def merge_args(self, reviewed):
         return dict(request=reviewed["request"], receipt=reviewed["receipt"], workAttempt=self.work["attempt"])
 
+    async def test_replica_prior_delivery_and_cancel_do_not_authorize_rework_finish(self):
+        replica = self.root / "replica"
+        git(self.repo, "clone", "-q", str(self.repo), str(replica))
+        options = dict(repositories={"content": str(replica)}, root=str(self.root / "other"))
+        self.work["outputs"] = [self.source]
+        async with self.server("studio", **options) as other:
+            first = await other("init_workspace", request=self.work)
+            Path(first["source"]["path"]).write_bytes(b"rejected")
+            delivery = await other("deliver", request=self.work, instance=first["instance"], keepWorkspace=False)
+            await self.inspect(other, self.review(delivery), False)
+
+        self.work = dict(self.work, attempt=uuid4().hex)
+        async with self.server("studio") as origin:
+            init = await origin("init_workspace", request=self.work)
+            source = Path(init["source"]["path"])
+            source.write_bytes(b"approved")
+            request = self.review(await origin("deliver", request=self.work, instance=init["instance"]))
+            source.write_bytes(b"private")
+        ref = GitRepository.task_ref(self.task, self.work["attempt"])
+        git(replica, "fetch", str(self.repo), f"{ref}:{ref}")
+        async with self.server("peer", **options) as other:
+            args = self.merge_args(await self.inspect(other, request))
+            await other("finish", **args, error="Original Task repository unavailable")
+            await other("destroy_workspace", request=request)
+            init = await other("init_workspace", request=self.work)
+            await other("cancel", request=self.work, instance=init["instance"])
+            await other("finish", **args, cleanupReason="keep draft", error="Original Task repository unavailable")
+        self.assertEqual((tip(self.repo), tip(replica)), (self.base, self.base))
+        self.assertEqual(tip(replica, ref), tip(self.repo, ref))
+        self.assertEqual(source.read_bytes(), b"private")
+        async with self.server("peer") as origin:
+            result = await origin("finish", **args, cleanupReason="keep draft")
+            self.assertFalse(result["released"])
+            self.assertIn(str(source.parent), result["receipt"]["cleanupException"]["locations"])
+
+    async def test_destroy_requires_real_branch_for_detached_commit(self):
+        async with self.server("studio") as call:
+            init = await call("init_workspace", request=self.work)
+            tree = Path(init["workspace"])
+            (tree / "source.txt").write_bytes(b"detached draft")
+            git(tree, "add", "-A")
+            git(tree, "commit", "-qm", "only copy")
+            draft = git(tree, "rev-parse", "HEAD")
+        self.assertFalse(git(self.repo, "for-each-ref", "--contains", draft))
+        async with self.server("studio") as call:
+            await call("destroy_workspace", request=self.work, error="Preserve changes")
+            self.assertEqual(git(tree, "rev-parse", "HEAD"), draft)
+            git(tree, "branch", "saved")
+            self.assertTrue((await call("destroy_workspace", request=self.work))["released"])
+        self.assertFalse(tree.exists())
+        self.assertEqual(git(self.repo, "show", "saved:source.txt"), "detached draft")
+
     async def test_approved_only_restart_legacy_and_next_edit(self):
         repo = GitRepository(self.repo)
         historic = {path: repo.write(path, b"archive", None) for path in ("old.txt", "old.asset")}

@@ -302,7 +302,7 @@ class GitRepository:
             raise ValueError("Unknown Task worktree ownership or attached branch. Inspect with native Git")
         if (linked._git("status", "--porcelain", "--ignored", "--untracked-files=all")
                 or any(row and not row.startswith(b"H ") for row in linked._git("ls-files", "-v", "-z").split(b"\0"))
-                or not linked._git("branch", "--contains", "HEAD", "--format=%(refname)").strip()):
+                or not linked._git("for-each-ref", "--contains=HEAD", "--format=%(refname)", "refs/heads/").strip()):
             raise ValueError(f"Preserve changes at {path} on a branch and clear private files with native Git first")
         if _layout(path) != (admin, self.common_dir):
             raise ValueError("Task registration changed. Inspect with native Git")
@@ -484,21 +484,11 @@ class GitRepository:
         return version or tip
 
     @contextmanager
-    def task_lock(self, task: str, *, closing_attempt: str | None = None):
-        ref = self.task_ref(task, closing_attempt)
+    def task_lock(self, task: str):
+        self.task_ref(task)
         directory = _local(self.common_dir / "studio-task-locks")
-        # Only the producing checkout creates this local lock. Fetching refs
-        # does not give a replica access to the original worktree registrations.
-        if closing_attempt is None:
-            directory.mkdir(exist_ok=True)
-        else:
-            self._tip(ref)  # Reject symbolic refs even when the origin is unavailable.
-        try:
-            handle = _local(directory / task).open("a+b" if closing_attempt is None else "r+b")
-        except FileNotFoundError:
-            raise ValueError("Original Task repository unavailable. Run finish against the production "
-                             "repository to verify its registered worktrees") from None
-        with handle as fp:
+        directory.mkdir(exist_ok=True)
+        with _local(directory / task).open("a+b") as fp:
             try:
                 fp.seek(0)
                 if os.name == "nt":
@@ -511,8 +501,27 @@ class GitRepository:
                 raise ValueError("Task is active in this repository") from None
             yield
 
+    def _primary(self):
+        return self if self._admin == self.common_dir else GitRepository(self.common_dir.parent)
+
+    def check_delivery(self, task: str, attempt: str, versions: dict[str, str], *, publish=False):
+        # The primary HEAD reflog is local to this repository, survives task-ref
+        # removal on partial merges, and also covers unchanged deliveries.
+        ref = self.task_ref(task, attempt)
+        files = "".join(f"{path}\0{oid}\0" for path, oid in sorted(versions.items()))
+        message = f"Studio delivery {ref} {hashlib.sha256(files.encode()).hexdigest()}"
+        primary = self._primary()
+        if publish:
+            head = primary._tip("HEAD")
+            primary._git("update-ref", "--create-reflog", "-m", message, "HEAD", head, head)
+        entry = primary._git("reflog", "show", "-1", "--fixed-strings", "--grep-reflog=" + message,
+                             "--format=%gs", "HEAD")
+        if entry.strip() != message.encode():
+            raise ValueError(f"Original Task repository unavailable. Cannot verify local delivery of {ref}. "
+                             "Check the production repository and its HEAD reflog with Git")
+
     def _clean_main(self):
-        primary = self if self._admin == self.common_dir else GitRepository(self.common_dir.parent)
+        primary = self._primary()
         if (primary._git("symbolic-ref", "-q", "--no-recurse", "HEAD", absent=(1,)) != (_MAIN + "\n").encode()
                 or not primary._tip(_MAIN)):
             raise ValueError("Primary checkout must be on main")
@@ -531,6 +540,7 @@ class GitRepository:
         primary = self._clean_main()
         if tip and tip not in approved.values():
             raise ValueError("Task tip is not a reviewed commit; check the work attempt or revalidate")
+        self.check_delivery(task, attempt, approved)
         integrated = not tip or self._ancestor(tip, head)
         for file_id, version in approved.items():
             self.size(file_id, version)  # Verify the local LFS object too.

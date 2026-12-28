@@ -130,5 +130,11 @@ class Workspace:
             self.proofs[out.key()] = sign_delivery(key, self.request, ref, data, source=self.source)
         self.files.update(self.frozen)
         self.check()
+        versions = {self.source.repository: {self.source.file: self.source.version}}
+        for proof in self.proofs.values():
+            ref = FileRef.model_validate(proof["output"]["ref"])
+            versions.setdefault(ref.repository, {})[ref.file] = ref.version
+        for name, files in versions.items():
+            self.repos[name].check_delivery(self.request.task, self.request.attempt, files, publish=True)
         self.writers.close()
         return list(self.proofs.values())
