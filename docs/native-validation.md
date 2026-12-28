@@ -60,7 +60,7 @@ receipt = sign_inspection(key, provider_id, req, observations, decisions, report
 | 入口 | 范围 |
 |---|---|
 | MCP `studio_workbench_open(project?)` | 授权项目列表或单项目，包含静态 Settings 和已登记讨论引用 |
-| `GET https://<host>/workbench` + 既有规划 bearer | 管理员全局首页，按端点允许的仓库过滤，展示各活动及活跃 Task，进入项目查看标准、文件、提交和验收 |
+| `GET https://<host>/workbench` + 既有规划 bearer | 管理员全局首页，按端点允许的仓库过滤，独立 Project / Activity / Plan / Task 页面，按项目、活动、计划逐级进入或独立筛选任务 |
 | 同一路径 HTTPS Basic，用户 studio | 独立 STUDIO_VIEW_TOKEN 和明确的 STUDIO_VIEW_PROJECT。指定项目仅看这一项，显式设为 `*` 才允许该凭据查看全局。两者均不设置时关闭 Basic |
 
-全局浏览时点击项目或活跃任务，刷新读取最新登记状态。页面没有数据库连接和写操作，排除原生 Thread、签名原文、操作员备注、Profile 与凭据。禁止把 bearer 放进 URL、HTML、浏览器存储或分享给只读使用者。Basic 密钥不能调用 MCP。管理员 bearer 自身已有规划写权限。不要为方便查看而放宽已有单项目令牌的授权范围。
+全局浏览时选择项目，再选择 Activity 或 Plan；Checkpoint 可直接进入筛选后的 Task 清单。四页可独立进入。刷新只读取最新登记状态，不把未结任务推断为 Agent 正在执行。页面没有数据库连接和写操作，排除原生 Thread、签名原文、操作员备注、Profile 与凭据。禁止把 bearer 放进 URL、HTML、浏览器存储或分享给只读使用者。Basic 密钥不能调用 MCP。管理员 bearer 自身已有规划写权限。不要为方便查看而放宽已有单项目令牌的授权范围。

@@ -8,9 +8,9 @@ PostgreSQL 是 Plan、Pipeline、Checkpoint 与 Task 管理事实的唯一来源
 flowchart TB
   subgraph Nano["Nano · 规划与事实记录"]
     J[Project] -->|仅引用| R[Repository ID]
-    J --> A[Activity · 目的]
+    J --> A[Activity · 沟通背景]
     A -.可选讨论来源.-> H[原生 Thread 引用]
-    A -->|显式启动多个| P[Plan · 独立版本]
+    A -->|零或多个独立计划| P[Plan · 独立版本]
     P --> C[Checkpoint · 目标 / 标准 / 文件用途 / 依赖]
     C --> E[executionRequirement.criteria · 制作标准]
     C --> VCriteria[validationRequirement.criteria · 验收标准]
@@ -22,15 +22,17 @@ flowchart TB
     T --> S[提交 · 版本 / 证据 / 验收结果]
     S -->|提交时版本| P
     G[Settings · 共享 Profile 目录]
-    UI[只读 MCP App] --> J
-    V[鉴权全局首页或单项目只读页] -->|相同投影| T
+    UI[只读工作台 · Project / Activity / Plan / Task] --> J
+    V[鉴权浏览器工作台] -->|同四页，按授权范围投影| T
     UI --> G
     UI --> T
   end
   D[外部总调度 Agent] -->|查询| G
   Planner[Planner] -->|维护标准| P
   D -->|登记事实| T
-  D -->|原生调用或直接 send| X[Working / Validation Agent]
+  D -->|原生调用或直接 send| X[执行 Agent · Worker Harness]
+  X -->|直接使用| ET[Editor MCP · Blender / Unreal 等]
+  X -->|直接使用| NT[已安装原生工具]
   WR -->|冻结后交付| X
   VR -->|冻结后交付| X
   X -->|Prepare / Init| W[本机 Working Tools]
@@ -45,14 +47,14 @@ flowchart TB
 
 ## 人机界面归属
 
-规划端的 `studio_workbench_open` 与鉴权 `GET /workbench` 继续展示标准、版本、进度和已登记结果。原生编辑操作及其 EditView 属于 Working Tools（MCP）；针对固定提交的检查与 ValidationView 属于 Validation Tools（MCP）。两类界面不是规划端的软件派发入口。各工具端点必须遵循本角色的请求契约。
+规划端 `studio_workbench_open` 与鉴权 `GET /workbench` 共用独立四页。Project 展示项目目标，逐项进入 Activity；Activity 展示沟通背景、授权的 Thread 引用（仅 harness/scope/session）与零至多个独立 Plan；Plan 展示 Checkpoint DAG、制作/验收标准与关联 Task 入口；Task 单独展示可筛选的登记状态、文件版本、交付和验收结果。Checkpoint 不是第五个一级页。鉴权浏览器维持原有较窄投影，不含原生 Thread；它与 MCP App 的页面导航一致，但不扩大数据权限。待制作、待验收仅表示记录阶段，不跟踪实际 Agent 在线执行。外部 Worker Harness 可以直接使用 Editor MCP（如 Blender、Unreal）和原生工具；它们不归 Nano 调度，也不是 Working Tools 的统一软件代理。Working Tools（MCP）若配置了专用编辑能力，其 EditView 只呈现该工作区的操作；针对固定提交的检查与 ValidationView 属于 Validation Tools（MCP）。两类界面不是规划端的软件派发入口。各工具端点必须遵循本角色的请求契约。
 
 ### 前端目录
 
 | 角色 | 源码与边界 | 职责定位 |
 |---|---|---|
 | Planning MCP | `mcp/planning/` · [planning/app](../mcp/planning/app/) | 标准、版本、任务事实与只读工作台 |
-| Working Tools (MCP) | `mcp/working/` · [working/app](../mcp/working/app/) | 标准 Git 交付流程底座（`tool: "working"`）。Git 不是能力集条目；具体制作能力归外部 Harness 与工具 |
+| Working Tools (MCP) | `mcp/working/` · [working/app](../mcp/working/app/) | 标准 Git 交付流程底座（`tool: "working"`）。Git 不是能力集条目；具体制作能力归外部 Worker Harness 直接调用的 Editor MCP 与原生工具 |
 | Validation Tools (MCP) | `mcp/validation/` · [validation/app](../mcp/validation/app/) | 标准只读观测与报告流程底座（`tool: "validation"`）+ 进程内验证能力模块（如 `ue_level_validation`）。无嵌套 MCP |
 
 各角色独立维护页面、脚本和样式。页面通过本角色的 MCP 工具读取数据，不跨目录引用业务代码。原生编辑器、媒体解析和验收逻辑留在对应本机工具一侧。
@@ -68,7 +70,7 @@ flowchart TB
 | 工作状态、提交、校验、人工门槛 | `planning/lifecycle.py` | 签名验证与审批独立，实际结果属于 Task |
 | 版本及原子写入 | `planning/store.py` | 每个 (project, planId) 独立，历史标准与当前任务分开查询 |
 | Settings | `planning/config.py` 中的 Profile 配置与 `planning/registry.py` | 手工配置和只读筛选，无运行时注册表 |
-| MCP 与只读视图 | `planning/tools.py`、`planning/workbench.py` | MCP App 和网页共用只读投影，网页仅在已授权的快照内导航 |
+| MCP 与只读视图 | `planning/tools.py`、`planning/workbench.py` | MCP App 和网页共用四页模板，按各自原投影/授权范围只读导航 |
 | 原生编辑与租约 | `working/workspace.py` 和各 Editor | 工作区可短暂复用，实例句柄、revision、锁和清理都在本机 |
 | 跨端凭据 | `exchange.py` | 按角色验签 Init、交付证明和逐条验收结果 |
 

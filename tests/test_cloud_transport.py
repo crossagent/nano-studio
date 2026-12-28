@@ -150,8 +150,8 @@ class CloudTransport(unittest.TestCase):
         export = {"repository": "art", "file": "export.txt"}
 
         plan = {"checkpoints": [{"id": "first", "goal": "Fixture",
-               "outputs": [dict(slot="text",purpose="Copy")], "executionRequirement": dict(req,criteria=["Preserve the source"]),
-               "validationRequirement": dict(req,criteria=["Line"]), "human": False}]}
+               "outputs": [dict(slot="text",purpose="Copy")], "executionRequirement": dict(criteria=["Preserve the source"]),
+               "validationRequirement": dict(criteria=["Line"]), "human": False}]}
         files = dict(source=source,outputs={"text":export})
         with isolated_dsn() as pg:
             def build(cfg=config):

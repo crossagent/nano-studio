@@ -1,4 +1,4 @@
-function taskList(panel, records) {
+function taskList(panel, records, filter) {
   const tasks = records.slice().reverse();
   const filters = add(panel,"div",undefined,"filters");
   const search = add(filters,"input");
@@ -17,7 +17,9 @@ function taskList(panel, records) {
     return control;
   }
   function choices(key) {
-    return [...new Set(tasks.map(t=>t[key]))].map(value=>[value,value]);
+    const values = [...new Set(tasks.map(t=>t[key]))];
+    if (filter?.[key] && !values.includes(filter[key])) values.push(filter[key]);
+    return values.map(value=>[value,value]);
   }
   const state = select("任务状态",choices("state").map(([s])=>[s,stateLabels[s] || s]));
   const activity = select("Activity",choices("activity"));
@@ -85,8 +87,8 @@ function taskList(panel, records) {
         record.scrollIntoView({block:"nearest"});
       }
     } else {
-      plan.value = target.planId;
-      checkpoint.value = target.checkpoint;
+      plan.value = target.planId || "";
+      checkpoint.value = target.checkpoint || "";
       update();
       filters.scrollIntoView({block:"nearest"});
     }

@@ -35,7 +35,7 @@ function checkpointStatus(card, {cp, tasks, parents}) {
   if (latest) {
     statusBadge(card,latest);
     card.title = latest.id+" · "+phase(latest);
-    const outstanding = tasks.slice(0,-1).filter(active).length;
+    const outstanding = tasks.slice(0,-1).filter(unfinished).length;
     if (outstanding) add(card,"small","另有 "+outstanding+" 项未结");
   } else {
     const blocked = cp.blockedReason || cp.executionRequirement?.criteria === null;
@@ -152,17 +152,18 @@ function showPlan(area, plan, tasks, openTasks, observer) {
         other.card.scrollIntoView({block:"nearest",inline:"center"});
       });
     }
-    if (node.tasks.length) {
+    {
       const attempts = add(panel,"div",undefined,"attempts");
       const line = add(attempts,"div",undefined,"panel-head");
       add(line,"h4","关联任务");
       button(line,"在清单中筛选",()=>openTasks({planId:plan.planId, checkpoint:node.cp.id}));
+      if (!node.tasks.length) add(attempts,"p","暂无对齐当前标准的任务记录","meta");
       for (const t of node.tasks.slice().reverse()) {
         const link = add(attempts,"a",t.id+" · "+phase(t));
         link.href = "#"+t.id;
         link.addEventListener("click",event=>{
           // srcdoc fragments can resolve against the host page.
-          if (!embedded) event.preventDefault();
+          event.preventDefault();
           openTasks({id:t.id});
         });
         for (const file of Object.values(t.files.artifacts ?? {})) add(attempts,"small",formatFile(file));
