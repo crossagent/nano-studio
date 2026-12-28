@@ -163,9 +163,9 @@ class CloudTransport(unittest.TestCase):
                 return TestClient(app, base_url="https://"+HOST, headers={
                     "Authorization": "Bearer "+TOKEN, "Accept": "application/json, text/event-stream"})
 
-            def call(client, name, *, error=False, **args):
+            def call(client, tool_name, *, error=False, **args):
                 res = client.post("/mcp", json={"jsonrpc": "2.0", "id": 42,
-                    "method": "tools/call", "params": {"name": name, "arguments": args}})
+                    "method": "tools/call", "params": {"name": tool_name, "arguments": args}})
                 self.assertEqual(res.status_code, 200)
                 result = res.json()["result"]
                 self.assertEqual(bool(result.get("isError")), error, result)
@@ -175,9 +175,12 @@ class CloudTransport(unittest.TestCase):
 
             with build() as client:
                 call(client, "project_start", project="fixture", goal="Fixture",
-                     repositories=["art"])
+                     repositories=["art"], name="测试项目")
                 original = call(client, "project_get", project="fixture")
                 self.assertEqual(original["activities"], [])
+                self.assertEqual(original["name"], "测试项目")
+                listing = call(client, "studio_workbench_open")["projects"]
+                self.assertEqual(next(p for p in listing if p["project"] == "fixture")["name"], "测试项目")
                 call(client, "activity_create", project="fixture", activity="align", purpose="Align requirements")
                 call(client, "activity_create", project="fixture", activity="review", purpose="Review options")
                 call(client, "activity_create", project="fixture", activity="align", purpose="Align requirements")

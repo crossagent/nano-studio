@@ -319,10 +319,14 @@ class Store:
                    (encode(row), project, row["id"]))
         return row
 
-    def start(self, project, goal, repositories):
+    def start(self, project, goal, repositories, name=None):
         validate_project(project, goal, repositories)
+        if name is not None:
+            TypeAdapter(Text).validate_python(name)
         with self.transaction() as db:
             info = dict(project=project, goal=goal, repositories=repositories, status="active", started=now())
+            if name is not None:
+                info["name"] = name
             db.execute("INSERT INTO projects(id,body) VALUES (%s,%s)", (project, encode(info)))
             return dict(info, activities=[], plans=[], tasks=[])
 
@@ -360,7 +364,7 @@ class Store:
 
     def projects(self, allowed):
         with self.transaction(read_only=True) as db:
-            return [dict(project=p["project"], goal=p["goal"], status=p["status"])
+            return [dict(project=p["project"], name=p.get("name",p["project"]), goal=p["goal"], status=p["status"])
                     for row, in db.execute("SELECT body FROM projects ORDER BY ordinal")
                     if set((p := json.loads(row))["repositories"]) <= allowed]
 

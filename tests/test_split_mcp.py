@@ -103,10 +103,10 @@ class Remote:
         await self.client.initialize()
         return {t.name for t in (await self.client.list_tools()).tools}
 
-    async def call(self, name, deny=False, **args):
-        result = await self.client.call_tool(name, args)
+    async def call(self, tool_name, deny=False, **args):
+        result = await self.client.call_tool(tool_name, args)
         if bool(result.isError) != deny:
-            raise AssertionError((name, str(result.content)[:480]))
+            raise AssertionError((tool_name, str(result.content)[:480]))
         return result.content[0].text if deny else result.structuredContent
 
 

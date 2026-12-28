@@ -51,7 +51,7 @@ def register(mcp, project_get, projects, settings, dashboard):
             tasks.append(summary)
         activities = [dict(id=a["id"], purpose=a["purpose"]) for a in info["activities"]] if browser else info["activities"]
         return {**{k: info[k] for k in ("project", "goal", "repositories", "status", "plans")},
-                "activities": activities, "tasks": tasks}
+                "name": info.get("name",info["project"]), "activities": activities, "tasks": tasks}
 
     def browser_view(project):
         records = dashboard() if project is None else [project_get(project)]

@@ -13,6 +13,7 @@ function row(parent,headline,tag){
   add(line,"h3",headline);
   add(line,"span",tag,"tag");
 }
+function projectName(p){return p.name||p.project;}
 function context(c){return [c.harness,c.scope,c.session].join(" / ");}
 function formatFile(f){return f.repository+" / "+f.file+(f.version?" @ "+f.version:"");}
 function levels(a){return Object.entries(a).map(([k,v])=>k+" L"+v).join("、")||"未报告";}
@@ -116,7 +117,7 @@ function render(info,page="project",target=null){
   button(tools,"刷新",()=>embedded?location.reload():openProject(info.project,page,target));
   if(page==="work"||page==="validation")return settings(info,page);
   if(page==="repositories"&&info.project){
-    heading(root,"Project Settings",info.project);
+    heading(root,"Project Settings",projectName(info));
     for(const name of info.repositories)add(root,"article",name);
     return;
   }
@@ -129,7 +130,7 @@ function render(info,page="project",target=null){
     list.setAttribute("aria-label",label+"列表");
     const head=add(list,"div",undefined,"list-heading");
     add(head,"h2",label+"列表");
-    if(hasProject)add(head,"small",info.project);
+    if(hasProject)add(head,"small",projectName(info));
     const view=add(layout,"section",undefined,"entity-view");
     view.setAttribute("aria-label",label+"详情");
     if(showDetail)button(view,"返回"+label+"列表",()=>{
@@ -156,7 +157,7 @@ function render(info,page="project",target=null){
   if(!info.project || page==="project"){
     const selected=info.project||null;
     const {list,view}=frame("项目",!!selected);
-    for(const p of info.projects)item(list,p.project,p.goal,p.project===selected,()=>openProject(p.project,page));
+    for(const p of info.projects)item(list,projectName(p),p.goal,p.project===selected,()=>openProject(p.project,page));
     if(!selected){
       if(!info.projects.length)add(list,"p","尚无可查看的项目","empty");
       detailHeader(view,"Project · 项目目标","选择项目");
@@ -164,7 +165,8 @@ function render(info,page="project",target=null){
       if(wide && !target?.choose && info.projects.length && !pending)openProject(info.projects[0].project,page);
       return;
     }
-    detailHeader(view,"Project · 项目目标",info.project);
+    detailHeader(view,"Project · 项目目标",projectName(info));
+    add(view,"small","ID: "+info.project,"meta");
     add(view,"p",info.goal,"page-goal");
     const children=add(view,"section",undefined,"children");
     add(children,"h2","关联活动 · "+info.activities.length);

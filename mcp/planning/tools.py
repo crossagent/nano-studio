@@ -15,11 +15,11 @@ def register(mcp, store, repositories, public_keys, profiles=None):
     allowed = store.repository_scope = frozenset(repositories)
 
     @mcp.tool()
-    def project_start(project: Id, goal: Text, repositories: list[Id]) -> dict[str, Any]:
-        """Open a project with references to existing repositories."""
+    def project_start(project: Id, goal: Text, repositories: list[Id], name: Text | None = None) -> dict[str, Any]:
+        """Open a project with a human-readable name (in the user’s language) and references to existing repositories; project is the stable ID."""
         if not set(repositories) <= allowed:
             raise ValueError("unknown repository")
-        return store.start(project, goal, repositories)
+        return store.start(project, goal, repositories, name)
 
     @mcp.tool()
     def project_add_repository(project: Id, repository: Id) -> dict[str, Any]:

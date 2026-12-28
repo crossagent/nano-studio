@@ -73,7 +73,7 @@ class NativeValidation(unittest.IsolatedAsyncioTestCase):
             self.assertIn("task_submit_artifacts",tools)
             self.assertNotIn("deliver",tools)
             await planner.call("project_start",project="other",goal="NOT_IN_VIEW",repositories=["levels","reports"])
-            await planner.call("project_start",project="demo",goal="QA </script><img src=x>",repositories=["levels","reports"])
+            await planner.call("project_start",project="demo",goal="QA </script><img src=x>",repositories=["levels","reports"],name="真实验收")
             await planner.call("activity_create",project="demo",activity="check",purpose="Review existing levels")
             await planner.call("activity_add_thread",project="demo",activity="check",thread=origin)
             work = dict(cp,id="production",executionRequirement=dict(criteria=["Draft a level"]))
@@ -138,6 +138,8 @@ class NativeValidation(unittest.IsolatedAsyncioTestCase):
                 home=snapshot(page)
                 by_id={p["project"]:p for p in home["projects"]}
                 self.assertEqual(set(by_id),{"demo","other"})
+                self.assertEqual(by_id["demo"]["name"],"真实验收")
+                self.assertEqual(by_id["other"]["name"],"other")
                 self.assertEqual([t["state"] for t in by_id["demo"]["tasks"]],["validating"]*2)
                 self.assertEqual(by_id["other"]["tasks"][0]["state"],"validating")
                 self.assertNotIn("settings",home)
