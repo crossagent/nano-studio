@@ -8,9 +8,9 @@ Nano 保存生产标准和交付事实。总调度 Agent 在 Nano 外决定谁�
 - **Validation Tools（MCP）**（`tool: "validation"`）：标准只读观测与报告流程底座（Init → 只读查验 / 报告落盘 → Deliver / Cancel，签 `Inspection`），按 `request.ability` 路由到进程内挂载的能力模块（目前内置 `ue_level_validation`）。没有嵌套 MCP。
 
 - Project 引用已有 Repository。Activity 有明确目的，可选关联原生讨论 Thread，只保存引用。
-- Activity 启动一个或多个独立版本的 Plan。每个 Checkpoint 声明目标、能力、文件用途、制作标准、验收标准与依赖。
+- Activity 启动一个或多个独立版本的 Plan。每个 Checkpoint 只声明目标、文件用途、制作标准、验收标准与依赖，不指定工具或等级。
 - Task 对齐一个 Checkpoint，绑定实际仓库、文件版本、交付目标和上游结果。提交记录保留当时的 Plan 版本，验收读取指定提交。通过验收的 Plan 可由人或调用者选为 Pipeline。
-- Working Agent 与 Validation Agent 共用静态 Profile。Settings 通过角色筛选同一份配置，声明 Preferred / Allowed / Forbidden 使用规则。上下文和资源由外部总调度安排。
+- Working Agent 与 Validation Agent 共用静态 Profile。Settings 通过角色筛选同一份配置，声明 Preferred / Allowed / Forbidden 使用规则。调用者按需选取工具，Init 拒绝时可重新选择，不向规划端登记活跃执行。现有库升级见[Checkpoint 离线切换](docs/checkpoint-cutover.md)。
 
 MCP App 工作台入口为 `studio_workbench_open()`，也可指定 `project`。Settings 由操作员在私有配置中手工维护，应用只读。同服务提供[管理员全局首页、单项目查看与既有产物验收](docs/native-validation.md)。
 

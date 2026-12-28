@@ -14,7 +14,7 @@ workspace "Nano Studio" "项目时间线与工作现场分开部署" {
                 profiles = component "Settings" "手工能力声明和 Preferred / Allowed / Forbidden 规则"
                 templates = component "Pipeline" "可选模板和 JSON 导出"
                 plan = component "Plan" "PostgreSQL 不可变历史版本"
-                requirements = component "Checkpoint" "目标、制作标准、验收标准、能力和文件逻辑用途"
+                requirements = component "Checkpoint" "目标、制作与验收标准、文件用途与依赖；不绑定工具"
                 tasks = component "Task" "实际文件、提交版本、签名结果与 Success / Fail"
             }
             storage = container "时间线" "Plan、Pipeline、Checkpoint、Task 管理事实唯一来源" "PostgreSQL"

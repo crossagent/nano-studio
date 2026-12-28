@@ -32,8 +32,8 @@ def fixture(dsn):
     def plan(goal):
         return Plan.model_validate(dict(checkpoints=[dict(
             id="geometry", goal=goal, human=True, outputs=[dict(slot="mesh",purpose="Geometry")],
-            executionRequirement=dict(criteria=["Keep the original scale."],inputs=[dict(slot="edit",purpose="Editable")], ability="modeling", abilityLevel=3),
-            validationRequirement=dict(criteria=["Only quads."],ability="visual", abilityLevel=2))]))
+            executionRequirement=dict(criteria=["Keep the original scale."],inputs=[dict(slot="edit",purpose="Editable")]),
+            validationRequirement=dict(criteria=["Only quads."]))]))
 
     store.start("fixture","Review <img src=x> safely",["demo"])
     store.create_activity("fixture","design","Design <svg onload=bad()>")

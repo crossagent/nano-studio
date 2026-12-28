@@ -180,10 +180,10 @@ class Split(unittest.IsolatedAsyncioTestCase):
                                "Authorization":"Bearer "+a.token})).status_code,403)
         src = dict(repository="assets", file="Source/Cube."+("blend" if native else "txt"))
         out = dict(repository="assets", file="Exports/Cube."+("obj" if native else "txt"))
-        req = dict(ability=capability, abilityLevel=2)
+
         cp = dict(id="first", goal="Make the fixture",
-                  executionRequirement=dict(req,criteria=["Use the agreed source"]),
-                  validationRequirement=dict(req,criteria=["One cube" if native else "One line"]),
+                  executionRequirement=dict(criteria=["Use the agreed source"]),
+                  validationRequirement=dict(criteria=["One cube" if native else "One line"]),
                   outputs=[dict(slot="result",purpose="Reviewable file")], human=False)
         plan = dict(checkpoints=[cp])
         async with AsyncExitStack() as stack:
@@ -207,10 +207,10 @@ class Split(unittest.IsolatedAsyncioTestCase):
             await planner.call("task_create",deny=True,**args,external={"work":"A"})
             task=await planner.call("task_create",**args)
             target=dict(project="demo",task=task["id"])
-            request=await planner.call("task_request",**target,mode="work")
+            request=await planner.call("task_request",**target,mode="work",ability=capability,abilityLevel=2)
             self.assertEqual(request["criteria"],["Use the agreed source"])
             self.assertNotIn("One line",str(request))
-            await planner.call("task_request",**target,mode="work",caller={},deny=True)
+            await planner.call("task_request",**target,mode="work",ability=capability,abilityLevel=2,caller={},deny=True)
             cancelled=await b.call("agent_init",request=request)
             await b.call("agent_cancel",request=request,instance=cancelled["instance"],revision=0)
             await b.call("agent_deliver",request=request,instance=cancelled["instance"],revision=0,deny=True)
@@ -226,11 +226,11 @@ class Split(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(delivered["proofs"][0]["source"],save["saved"])
             wrong=deepcopy(delivered["proofs"])
             wrong[0]["output"]["bytes"]+=1
-            await planner.call("task_submit",deny=True,**target,admission=live["admission"],proofs=wrong)
-            submit=await planner.call("task_submit",**target,admission=live["admission"],proofs=delivered["proofs"])
-            self.assertEqual(submit,await planner.call("task_submit",**target,admission=live["admission"],proofs=delivered["proofs"]))
+            await planner.call("task_submit",deny=True,**target,admission=live["admission"],proofs=wrong,request=request)
+            submit=await planner.call("task_submit",**target,admission=live["admission"],proofs=delivered["proofs"],request=request)
+            self.assertEqual(submit,await planner.call("task_submit",**target,admission=live["admission"],proofs=delivered["proofs"],request=request))
             self.assertEqual(submit["state"],"pending")
-            validation=await planner.call("task_request",**target,mode="validation")
+            validation=await planner.call("task_request",**target,mode="validation",ability=capability,abilityLevel=2)
             self.assertEqual(validation["criteria"],cp["validationRequirement"]["criteria"])
             self.assertNotIn("Use the agreed source",str(validation))
             await c.call("agent_init",request=validation,deny=True)
@@ -249,9 +249,9 @@ class Split(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(result,await c.call("agent_status",request=validation,instance=check["instance"]))
             tampered=deepcopy(original)
             tampered["decisions"][0]["passed"]=False
-            await planner.call("task_review",deny=True,**target,admission=check["admission"],receipt=tampered)
-            final=await planner.call("task_review",**target,admission=check["admission"],receipt=original)
-            self.assertEqual(final,await planner.call("task_review",**target,admission=check["admission"],receipt=original))
+            await planner.call("task_review",deny=True,**target,admission=check["admission"],receipt=tampered,request=validation)
+            final=await planner.call("task_review",**target,admission=check["admission"],receipt=original,request=validation)
+            self.assertEqual(final,await planner.call("task_review",**target,admission=check["admission"],receipt=original,request=validation))
             self.assertEqual(final["state"],"success")
             if not native:
                 keep("local",root/"repoA",b"A line",request,delivered["proofs"][0],original,
@@ -267,23 +267,23 @@ class Split(unittest.IsolatedAsyncioTestCase):
                 follow["outputs"]["result"]=follow["source"]  # deliver the saved edit, not a duplicate export
             second=await planner.call("task_create",**dict(args,files=follow))
             second_target=dict(project="demo",task=second["id"])
-            work=await planner.call("task_request",**second_target,mode="work")
+            work=await planner.call("task_request",**second_target,mode="work",ability=capability,abilityLevel=2)
             lease=await a.call("agent_init",request=work)
             edit=await a.call("agent_call",instance=lease["instance"],action=act,revision=0)
             saved=await a.call("agent_save",instance=lease["instance"],revision=edit["revision"])
             done=await a.call("agent_deliver",request=work,instance=lease["instance"],revision=saved["revision"])
             if not native:
                 self.assertEqual(done["proofs"][0]["output"]["ref"],saved["saved"])
-            await planner.call("task_submit",**second_target,admission=lease["admission"],proofs=done["proofs"])
-            read=await planner.call("task_request",**second_target,mode="validation")
+            await planner.call("task_submit",**second_target,admission=lease["admission"],proofs=done["proofs"],request=work)
+            read=await planner.call("task_request",**second_target,mode="validation",ability=capability,abilityLevel=2)
             check=await a.call("agent_init",request=read)
             await a.call("agent_save",instance=check["instance"],revision=0,deny=True)
             await a.call("agent_call",instance=check["instance"],revision=0,action={"kind":"inspect"})
             done=await a.call("agent_deliver",request=read,instance=check["instance"],revision=0,
                               decisions=[dict(criterion=read["criteria"][0],passed=False,reason="Rejected")])
-            self.assertEqual((await planner.call("task_review",**second_target,admission=check["admission"],receipt=done["receipt"]))["state"],"rejected")
+            self.assertEqual((await planner.call("task_review",**second_target,admission=check["admission"],receipt=done["receipt"],request=read))["state"],"rejected")
             await planner.call("task_fail",**second_target,expectedState="rejected",reason="Final decision")
-            await planner.call("task_request",**second_target,mode="work",deny=True)
+            await planner.call("task_request",**second_target,mode="work",ability=capability,abilityLevel=2,deny=True)
             await planner.call("project_close",project="demo")
             before=await planner.call("project_get",project="demo")
         planner.stop()

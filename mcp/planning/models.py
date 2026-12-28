@@ -1,7 +1,7 @@
 """Plan standards are portable. Tasks bind actual files and retain results."""
 from typing import Annotated, Literal
 from pydantic import Field, StringConstraints, model_validator
-from exchange import AudioPolicy, Contract, Destination, FileRef, Id, Level, SessionRef, Text
+from exchange import AudioPolicy, Contract, Destination, FileRef, Id, SessionRef, Text
 
 
 class FileNeed(Contract):
@@ -21,8 +21,6 @@ class InputNeed(FileNeed):
 
 
 class Requirement(Contract):
-    ability: Id
-    abilityLevel: Level
     # Validation automatically covers all deliverables. Its inputs are extra references.
     inputs: list[InputNeed] = Field(default_factory=list, max_length=32)
 
@@ -72,22 +70,6 @@ class Checkpoint(Contract):
 
 class Plan(Contract):
     checkpoints: list[Checkpoint] = Field(min_length=1, max_length=256)
-
-    @classmethod
-    def from_storage(cls, spec):
-        """Read pre-split immutable revisions without changing their bytes or the public input schema."""
-        rows = []
-        for item in spec["checkpoints"]:
-            cp = dict(item)
-            if "criteria" in cp:
-                work, review = cp.get("executionRequirement"), cp["validationRequirement"]
-                if "criteria" in review or (work and "criteria" in work):
-                    raise ValueError("ambiguous stored criteria")
-                cp["validationRequirement"] = dict(review,criteria=cp.pop("criteria"))
-                if work is not None:
-                    cp["executionRequirement"] = dict(work,criteria=None)
-            rows.append(cp)
-        return cls.model_validate(dict(spec,checkpoints=rows))
 
     @model_validator(mode="after")
     def dag(self):

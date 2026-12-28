@@ -57,7 +57,7 @@ class SignedReview(unittest.TestCase):
         self.store.start("p","Two checks",["asset"])
         self.store.create_activity("p","qa","Inspect")
         self.cp=Checkpoint(id="stage",goal="Read",human=False,outputs=[dict(slot="level",purpose="Pinned")],
-                           validationRequirement=dict(ability="artifact_review",abilityLevel=1,criteria=["A","B"]))
+                           validationRequirement=dict(criteria=["A","B"]))
         self.store.start_plan("p","qa","plan",Plan(checkpoints=[self.cp]))
         self.key=Ed25519PrivateKey.generate()
         self.flow=Lifecycle(self.store,{"reader":(self.key.public_key(),["validation"]),
@@ -65,7 +65,7 @@ class SignedReview(unittest.TestCase):
         self.item=dict(repository="asset",file="input.md",version="1"*40)
         self.task=self.flow.create("p","plan","stage",1,ArtifactFiles(artifacts={"level":self.item}),{})
         self.tid=self.task["id"]
-        self.req=self.flow.request("p",self.tid,"validation")
+        self.req=self.flow.request("p",self.tid,"validation","artifact_review")
         self.obs=dict(ref=self.item,bytes=1,sha256="a"*64)
         self.decisions=[Decision(criterion=c,passed=True,reason="Verified fixture") for c in self.req.criteria]
 
@@ -81,21 +81,21 @@ class SignedReview(unittest.TestCase):
     def test_signed_artifact_order_scope_and_immutable_pin(self):
         self.admission=None
         with self.assertRaises(ValueError):
-            self.flow.review("p",self.tid,self.receipt(),self.admission)
+            self.flow.review("p",self.tid,self.receipt(),self.admission,self.req)
         self.init()
         other=dict(self.obs,ref=dict(self.item,version="2"*40))
         bad=dict(self.obs,ref=dict(self.item,repository="other",file="report.txt"))
         for r in (self.receipt(provider="alias"),self.receipt(files=[other]),self.receipt(artifacts=[other]),
                   self.receipt(artifacts=[bad]),self.receipt(decisions=self.decisions[::-1])):
             with self.assertRaises(ValueError):
-                self.flow.review("p",self.tid,r,self.admission)
+                self.flow.review("p",self.tid,r,self.admission,self.req)
         output=dict(self.obs,ref=dict(self.item,file="reports/result.txt",version="2"*40))
         receipt=Inspection.model_validate(sign_inspection(self.key,"reader",self.req,[self.obs],self.decisions,[output]))
         forged=receipt.model_copy(deep=True)
         forged.artifacts.clear()
         with self.assertRaisesRegex(ValueError,"untrusted"):
-            self.flow.review("p",self.tid,forged,self.admission)
-        outcome=self.flow.review("p",self.tid,receipt,self.admission)
+            self.flow.review("p",self.tid,forged,self.admission,self.req)
+        outcome=self.flow.review("p",self.tid,receipt,self.admission,self.req)
         self.assertEqual(outcome["state"],"success")
         self.assertEqual(outcome["submission"]["outputs"],[self.item])
         self.assertEqual(Store(self.dsn).get("p")["tasks"][0]["validation"]["receipt"],receipt.model_dump())

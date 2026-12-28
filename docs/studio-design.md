@@ -11,7 +11,7 @@ flowchart TB
     J --> A[Activity · 目的]
     A -.可选讨论来源.-> H[原生 Thread 引用]
     A -->|显式启动多个| P[Plan · 独立版本]
-    P --> C[Checkpoint · 目标 / 用途 / 能力 / 依赖]
+    P --> C[Checkpoint · 目标 / 标准 / 文件用途 / 依赖]
     C --> E[executionRequirement.criteria · 制作标准]
     C --> VCriteria[validationRequirement.criteria · 验收标准]
     E -->|仅 work| WR[制作请求]
@@ -41,7 +41,7 @@ flowchart TB
   X -->|交付或说明失败| D
 ```
 
-**规划、调度、生产分开。** Planner 编辑 Plan 和 Checkpoint。外部总调度 Agent 管理原生会话、实际可用性、资源安排和重试。Nano 不查询其他机器，不分配模型、额度、工作区或会话，不同步 Harness 运行状态。Profile 是操作员维护的能力说明。多个 Thread、多个 Workspace 或多台可达机器都不会生成新 Profile。
+**规划、调度、生产分开。** Planner 编辑 Plan 和 Checkpoint 的标准。调用方为每次实际工作或验收请求选择匹配的工具能力；这不产生派单记录，也不改变标准。外部总调度 Agent 管理原生会话、实际可用性、资源安排和重试。Nano 不查询其他机器，不分配模型、额度、工作区或会话，不同步 Harness 运行状态。Profile 是操作员维护的能力说明。多个 Thread、多个 Workspace 或多台可达机器都不会生成新 Profile。
 
 ## 人机界面归属
 

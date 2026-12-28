@@ -36,23 +36,23 @@ PostgreSQL 是 Plan、Pipeline、Checkpoint 与 Task 管理事实的唯一来源
 {
   "checkpoints": [{
     "id": "draft", "goal": "改写旁白", "human": false,
-    "executionRequirement": {"ability":"writing","abilityLevel":1,"criteria":["按原稿事件顺序改写"],
+    "executionRequirement": {"criteria":["按原稿事件顺序改写"],
       "inputs":[{"slot":"original","purpose":"原稿","formats":["txt"]}]},
-    "validationRequirement": {"ability":"writing","abilityLevel":1,"criteria":["只有一段旁白"]},
+    "validationRequirement": {"criteria":["只有一段旁白"]},
     "outputs":[{"slot":"copy","purpose":"供审核的旁白","formats":["txt"]}]
   }]
 }
 ```
 
-制作标准写在 `executionRequirement.criteria`，验收标准写在 `validationRequirement.criteria`。每组为 1 到 128 条非空、有序、不重复的文本。Plan 写入接口拒绝 Checkpoint 顶层的 criteria。制作要求存在但 criteria 明确为 null 时，该检查点不能开工，也不能绕过制作直接验收已有文件。只有省略整个 executionRequirement 或把它设为 null 才是纯验收。
+制作标准写在 `executionRequirement.criteria`，验收标准写在 `validationRequirement.criteria`。每组为 1 到 128 条非空、有序、不重复的文本。Plan 写入接口拒绝 Checkpoint 顶层的 criteria，也拒绝在两种 requirement 内绑定 ability、abilityLevel 或 Provider。制作要求存在但 criteria 明确为 null 时，该检查点不能开工，也不能绕过制作直接验收已有文件。只有省略整个 executionRequirement 或把它设为 null 才是纯验收。
 
 `validationRequirement.audioPolicy` 是可选的原生验收证据要求。省略或写 `required` 都采用严格信号门槛。仅当冻结标准完全不要求声音时，才可在普通 UE 窗口验收显式写 `visual_only`。两种策略均要求完整的原进程音轨。事件声音是否符合标准由 Validation Agent 独立判断。
 
 Planner 按提交的 `planVersion` 从原 Plan 重建验收 WorkRequest。`visual_only` 随 `audioPolicy` 进入请求摘要，Admission 和 Inspection 都签该摘要。工作请求拒绝此字段。验收授权只绑定整份原请求。改动本机授权里的请求会改变摘要，无法让 Planner 接受原任务的结果。
 
-旧记录无需数据迁移。严格默认值在序列化时省略，保留本次变更前的请求摘要。旧版读取器会拒绝新枚举字段，须在启用前统一升级契约和 Provider。改变策略需要另发 Plan 修订，变动的检查点及依赖它的标准不再兼容。已有待验提交仍按原版核验。需要新策略时另建对齐新版本的 Task，重新绑定、初始化和实录。不得改写历史记录、转换旧失败回执或复用旧签名。
+仅引入 audioPolicy 时，严格默认值在序列化时省略，保留本次变更前的请求摘要。旧版读取器会拒绝新枚举字段，须在启用前统一升级契约和 Provider。改变策略需要另发 Plan 修订，变动的检查点及依赖它的标准不再兼容。已有待验提交仍按原版核验。需要新策略时另建对齐新版本的 Task，重新绑定、初始化和实录。不得改写历史记录、转换旧失败回执或复用旧签名。
 
-`task_request` 只向选定角色投影一组 criteria。制作请求使用制作标准，验收请求使用提交版本的验收标准。外部总调度将完整请求和所需上下文直接交给选定的调用者。禁止向制作工具转发验收要求、完整 Plan、规划凭据或会话正文。
+[现有数据库须先完成 Checkpoint 标准的一次性切换](checkpoint-cutover.md)。`task_request` 只向选定角色投影一组 criteria。调用方选择具体工具的能力与等级（默认等级 1），这只是该次只读请求的选择。制作请求使用制作标准，验收请求使用提交版本的验收标准。外部总调度将完整请求和所需上下文直接交给选定的调用者。禁止向制作工具转发验收要求、完整 Plan、规划凭据或会话正文。
 
 执行与验收的 `inputs` 分别对应 Task 中的 `files.inputs` 和 `files.references`。所有交付物均参与验收。每个输入可声明 `upstream: {"checkpoint":"prior","slot":"approved-copy"}`，此时 `dependsOn` 须包含 prior，实际输入须与其已经批准的对应提交完全一致。格式约束是小写扩展名，不含点。绑定和文件版本只在 Task 中出现。
 
@@ -74,18 +74,18 @@ Planner 按提交的 `planVersion` 从原 Plan 重建验收 WorkRequest。`visua
 
 | 操作 | 单向汇报 |
 |---|---|
-| 读取标准 | 外部调用者使用 `task_request(project,task,mode)` 获取 work 或 validation 请求。读取不写入身份或执行历史。 |
+| 读取标准 | 外部调用者使用 `task_request(project,task,mode,ability,abilityLevel=1)` 获取 work 或 validation 请求。读取不写入身份或执行历史。 |
 | 能力查询 | 本机 `agent_describe(ability?)` 返回配置的能力、用途和文件格式，未提供的能力返回空列表和 `ability_not_provided`。查询不读取工作槽占用。由调用方处理 `agent_init` 的互斥冲突或其他实际失败。 |
 | Init | 本机 `agent_init(request)` 初始化固定输入，返回 admission。由调用方暂存，**不向 Nano 报告接单**。工作区句柄仅留本机。 |
 | 制作 | 在工作端用 `agent_call(instance,action,revision)` 编辑，再 `agent_save(instance,revision)` 固定源版本。使用最新 revision 调用 `agent_deliver(request,instance,revision)` 一次交付所有声明的目标。 |
-| 提交 | `task_submit(project,task,proofs,admission)` 验证 Init、完整文件顺序、共同源版本和签名。若当前检查点及其上游标准仍相容，在同一数据库事务内锁定当前 Plan 版本。 |
+| 提交 | `task_submit(project,task,proofs,admission,request)` 验证 Init、完整文件顺序、共同源版本和签名。若当前检查点及其上游标准仍相容，在同一数据库事务内锁定当前 Plan 版本。 |
 | 既有交付 | 纯验收检查点通过 `task_submit_artifacts(project,planId,checkpoint,version,files,prerequisites)` 直接提交真实 Git FileRef，不要求制作步骤。 |
 | 验收 | 对 validation 请求重新 Init，保留本次 admission。工具端用 `agent_call` 的 inspect 只读固定版本，在 `agent_deliver` 提供有序 decisions。本机专用验证器只接受其获准的请求。 |
-| 汇报验收 | `task_review(project,task,receipt,admission)` 原子校验本次 Init 与整份签名结果。校验精确文件、提交版本、交付字节、各项决定与验收物。人审检查点仍由 `python mcp/review_local.py <project> --task <id>` 确认。 |
+| 汇报验收 | `task_review(project,task,receipt,admission,request)` 原子校验本次 Init 与整份签名结果。校验精确文件、提交版本、交付字节、各项决定与验收物。人审检查点仍由 `python mcp/review_local.py <project> --task <id>` 确认。 |
 
 Init、DeliveryProof 与 Inspection 分别签署请求摘要和对应事实。验收结论与报告引用在 Inspection 的签名内。签名者是受信工具，执行者、模型、会话、配额和租约都在 Nano 外部。具体工作者可连续承担两个角色，验收的 Init 和只读约束不会因此省略。不同工具必须先同步 Git refs 和实际 LFS 对象。使用 `agent_status` 与本机句柄恢复丢失的响应，已完成结果按原请求读回。
 
-拒绝、Init 失败或本机取消都不写 Task；外部调度可将相同冻结请求交给其他获准工具。只有真实交付或验收才提供**产出该结果的工具**签署的 admission；不接受跨工具拼接。验收与人工拒绝保留真实结果，进入 rejected，不批准上游，也不覆盖原提交。需重做时另建 Task 显式给定基线；只有调度者调用 `task_fail(project,task,expectedState,reason)` 明确终结原 Task，不能把一次工具失败直接映射为该调用。进行中或未处置的任务阻止关闭项目。
+提交结果时传回获得并实际签署的完整 request。规划端按当时的标准、目标、文件和版本重建请求，核对签名；不能借选择工具修改标准。旧签名不能用于不同请求。拒绝、Init 失败或本机取消都不写 Task；外部调度可将相同冻结请求交给其他获准工具。只有真实交付或验收才提供**产出该结果的工具**签署的 admission；不接受跨工具拼接。验收与人工拒绝保留真实结果，进入 rejected，不批准上游，也不覆盖原提交。需重做时另建 Task 显式给定基线；只有调度者调用 `task_fail(project,task,expectedState,reason)` 明确终结原 Task，不能把一次工具失败直接映射为该调用。进行中或未处置的任务阻止关闭项目。
 
 ## 从 3badae69 切换：先做离线检查
 

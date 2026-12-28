@@ -63,7 +63,6 @@ function showRequirements(panel, cp) {
     } else {
       add(item,"p","制作标准缺失，补齐前不可开工","warning");
     }
-    add(item,"small",name+"能力 · "+req.ability+" · 等级 "+req.abilityLevel);
     for (const file of req.inputs) need(item,name+"输入",file);
   }
   for (const file of cp.outputs) need(panel,"预期交付",file);

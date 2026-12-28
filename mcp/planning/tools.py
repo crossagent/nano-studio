@@ -1,6 +1,7 @@
 """Planning endpoints expose no native operations, local operator action or path inputs."""
 from typing import Any, Literal
-from exchange import Admission, DeliveryProof, Id, Inspection, SessionRef, Text
+from mcp.types import ToolAnnotations
+from exchange import Admission, DeliveryProof, Id, Inspection, Level, SessionRef, Text, WorkRequest
 from .models import ArtifactFiles, Plan, TaskFiles
 from .registry import Registry, Role
 from .lifecycle import Lifecycle
@@ -95,20 +96,23 @@ def register(mcp, store, repositories, providers, profiles=None):
         """External scheduler's explicit final failure decision; not an Init or refusal callback."""
         return lifecycle.fail(project, task, expectedState, reason)
 
-    @mcp.tool()
-    def task_request(project: Id, task: Id, mode: Role) -> dict[str, Any]:
-        """Read only the selected role’s criteria in a WorkRequest."""
-        return lifecycle.request(project, task, mode).model_dump()
+    @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
+                                          idempotentHint=True, openWorldHint=False))
+    def task_request(project: Id, task: Id, mode: Role, ability: Id, abilityLevel: Level = 1) -> dict[str, Any]:
+        """Build a read-only WorkRequest from the frozen standard for the caller’s selected capability."""
+        return lifecycle.request(project, task, mode, ability, abilityLevel).model_dump()
 
     @mcp.tool()
-    def task_submit(project: Id, task: Id, proofs: list[DeliveryProof], admission: Admission) -> dict[str, Any]:
+    def task_submit(project: Id, task: Id, proofs: list[DeliveryProof], admission: Admission,
+                    request: WorkRequest) -> dict[str, Any]:
         """Commit all signed deliveries and pin the current plan version for validation."""
-        return lifecycle.submit(project, task, proofs, admission)
+        return lifecycle.submit(project, task, proofs, admission, request)
 
     @mcp.tool()
-    def task_review(project: Id, task: Id, receipt: Inspection, admission: Admission) -> dict[str, Any]:
+    def task_review(project: Id, task: Id, receipt: Inspection, admission: Admission,
+                    request: WorkRequest) -> dict[str, Any]:
         """Verify frozen inputs, signed observations, validation artifacts and ordered decisions."""
-        return lifecycle.review(project, task, receipt, admission)
+        return lifecycle.review(project, task, receipt, admission, request)
 
     return workbench(mcp, project_get, lambda: store.projects(allowed), registry.listing,
                      lambda: store.dashboard(allowed))

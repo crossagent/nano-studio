@@ -1,7 +1,7 @@
 """One Task binds real files to a plan. Only signed, request-bound facts advance it."""
 from uuid import uuid4
 
-from exchange import FileRef
+from exchange import FileRef, WorkRequest
 from .bindings import request_for, validate_files, validate_artifacts
 from .models import ArtifactFiles, TaskFiles
 from .store import encode, now
@@ -55,10 +55,8 @@ class Lifecycle:
                 submitted = dict(id=uuid4().hex, planVersion=version, submitted=now(),
                                  outputs=artifacts)
                 task["submission"] = submitted
-                request_for(task, c, version, submitted)
             else:
                 task.update(kind="production")
-                request_for(task, c, version)
             db.execute("INSERT INTO tasks(project,id,body) VALUES (%s,%s,%s)", (project, task["id"], encode(task)))
             return task
 
@@ -108,19 +106,20 @@ class Lifecycle:
         plan = self.store.revision(db, project, task["planId"], last["planVersion"])[2]
         return plan.at(task["checkpoint"]), last
 
-    def _request(self, db, project, task, mode):
+    def _request(self, db, project, task, mode, ability, ability_level=1):
         if mode == "work":
-            return request_for(task, self._work(db, project, task)[0], task["workVersion"])
+            return request_for(task, self._work(db, project, task)[0], task["workVersion"],
+                               ability=ability, ability_level=ability_level)
         if mode != "validation":
             raise ValueError("unknown role")
         c, last = self._pending(db, project, task)
-        return request_for(task, c, last["planVersion"], last)
+        return request_for(task, c, last["planVersion"], last, ability=ability, ability_level=ability_level)
 
-    def request(self, project, task_id, mode):
+    def request(self, project, task_id, mode, ability, ability_level=1):
         with self.store.transaction(read_only=True) as db:
             self.store.project(db, project, writing=True)
             task = self.store.task(db, project, task_id, writing=True)
-            return self._request(db, project, task, mode)
+            return self._request(db, project, task, mode, ability, ability_level)
 
     def fail(self, project, task_id, expected_state, reason):
         """Explicit final decision by the external scheduler, never a tool failure callback."""
@@ -135,6 +134,11 @@ class Lifecycle:
             task.update(state="fail", failure=decision)
             return self.store.save(db, project, task)
 
+    @staticmethod
+    def _same_request(request, initial):
+        if request.digest() != initial["requestDigest"]:
+            raise ValueError("request differs from recorded signed result")
+
     def _initialized(self, init, request, evidence):
         if not init:
             raise ValueError("signed MCP Init required")
@@ -145,16 +149,20 @@ class Lifecycle:
                 raise ValueError("result signer differs from Init")
             fact.verify(key, request)
 
-    def submit(self, project, task_id, proofs, admission):
+    def submit(self, project, task_id, proofs, admission, request: WorkRequest):
         with self.store.transaction() as db:
             self.store.project(db, project, writing=True)
             task = self.store.task(db, project, task_id, writing=True)
             signed = [p.model_dump() for p in proofs]
             if (task.get("submission", {}).get("proofs") == signed and admission and
                     task["submission"]["init"] == admission.model_dump()):
+                self._same_request(request, task["submission"]["init"])
                 return task
             cp, version = self._work(db, project, task)
-            expected = request_for(task, cp, task["workVersion"])
+            expected = request_for(task, cp, task["workVersion"], ability=request.ability,
+                                   ability_level=request.abilityLevel)
+            if expected != request:
+                raise ValueError("request differs from frozen task standard")
             self._initialized(admission, expected, proofs)
             files = TaskFiles.model_validate(task["files"])
             if [p.output.ref.key() for p in proofs] != [files.outputs[n.slot].key() for n in cp.outputs]:
@@ -165,20 +173,25 @@ class Lifecycle:
             if source.key() != files.source.key() or any(p.source != source for p in proofs):
                 raise ValueError("deliveries must share the same editable version")
             task["submission"] = dict(id=uuid4().hex, planVersion=version, submitted=now(),
-                                      source=source.model_dump(), init=admission.model_dump(), proofs=signed,
+                                      source=source.model_dump(), request=expected.model_dump(),
+                                      init=admission.model_dump(), proofs=signed,
                                       outputs=[p.output.ref.model_dump() for p in proofs])
             task["state"] = "pending"
             return self.store.save(db, project, task)
 
-    def review(self, project, task_id, receipt, admission):
+    def review(self, project, task_id, receipt, admission, request: WorkRequest):
         with self.store.transaction() as db:
             info = self.store.project(db, project, writing=True)
             task = self.store.task(db, project, task_id, writing=True)
             if (task.get("validation", {}).get("receipt") == receipt.model_dump() and admission and
                     task["validation"]["init"] == admission.model_dump()):
+                self._same_request(request, task["validation"]["init"])
                 return task
             cp, submission = self._pending(db, project, task)
-            request = request_for(task, cp, submission["planVersion"], submission)
+            expected = request_for(task, cp, submission["planVersion"], submission,
+                                   ability=request.ability, ability_level=request.abilityLevel)
+            if expected != request:
+                raise ValueError("request differs from frozen task standard")
             self._initialized(admission, request, [receipt])
             if task["kind"] == "production":
                 for observed, proof in zip(receipt.files, submission["proofs"]):
@@ -191,7 +204,8 @@ class Lifecycle:
             for item in receipt.artifacts:
                 if item.ref.repository not in info["repositories"] or item.ref.key() in pinned:
                     raise ValueError("validation artifact outside project or aliases an input")
-            task["validation"] = dict(init=admission.model_dump(), receipt=receipt.model_dump(), reviewed=now())
+            task["validation"] = dict(request=expected.model_dump(), init=admission.model_dump(),
+                                      receipt=receipt.model_dump(), reviewed=now())
             passed = all(d.passed for d in receipt.decisions)
             task["state"] = ("human" if cp.human else "success") if passed else "rejected"
             return self.store.save(db, project, task)

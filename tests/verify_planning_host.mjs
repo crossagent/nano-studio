@@ -85,7 +85,8 @@ try {
   await checkpoint.press("Enter");
   await see("Current goal");
   await see("目标");
-  for (const label of ["制作标准","Keep the original scale.","验收标准","Only quads.","制作能力 · modeling · 等级 3","验收能力 · visual · 等级 2"]) await see(label);
+  for (const label of ["制作标准","Keep the original scale.","验收标准","Only quads."]) await see(label);
+  for (const label of ["制作能力 · modeling · 等级 3","验收能力 · visual · 等级 2"]) assert.equal(await view.getByText(label,{exact:true}).isVisible(),false);
   await view.getByRole("link",{name:"T-1 · 通过 · success"}).click();
   await see("Model the cube");
   await see("人工复核通过");

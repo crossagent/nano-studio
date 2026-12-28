@@ -51,6 +51,33 @@ class UnsupportedProjectMetadata(ValueError):
     """Unshipped candidate data requires an explicit offline decision."""
 
 
+# A validated SQL constraint makes the startup check durable: PostgreSQL scans
+# existing specs only on first installation and refuses stale legacy writes
+# afterwards. Runtime reads still validate the entire canonical Plan.
+CHECKPOINT_CONSTRAINT = "checkpoint_standards_only"
+CHECKPOINT_CHECK = """NOT (
+    spec::jsonb @? '$.checkpoints[*].criteria'
+    OR spec::jsonb @? '$.checkpoints[*].executionRequirement.ability'
+    OR spec::jsonb @? '$.checkpoints[*].executionRequirement.abilityLevel'
+    OR spec::jsonb @? '$.checkpoints[*].validationRequirement.ability'
+    OR spec::jsonb @? '$.checkpoints[*].validationRequirement.abilityLevel'
+)"""
+
+
+def enforce_checkpoint_standards(db):
+    for table in ("plans", "pipelines"):
+        existing = db.execute("""SELECT convalidated FROM pg_constraint
+            WHERE conrelid=to_regclass(%s) AND conname=%s AND contype='c'""",
+            (table, CHECKPOINT_CONSTRAINT)).fetchone()
+        try:
+            if existing is None:
+                db.execute(f"ALTER TABLE {table} ADD CONSTRAINT {CHECKPOINT_CONSTRAINT} CHECK ({CHECKPOINT_CHECK})")
+            elif not existing[0]:
+                db.execute(f"ALTER TABLE {table} VALIDATE CONSTRAINT {CHECKPOINT_CONSTRAINT}")
+        except psycopg.errors.CheckViolation:
+            raise UnsupportedProjectMetadata("legacy checkpoint requirements require offline cutover") from None
+
+
 def now():
     return datetime.now(timezone.utc).isoformat()
 
@@ -83,8 +110,8 @@ class Store:
 
     @staticmethod
     def _initialize(db):
-        # TEXT is intentional: never normalize, reserialize or replace historical
-        # plan revisions, task bodies, or frozen signed payloads.
+        # TEXT is intentional: runtime never rewrites historical plan revisions,
+        # task bodies, or frozen signed payloads. Offline cutover archives originals.
         # Never initialize the new runtime on a single-plan schema, even an empty one.
         if db.execute("SELECT to_regclass('plans')").fetchone()[0] is not None:
             if not db.execute("""SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('plans')
@@ -139,6 +166,7 @@ class Store:
             PRIMARY KEY(project,activity,harness,scope,session),
             FOREIGN KEY(project,activity) REFERENCES activities(project,id),
             FOREIGN KEY(harness,scope,session) REFERENCES threads(harness,scope,session))""")
+        enforce_checkpoint_standards(db)
 
     @staticmethod
     def _preflight_projects(db):
@@ -254,7 +282,7 @@ class Store:
         row = db.execute(sql + " ORDER BY version DESC LIMIT 1", params).fetchone()
         if not row:
             raise ValueError("unknown plan revision")
-        return row[0], row[1], Plan.from_storage(json.loads(row[2]))
+        return row[0], row[1], Plan.model_validate(json.loads(row[2]))
 
     def plan_get(self, project, plan_id, version=None):
         with self.transaction(read_only=True) as db:
@@ -299,7 +327,7 @@ class Store:
             self.project(db, project, writing=True)
             self.activity(db, project, activity)
             if pipeline is not None:
-                plan = Plan.from_storage(self.one(db, "SELECT spec FROM pipelines WHERE id=%s", pipeline))
+                plan = Plan.model_validate(self.one(db, "SELECT spec FROM pipelines WHERE id=%s", pipeline))
             return self._append(db, project, activity, plan_id, 1, plan)
 
     @staticmethod
@@ -337,7 +365,7 @@ class Store:
         for plan_id, activity, version, spec in db.execute("""
                 SELECT DISTINCT ON (plan_id) plan_id,activity,version,spec FROM plans
                 WHERE project=%s ORDER BY plan_id,version DESC""", (project,)):
-            plan = Plan.from_storage(json.loads(spec))
+            plan = Plan.model_validate(json.loads(spec))
             revisions = {version: plan}
             for task in tasks:
                 if task["planId"] != plan_id:
@@ -355,7 +383,7 @@ class Store:
     def pipeline_get(self, pipeline):
         with self.transaction(read_only=True) as db:
             spec = self.one(db, "SELECT spec FROM pipelines WHERE id=%s", pipeline)
-            return dict(pipeline=pipeline, plan=Plan.from_storage(spec).model_dump())
+            return dict(pipeline=pipeline, plan=Plan.model_validate(spec).model_dump())
 
     def promote(self, project, plan_id, version, pipeline):
         with self.transaction() as db:

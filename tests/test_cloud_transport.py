@@ -148,7 +148,7 @@ class CloudTransport(unittest.TestCase):
         extra = dict(session, session="second-thread")
         source = {"repository": "art", "file": "source.txt"}
         export = {"repository": "art", "file": "export.txt"}
-        req = {"ability": "writing", "abilityLevel": 1}
+
         plan = {"checkpoints": [{"id": "first", "goal": "Fixture",
                "outputs": [dict(slot="text",purpose="Copy")], "executionRequirement": dict(req,criteria=["Preserve the source"]),
                "validationRequirement": dict(req,criteria=["Line"]), "human": False}]}
@@ -199,7 +199,7 @@ class CloudTransport(unittest.TestCase):
                 self.assertEqual(task["activity"],"align")
                 self.assertNotIn("thread",task)
                 self.assertNotIn("routing",task)
-                work=call(client,"task_request",project="fixture",task=task["id"],mode="work")
+                work=call(client,"task_request",project="fixture",task=task["id"],mode="work",ability="writing")
                 self.assertEqual(work["goal"],"Fixture")
                 before_metadata = call(client, "project_get", project="fixture")
                 call(client, "activity_add_thread", project="fixture", activity="review", thread=extra)
@@ -233,7 +233,7 @@ class CloudTransport(unittest.TestCase):
             # Restart the application (mimics no process-local timeline state).
             with build() as client:
                 self.assertEqual(call(client, "project_get", project="fixture"), snapshot)
-                self.assertEqual(call(client, "task_request", project="fixture", task=task["id"], mode="work"), work)
+                self.assertEqual(call(client, "task_request", project="fixture", task=task["id"], mode="work",ability="writing"), work)
                 view = call(client, "studio_workbench_open", project="fixture")
                 self.assertEqual([row["id"] for row in view["tasks"]], [task["id"]])
                 self.assertEqual(view["activities"], snapshot["activities"])

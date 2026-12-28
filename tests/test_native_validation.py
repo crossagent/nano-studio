@@ -64,7 +64,7 @@ class NativeValidation(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(planner.stop)
         await planner.start()
         cp = dict(id="content", goal="Assess the level", human=False,
-                  validationRequirement=dict(ability="artifact_review",abilityLevel=1,criteria=["Clear objective"]),
+                  validationRequirement=dict(criteria=["Clear objective"]),
                   outputs=[dict(slot="level",purpose="Existing level",formats=["json"])])
         common = dict(project="demo",planId="checks")
         origin = dict(harness="im",scope="fixture",session="PRIVATE-THREAD")
@@ -76,7 +76,7 @@ class NativeValidation(unittest.IsolatedAsyncioTestCase):
             await planner.call("project_start",project="demo",goal="QA </script><img src=x>",repositories=["levels"])
             await planner.call("activity_create",project="demo",activity="check",purpose="Review existing levels")
             await planner.call("activity_add_thread",project="demo",activity="check",thread=origin)
-            work = dict(cp,id="production",executionRequirement=dict(ability="writing",abilityLevel=1,criteria=["Draft a level"]))
+            work = dict(cp,id="production",executionRequirement=dict(criteria=["Draft a level"]))
             plans = [dict(cp,id=f"stage{i}") for i in range(2)]
             await planner.call("plan_start",**common,activity="check",plan=dict(checkpoints=[*plans,work]))
             await planner.call("activity_create",project="other",activity="review",purpose="Different activity")
@@ -100,8 +100,8 @@ class NativeValidation(unittest.IsolatedAsyncioTestCase):
                 targets.append(dict(project="demo",task=task["id"]))
                 self.assertEqual(task["state"],"pending")
                 self.assertEqual(task["submission"]["outputs"],[item])
-                await planner.call("task_request",**targets[i],mode="work",deny=True)
-                request=await planner.call("task_request",**targets[i],mode="validation")
+                await planner.call("task_request",**targets[i],mode="work",ability="writing",deny=True)
+                request=await planner.call("task_request",**targets[i],mode="validation",ability="artifact_review")
                 requests.append(request)
                 client=Remote(root/("reader"+str(i)),dict(role="working_agent",agent=f"reader-{i}",
                               repositories={"levels":str(repo)},level=1,
@@ -157,8 +157,8 @@ class NativeValidation(unittest.IsolatedAsyncioTestCase):
                     result=await clients[i].call("agent_deliver",request=req,decisions=[
                         dict(criterion="Clear objective",passed=i==0,reason="Read pinned text")])
                     await clients[i].call("agent_read_artifact",ref=artifacts[i],deny=True)
-                    await planner.call("task_review",**targets[1-i],admission=admissions[i],receipt=result["receipt"],deny=True)
-                    return await planner.call("task_review",**targets[i],admission=admissions[i],receipt=result["receipt"])
+                    await planner.call("task_review",**targets[1-i],admission=admissions[i],receipt=result["receipt"],request=req,deny=True)
+                    return await planner.call("task_review",**targets[i],admission=admissions[i],receipt=result["receipt"],request=req)
                 final=await asyncio.gather(deliver(0),deliver(1))
                 self.assertEqual([t["state"] for t in final],["success","rejected"])
                 detail=snapshot(await http.get(url,auth=auth))

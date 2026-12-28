@@ -6,6 +6,7 @@ import sys
 from pydantic import TypeAdapter
 
 from .storage import NEW, SERIAL, TARGET, digest, encode, ordered, parse, require, row_id, validate_snapshot
+from ..checkpoint_cutover import canonical_spec
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "mcp"))
 from exchange import Destination, FileRef, Id, SessionRef, Text
@@ -81,7 +82,7 @@ def convert_plan(row, approved, repositories=None):
             spec[prop] = {k:v for k,v in cp[prop].items() if k != "file"}
             spec[prop]["inputs"] = names[role]
         converted.append(spec)
-    plan = Plan.from_storage(dict(checkpoints=converted))
+    plan = Plan.model_validate(canonical_spec(dict(checkpoints=converted)))
     for cp in plan.checkpoints:
         files = bindings[cp.id]
         for role, needs in (("outputs",cp.outputs), ("inputs",cp.work_inputs()),

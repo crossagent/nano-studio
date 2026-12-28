@@ -62,6 +62,25 @@ class SessionRef(Contract):
 Digest = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 
 
+def distinct_files(group):
+    if len(group) > 32 or len({item.key() for item in group}) != len(group):
+        raise ValueError("ambiguous or excessive repository files")
+
+
+def check_work_files(source, inputs, outputs):
+    """Apply the same file constraints before a concrete tool has been chosen."""
+    distinct_files(inputs)
+    distinct_files(outputs)
+    for item in inputs:
+        if item.key() == source.key() and item != source:
+            raise ValueError("input disagrees with source version")
+        if any(x.key() == item.key() and x.key() != source.key() for x in outputs):
+            raise ValueError("delivery cannot overwrite an auxiliary input")
+    for out in outputs:
+        if out.key() == source.key() and isinstance(out, FileRef) and out != source:
+            raise ValueError("direct delivery disagrees with source version")
+
+
 class WorkRequest(Contract):
     task: Id
     planVersion: int = Field(ge=1)
@@ -87,24 +106,13 @@ class WorkRequest(Contract):
             if (self.source is not None and not isinstance(self.source, FileRef) or self.inputs
                     or not all(isinstance(x, FileRef) for x in self.outputs)):
                 raise ValueError("validation requires fixed deliveries and references only")
-            groups = [self.observed]
+            distinct_files(self.observed)
         else:
             if "audioPolicy" in self.model_fields_set:
                 raise ValueError("audio policy belongs to validation only")
             if not self.source or self.references:
                 raise ValueError("work requires an explicit editable source")
-            groups = [self.inputs, self.outputs]
-            for item in self.inputs:
-                if item.key() == self.source.key() and item != self.source:
-                    raise ValueError("input disagrees with source version")
-                if any(x.key() == item.key() and x.key() != self.source.key() for x in self.outputs):
-                    raise ValueError("delivery cannot overwrite an auxiliary input")
-            for out in self.outputs:
-                if out.key() == self.source.key() and isinstance(out, FileRef) and out != self.source:
-                    raise ValueError("direct delivery disagrees with source version")
-        for group in groups:
-            if len(group) > 32 or len({x.key() for x in group}) != len(group):
-                raise ValueError("ambiguous or excessive repository files")
+            check_work_files(self.source, self.inputs, self.outputs)
         return self
 
     @property

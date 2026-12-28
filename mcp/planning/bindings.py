@@ -1,7 +1,7 @@
 """Translate Task-bound files to editor requests. Plan validation never imports this module."""
 import re
 
-from exchange import FileRef, WorkRequest
+from exchange import FileRef, WorkRequest, check_work_files
 from .models import ArtifactFiles, TaskFiles
 
 
@@ -25,6 +25,7 @@ def validate_files(cp, files, repositories, upstream):
     inputs = ordered(cp.executionRequirement.inputs, files.inputs, upstream)
     refs = ordered(cp.validationRequirement.inputs, files.references, upstream)
     outputs = ordered(cp.outputs, files.outputs)
+    check_work_files(files.source, inputs, outputs)
     all_refs = inputs + refs + [f for f in [files.source, *outputs] if isinstance(f, FileRef)]
     if any(f.repository not in repositories for f in [*all_refs, *outputs, files.source]):
         raise ValueError("repository outside project")
@@ -58,7 +59,7 @@ def validate_artifacts(cp, files, repositories, upstream):
     return [f.model_dump() for f in artifacts]
 
 
-def request_for(task, checkpoint, version, attempt=None):
+def request_for(task, checkpoint, version, attempt=None, *, ability, ability_level=1):
     files = (ArtifactFiles if task["kind"] == "validation" else TaskFiles).model_validate(task["files"])
     reading = attempt is not None
     if not reading:
@@ -73,4 +74,4 @@ def request_for(task, checkpoint, version, attempt=None):
     return WorkRequest(
         task=task["id"], planVersion=version, attempt=attempt["id"] if reading else task["id"],
         goal=task["goal"], criteria=req.criteria, mode="validation" if reading else "work",
-        ability=req.ability, abilityLevel=req.abilityLevel, **fields)
+        ability=ability, abilityLevel=ability_level, **fields)

@@ -14,7 +14,7 @@ plan_id = "level-content"
 invoke("project_start", project=project, goal="关卡内容验收", repositories=[repository])
 invoke("activity_create", project=project, activity=activity, purpose="核验两个指定版本的关卡")
 checkpoints = [dict(id=x["id"], goal=x["goal"], human=False,
-    validationRequirement=dict(ability="ue_level_validation", abilityLevel=1, criteria=x["criteria"]),
+    validationRequirement=dict(criteria=x["criteria"]),
     outputs=[dict(slot="level", purpose="待检查的关卡", formats=["umap"])]) for x in levels]
 plan = invoke("plan_start", project=project, activity=activity, planId=plan_id,
               plan=dict(checkpoints=checkpoints))
@@ -24,7 +24,7 @@ for x in levels:
                   checkpoint=x["id"], version=plan["version"],
                   files=dict(artifacts=dict(level=ref)), prerequisites={})
     target = dict(project=project, task=task["id"])
-    request = invoke("task_request", **target, mode="validation")
+    request = invoke("task_request", **target, mode="validation", ability="ue_level_validation", abilityLevel=1)
     # 调用方分别保留 target 和 request，按本机流程进行验证。
 ```
 
@@ -36,7 +36,7 @@ for x in levels:
 
 - 本仓库的受限只读文件端点使用 `role="working_agent"`、`agent`、`repositories` 本机映射、`level` 和 `validationGrant={"request": request}`。只接受 artifact_review。Init 后可以 agent_read_artifact 分段读取 UTF-8 文本，无法修改文件。
 - 原生 UE 端须按实际工具配置同一请求、仓库、UE 工程和包路径。Init 先检查授权、能力、版本和依赖，确认工具可用后才签名。实际验证须使用原生引擎检查指定关卡。禁止回写 pinned Edit 或用 LFS 指针、文件名、测试数据替代原生观测。原生检查产生的报告、截图等如要持久保存，使用单独的文件引用与字节摘要。
-- 验收工具的 `agent_init(request)` 返回 admission。由调用方保留，失败或拒绝不写规划库。专用 UE 工具执行原生检查，例如已声明的 agent_validate。对照原生事实逐项判定，再 `agent_deliver(request, decisions)`。调用方只需 `task_review(**target, receipt=result["receipt"], admission=admission)`。执行障碍由外部总调度处理，标准未达到则签署否定结论。
+- 验收工具的 `agent_init(request)` 返回 admission。由调用方保留，失败或拒绝不写规划库。专用 UE 工具执行原生检查，例如已声明的 agent_validate。对照原生事实逐项判定，再 `agent_deliver(request, decisions)`。调用方只需 `task_review(**target, receipt=result["receipt"], admission=admission, request=request)`。执行障碍由外部总调度处理，标准未达到则签署否定结论。
 
 可信工具内部接线如下。不要将签名函数直接开放给任意调用者。`observations` 必须按 req.observed（outputs 后接 references）顺序包含实际 ref、sha256、bytes。`reports` 是已持久化的额外验收物列表，没有额外文件时使用空列表。
 
