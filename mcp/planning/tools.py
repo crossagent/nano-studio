@@ -27,9 +27,9 @@ def register(mcp, store, repositories, public_keys, profiles=None):
         return store.add_repository(project, repository)
 
     @mcp.tool()
-    def activity_create(project: Id, activity: Id, purpose: Text) -> dict[str, Any]:
-        """Open a purposeful discussion without modifying the Plan or creating a Task."""
-        return store.create_activity(project, activity, purpose)
+    def activity_create(project: Id, activity: Id, purpose: Text, name: Text | None = None) -> dict[str, Any]:
+        """Open a purposeful discussion; name is the human-readable display title in the user’s language, activity is the stable ID. Does not modify plans or tasks."""
+        return store.create_activity(project, activity, purpose, name)
 
     @mcp.tool()
     def activity_add_thread(project: Id, activity: Id, thread: SessionRef) -> dict[str, Any]:
@@ -43,9 +43,9 @@ def register(mcp, store, repositories, public_keys, profiles=None):
 
     @mcp.tool()
     def plan_start(project: Id, activity: Id, planId: Id, plan: Plan | None = None,
-                   pipeline: Id | None = None) -> dict[str, Any]:
-        """Start a plan or use a template. Put production criteria under executionRequirement and acceptance criteria under validationRequirement."""
-        return store.start_plan(project, activity, planId, plan, pipeline)
+                   pipeline: Id | None = None, name: Text | None = None) -> dict[str, Any]:
+        """Start a plan or use a template. Supply a human-readable name in the user’s language; planId is the stable ID. Put production criteria under executionRequirement and acceptance criteria under validationRequirement."""
+        return store.start_plan(project, activity, planId, plan, pipeline, name)
 
     @mcp.tool()
     def plan_get(project: Id, planId: Id, version: int | None = None) -> dict[str, Any]:

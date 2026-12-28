@@ -49,7 +49,7 @@ def register(mcp, project_get, projects, settings, dashboard):
             if "operator" in task:
                 summary["approved"] = task["operator"]["approved"]
             tasks.append(summary)
-        activities = [dict(id=a["id"], purpose=a["purpose"]) for a in info["activities"]] if browser else info["activities"]
+        activities = [dict(id=a["id"], purpose=a["purpose"], **({"name": a["name"]} if a.get("name") else {})) for a in info["activities"]] if browser else info["activities"]
         return {**{k: info[k] for k in ("project", "goal", "repositories", "status", "plans")},
                 "name": info.get("name",info["project"]), "activities": activities, "tasks": tasks}
 

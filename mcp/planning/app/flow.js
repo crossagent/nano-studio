@@ -102,12 +102,12 @@ function drawEdges(canvas, edges) {
   }
 }
 
-function showPlan(area, plan, tasks, openTasks, observer) {
+function showPlan(area, plan, tasks, openTasks, observer, names) {
   const {nodes,columns,passed} = planGraph(plan,tasks);
   const group = add(area,"div",undefined,"plan");
   const header = add(group,"div",undefined,"plan-head");
-  add(header,"h3",plan.planId);
-  add(header,"span","Plan v"+plan.version,"version");
+  add(header,"h3","检查点进度");
+  add(header,"span","版本 "+plan.version,"version");
   const count = add(header,"div",undefined,"plan-count");
   const bar = add(count,"progress");
   bar.max = nodes.size;
@@ -117,7 +117,7 @@ function showPlan(area, plan, tasks, openTasks, observer) {
 
   const viewport = add(group,"div",undefined,"flow-scroll");
   viewport.setAttribute("role","group");
-  viewport.setAttribute("aria-label",plan.planId+" 检查点流程");
+  viewport.setAttribute("aria-label",names.plan(plan.planId)+" 检查点流程");
   const canvas = add(viewport,"div",undefined,"flow");
   const panel = add(group,"div",undefined,"cp-body");
   panel.hidden = true;
@@ -139,14 +139,15 @@ function showPlan(area, plan, tasks, openTasks, observer) {
     if (!node) return;
     node.card.setAttribute("aria-expanded","true");
     const title = add(panel,"div",undefined,"panel-head");
-    add(title,"strong",node.cp.id);
+    add(title,"strong",names.checkpoint(plan.planId,node.cp.id));
+    add(title,"small","ID: "+node.cp.id);
     button(title,"收起",()=>{ select(null); node.card.focus(); });
     showRequirements(panel,node.cp);
     for (const [label,neighbors] of [["前置",node.parents],["后续",node.next]]) {
       if (!neighbors.length) continue;
       const links = add(panel,"div",undefined,"dependencies");
       add(links,"small",label);
-      for (const other of neighbors) button(links,other.cp.id,()=>{
+      for (const other of neighbors) button(links,names.checkpoint(plan.planId,other.cp.id),()=>{
         select(other);
         other.card.focus({preventScroll:true});
         other.card.scrollIntoView({block:"nearest",inline:"center"});
@@ -159,8 +160,9 @@ function showPlan(area, plan, tasks, openTasks, observer) {
       button(line,"在清单中筛选",()=>openTasks({planId:plan.planId, checkpoint:node.cp.id}));
       if (!node.tasks.length) add(attempts,"p","暂无对齐当前标准的任务记录","meta");
       for (const t of node.tasks.slice().reverse()) {
-        const link = add(attempts,"a",t.id+" · "+taskStatus(t));
+        const link = add(attempts,"a",names.task(t)+" · "+taskStatus(t));
         link.href = "#"+t.id;
+        link.title=t.id;
         link.addEventListener("click",event=>{
           // srcdoc fragments can resolve against the host page.
           event.preventDefault();
@@ -178,7 +180,8 @@ function showPlan(area, plan, tasks, openTasks, observer) {
       card.className = "checkpoint";
       card.setAttribute("aria-expanded","false");
       const name = add(card,"span",undefined,"cp-name");
-      add(name,"strong",node.cp.id);
+      add(name,"strong",names.checkpoint(plan.planId,node.cp.id));
+      card.title=node.cp.id;
       if (node.cp.human) add(card,"small","需人工确认","human-gate");
       checkpointStatus(card,node);
       for (const parent of node.parents) {

@@ -241,9 +241,9 @@ class CloudTransport(unittest.TestCase):
                 self.assertEqual(original["name"], "测试项目")
                 listing = call(client, "studio_workbench_open")["projects"]
                 self.assertEqual(next(p for p in listing if p["project"] == "fixture")["name"], "测试项目")
-                call(client, "activity_create", project="fixture", activity="align", purpose="Align requirements")
+                call(client, "activity_create", project="fixture", activity="align", purpose="Align requirements", name="需求对齐")
                 call(client, "activity_create", project="fixture", activity="review", purpose="Review options")
-                call(client, "activity_create", project="fixture", activity="align", purpose="Align requirements")
+                call(client, "activity_create", project="fixture", activity="align", purpose="Align requirements", name="需求对齐")
                 call(client, "activity_create", error=True, project="fixture", activity="align", purpose="Different purpose")
                 call(client, "activity_add_thread", error=True, project="fixture", activity="unknown", thread=extra)
                 call(client, "activity_add_thread", project="fixture", activity="align", thread=session)
@@ -252,10 +252,13 @@ class CloudTransport(unittest.TestCase):
                 self.assertEqual(before_task["plans"], original["plans"])
                 self.assertEqual(before_task["tasks"], original["tasks"])
                 self.assertEqual({a["id"]: a for a in before_task["activities"]}, {
-                    "align": {"id": "align", "purpose": "Align requirements", "threads": [
+                    "align": {"id": "align", "name": "需求对齐", "purpose": "Align requirements", "threads": [
                         {"context": session, "roles": ["discussion"]}]},
                     "review": {"id": "review", "purpose": "Review options", "threads": []}})
-                call(client,"plan_start",project="fixture",activity="align",planId="main",plan=plan)
+                call(client,"plan_start",project="fixture",activity="align",planId="main",plan=plan,name="制作计划")
+                named = call(client,"project_get",project="fixture")
+                self.assertEqual(named["activities"][0]["name"],"需求对齐")
+                self.assertEqual(named["plans"][0]["name"],"制作计划")
                 args=dict(project="fixture",planId="main",checkpoint="first",version=1,files=files,prerequisites={})
                 rejected=call(client,"task_create",error=True,**args,external={"work":"untrusted"})
                 self.assertIn("invalid arguments",str(rejected))
@@ -282,7 +285,7 @@ class CloudTransport(unittest.TestCase):
                 self.assertEqual(snapshot["plans"], before_metadata["plans"])
                 self.assertEqual(snapshot["tasks"], before_metadata["tasks"])
                 self.assertEqual({a["id"]: a for a in snapshot["activities"]}, {
-                    "align": {"id": "align", "purpose": "Align requirements", "threads": [
+                    "align": {"id": "align", "name": "需求对齐", "purpose": "Align requirements", "threads": [
                         {"context": session, "roles": ["discussion"]}]},
                     "review": {"id": "review", "purpose": "Review options", "threads": [
                         {"context": extra, "roles": ["discussion"]}]}})
@@ -301,6 +304,10 @@ class CloudTransport(unittest.TestCase):
                 view = call(client, "studio_workbench_open", project="fixture")
                 self.assertEqual([row["id"] for row in view["tasks"]], [task["id"]])
                 self.assertEqual(view["activities"], snapshot["activities"])
+                revised=call(client,"plan_replace",project="fixture",planId="main",expected=1,plan=plan)
+                self.assertEqual(revised["name"],"制作计划")
+                self.assertEqual(call(client,"plan_get",project="fixture",planId="main")["name"],"制作计划")
+                self.assertTrue(call(client,"project_get",project="fixture")["tasks"][0]["aligned"])
                 call(client, "project_start", project="finished", goal="Fixture", repositories=["art"])
                 call(client, "project_close", project="finished")
                 for ref in ("art", "evidence"):

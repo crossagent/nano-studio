@@ -35,11 +35,11 @@ def fixture(dsn):
             executionRequirement=dict(criteria=["Keep the original scale."],inputs=[dict(slot="edit",purpose="Editable")]),
             validationRequirement=dict(criteria=["Only quads."]))]))
 
-    store.start("fixture","Review <img src=x> safely",["demo"])
-    store.create_activity("fixture","design","Design <svg onload=bad()>")
+    store.start("fixture","Review <img src=x> safely",["demo"],name="立方体示例")
+    store.create_activity("fixture","design","Design <svg onload=bad()>",name="设计活动")
     store.add_discussion_thread("fixture","design",dict(harness="native",scope="example",session="ref-1"))
-    store.create_activity("fixture","check","Review details")
-    store.start_plan("fixture","design","main",plan("Previous goal"))
+    store.create_activity("fixture","check","Review details",name="细节审核")
+    store.start_plan("fixture","design","main",plan("Previous goal"),name="几何制作计划")
     store.revise("fixture","main",1,plan("Current goal"))
     missing = plan("Historical source").model_dump()
     missing["checkpoints"][0]["executionRequirement"]["criteria"] = None
@@ -47,7 +47,7 @@ def fixture(dsn):
     for name, parents in (("merge", ["left", "right"]), ("left", ["geometry"]), ("right", ["geometry"])):
         cp = plan(name.title() + " goal").model_dump()["checkpoints"][0]
         missing["checkpoints"].append(dict(cp, id=name, dependsOn=parents))
-    store.start_plan("fixture","design","z-history",Plan.model_validate(missing))
+    store.start_plan("fixture","design","z-history",Plan.model_validate(missing),name="历史流程计划")
     # Synthetic projection only. Signed submissions are covered by the two transport suites.
     task = dict(id="T-1",goal="Model the cube",activity="design",planId="main",workVersion=2,
                 state="success",checkpoint="geometry",prerequisites={},

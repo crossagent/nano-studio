@@ -154,5 +154,6 @@ class ActivityThread(Contract):
 
 class Activity(Contract):
     id: Id
+    name: Text | None = None
     purpose: Text
     threads: list[ActivityThread]
