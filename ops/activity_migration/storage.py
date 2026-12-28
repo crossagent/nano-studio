@@ -78,9 +78,16 @@ def read_tables(db, fields):
         """, (name,)).fetchall()
         cols = names.split()
         expected = [(k, {"ordinal":"bigint", "version":"integer"}.get(k, "text")) for k in cols]
-        require(attrs == expected, "unexpected table layout")
+        # Later UI-only metadata must not alter historical migration receipts.
+        # Accept only the exact appended nullable name column on the target;
+        # a non-null name is a post-migration edit, not part of the reviewed snapshot.
+        if fields is NEW and name in ("activities", "plans") and attrs == expected + [("name", "text")]:
+            require(not db.execute(sql.SQL("SELECT 1 FROM ONLY {} WHERE name IS NOT NULL LIMIT 1").format(
+                sql.Identifier(name))).fetchone(), "display metadata differs from reviewed snapshot")
+        else:
+            require(attrs == expected, "unexpected table layout")
         rows = [dict(zip(cols, row, strict=True)) for row in db.execute(
-            sql.SQL("SELECT * FROM ONLY {}").format(sql.Identifier(name)))]
+            sql.SQL("SELECT {} FROM ONLY {}").format(sql.SQL(",").join(map(sql.Identifier, cols)), sql.Identifier(name)))]
         tables[name] = sorted(rows, key=lambda r: r["ordinal"] if name in SERIAL else encode(r))
     return tables
 
