@@ -72,7 +72,7 @@ class CloudTransport(unittest.TestCase):
             res = client.post("/mcp", json=req, headers=headers)
             self.assertEqual(res.status_code, 200, res.text)
             tools = {tool["name"] for tool in res.json()["result"]["tools"]}
-            self.assertEqual(len(tools), 21)
+            self.assertEqual(len(tools), 22)
             self.assertIn("task_update", tools)
             self.assertIn("project_add_repository", tools)
             self.assertTrue({"studio_workbench_open", "project_get", "activity_create", "activity_add_thread"} <= tools)

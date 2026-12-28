@@ -106,6 +106,12 @@ def _layout(root):
     return admin, common
 
 
+class WorktreeError(ValueError):
+    def __init__(self, message: str, paths: list[Path]):
+        self.paths = paths
+        super().__init__(message + ": " + ", ".join(map(str, paths)))
+
+
 class GitRepository:
     def __init__(self, root: Path, *, max_bytes: int = 512 * 1024**2):
         self.root = _local(Path(root))
@@ -246,8 +252,8 @@ class GitRepository:
     def read(self, file_id: str, version: str) -> bytes:
         return self._content(file_id, version, count_only=False)
 
-    def check_task_worktrees(self, task: str, retained: Path | None = None):
-        """Only the live, ownership-checked checkout may remain before integration."""
+    def task_worktrees(self, task: str) -> list[Path]:
+        """Return actual registrations, including worktrees moved away from their initial slot."""
         self.task_ref(task)
         listing = self._git("worktree", "list", "--porcelain", "-z")
         paths = {Path(row.partition(b"\0")[0].removeprefix(b"worktree ").decode("utf8"))
@@ -255,25 +261,51 @@ class GitRepository:
         if self.root not in paths:
             raise ValueError("Git worktree list does not include the configured checkout")
         directory = _local(self.common_dir / "worktrees")
-        expected = retained
+        registered = []
         # Git keeps the registration ID on worktree move. Inspect admin entries
         # too: a missing or broken backlink must never look like a released tree.
         for admin in directory.iterdir() if directory.exists() else ():
             if not re.fullmatch(r"task-" + task + r"[0-9]*", admin.name):
                 continue
+            path = admin
             try:
                 path = _worktree_path(_local(admin) / "gitdir").parent
                 if path not in paths or _layout(path) != (admin, self.common_dir):
                     raise ValueError("registration mismatch")
             except (OSError, ValueError) as exc:
-                raise ValueError(f"Cannot verify Task worktree {admin.name}. Restore access and inspect "
-                                 "git worktree list --porcelain before retry") from exc
-            if path != expected:
-                raise ValueError(f"Task worktree {admin.name} still registered. Inspect git worktree list "
-                                 "--porcelain, preserve private changes and release it before retry")
-            expected = None
-        if expected is not None:
+                raise WorktreeError(f"Cannot verify Task worktree {admin.name}. Restore access and inspect "
+                                    "git worktree list --porcelain", [path, admin]) from exc
+            registered.append(path)
+        return registered
+
+    def check_task_worktrees(self, task: str, retained: Path | None = None):
+        paths = self.task_worktrees(task)
+        if paths != ([retained] if retained else []):
+            if paths:
+                raise WorktreeError("Task worktree still registered. Inspect git worktree list --porcelain "
+                                    "and preserve private changes", paths)
             raise ValueError("Expected retained Task worktree registration is missing")
+
+    def remove_disconnected(self, task: str):
+        """No live file manifest: only allow native non-forced removal of a saved checkout."""
+        paths = self.task_worktrees(task)
+        if len(paths) != 1:
+            raise ValueError("Expected one registered Task worktree. Inspect git worktree list --porcelain")
+        path, = paths
+        linked = GitRepository(path)
+        admin = linked._admin
+        if (linked.common_dir != self.common_dir or not re.fullmatch(r"task-" + task + r"[0-9]*", admin.name)
+                or not re.fullmatch("[a-f0-9]{32}", _git_line(admin / "studio-owner"))
+                or not re.fullmatch(r"[0-9a-f]{%d}" % self._length, _git_line(admin / "HEAD"))):
+            raise ValueError("Unknown Task worktree ownership or attached branch. Inspect with native Git")
+        if (linked._git("status", "--porcelain", "--ignored", "--untracked-files=all")
+                or any(row and not row.startswith(b"H ") for row in linked._git("ls-files", "-v", "-z").split(b"\0"))
+                or not linked._git("branch", "--contains", "HEAD", "--format=%(refname)").strip()):
+            raise ValueError(f"Preserve changes at {path} on a branch and clear private files with native Git first")
+        if _layout(path) != (admin, self.common_dir):
+            raise ValueError("Task registration changed. Inspect with native Git")
+        self._git("worktree", "remove", str(path))
+        self.check_task_worktrees(task)
 
     def detached(self, path: Path, commit: str, files: dict[Path, bytes | None]):
         """Own one registration for the lifetime of this no-checkout Edit."""
@@ -555,6 +587,7 @@ class GitRepository:
             primary._git("merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore", commit)
         if self._tip(_MAIN) != commit or self._tip(ref) != tip:
             raise ValueError("Main or work ref moved during integration")
-        if tip:
-            self._git("update-ref", "--no-deref", "-d", ref, tip)
         return commit
+
+    def delete_task_ref(self, task: str, attempt: str, tip: str):
+        self._git("update-ref", "--no-deref", "-d", self.task_ref(task, attempt), tip)

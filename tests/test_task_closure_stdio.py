@@ -79,7 +79,7 @@ class Closure(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(info.serverInfo.name.endswith("task_workflow"))
             self.assertEqual({t.name for t in (await session.list_tools()).tools},
                              {"agent_" + n for n in ("init", "transition", "status", "call", "save", "deliver",
-                                 "preflight", "validate", "read_artifact", "materialize", "finish", "cancel", "describe")})
+                                 "preflight", "validate", "read_artifact", "materialize", "finish", "cancel", "destroy", "describe")})
 
             async def call(name, error=None, **args):
                 result = await session.call_tool("agent_" + name, args)
@@ -195,6 +195,7 @@ class Closure(unittest.IsolatedAsyncioTestCase):
             main.write_bytes(b"another change")
             git(self.repo, "commit", "-qam", "parallel work")
             await call("finish", error="Main changed", **args)
+            await call("finish", error="Main changed", cleanupReason="cannot bypass conflicts", **args)
             await record("task_review", **target, **verdict, deny=True)
             self.assertEqual((await record("project_get", project="p"))["tasks"][0]["state"], "validating")
             # The agent, outside the workflow, resolves a real Git conflict.
@@ -204,6 +205,7 @@ class Closure(unittest.IsolatedAsyncioTestCase):
             main.write_bytes(b"resolved")
             git(self.repo, "commit", "-qam", "resolve manually")
             await call("finish", error="approved bytes", **args)
+            await call("finish", error="approved bytes", cleanupReason="cannot bypass drift", **args)
             await call("cancel", request=request)
             base = dict(self.source, version=tip(self.repo))
             self.assertEqual((await record("project_get", project="p"))["tasks"][0]["state"], "validating")
@@ -496,7 +498,7 @@ class Closure(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(planner.stop)
         await planner.start()
         tools = await planner.connect(stack)
-        self.assertEqual(len(tools), 21)
+        self.assertEqual(len(tools), 22)
         call = planner.call
         await call("project_start", project="p", goal="QA", repositories=["content", "reports"])
         await call("activity_create", project="p", activity="a", purpose="QA")
@@ -512,7 +514,13 @@ class Closure(unittest.IsolatedAsyncioTestCase):
     async def test_restart_cannot_finish_moved_checkout(self):
         await self.check_retained_checkout(moved=True)
 
-    async def check_retained_checkout(self, *, moved):
+    async def test_exception_moved_then_destroy(self):
+        await self.check_retained_checkout(moved=True, exceptional=True)
+
+    async def test_exception_disconnected_then_destroy(self):
+        await self.check_retained_checkout(moved=False, exceptional=True)
+
+    async def check_retained_checkout(self, *, moved, exceptional=False):
         async with AsyncExitStack() as stack:
             record = await self.production_planner(stack)
             task = await record("task_create", project="p", planId="plan", checkpoint="edit", version=1,
@@ -557,20 +565,173 @@ class Closure(unittest.IsolatedAsyncioTestCase):
                     offline = tree.rename(self.root / "offline")
                     await agent("finish", **args, error="Cannot verify Task worktree")
                     offline.rename(tree)
+                if exceptional:
+                    result = await agent("finish", **args, cleanupReason="retain draft for recovery")
+                    self.assertFalse(result["released"])
+                    self.assertEqual((self.repo / "source.txt").read_bytes(), b"approved")
+                    self.assertEqual((tree / "source.txt").read_bytes(), content)
+                    signed = result["receipt"]
+                    cleanup = signed["cleanupException"]
+                    self.assertEqual(cleanup["reason"], "retain draft for recovery")
+                    self.assertIn(str(tree), cleanup["locations"])
+                    self.assertIn("still registered", cleanup["error"])
+                    stripped = signed.copy()
+                    stripped.pop("cleanupException")
+                    await record("task_review", **target, **dict(verdict, receipt=stripped), deny=True)
+                    verdict["receipt"] = signed
+                    final = await record("task_review", **target, **verdict)
+                    self.assertEqual(final["state"], "success")
+                    self.assertEqual(final["meta"], dict(cleanupException=cleanup))
+                    await agent("destroy", request=review, error="Preserve changes")
+                    self.assertEqual((tree / "source.txt").read_bytes(), content)
                 # Explicit native recovery by the Agent. Preserve the draft on
                 # its own branch before removing this registration without force.
                 git(tree, "add", "-A")
                 git(tree, "commit", "-qm", "preserve disconnected draft")
                 git(tree, "branch", "preserved")
-                git(self.repo, "worktree", "remove", tree)
-                result = await agent("finish", **args)
-                verdict["receipt"] = result["receipt"]
+                if exceptional:
+                    private = tree / "private"
+                    (self.repo / ".git/info/exclude").write_text("private\n")
+                    private.write_bytes(b"ignored private")
+                    await agent("destroy", request=review, error="Preserve changes")
+                    private.rename(self.root / "private")
+                    self.assertTrue((await agent("destroy", request=review))["released"])
+                    self.assertFalse(tree.exists())
+                    await agent("destroy", request=review, error="Expected one registered")
+                    row, = (await record("project_get", project="p"))["tasks"]
+                    self.assertEqual(row["state"], "success")
+                    self.assertEqual(row["meta"], final["meta"])
+                else:
+                    git(self.repo, "worktree", "remove", tree)
+                    result = await agent("finish", **args)
+                    self.assertTrue(result["released"])
+                    self.assertNotIn("cleanupException", result["receipt"])
+                    verdict["receipt"] = result["receipt"]
                 self.assertEqual((await record("task_review", **target, **verdict))["state"], "success")
                 self.assertFalse(tip(self.repo, ref))
                 self.assertEqual(git(self.repo, "show", "preserved:source.txt"), content.decode())
                 self.assertEqual((self.repo / "source.txt").read_bytes(), b"approved")
                 self.assertEqual((foreign / "source.txt").read_bytes(), b"unrelated")
                 self.assertEqual(git(self.repo, "worktree", "list", "--porcelain").count("worktree "), 2)
+
+    async def test_block_clear_and_terminal_cleanup_exception(self):
+        async with AsyncExitStack() as stack:
+            record = await self.production_planner(stack)
+            agent = await stack.enter_async_context(self.server("studio"))
+            for op, state in (("task_fail", "fail"), ("task_cancel", "cancelled")):
+                task = await record("task_create", project="p", planId="plan", checkpoint="edit", version=1,
+                                    files=dict(source=self.source, outputs=dict(doc=self.source)), prerequisites={})
+                target = dict(project="p", task=task["id"])
+                work = await record("task_request", **target, ability="writing")
+                block = dict(**target, expectedState="working")
+                blocked = await record("task_block", **block, reason="missing input")
+                self.assertEqual(blocked["meta"], dict(block="missing input"))
+                self.assertEqual(blocked["state"], "working")
+                self.assertEqual(await record("task_request", **target, ability="writing"), work)
+                self.assertNotIn("meta", await record("task_block", **block, reason=None))
+                await record("task_block", **block, reason="auditing source")
+                init = await agent("init", request=work)
+                token = init["instance"]
+                tree = self.slot / init["workspace"]
+                args = dict(request=work, instance=token, revision=0)
+                await agent("destroy", **dict(args, revision=1), error="Stale")
+                if state == "fail":
+                    (tree / "source.txt").write_bytes(b"pending")
+                    saved = await agent("save", instance=token, revision=0)
+                    done = await agent("deliver", **dict(args, revision=saved["revision"]))
+                    submitted = await record("task_submit", **target, admission=init["admission"],
+                                             request=work, proofs=done["proofs"])
+                    self.assertNotIn("meta", submitted)
+                    review = await record("task_request", **target, ability="artifact_review")
+                    await agent("transition", instance=token, request=review)
+                    args = dict(request=review, instance=token)
+                    await record("task_block", **block, reason="stale", deny=True)
+                    block.update(expectedState="validating")
+                    await record("task_block", **block, reason="missing footage")
+                    self.assertNotIn("meta", await record("task_block", **block, reason=None))
+                    await record("task_block", **block, reason="merge unresolved")
+                private = tree / "private"
+                private.write_bytes(b"keep")
+                await agent("cancel", **args, error="Unexpected")
+                result = await agent("cancel", **args, cleanupReason="private draft")
+                self.assertFalse(result["released"])
+                cleanup = result["cleanupException"]
+                self.assertIn(str(tree), cleanup["locations"])
+                self.assertIn("Unexpected", cleanup["error"])
+                decision = dict(**block, reason="stopping", cleanupException=cleanup)
+                row = await record(op, **decision)
+                self.assertEqual(row["state"], state)
+                self.assertEqual(row["meta"], dict(cleanupException=cleanup))
+                self.assertEqual(row, await record(op, **decision))
+                await record(op, **block, reason="stopping", deny=True)
+                await record("task_block", **block, reason="invalid", deny=True)
+                await agent("destroy", **args, error="Unexpected")
+                self.assertEqual(private.read_bytes(), b"keep")
+                private.rename(self.root / state)
+                self.assertTrue((await agent("destroy", **args))["released"])
+                self.assertFalse(tree.exists())
+                self.assertEqual(tip(self.repo), self.base)
+                view = await record("studio_workbench_open", project="p")
+                item = next(x for x in view["tasks"] if x["id"] == task["id"])
+                self.assertEqual((item["state"], item["meta"]), (state, row["meta"]))
+
+    async def test_finish_retains_private_file_until_explicit_destroy(self):
+        async with AsyncExitStack() as stack:
+            record = await self.production_planner(stack)
+            agent = await stack.enter_async_context(self.server("studio"))
+            task = await record("task_create", project="p", planId="plan", checkpoint="edit", version=1,
+                                files=dict(source=self.source, outputs=dict(doc=self.source)), prerequisites={})
+            target = dict(project="p", task=task["id"])
+            work = await record("task_request", **target, ability="writing")
+            opened = await agent("init", request=work)
+            token = opened["instance"]
+            tree = self.slot / opened["workspace"]
+            (tree / "source.txt").write_bytes(b"approved")
+            saved = await agent("save", instance=token, revision=0)
+            done = await agent("deliver", request=work, instance=token, revision=saved["revision"])
+            await record("task_submit", **target, admission=opened["admission"], request=work, proofs=done["proofs"])
+            review = await record("task_request", **target, ability="artifact_review")
+            init = await agent("transition", instance=token, request=review)
+            signed = await agent("deliver", request=review,
+                                 decisions=[dict(criterion="inspect", passed=True, reason="checked")])
+            await record("task_block", **target, expectedState="validating", reason="file open")
+            args = dict(request=review, receipt=signed["receipt"], workAttempt=work["attempt"])
+            private = tree / "private"
+            private.write_bytes(b"keep")
+            await agent("finish", **args, error="Unexpected")
+            self.assertEqual(tip(self.repo), self.base)
+            result = await agent("finish", **args, cleanupReason="preserve private file")
+            self.assertFalse(result["released"])
+            self.assertEqual((self.repo / "source.txt").read_bytes(), b"approved")
+            final = await record("task_review", **target, request=review, admission=init["admission"],
+                                 receipt=result["receipt"])
+            self.assertEqual(final["state"], "success")
+            self.assertEqual(final["meta"], dict(cleanupException=result["receipt"]["cleanupException"]))
+            self.assertIn(str(tree), final["meta"]["cleanupException"]["locations"])
+            await agent("destroy", request=review, instance=token, error="Unexpected")
+            self.assertEqual(private.read_bytes(), b"keep")
+            private.rename(self.root / "private")
+            self.assertTrue((await agent("destroy", request=review, instance=token))["released"])
+            self.assertFalse(tree.exists())
+            row, = (await record("project_get", project="p"))["tasks"]
+            self.assertEqual((row["state"], row["meta"]), ("success", final["meta"]))
+
+    async def test_ref_cleanup_failure_only_after_merge(self):
+        request = self.review(await self.produce())
+        async with self.server("peer") as agent:
+            args = self.merge_args(await self.inspect(agent, request))
+            lock = self.repo / ".git" / (self.ref + ".lock")
+            lock.write_bytes(b"fixture")
+            try:
+                await agent("finish", **args, error="update-ref")
+                self.assertEqual(tip(self.repo), tip(self.repo, self.ref))
+                result = await agent("finish", **args, cleanupReason="locked ref")
+                self.assertFalse(result["released"])
+                self.assertIn(self.ref, result["receipt"]["cleanupException"]["locations"])
+            finally:
+                lock.unlink()
+            self.assertTrue((await agent("finish", **args))["released"])
+            self.assertFalse(tip(self.repo, self.ref))
 
     async def test_planner_rebind_and_report_only_after_integration(self):
         async with AsyncExitStack() as stack:

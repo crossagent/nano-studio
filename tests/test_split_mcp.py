@@ -222,7 +222,7 @@ class Split(unittest.IsolatedAsyncioTestCase):
             await c.connect(stack)
             self.assertFalse(planning & spatial)
             self.assertFalse(any(n.startswith(("service_", "studio_service_")) for n in planning | spatial))
-            self.assertEqual(spatial, {"agent_describe","agent_init","agent_status","agent_cancel",
+            self.assertEqual(spatial, {"agent_describe","agent_init","agent_status","agent_cancel","agent_destroy",
                                        "agent_call","agent_save","agent_deliver","agent_transition","agent_finish",
                                        "agent_preflight","agent_validate","agent_read_artifact","agent_materialize"})
             self.assertNotIn("task_prepare_handoff",planning)

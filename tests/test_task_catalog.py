@@ -21,9 +21,9 @@ class Catalog(unittest.IsolatedAsyncioTestCase):
             tools = {t.name: t.inputSchema for t in (await remote.client.list_tools()).tools}
             self.assertEqual({n for n in tools if n.startswith("task_")}, {
                 "task_create", "task_update", "task_submit_artifacts", "task_request",
-                "task_submit", "task_review", "task_fail", "task_cancel"})
+                "task_submit", "task_review", "task_fail", "task_cancel", "task_block"})
             self.assertEqual(set(tools["task_request"]["properties"]), {"project","task","ability","abilityLevel"})
-            for op in ("task_cancel","task_fail","task_update"):
+            for op in ("task_cancel","task_fail","task_update","task_block"):
                 self.assertEqual(tools[op]["properties"]["expectedState"]["enum"], ["working","validating"])
             for op in ("task_submit","task_review"):
                 models = tools[op]["$defs"]

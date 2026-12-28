@@ -63,6 +63,11 @@ def fixture(dsn):
             previous = dict(id=f"prior-{i}", goal="Earlier attempt", activity="design",
                             planId="main", workVersion=1, state=state, checkpoint="geometry",
                             prerequisites={}, files=task["files"])
+            if state == "working":
+                previous["meta"] = dict(block="Waiting for source <img src=x>")
+            if state == "cancelled":
+                previous["meta"] = dict(cleanupException=dict(reason="Keep private file", error="Unexpected file",
+                                                              locations=["/fixture/retained"]))
             if state == "validating":
                 previous["submission"] = task["submission"]
             conn.execute("INSERT INTO tasks(project,id,body) VALUES (%s,%s,%s)",

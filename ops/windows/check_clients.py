@@ -36,7 +36,7 @@ async def main(config, project, render_host=None):
                     if project and (await client.call_tool("project_get",{"project":project})).isError:
                         raise ValueError("project inaccessible")
                 else:
-                    if not {"agent_describe","agent_init","agent_transition","agent_finish","agent_cancel","agent_deliver"} <= names:
+                    if not {"agent_describe","agent_init","agent_transition","agent_finish","agent_cancel","agent_destroy","agent_deliver"} <= names:
                         raise ValueError("incomplete Task Workflow endpoint")
                     if (await client.call_tool("agent_describe",{})).isError: raise ValueError("describe failed")
                 print(name, "verified", len(names), "tools")

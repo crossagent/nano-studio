@@ -56,7 +56,8 @@ const stateLabels = {
 function taskLabel(task) {
   const detail = task.state==="validating" && task.validation ? " · 待人工确认" :
                  task.state==="working" && task.validation ? " · 返工" : "";
-  return stateLabels[task.state]+detail;
+  const note = task.meta?.block ? " · 受阻" : task.meta?.cleanupException ? " · 清理异常" : "";
+  return stateLabels[task.state]+detail+note;
 }
 function taskStatus(task) {
   return taskLabel(task)+" · "+task.state;

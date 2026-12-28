@@ -19,7 +19,7 @@
 
 1. 暂停写入并处理本机未保存内容。在旧备份副本检查授权记录与恢复结果，禁止丢弃旧任务。历史版本数据见[历史数据迁移](activity-migration.md)。
 2. 保持规划服务原有连接、身份和 schema 设置，更新匹配镜像和私密配置。使用受控的本机启动方式重载 Task Workflow。云端只有 Planning。
-3. 先以已授权客户端验证 initialize、tools/list、项目与工作台。核对 GET /workbench 的管理员与单项目范围。确保旧工具名不可用，Task Workflow 的 Init、Transition、Save、Deliver、Finish、Cancel 与本机能力一致。
+3. 先以已授权客户端验证 initialize、tools/list、项目与工作台。核对 GET /workbench 的管理员与单项目范围。确保旧工具名不可用，Task Workflow 的 Init、Transition、Save、Deliver、Finish、Cancel、Destroy 与本机能力一致。
 4. 只有对应原生工具完成独验后才登记真实任务并放开业务写入。模型、会话分配和验证先后次序由外部确定。
 
 ## 回滚

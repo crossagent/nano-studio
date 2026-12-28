@@ -109,6 +109,13 @@ function taskRecord(tasks,task) {
   add(box,"small",[task.activity,task.planId,task.checkpoint,"Plan v"+task.workVersion].join(" / "));
   if(!task.aligned)add(box,"small",task.state==="working"?"标准已变，需重新对齐":"历史标准");
   if(task.reason)add(box,"p",task.reason);
+  if(task.meta?.block)add(box,"p","当前阻塞 · "+task.meta.block);
+  const cleanup = task.meta?.cleanupException;
+  if(cleanup){
+    add(box,"p","结案时清理异常 · "+cleanup.reason);
+    add(box,"p",cleanup.error);
+    for(const location of cleanup.locations)add(box,"p",location);
+  }
   const bindings=add(box,"details");
   if(task.files.artifacts)bindings.open=true;
   add(bindings,"summary","实际文件与版本");

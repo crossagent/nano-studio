@@ -78,9 +78,11 @@ Task Agent 通过 task_request 读取当前状态对应的一组标准。能力�
 | 返工 | 否定回执交 task_review，立即回到 working。标准和绑定未变时取新请求并以 agent_transition 复用工作树。|
 | 收尾 | 核对提交仍有效，再按[本机说明](local-tools.md)执行 agent_finish。冲突留在 validating，内容变化须重新提交验收。|
 | 通过 | 只把 agent_finish 返回的 receipt 连同原 admission 和验收请求交给 task_review。需要人工确认时保持 validating，直到操作员明确批准或拒绝。|
-| 终止 | 先保全用户资产，清理持有的工作空间，确认成功后调用 task_fail 或 task_cancel。|
+| 阻塞 | task_block 记录 working 或 validating 的 meta.block，解除时传 reason=null，不改变状态。|
+| 终止 | 先保全用户资产，尝试清理持有的工作空间，再调用 task_fail 或 task_cancel。如须保留现场，一并传 cleanupException。|
+| 销毁 | 本地 agent_destroy 可单独释放实例，不写 Planner 或改变业务状态。|
 
-每次 Init 与相应结果必须使用同一密钥，分别签署同一份请求摘要。Planner 重建标准、目标、文件和版本，核对有序判定与证据。制作验收的通过决定只授权尝试合入。工作流复核合入内容并释放工作树后才签发最终回执。两种签名的消息域不同。验收既有固定文件无需制作树或合并。
+每次 Init 与相应结果必须使用同一密钥，分别签署同一份请求摘要。Planner 重建标准、目标、文件和版本，核对有序判定与证据。制作验收的通过决定只授权尝试合入。工作流复核合入内容后签发最终回执。正常收尾须确认清理完成。清理失败且明确选择保留现场时，最终回执一并签署 cleanupException，终态 meta.cleanupException 留存原因、实际错误和已知位置。两种签名的消息域不同。验收既有固定文件无需制作树或合并。
 
 Task 使用一个 state 字段。task_create 直接进入 working。纯验收的 task_submit_artifacts 在绑定时一并提交固定文件。task_update 可用于 working 和 validating，制作换绑会使原提交失效，纯验收换绑会提交新的固定版本。终态为 success、fail、cancelled。人工确认是 Checkpoint 的要求，保留操作结果。
 

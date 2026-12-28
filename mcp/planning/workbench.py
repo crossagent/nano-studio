@@ -37,7 +37,7 @@ def register(mcp, project_get, projects, registry, dashboard):
         for task in info["tasks"]:
             summary = {k: task[k] for k in ("id", "goal", "state", "checkpoint", "activity", "planId",
                                               "workVersion", "aligned", "files", "prerequisites", "created",
-                                              "reason") if k in task}
+                                              "reason", "meta") if k in task}
             if submission := task.get("submission"):
                 summary["submission"] = {k: submission[k] for k in ("planVersion", "source", "outputs",
                                                                      "submitted") if k in submission}

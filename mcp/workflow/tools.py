@@ -4,7 +4,7 @@ from typing import Annotated, Any
 
 from pydantic import Field
 
-from exchange import Decision, FileRef, Id, Inspection, WorkRequest
+from exchange import Decision, FileRef, Id, Inspection, Text, WorkRequest
 from working.actions import Action, Inspect, Revision
 from working.measure import measure
 from working.tools import edit
@@ -100,14 +100,24 @@ def configure(server, config: WorkflowConfig):
         return flow.deliver(request, instance, revision, decisions, keepWorkspace)
 
     @tool
-    def agent_finish(request: WorkRequest, receipt: Inspection, workAttempt: Id | None = None) -> dict[str, Any]:
-        """Integrate approved bytes, clean up and return the final receipt for task_review. Omit workAttempt for pure review."""
-        return flow.finish(request, receipt, workAttempt)
+    def agent_finish(request: WorkRequest, receipt: Inspection, workAttempt: Id | None = None,
+                     cleanupReason: Text | None = None) -> dict[str, Any]:
+        """Merge approved bytes before task_review. Omit workAttempt for pure review. Only supply cleanupReason
+        to explicitly accept unresolved cleanup after integration. Check released and receipt.cleanupException."""
+        return flow.finish(request, receipt, workAttempt, cleanupReason)
+
+    @tool
+    def agent_destroy(request: WorkRequest, instance: str | None = None,
+                      revision: Revision | None = None) -> dict[str, Any]:
+        """Release only the local workspace. Use current instance and work revision. After restart supply only
+        the request for one clean detached Task checkout already preserved on a branch. Never changes Task state."""
+        return flow.destroy(request, instance, revision)
 
     @tool
     def agent_cancel(request: WorkRequest, instance: str | None = None,
-                     revision: Revision | None = None) -> dict[str, Any]:
-        """After preserving edits, discard the active workspace. Published versions remain intact."""
-        return flow.cancel(request, instance, revision)
+                     revision: Revision | None = None, cleanupReason: Text | None = None) -> dict[str, Any]:
+        """After preserving edits, release the active workspace. To retain a failed cleanup, supply cleanupReason
+        and forward the returned cleanupException to task_fail or task_cancel."""
+        return flow.cancel(request, instance, revision, cleanupReason)
 
     return flow

@@ -78,16 +78,18 @@ stateDiagram-v2
     [*] --> working: task_create
     working --> validating: 提交固定交付物
     validating --> working: 退回返工或更新制作绑定
-    validating --> validating: 合并或清理失败，保留待验提交
-    validating --> success: 验收通过、完成收尾并满足人工门槛
-    working --> fail: 清理后明确失败
-    validating --> fail: 清理后明确失败
-    working --> cancelled: 清理后主动取消
-    validating --> cancelled: 清理后主动取消
+    validating --> validating: 合并未完成或待处理清理错误
+    validating --> success: 验收通过、制作成果已合入并满足人工门槛
+    working --> fail: 明确最终失败
+    validating --> fail: 明确最终失败
+    working --> cancelled: 主动取消
+    validating --> cancelled: 主动取消
     cancelled --> [*]
     success --> [*]
     fail --> [*]
 ```
+
+制作中和验收中可用 meta.block 报告临时障碍，不加锁。收尾通常完成清理，明确选择保留异常现场时，终态 meta.cleanupException 记录当时的原因和位置。独立销毁由 Task Workflow 在本机执行，不回写历史结果。
 
 工作台和查询使用短时 PostgreSQL REPEATABLE READ READ ONLY 快照，不进入写入方 advisory 锁队列；多次 SELECT 看到同一版本。写入仍在同一互斥事务内核验版本、签名、幂等与审批。只记录结果，不记录 Agent 的接单、换人或实时工作阶段。
 

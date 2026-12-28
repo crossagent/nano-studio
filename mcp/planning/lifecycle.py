@@ -126,17 +126,34 @@ class Lifecycle:
             cp, last = self._submitted(db, project, task)
             return request_for(task, cp, last["planVersion"], last, ability=ability, ability_level=ability_level)
 
-    def terminate(self, project, task_id, expected_state, reason, result):
-        """Record an explicit final decision after the caller has released any workspace."""
+    def block(self, project, task_id, expected_state, reason):
+        with self.store.transaction() as db:
+            self.store.project(db, project, writing=True)
+            task = self.store.task(db, project, task_id)
+            if task["state"] != expected_state or expected_state not in ("working", "validating"):
+                raise ValueError("stale or terminal task")
+            if reason is None:
+                task.pop("meta", None)
+            else:
+                task["meta"] = dict(block=reason)
+            return self.store.save(db, project, task)
+
+    def terminate(self, project, task_id, expected_state, reason, result, cleanup=None):
+        """Record the final decision and any explicitly reported cleanup failure."""
         if result not in ("fail", "cancelled"):
             raise ValueError("expected failure or cancellation")
         with self.store.transaction() as db:
             self.store.project(db, project, writing=True)
             task = self.store.task(db, project, task_id)
-            if task["state"] == result and task.get("reason") == reason:
+            exception = cleanup.model_dump() if cleanup else None
+            if (task["state"] == result and task.get("reason") == reason
+                    and task.get("meta", {}).get("cleanupException") == exception):
                 return task
             if task["state"] != expected_state or expected_state not in ("working", "validating"):
                 raise ValueError("stale or terminal task")
+            task.pop("meta", None)
+            if exception:
+                task["meta"] = dict(cleanupException=exception)
             task.update(state=result, reason=reason)
             return self.store.save(db, project, task)
 
@@ -187,6 +204,7 @@ class Lifecycle:
                                       source=source.model_dump(), request=expected.model_dump(),
                                       init=admission.model_dump(), proofs=signed,
                                       outputs=[p.output.ref.model_dump() for p in proofs])
+            task.pop("meta", None)
             task.pop("operator", None)
             task.pop("validation", None)
             task["state"] = "validating"
@@ -219,12 +237,19 @@ class Lifecycle:
                     raise ValueError("validation artifact outside project or aliases an input")
             task["validation"] = dict(request=expected.model_dump(), init=admission.model_dump(),
                                       receipt=receipt.model_dump(), reviewed=now())
+            task.pop("meta", None)
             passed = all(d.passed for d in receipt.decisions)
             if not passed:
                 task.update(state="working", workAttempt=uuid4().hex)
             elif not cp.human:
-                task["state"] = "success"
+                self._success(task)
             return self.store.save(db, project, task)
+
+    @staticmethod
+    def _success(task):
+        task["state"] = "success"
+        if exception := task["validation"]["receipt"].get("cleanupException"):
+            task["meta"] = dict(cleanupException=exception)
 
     def operator(self, project, task_id, attempt, approve, note):
         with self.store.transaction() as db:
@@ -233,9 +258,10 @@ class Lifecycle:
             if (task["state"] != "validating" or not task.get("validation")
                     or task["submission"]["id"] != attempt or not note.strip()):
                 raise ValueError("expected current human review and reason")
+            task.pop("meta", None)
             task["operator"] = dict(approved=approve, note=note, utc=now())
             if approve:
-                task["state"] = "success"
+                self._success(task)
             else:
                 task.update(state="working", workAttempt=uuid4().hex)
             return self.store.save(db, project, task)

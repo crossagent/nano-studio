@@ -177,13 +177,24 @@ class DeliveryProof(Evidence):
             raise ValueError("expected a work request")
 
 
+class CleanupException(Contract):
+    """What the Agent chose to leave behind and why."""
+    reason: Text
+    error: Text
+    locations: list[Text] = Field(min_length=1)
+
+
 class Inspection(Evidence):
     """Immutable observations and the ordered verdict form one signed validation artifact."""
     files: list[Observation] = Field(min_length=1, max_length=32)
     decisions: list[Decision] = Field(min_length=1, max_length=128)
     artifacts: list[Observation] = Field(default_factory=list, max_length=32)
+    # Absence must preserve the original signed bytes.
+    cleanupException: CleanupException | None = Field(default=None, exclude_if=lambda value: value is None)
 
     def check(self, expected):
+        if self.cleanupException and not all(d.passed for d in self.decisions):
+            raise ValueError("Cleanup exceptions belong to final results only")
         if expected.state != "validating" or [item.ref for item in self.files] != expected.observed:
             raise ValueError("inspection must cover the exact pinned input versions")
         if [d.criterion for d in self.decisions] != expected.criteria:
@@ -203,10 +214,11 @@ class IntegrationApproval(Inspection):
     """The signature covers approval to integrate. Planner accepts only completed inspections."""
 
 
-def sign_inspection(key, request, files, decisions, artifacts=(), *, integrate=False):
+def sign_inspection(key, request, files, decisions, artifacts=(), *, integrate=False,
+                    cleanup: CleanupException | None = None):
     contract = IntegrationApproval if integrate else Inspection
     receipt = contract.signed(key, request, files=list(files), decisions=list(decisions),
-                                artifacts=list(artifacts))
+                              artifacts=list(artifacts), cleanupException=cleanup)
     Inspection.model_validate(receipt).check(request)
     return receipt
 

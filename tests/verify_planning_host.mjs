@@ -108,9 +108,14 @@ try {
   for(const label of ["Model the cube","人工复核通过","交付 · demo / Exports/Cube.obj @ "+"b".repeat(40),"通过 · Only quads. · Checked geometry"])await see(label);
   await see("任务清单 · 12 / 12"); await click("下一页");
   assert.equal(await view.locator(".task-record").count(),2);
-  for (const [state, label] of Object.entries({working:"制作中", validating:"验收中", success:"通过", cancelled:"已取消", fail:"失败"})) {
+  for (const [state, label] of Object.entries({working:"制作中 · 受阻", validating:"验收中", success:"通过", cancelled:"已取消 · 清理异常", fail:"失败"})) {
     await view.getByLabel("任务状态").selectOption(state);
     assert.equal(await view.locator(".task-record .state").first().textContent(), label);
+    if (state === "working" || state === "cancelled") {
+      await view.locator(".task-record summary").first().click();
+      if (state === "working") await see("当前阻塞 · Waiting for source <img src=x>");
+      else for (const text of ["结案时清理异常 · Keep private file","Unexpected file","/fixture/retained"]) await see(text);
+    }
   }
   await see("任务清单 · 8 / 12");
   await view.getByRole("searchbox").fill("prior-9"); await see("任务清单 · 1 / 12"); await see("prior-9");

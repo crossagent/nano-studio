@@ -1,7 +1,7 @@
-"""Planning endpoints expose no native operations, local operator action or path inputs."""
+"""Planning endpoints expose no native operations, local operator action or filesystem controls."""
 from typing import Any, Literal
 from mcp.types import ToolAnnotations
-from exchange import Admission, DeliveryProof, Id, Inspection, Level, SessionRef, Text, WorkRequest
+from exchange import Admission, CleanupException, DeliveryProof, Id, Inspection, Level, SessionRef, Text, WorkRequest
 from .models import ArtifactFiles, Plan, TaskFiles
 from .registry import Registry, ToolGroup
 from .lifecycle import Lifecycle
@@ -98,16 +98,22 @@ def register(mcp, store, repositories, public_keys, profiles=None):
         return lifecycle.update(project, task, expectedState, version, files, prerequisites)
 
     @mcp.tool()
+    def task_block(project: Id, task: Id, expectedState: Literal["working", "validating"],
+                   reason: Text | None) -> dict[str, Any]:
+        """Report a temporary obstacle, or clear with explicit null. Does not change state or prevent progress."""
+        return lifecycle.block(project, task, expectedState, reason)
+
+    @mcp.tool()
     def task_fail(project: Id, task: Id, expectedState: Literal["working", "validating"],
-                  reason: Text) -> dict[str, Any]:
-        """Report final failure after releasing any retained workspace."""
-        return lifecycle.terminate(project, task, expectedState, reason, "fail")
+                  reason: Text, cleanupException: CleanupException | None = None) -> dict[str, Any]:
+        """Report final failure after cleanup or include the actual cleanup exception."""
+        return lifecycle.terminate(project, task, expectedState, reason, "fail", cleanupException)
 
     @mcp.tool()
     def task_cancel(project: Id, task: Id, expectedState: Literal["working", "validating"],
-                    reason: Text) -> dict[str, Any]:
-        """Report deliberate cancellation after releasing any retained workspace."""
-        return lifecycle.terminate(project, task, expectedState, reason, "cancelled")
+                    reason: Text, cleanupException: CleanupException | None = None) -> dict[str, Any]:
+        """Report cancellation after cleanup or include the actual cleanup exception."""
+        return lifecycle.terminate(project, task, expectedState, reason, "cancelled", cleanupException)
 
     @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False,
                                           idempotentHint=True, openWorldHint=False))
@@ -124,7 +130,7 @@ def register(mcp, store, repositories, public_keys, profiles=None):
     @mcp.tool()
     def task_review(project: Id, task: Id, receipt: Inspection, admission: Admission,
                     request: WorkRequest) -> dict[str, Any]:
-        """Report rejection for rework, or use the final receipt from agent_finish after successful cleanup."""
+        """Report rejection for rework, or use the final receipt from agent_finish with its signed cleanup outcome."""
         return lifecycle.review(project, task, receipt, admission, request)
 
     return workbench(mcp, project_get, lambda: store.projects(allowed), registry.listing,

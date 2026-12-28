@@ -3,8 +3,8 @@ from secrets import token_hex
 from threading import Lock
 
 from delivery import local, signing_key
-from exchange import Admission, Inspection, IntegrationApproval, WorkRequest, sign_inspection
-from spatial.repository import GitRepository
+from exchange import Admission, CleanupException, Inspection, IntegrationApproval, WorkRequest, sign_inspection
+from spatial.repository import GitRepository, WorktreeError
 from validation.report import Review
 from workflow.config import WorkflowConfig
 from workflow.integration import integrate
@@ -140,18 +140,57 @@ class TaskWorkflow:
             self.workspace.close(remove=True)
         self.workspace = self.request = self.instance = None
 
-    def cancel(self, request, instance, revision):
-        self.require(request, instance)
-        if self.workspace and instance is None:
-            raise ValueError("Cancellation requires the current workspace instance")
-        if request.state == "working" and not self.result:
-            self.editable(instance, revision)
+    def _destroy(self):
         self.review.clear()
         self.release()
         self.result = None
+
+    def destroy(self, request: WorkRequest, instance, revision):
+        if not self.request:
+            if instance is not None or revision is not None or not request.source:
+                raise ValueError("No active instance. For a disconnected Task checkout supply only its request")
+            repo = self.repos.get(request.source.repository)
+            if not repo:
+                raise ValueError("Unknown Task source repository")
+            with repo.task_lock(request.task, closing_attempt=request.attempt):
+                repo.remove_disconnected(request.task)
+            return dict(released=True)
+
+        self._check_destroy(request, instance, revision)
+        self._destroy()
+        return dict(released=True)
+
+    def _check_destroy(self, request, instance, revision):
+        self.require(request, instance)
+        if self.workspace and instance is None:
+            raise ValueError("Destroy requires the current workspace instance")
+        if request.state == "working" and not self.result:
+            self.editable(instance, revision)
+
+    def cancel(self, request: WorkRequest, instance, revision, cleanup_reason: str | None = None):
+        self._check_destroy(request, instance, revision)
+        try:
+            self._destroy()
+        except (ValueError, OSError) as exc:
+            if not cleanup_reason:
+                raise
+            paths = [self.review.excerpts] if self.review.excerpts else []
+            errors = [str(exc)]
+            if self.workspace:
+                repo = self.repos[request.source.repository]
+                try:
+                    paths.extend(repo.task_worktrees(request.task) or [self.workspace.path])
+                except (ValueError, OSError) as fault:
+                    errors.append(str(fault))
+                    paths.extend(fault.paths if isinstance(fault, WorktreeError) else [repo.common_dir])
+            if not paths:
+                raise
+            cleanup = CleanupException(reason=cleanup_reason, error="; ".join(errors), locations=list(map(str, paths)))
+            return dict(released=False, cleanupException=cleanup.model_dump())
         return dict(status="cancelled", released=True)
 
-    def finish(self, request: WorkRequest, receipt: Inspection, attempt: str | None):
+    def finish(self, request: WorkRequest, receipt: Inspection, attempt: str | None,
+               cleanup_reason: str | None = None):
         if not all(item.passed for item in receipt.decisions):
             raise ValueError("Expected this workflow's passing inspection")
         approval = IntegrationApproval.model_validate(receipt.model_dump()) if request.source else receipt
@@ -160,23 +199,23 @@ class TaskWorkflow:
             self.require(request)
             if not self.result or receipt.model_dump() != self.result["receipt"]:
                 raise ValueError("Finish requires the completed review of this submission")
-        if self.workspace:
-            self.workspace.check()
-            if attempt != self.workspace.request.attempt:
-                raise ValueError("Expected retained work attempt")
-        elif request.source and (local(self.config.root) / ("task-" + request.task)).exists():
-            raise ValueError("Task checkout retained. Inspect and clean with native Git before retry")
+        if self.workspace and attempt != self.workspace.request.attempt:
+            raise ValueError("Expected retained work attempt")
         if request.source:
             if not attempt:
                 raise ValueError("Production requires the original work attempt")
-            retained = self.workspace.path if self.workspace else None
-            with integrate(self.repos, request, attempt, retained) as result:
-                self.release()
+            checkout = local(self.config.root) / ("task-" + request.task)
+            if not cleanup_reason:
+                if self.workspace:
+                    self.workspace.check()
+                elif checkout.exists():
+                    raise ValueError(f"Task checkout retained at {checkout}. Inspect with native Git before retry")
+            main, cleanup = integrate(self.repos, request, attempt, checkout, bool(self.workspace),
+                                      self._destroy, cleanup_reason)
         else:
             if attempt:
                 raise ValueError("Artifact-only review has no work attempt")
-            result = dict(main={})
-            self.release()
-        self.result = None
-        final = sign_inspection(self.key, request, receipt.files, receipt.decisions, receipt.artifacts)
-        return dict(**result, released=True, receipt=final)
+            main, cleanup = {}, None
+            self._destroy()
+        final = sign_inspection(self.key, request, receipt.files, receipt.decisions, receipt.artifacts, cleanup=cleanup)
+        return dict(main=main, released=cleanup is None, receipt=final)
