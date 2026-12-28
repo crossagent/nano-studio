@@ -11,7 +11,7 @@ def req(v,txt):
     if not v:raise ValueError(txt)
 
 
-def _minority(all_, one, order, ident, world, leave, travels):
+def _minority(all_, one, order, ident, world, leave):
     # Only the signed director emits these boundaries. Its seal follows successful ApplyResults.
     log = r'^LogTemp: Display: '
     guid = r'[A-Fa-f0-9]{32}'
@@ -83,8 +83,27 @@ def _minority(all_, one, order, ident, world, leave, travels):
     req(m and m[1].replace('-', '').lower() == rid and int(m[2]) == int(m[3]), 'incomplete Minority release')
     for k in opens:
         order(world, opens[k], sealed, ends[k], closes[k], drain, leave)
-    req(all(row[0] > drain[0] for row in travels), 'Minority changed worlds before release')
-    return events[0], sealed
+    return events[0], sealed, drain
+
+
+def _minority_travel(lines, loads, worlds, complete, drain, leave):
+    # Match every raw navigation marker, not just rows with a usable timestamp and destination.
+    marker = re.compile(r'(?:^|\])(?:LogLoad: LoadMap:|LogWorld: Bringing World\b|LogGlobalStatus: UEngine::LoadMap Load map complete\b)')
+    indices = [i for i, line in enumerate(lines) if marker.search(line)]
+    req(len(loads) == len(worlds) == len(complete), 'incomplete Minority travel')
+    trips = list(zip(loads, worlds, complete))
+    rows = [row for trip in trips for row in trip]
+    req([row[0] for row in rows] == indices, 'missing, unstamped or disordered Minority travel')
+    # The initial trip has already been bound. A later trip must be entirely after release,
+    # before exit, and into the same map. Ambiguous millisecond boundaries are not evidence.
+    expected_world = MINORITY_MAP + '.' + MINORITY_MAP.rsplit('/', 1)[-1]
+    for load, world, done in trips[1:]:
+        req(load[2][1].split('?', 1)[0] == done[2][1] == MINORITY_MAP and world[2][1] == expected_world,
+            'different Minority travel destination')
+    if len(trips) > 1:
+        bounds = [drain, *rows[3:], leave]
+        req(all(a[0] < b[0] and a[1] < b[1] for a, b in zip(bounds, bounds[1:])),
+            'Minority travel overlaps release, another trip or exit')
 
 
 def timeline(lines,kind,instance,argv=None,scope=None):
@@ -140,7 +159,8 @@ def timeline(lines,kind,instance,argv=None,scope=None):
             req(not all_(log+r'(?:STOCK_\w+|CAUSAL_STAGE_AGENT_AUTONOMY_POLICY phase=round\.)')
                 and not any(arg.lower().startswith(('-audience', '-execcmds', '-causalstageintegration')) for arg in argv),
                 'foreign policy or controlled Minority round')
-            first,final = _minority(all_,one,order,ident,worlds[0],leave,loads[1:]+worlds[1:]+complete[1:])
+            first,final,drain = _minority(all_,one,order,ident,worlds[0],leave)
+            _minority_travel(lines,loads,worlds,complete,drain,leave)
         elif all_(log+r'STOCK_\w+'):
             # STOCK_START assembles the world. STOCK_OPENING is the first action, before STOCK_READY.
             born=one(log+r'STOCK_START round=([a-fA-F0-9]{32})\b')

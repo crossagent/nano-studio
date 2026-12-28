@@ -97,6 +97,49 @@ class Minority(unittest.TestCase):
             with self.subTest(event=event), self.assertRaises(ValueError):
                 self.parse(self.lines[:12]+['[2025.01.01-00.00.11:000][ 12]'+event]+self.lines[12:])
 
+    def test_reload_requires_a_complete_same_world_trip_after_drain_before_exit(self):
+        def row(stamp, msg):
+            return f'[2025.01.01-{stamp}][ 12]{msg}'
+        messages = ['LogLoad: LoadMap: '+self.map+'?Name=Player',
+                    f'LogWorld: Bringing World {self.map}.L_MinorityNight up for play',
+                    'LogGlobalStatus: UEngine::LoadMap Load map complete '+self.map]
+        times = ['00.02.58:100', '00.02.58:200', '00.02.58:300']
+        def trip(stamps=times, msgs=messages):
+            return list(map(row, stamps, msgs))
+        def insert(extra, i=-1):
+            return self.lines[:i]+extra+self.lines[i:]
+        valid = trip()
+        second = trip(['00.02.59:100', '00.02.59:200', '00.02.59:300'])
+        expected = self.parse(self.lines)
+        self.assertEqual(self.parse(insert(valid+second)), expected)
+        # Release is at 02:58 and exit at 03:00. File order alone cannot date navigation.
+        cases = {
+            'late load stamped at first lock': [row('00.00.55:000', 'LogLoad: LoadMap: /Other')],
+            'complete trip with first-lock UTC': trip(['00.00.55:000', *times[1:]]),
+            'release timestamp collision': trip(['00.02.58:000', *times[1:]]),
+            'world timestamp moves backwards': trip([times[0], '00.02.58:050', times[2]]),
+            'completion timestamp moves backwards': trip([*times[:2], '00.02.58:150']),
+            'next load clock predates prior completion': valid+trip(['00.02.58:250', '00.02.59:200', '00.02.59:300']),
+            'completion timestamp at exit': trip([*times[:2], '00.03.00:000']),
+            'completion timestamp after exit': trip([*times[:2], '00.03.00:100']),
+            'foreign trip': trip(msgs=[m.replace(self.map, '/Other/L_MinorityNight') for m in messages]),
+            'world first': trip(msgs=[messages[1], messages[0], messages[2]]),
+            'world after completion': trip(msgs=[messages[0], messages[2], messages[1]]),
+            'two interleaved trips': valid[:1]+second+valid[1:],
+        }
+        for j in range(3):
+            cases[f'missing record {j}'] = valid[:j]+valid[j+1:]
+            cases[f'foreign destination {j}'] = trip(msgs=[m.replace(self.map, '/Other/L_MinorityNight') if i==j else m
+                                                           for i,m in enumerate(messages)])
+            cases[f'additional unstamped record {j}'] = valid+[messages[j]]
+        for why, rows in cases.items():
+            with self.subTest(why=why), self.assertRaises(ValueError):
+                self.parse(insert(rows))
+        # Correct clocks cannot rescue rows placed on the wrong side of the drain or exit.
+        for lines in (insert(valid, -2), self.lines+valid):
+            with self.assertRaises(ValueError):
+                self.parse(lines)
+
     def test_no_cross_map_or_fixture_fallback(self):
         self.argv[2] = '/Other/L_MinorityNight'
         with self.assertRaises(ValueError):
