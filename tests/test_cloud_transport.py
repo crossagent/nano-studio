@@ -118,7 +118,9 @@ class CloudTransport(unittest.TestCase):
         app = build(view_token=key,view_project="demo")
         with TestClient(app, base_url="https://"+HOST) as client:
             auth = ("studio",key)
-            self.assertEqual(client.get("/workbench",auth=auth).status_code,200)
+            workbench = client.get("/workbench",auth=auth)
+            self.assertEqual(workbench.status_code,200)
+            self.assertEqual(workbench.headers["referrer-policy"], "same-origin")
             for header in ({"Host":"bad.run.app"},{"Origin":"https://evil.invalid"}):
                 self.assertEqual(client.get("/workbench",headers=header,auth=auth).status_code,403)
             admin = client.get("/workbench",headers={"Authorization":"Bearer "+TOKEN})
@@ -152,9 +154,11 @@ class CloudTransport(unittest.TestCase):
             page = client.get("/workbench")
             self.assertEqual(page.status_code, 401)
             self.assertNotIn("www-authenticate", page.headers)
+            # Chromium sends Origin: null on form POST from no-referrer documents.
+            self.assertEqual(page.headers["referrer-policy"], "same-origin")
             self.assertIn('type="password"', page.text)
             self.assertNotIn(key, page.text)
-            for headers in ({}, {"Origin": "https://evil.invalid"}):
+            for headers in ({}, {"Origin": "null"}, {"Origin": "https://evil.invalid"}):
                 self.assertEqual(client.post("/workbench/login", headers=headers,
                     data={"username":"studio","password":key}).status_code,403)
             self.assertEqual(client.get("/workbench/login").status_code,404)

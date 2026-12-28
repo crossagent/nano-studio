@@ -67,7 +67,7 @@ main{box-sizing:border-box;width:min(92vw,380px);padding:32px;background:#1b202b
 <label for="password">密码</label><input id="password" name="password" type="password" autocomplete="current-password" required>
 <button type="submit">登录工作台</button></form><p><a href="/">返回首页</a></p></main></html>'''
     return HTMLResponse(html, status_code=401, headers={
-        "Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
+        "Cache-Control": "no-store", "Referrer-Policy": "same-origin",
         "X-Content-Type-Options": "nosniff", "X-Robots-Tag": "noindex, nofollow",
         "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
     })

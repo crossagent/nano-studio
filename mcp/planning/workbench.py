@@ -67,7 +67,7 @@ def register(mcp, project_get, projects, settings, dashboard):
         policy = (f"default-src 'none'; style-src 'nonce-{nonce}'; script-src 'nonce-{nonce}'; "
                   "frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
         return HTMLResponse(page, headers={"Vary":"Authorization", "Content-Security-Policy":policy, "Cache-Control":"private, no-store",
-                                           "Referrer-Policy":"no-referrer", "X-Content-Type-Options":"nosniff",
+                                           "Referrer-Policy":"same-origin", "X-Content-Type-Options":"nosniff",
                                            "X-Robots-Tag":"noindex, nofollow"})
 
     return browser_view
