@@ -88,7 +88,8 @@ class Landing(unittest.TestCase):
         with TestClient(app, base_url="https://" + HOST) as client:
             response = client.get("/workbench")
             self.assertEqual(response.status_code, 401)
-            self.assertEqual(response.headers["www-authenticate"], 'Basic realm="Studio viewer"')
+            self.assertNotIn("www-authenticate", response.headers)
+            self.assertIn('action="/workbench/login"', response.text)
             self.assertEqual(client.get("/workbench", auth=("studio", TOKEN)).status_code, 401)
             self.assertEqual(client.post("/workbench", auth=("studio", VIEW)).status_code, 404)
             for auth in (None, ("studio", VIEW)):

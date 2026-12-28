@@ -137,6 +137,62 @@ class CloudTransport(unittest.TestCase):
         with TestClient(app, base_url="https://"+HOST) as client:
             self.assertIn("global-only",client.get("/workbench",auth=("studio",key)).text)
 
+    def test_remembered_browser_session_stays_read_only_and_scoped(self):
+        from transport import VIEW_SESSION_AGE, VIEW_SESSION_COOKIE, _viewer_session_key, _new_view_session
+        from starlette.applications import Starlette
+        from starlette.responses import PlainTextResponse
+        key = "y" * 48
+        base = "https://" + HOST
+        origin = {"Origin": base}
+        def build(scope="demo", secret=key):
+            return authorize(Starlette(), 8080, TOKEN, cloud_host=HOST,
+                             viewer=lambda project: PlainTextResponse(project or "global-only"),
+                             view_token=secret, view_project=scope)
+        with TestClient(build(), base_url=base) as client:
+            page = client.get("/workbench")
+            self.assertEqual(page.status_code, 401)
+            self.assertNotIn("www-authenticate", page.headers)
+            self.assertIn('type="password"', page.text)
+            self.assertNotIn(key, page.text)
+            for headers in ({}, {"Origin": "https://evil.invalid"}):
+                self.assertEqual(client.post("/workbench/login", headers=headers,
+                    data={"username":"studio","password":key}).status_code,403)
+            self.assertEqual(client.get("/workbench/login").status_code,404)
+            for wrong in ("wrong",TOKEN,"%é"):
+                fail=client.post("/workbench/login",headers=origin,
+                    data={"username":"studio","password":wrong})
+                self.assertEqual(fail.status_code,401)
+                self.assertNotIn("set-cookie",fail.headers)
+                self.assertNotIn(TOKEN,fail.text)
+            login=client.post("/workbench/login",headers=origin,
+                data={"username":"studio","password":key},follow_redirects=False)
+            self.assertEqual(login.status_code,303)
+            self.assertEqual(login.headers["location"],"/workbench")
+            for flag in ("Secure","HttpOnly","SameSite=lax","Path=/workbench",f"Max-Age={VIEW_SESSION_AGE}"):
+                self.assertIn(flag,login.headers["set-cookie"])
+            cookie=client.cookies.get(VIEW_SESSION_COOKIE)
+            self.assertNotIn(key,cookie)
+            self.assertEqual(client.get("/workbench").text,"demo")
+            self.assertEqual(client.post("/mcp",headers={"Cookie":f"{VIEW_SESSION_COOKIE}={cookie}"}).status_code,401)
+            self.assertEqual(client.get("/workbench",headers={"Authorization":"Bearer wrong"}).status_code,401)
+            self.assertEqual(client.post("/workbench/logout",headers={"Origin":"https://evil.invalid"}).status_code,403)
+            self.assertEqual(client.get("/workbench").text,"demo")
+            logout=client.post("/workbench/logout",headers=origin,follow_redirects=False)
+            self.assertEqual(logout.status_code,303)
+            self.assertIn("Max-Age=0",logout.headers["set-cookie"])
+            self.assertEqual(client.get("/workbench").status_code,401)
+        with TestClient(build(), base_url=base) as restarted:
+            self.assertEqual(restarted.get("/workbench",headers={"Cookie":f"{VIEW_SESSION_COOKIE}={cookie}"}).text,"demo")
+            tampered=cookie[:-1]+("f" if cookie[-1]!="f" else "a")
+            self.assertEqual(restarted.get("/workbench",headers={"Cookie":f"{VIEW_SESSION_COOKIE}={tampered}"}).status_code,401)
+            from time import time
+            with patch("transport.time.time",return_value=time()-VIEW_SESSION_AGE-10):
+                expired=_new_view_session(_viewer_session_key(key,HOST,"demo"))
+            self.assertEqual(restarted.get("/workbench",headers={"Cookie":f"{VIEW_SESSION_COOKIE}={expired}"}).status_code,401)
+        for app in (build(scope="other"),build(secret="z"*48)):
+            with TestClient(app,base_url=base) as changed:
+                self.assertEqual(changed.get("/workbench",headers={"Cookie":f"{VIEW_SESSION_COOKIE}={cookie}"}).status_code,401)
+
     def test_postgres_round_trip(self):
         # Real, isolated PG persistence and actual planner transport. The local
         # PostgreSQL fixture is not a hosted TLS server; bypass only the

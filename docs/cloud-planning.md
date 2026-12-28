@@ -34,3 +34,7 @@ Google [Antigravity Apps 官方说明](https://antigravity.google/docs/apps/) �
 - [SQL Connect 定价](https://firebase.google.com/docs/sql-connect/pricing) 区分 Spark 限时数据库试用及 Blaze 连结账单的限时试用，均非永久免费 PostgreSQL。Spark 试用到期后可能归档并删除数据；不得在没有可验证备份/迁移计划时把业务历史托付给试用实例。平台费、数据库试用状态/到期日期、收费升级或备份条件均由操作员核实，不宣称任一优惠适用于当前账户。
 
 如果资格、端点、秘密注入、数据库原生连接、测试宿主挂载或额度控制不满足，保留本机配置并报告未部署。没有凭证或秘密落盘的工作区才能进入远程上传。正常启动、预构建依赖验证与生产账号授权是不同的验收项。
+
+### 网页记住登录
+
+公网工作台使用独立的 `STUDIO_VIEW_TOKEN` 和 `STUDIO_VIEW_PROJECT`（只读范围）。用户通过 `/workbench` 登录表单输入账号 studio 与原有查看密码，HTTPS 签名 Cookie 仅保存在本设备、固定有效 30 天，支持退出清除。Cookie 的签名绑定服务 Host 和项目范围，不携带密码，不接受 URL 参数，不能访问 MCP API；更换查看密码或范围后旧 Cookie 失效。原有 Basic 和管理 Bearer 仍适用于明确的程序请求。

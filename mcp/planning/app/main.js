@@ -115,6 +115,13 @@ function render(info,page="project",target=null){
   }
   if(info.project)button(tools,"Project Settings",()=>navigate("repositories"),page==="repositories");
   button(tools,"刷新",()=>embedded?location.reload():openProject(info.project,page,target));
+  if(embedded && location.protocol==="https:"){
+    const form=add(tools,"form");
+    form.method="post";
+    form.action="/workbench/logout";
+    const logout=add(form,"button","退出登录");
+    logout.type="submit";
+  }
   if(page==="work"||page==="validation")return settings(info,page);
   if(page==="repositories"&&info.project){
     heading(root,"Project Settings",projectName(info));

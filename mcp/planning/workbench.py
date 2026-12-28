@@ -65,7 +65,7 @@ def register(mcp, project_get, projects, settings, dashboard):
             "<script>", f'<script type="application/json" id="snapshot" nonce="{nonce}">{payload}</script>'
                         f'<script nonce="{nonce}">')
         policy = (f"default-src 'none'; style-src 'nonce-{nonce}'; script-src 'nonce-{nonce}'; "
-                  "frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+                  "frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
         return HTMLResponse(page, headers={"Vary":"Authorization", "Content-Security-Policy":policy, "Cache-Control":"private, no-store",
                                            "Referrer-Policy":"no-referrer", "X-Content-Type-Options":"nosniff",
                                            "X-Robots-Tag":"noindex, nofollow"})
