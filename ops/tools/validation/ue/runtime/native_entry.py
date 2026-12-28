@@ -18,11 +18,9 @@ def read(path):
 
 
 def file_path(c, name):
-    table = c.get("files") or c.get("pins") or {}
+    table = c["files"]
     check(name in table, "missing UE profile file: " + name)
-    entry = table[name]
-    raw = entry["path"] if isinstance(entry, dict) else entry
-    p = Path(raw)
+    p = Path(table[name])
     check(p.is_absolute() and p.resolve(strict=True) == p and p.is_file(), "missing or noncanonical file: " + name)
     return p
 

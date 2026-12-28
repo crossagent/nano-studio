@@ -43,41 +43,39 @@ flowchart TD
   n4["working.cutlass_editor"]
   n5["working.cutlass_fcpxml"]
   n6["working.editor"]
-  n7["working.provider"]
-  n8["working.service"]
-  n9["working.tools"]
+  n7["working.service"]
+  n8["working.tools"]
+  n9["working.workspace"]
   n4 --> n3
   n5 --> n3
-  n7 --> n0
-  n7 --> n3
-  n7 --> n4
-  n7 --> n5
-  n7 --> n6
-  n8 --> n7
+  n7 --> n8
+  n7 --> n9
+  n8 --> n0
   n8 --> n9
   n9 --> n0
-  n9 --> n7
+  n9 --> n3
+  n9 --> n4
+  n9 --> n5
+  n9 --> n6
 ```
 
 ## validation 层内依赖
 
 ```mermaid
 flowchart TD
-  n0["validation.artifact_provider"]
+  n0["validation.artifacts"]
   n1["validation.config"]
   n2["validation.evidence"]
   n3["validation.native"]
-  n4["validation.owned"]
-  n5["validation.report"]
-  n6["validation.service"]
-  n7["validation.tools"]
+  n4["validation.report"]
+  n5["validation.service"]
+  n6["validation.tools"]
   n3 --> n2
-  n3 --> n4
-  n5 --> n0
-  n5 --> n3
-  n6 --> n5
-  n6 --> n7
-  n7 --> n0
+  n4 --> n0
+  n4 --> n3
+  n5 --> n4
+  n5 --> n6
+  n6 --> n0
 ```
 
 ## spatial 层内依赖
@@ -110,6 +108,6 @@ flowchart TD
 | `validation.tools` | `exchange` |
 | `working.actions` | `exchange` |
 | `working.config` | `delivery`、`exchange` |
-| `working.provider` | `exchange`、`spatial.repository` |
 | `working.service` | `delivery`、`spatial.repository` |
 | `working.tools` | `exchange` |
+| `working.workspace` | `exchange`、`spatial.repository` |

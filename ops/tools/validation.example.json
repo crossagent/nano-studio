@@ -1,6 +1,6 @@
 {
   "role": "working_agent",
-  "provider": "validation",
+  "tool": "validation",
   "agent": "example-inspector",
   "environment": "station-b",
   "level": 5,
@@ -9,5 +9,7 @@
     "reports": "X:/example/reports"
   },
   "evidence": "reports",
-  "stage": null
+  "capabilities": {
+    "ue_level_validation": null
+  }
 }

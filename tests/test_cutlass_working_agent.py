@@ -26,7 +26,7 @@ from exchange import Destination, FileRef, WorkRequest, Inspection, DeliveryProo
 from working.actions import CutlassEdit, CutlassImport, CutlassInspect, CutlassLook, Inspect, CutlassHistory
 from working.cutlass_editor import Cutlass, verify, prepare_edits
 from working.cutlass_bundle import NATIVE, pack, unpack, measure_mp4
-from working.provider import Provider
+from working.workspace import Provider
 from spatial.repository import GitRepository
 from pg_fixture import isolated_dsn
 from test_split_mcp import git, sync, Remote, b64

@@ -1,5 +1,5 @@
 """One local grant for immutable artifact review. No editor, workspace or planning credential."""
-from validation.artifact_provider import observe, read_excerpt
+from validation.artifacts import observe, read_excerpt
 from threading import Lock
 from typing import Annotated, Any
 

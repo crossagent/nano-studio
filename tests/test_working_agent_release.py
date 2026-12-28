@@ -27,18 +27,20 @@ class ReleaseTest(unittest.TestCase):
                 self.assertEqual(hashlib.sha256((dst / name).read_bytes()).hexdigest(), digest)
             self.assertIn("app/mcp/validation/tools.py", manifest["files"])
             self.assertIn("app/mcp/validation/native.py", manifest["files"])
-            self.assertIn("ops/providers/local-git.example.json", manifest["files"])
-            self.assertIn("ops/providers/ue-validation.example.json", manifest["files"])
-            self.assertIn("ops/providers/ue/native.example.json", manifest["files"])
-            self.assertIn("docs/local-providers.md", manifest["files"])
+            self.assertIn("app/mcp/validation/artifacts.py", manifest["files"])
+            self.assertIn("app/mcp/working/workspace.py", manifest["files"])
+            self.assertNotIn("app/mcp/validation/owned.py", manifest["files"])
+            self.assertFalse(any(p.startswith("ops/" + "providers/") for p in manifest["files"]))
+            self.assertEqual({p for p in manifest["files"] if p.startswith("docs/")}, {"docs/local-tools.md"})
+            self.assertIn("ops/tools/working.example.json", manifest["files"])
+            self.assertIn("ops/tools/validation.example.json", manifest["files"])
+            self.assertIn("ops/tools/validation/ue/profile.example.json", manifest["files"])
+            self.assertIn("docs/local-tools.md", manifest["files"])
             for name in ("clock/ClockScoped.cpp", "clock/ClockBeacon.cpp", "clock/build.cmd",
-                         "r5/server.py", "r5/scoped_audio.py", "r5/scoped_capture.py", "r5/movie_audit.py"):
-                self.assertIn("ops/providers/ue/" + name, manifest["files"])
+                         "runtime/scoped_audio.py", "runtime/scoped_capture.py", "runtime/movie_audit.py"):
+                self.assertIn("ops/tools/validation/ue/" + name, manifest["files"])
             for module in ("ue_workspace", "native_entry", "map_ready_capture", "round_timeline"):
-                self.assertIn("ops/providers/ue/r5/" + module + ".py", manifest["files"])
-            for removed in ("ops/providers/ue/bind.py", "ops/providers/ue/r5/freeze_profile.py",
-                            "ops/providers/ue/r5/fixture_child.py"):
-                self.assertNotIn(removed, manifest["files"])
+                self.assertIn("ops/tools/validation/ue/runtime/" + module + ".py", manifest["files"])
             self.assertIn("app/mcp/planning/workbench.py", manifest["files"])
             for asset in stage_starter.APP_FILES:
                 self.assertIn("app/" + asset, manifest["files"])

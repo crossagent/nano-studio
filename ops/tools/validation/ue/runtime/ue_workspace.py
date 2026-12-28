@@ -66,11 +66,9 @@ def bound(port):
 
 
 def _file(c, key):
-    table = c.get('files') or c.get('pins') or {}
+    table = c["files"]
     check(key in table, 'missing profile file: ' + key)
-    entry = table[key]
-    raw = entry['path'] if isinstance(entry, dict) else entry
-    p = Path(raw).resolve(strict=True)
+    p = Path(table[key]).resolve(strict=True)
     check(p.is_file(), 'missing file: ' + key)
     return p
 
@@ -141,13 +139,12 @@ class Provider:
         check(all(re.fullmatch(r'[A-Za-z0-9_.-]+', self.c['audio'][k]) and self.c['audio'][k] not in ('.', '..')
                   for k in ('pcm', 'index')), 'invalid audio evidence names')
         native_entry.validate(self.c)
+        self._stopped = threading.Event()
         self.worker = threading.Thread(target=self._watch, daemon=True)
         self.worker.start()
 
-    def init(self, freeze=''):
+    def init(self):
         with self.mx:
-            if self.c.get('freeze') and freeze:
-                check(secrets.compare_digest(freeze, self.c['freeze']), 'different profile label')
             check(self.s is None, 'workspace already leased')
             c = self.c
             native_entry.validate(c)
@@ -208,8 +205,7 @@ class Provider:
                                                    ports=pair, gamePort=game_port))
                 return {'state': 'ready',
                         'workspace': {'id': sid, 'access': s['token'], 'mode': 'Validate',
-                                      'profile': c['profile'], 'freeze': c.get('freeze') or c['profile'],
-                                      'ports': pair, 'gamePort': game_port},
+                                      'profile': c['profile'], 'ports': pair, 'gamePort': game_port},
                         'capacity': cap, 'evidenceDir': str(receipt)}
             except BaseException:
                 st.close()
@@ -369,6 +365,8 @@ class Provider:
             return self._release(self._get(i, t), 'agent_release')
 
     def shutdown(self):
+        self._stopped.set()
+        atexit.unregister(self.shutdown)
         with self.mx:
             if self.s:
                 try:
@@ -377,8 +375,7 @@ class Provider:
                     pass
 
     def _watch(self):
-        while True:
-            time.sleep(1)
+        while not self._stopped.wait(1):
             with self.mx:
                 s = self.s
                 if not s:

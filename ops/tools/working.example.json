@@ -1,6 +1,6 @@
 {
   "role": "working_agent",
-  "provider": "local_git",
+  "tool": "working",
   "agent": "example-maker",
   "environment": "station-a",
   "repositories": {

@@ -17,7 +17,7 @@ from planning.bindings import request_for
 from planning.lifecycle import Lifecycle
 from planning.models import Plan
 from validation.config import ValidationGrant
-from working.provider import Provider
+from working.workspace import Provider
 
 
 class FrozenAudio(unittest.TestCase):

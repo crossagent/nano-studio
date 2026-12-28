@@ -1,14 +1,13 @@
 from typing import Literal
 
 from delivery import WorkingAgent
-from exchange import Id, Level, WorkRequest
+from exchange import Id, Level
 
 
-class LocalGit(WorkingAgent):
-    provider: Literal["local_git"]
+class WorkingTools(WorkingAgent):
+    tool: Literal["working"]
     root: str
     abilities: dict[Id, Level] | None = None
-    workGrant: WorkRequest | None = None
 
 
 class LocalAgent(WorkingAgent):

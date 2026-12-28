@@ -9,7 +9,7 @@ def configure(server, config):
     register(server, config, repos, key)
 
 
-def configure_report(server, config):
+def configure_validation_tools(server, config):
     from spatial.repository import GitRepository
     from validation.report import Review, register
     key = signing_key()

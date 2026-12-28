@@ -3,7 +3,7 @@ from typing import Any
 
 from exchange import Decision, Id, WorkRequest
 from working.actions import Action, Revision
-from working.provider import Provider
+from working.workspace import Provider
 
 
 def register(mcp, agent: Provider):

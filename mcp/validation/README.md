@@ -1,10 +1,10 @@
-# Validation MCP
+# Validation Tools（MCP）
 
-The [shared local release](../../docs/local-providers.md) exposes a reusable stdio validation provider (`provider: "validation"`). It routes strictly by `request.ability`:
+Validation Tools（`tool: "validation"`）是验收侧的**标准只读观测与报告流程底座**，按 `request.ability` 路由到进程内挂载的能力模块：
 
-- Non-`ue_level_validation` requests (such as `artifact_review` for code/text/config checks) run read-only Git/LFS observations, support `agent_read_artifact`, persist a report in the separate `evidence` repository, and sign `Inspection`.
-- `ue_level_validation` requests require a configured `stage.profile` pointing at a generic UE5 profile and refuse to run when `stage` is `null`. `report.py` owns admission, immutable Git reports, and signed inspections. `native.py` drives the bundled generic UE workspace CLI (`ops/providers/ue/r5`), and `evidence.py` verifies process/HWND ownership, QPC clocks, process-loopback PCM integrity, and the decoded `av/review.mp4`. No game-specific rules or local-binary anti-tamper hash chains live here.
+- **底座自身（通用只读审查）**：观测固定 Git/LFS 字节，提供 `agent_read_artifact` 文本摘录读取，将报告写入独立 `evidence` 仓库并签署 `Inspection`。
+- **能力模块（`capabilities`）**：当前内置 `ue_level_validation`（`mcp/validation/native.py`），在进程内直接驱动 `ops/tools/validation/ue/runtime/ue_workspace.py`（无嵌套 MCP），通过独立 Windows Job 托管 UE5 `-game -d3d12` 与 `ClockScoped.exe`，校验 PID/HWND/QPC/WASAPI 音画完整性与 `av/review.mp4`。未挂载对应能力时明确拒绝，绝不降级冒充签字。
 
-`provider: "json_review"`, `provider: "artifact_review"`, and `provider: "ue_validation"` remain supported for narrower single-purpose configs, and optional `validationGrant` still works for single-request pinning.
+工具：`agent_describe`、`agent_preflight`、`agent_init`、`agent_read_artifact`、`agent_validate`、`agent_deliver`、`agent_cancel`。
 
-The standalone HTTP `NativeValidator` role owns grant checks, admission, fixed observations, signed decisions, and cancellation in `tools.py`, backed by `artifact_provider.py`, `config.py`, and `service.py`.
+[本机配置说明](../../docs/local-tools.md) · [调用契约](../../docs/protocol-design.md) · [架构](../../docs/studio-design.md)

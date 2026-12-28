@@ -33,10 +33,10 @@ flowchart TB
   D -->|原生调用或直接 send| X[Working / Validation Agent]
   WR -->|冻结后交付| X
   VR -->|冻结后交付| X
-  X -->|Prepare / Init| W[本机 Workspace Provider]
+  X -->|Prepare / Init| W[本机 Working Tools]
   W -->|读写固定版本| F[(Git / LFS)]
   W -->|签名回执| X
-  X -->|既有产物独验| U[本机原生 Validation MCP]
+  X -->|既有产物独验| U[本机 Validation Tools]
   U -->|只读固定版本| F
   X -->|交付或说明失败| D
 ```
@@ -45,17 +45,17 @@ flowchart TB
 
 ## 人机界面归属
 
-规划端的 `studio_workbench_open` 与鉴权 `GET /workbench` 继续展示标准、版本、进度和已登记结果。原生编辑操作及其 EditView 属于 Working MCP；针对固定提交的检查与 ValidationView 属于 Validation MCP。两类界面不是规划端的软件派发入口。各 Provider 必须遵循本角色的请求契约。
+规划端的 `studio_workbench_open` 与鉴权 `GET /workbench` 继续展示标准、版本、进度和已登记结果。原生编辑操作及其 EditView 属于 Working Tools（MCP）；针对固定提交的检查与 ValidationView 属于 Validation Tools（MCP）。两类界面不是规划端的软件派发入口。各工具端点必须遵循本角色的请求契约。
 
 ### 前端目录
 
-| 角色 | 前端源码 | 交互边界 |
+| 角色 | 源码与边界 | 职责定位 |
 |---|---|---|
-| Planning | [planning/app](../mcp/planning/app/) | 工作台与公开首页。工作台只读，公开首页不加载项目数据 |
-| Working | [working/app](../mcp/working/app/) | 预留 EditView。工作副本、当前 revision 和保存状态由本机 Workspace Provider 管理 |
-| Validation | [validation/app](../mcp/validation/app/) | 预留 ValidationView。只展示本次请求授权的固定版本与验收结果 |
+| Planning MCP | `mcp/planning/` · [planning/app](../mcp/planning/app/) | 标准、版本、任务事实与只读工作台 |
+| Working Tools (MCP) | `mcp/working/` · [working/app](../mcp/working/app/) | 标准 Git 交付流程底座（`tool: "working"`）。Git 不是能力集条目；具体制作能力归外部 Harness 与工具 |
+| Validation Tools (MCP) | `mcp/validation/` · [validation/app](../mcp/validation/app/) | 标准只读观测与报告流程底座（`tool: "validation"`）+ 进程内验证能力模块（如 `ue_level_validation`）。无嵌套 MCP |
 
-各角色独立维护页面、脚本和样式。页面通过本角色的 MCP 工具读取数据，不跨目录引用业务代码。原生编辑器、媒体解析和验收逻辑留在对应 Provider 一侧。
+各角色独立维护页面、脚本和样式。页面通过本角色的 MCP 工具读取数据，不跨目录引用业务代码。原生编辑器、媒体解析和验收逻辑留在对应本机工具一侧。
 
 规划端由 [workbench.py](../mcp/planning/workbench.py) 将静态资源内联成完整文档。MCP 和鉴权浏览器共用工作台模板，后者单独注入快照和 nonce。公开首页只内联自己的样式。新增规划端资源时同步检查 Dockerfile、.dockerignore 和 [云端打包清单](../ops/cloud/stage_starter.py)。[本机发行包](../ops/working_agent_release.py) 按各角色目录收录 HTML、CSS 和 JS。
 
@@ -69,7 +69,7 @@ flowchart TB
 | 版本及原子写入 | `planning/store.py` | 每个 (project, planId) 独立，历史标准与当前任务分开查询 |
 | Settings | `planning/config.py` 中的 Profile 配置与 `planning/registry.py` | 手工配置和只读筛选，无运行时注册表 |
 | MCP 与只读视图 | `planning/tools.py`、`planning/workbench.py` | MCP App 和网页共用只读投影，网页仅在已授权的快照内导航 |
-| 原生编辑与租约 | `working/provider.py` 和各 Editor | 工作区可短暂复用，实例句柄、revision、锁和清理都在本机 |
+| 原生编辑与租约 | `working/workspace.py` 和各 Editor | 工作区可短暂复用，实例句柄、revision、锁和清理都在本机 |
 | 跨端凭据 | `exchange.py` | 按角色验签 Init、交付证明和逐条验收结果 |
 
 ## 版本与审批

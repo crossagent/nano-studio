@@ -20,16 +20,17 @@ class NativeValidator(WorkingAgent):
     level: Level
 
 
-class Stage(Contract):
+class UECapability(Contract):
     profile: str
-    python: str | None = None
-    r5: str | None = None
-    passEnv: list[str] = Field(default_factory=list, max_length=16)
+    runtime: str | None = None
 
 
-class ReportValidator(WorkingAgent):
-    provider: Literal["validation", "artifact_review", "ue_validation", "json_review"]
+class ValidationCapabilities(Contract):
+    ue_level_validation: UECapability | None = None
+
+
+class ValidationTools(WorkingAgent):
+    tool: Literal["validation"]
     level: Level
     evidence: Id
-    stage: Stage | None = None
-    validationGrant: ValidationGrant | None = None
+    capabilities: ValidationCapabilities = Field(default_factory=ValidationCapabilities)

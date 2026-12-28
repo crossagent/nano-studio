@@ -2,7 +2,10 @@
 
 PostgreSQL 是 Plan、Pipeline、Checkpoint 与 Task 管理事实的唯一来源。Git / LFS 只保存创作文件与交付物的版本。可通过 `pipeline_get(pipeline)` 读取模板 JSON，按需由调用方导出，无需提交 Git 或同步两份数据。
 
-Nano 保存生产标准和交付事实。总调度 Agent 在 Nano 外决定谁来做、何时做、在哪个环境执行。规划端只提供 Streamable HTTP MCP 和只读工作台，工作端使用独立授权的本机工具。
+Nano 保存生产标准和交付事实。总调度 Agent 在 Nano 外决定谁来做、何时做、在哪个环境执行。规划端只提供 Streamable HTTP MCP 和只读工作台；本机采用 **标准流程底座 + 按需挂载能力模块**：
+
+- **Working Tools（MCP）**（`tool: "working"`）：标准 Git 交付流程底座（Init → Save → Deliver / Cancel，签 `DeliveryProof`）。Git 是底座流程的一部分，不是能力集条目。具体制作能力由外部 Harness 与专业工具提供。
+- **Validation Tools（MCP）**（`tool: "validation"`）：标准只读观测与报告流程底座（Init → 只读查验 / 报告落盘 → Deliver / Cancel，签 `Inspection`），按 `request.ability` 路由到进程内挂载的能力模块（目前内置 `ue_level_validation`）。没有嵌套 MCP。
 
 - Project 引用已有 Repository。Activity 有明确目的，可选关联原生讨论 Thread，只保存引用。
 - Activity 启动一个或多个独立版本的 Plan。每个 Checkpoint 声明目标、能力、文件用途、制作标准、验收标准与依赖。
@@ -11,24 +14,19 @@ Nano 保存生产标准和交付事实。总调度 Agent 在 Nano 外决定谁�
 
 MCP App 工作台入口为 `studio_workbench_open()`，也可指定 `project`。Settings 由操作员在私有配置中手工维护，应用只读。同服务提供[管理员全局首页、单项目查看与既有产物验收](docs/native-validation.md)。
 
-从 3badae69 升级前，请先核查[未结任务、历史签名和外置验收器](docs/protocol-design.md#从-3badae69-切换先做离线检查)。
-
-**从 16afa3f 切换**请先做[只读检查](docs/protocol-design.md#上线范围)。已归档历史无需改写。更早的单 Plan 数据库须停在原版本。详见[上线前的数据选择](docs/activity-cutover.md)。
-
 - [领域架构](docs/studio-design.md) · [工具与调用示例](docs/protocol-design.md) · [Settings 范本](docs/profile-settings.md)
-- [角色与签名](docs/protocol-design.md#签名与执行) · [工作端能力](mcp/working/README.md) · [架构检查](architecture/README.md)
+- [角色与签名](docs/protocol-design.md#签名与执行) · [Working Tools（MCP）](mcp/working/README.md) · [Validation Tools（MCP）](mcp/validation/README.md)
+- [本机 Working 与 Validation Tools 配置](docs/local-tools.md) · [架构检查](architecture/README.md)
 - [发布与回滚](docs/working-agent-release.md) · [规划端部署](docs/cloud-planning.md)
 
-运行环境为 Python 3.13、独立的 [requirements.txt](requirements.txt) 依赖和 PostgreSQL。配置端点专用令牌和私有 DSN 后用 `python -B mcp/server.py --config <私有配置> --port <本机高端口>` 启动对应端点。仓库不包含用户工程、模型账号或服务凭据。
+运行环境为 Python 3.13、独立的 [requirements.txt](requirements.txt) 依赖和 PostgreSQL。配置端点专用令牌和私有 DSN 后用 `python -B mcp/server.py --config <私有配置> --port <本机高端口>` 启动规划端；本机 Working / Validation Tools（MCP）使用 `--stdio --config <私有配置>` 启动。仓库不包含用户工程、模型账号或服务凭据。
 
 ## Runtime source map
-
-[本机 Git 制作与 UE 验收的同版安装和配置](docs/local-providers.md)
 
 | Role | Source | Owns |
 | --- | --- | --- |
 | Planning MCP | `mcp/planning/` | Plans, lifecycle, registry, PostgreSQL, workbench and planner-only assembly |
-| Working MCP | [mcp/working](mcp/working/README.md) | Work lifecycle and local workspace/editor provider |
-| Validation MCP | [mcp/validation](mcp/validation/README.md) | Review lifecycle, immutable artifact provider, external provider boundary |
+| Working Tools (MCP) | [mcp/working](mcp/working/README.md) | Standard Git work spine (`tool: "working"`), temporary worktree, signed `DeliveryProof` |
+| Validation Tools (MCP) | [mcp/validation](mcp/validation/README.md) | Standard observation/report spine (`tool: "validation"`), pluggable in-process capability modules (`ue_level_validation`), signed `Inspection` |
 
-`mcp/server.py` remains the CLI; `transport.py` provides shared MCP/HTTP enforcement, `exchange.py` the signed wire contracts. Local execution roles share `delivery.py` and the pinned `spatial/repository.py` Git adapter. No planner code calls an execution provider. Cloud packaging excludes both local roles.
+`mcp/server.py` remains the CLI; `transport.py` provides shared MCP/HTTP enforcement, `exchange.py` the signed wire contracts. Local execution roles share `delivery.py` and the pinned `spatial/repository.py` Git adapter. No planner code calls local tools. Cloud packaging excludes both local roles.

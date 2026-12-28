@@ -1,4 +1,4 @@
-"""Exercise reusable and pinned stdio providers, real local Git, disposable keys, and synthetic data."""
+"""Exercise clean Work MCP and Validation MCP spines with real local Git and disposable keys."""
 import asyncio
 import base64
 from contextlib import asynccontextmanager
@@ -21,13 +21,13 @@ APP = Path(os.environ.get("STUDIO_TEST_PACKAGED_APP", ROOT))
 sys.path.insert(0, str(APP / "mcp"))
 from exchange import Admission, Decision, DeliveryProof, Inspection, WorkRequest
 from spatial.repository import GitRepository
-from validation.config import ReportValidator
-from validation.report import JSON_CRITERION, Review
-from working.config import LocalGit
+from validation.config import ValidationTools
+from validation.report import Review
+from working.config import WorkingTools
 
 
 def example(name):
-    return json.loads((ROOT / "ops/providers" / (name + ".example.json")).read_bytes())
+    return json.loads((ROOT / "ops/tools" / (name + ".example.json")).read_bytes())
 
 
 def git(root, *args):
@@ -60,12 +60,12 @@ class Providers(unittest.IsolatedAsyncioTestCase):
         self.pyref = dict(self.ref, file="app.py")
         self.work_req = dict(
             task="trial-01", planVersion=1, attempt="edit-01", mode="work",
-            ability="local_git", abilityLevel=1, goal="Prepare files",
+            ability="python_dev", abilityLevel=2, goal="Prepare files",
             criteria=["Save the edited file"],
             source=self.ref, inputs=[self.other],
             outputs=[self.ref, dict(repository=self.alias, file="out.json")],
         )
-        self.work = example("local-git")
+        self.work = example("working")
         self.work.update(environment=station, root=str(root / "edit"),
                          repositories={self.alias: str(self.repo)})
         self.request = dict(
@@ -77,7 +77,7 @@ class Providers(unittest.IsolatedAsyncioTestCase):
             outputs=[dict(self.ref, file="level.umap")],
             references=[self.other],
         )
-        self.config = example("ue-validation")
+        self.config = example("validation")
         self.config.update(environment=station,
                            repositories={**self.work["repositories"], "reports": str(self.reports)})
 
@@ -102,18 +102,18 @@ class Providers(unittest.IsolatedAsyncioTestCase):
             yield call, names, key.public_key()
 
     def test_public_examples(self):
-        LocalGit.model_validate(example("local-git"))
-        ReportValidator.model_validate(example("ue-validation"))
+        WorkingTools.model_validate(example("working"))
+        ValidationTools.model_validate(example("validation"))
 
-    async def test_reusable_local_git_multiple_tasks(self):
+    async def test_work_spine_multiple_abilities_and_tasks(self):
         self.prepare("alpha")
         w1 = self.work_req
         req1 = WorkRequest.model_validate(w1)
         async with self.server(self.work) as (call, names, key):
             self.assertIn("agent_save", names)
             desc = await call("describe")
-            self.assertEqual(desc["environment"], "alpha")
-            self.assertTrue(desc["abilities"])
+            self.assertTrue(desc["workSpine"])
+            self.assertEqual(desc["abilities"], [])
             await call("init", error=True, request=self.request)
             init = await call("init", request=w1)
             Admission.model_validate(init["admission"]).verify(key, req1)
@@ -121,7 +121,6 @@ class Providers(unittest.IsolatedAsyncioTestCase):
             await call("cancel", request=w1, instance=init["instance"], revision=0)
             self.assertEqual(git(self.repo, "worktree", "list", "--porcelain").count("worktree "), 1)
 
-            # Task 1: edit, save, deliver
             init = await call("init", request=w1)
             slot = Path(self.work["root"]) / init["workspace"]
             self.assertEqual((slot / ".inputs/0").read_bytes(), b"{}")
@@ -146,8 +145,9 @@ class Providers(unittest.IsolatedAsyncioTestCase):
                 data = GitRepository(self.repo).read(item.output.ref.file, item.output.ref.version)
                 self.assertEqual(item.output.sha256, sha256(data).hexdigest())
 
-            # Task 2 on the SAME running process without restart or rebinding
-            w2 = dict(w1, task="trial-02", attempt="edit-02", source=self.pyref, inputs=[], outputs=[self.pyref])
+            # Different ability on the same reusable Work MCP spine
+            w2 = dict(w1, task="trial-02", attempt="edit-02", ability="ue_cpp",
+                      source=self.pyref, inputs=[], outputs=[self.pyref])
             req2 = WorkRequest.model_validate(w2)
             init2 = await call("init", request=w2)
             slot2 = Path(self.work["root"]) / init2["workspace"]
@@ -159,16 +159,17 @@ class Providers(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(git(self.repo, "status", "--porcelain"), "")
         self.assertEqual(git(self.repo, "rev-parse", "HEAD"), self.head)
 
-    async def test_pinned_local_git_rejects_other_requests(self):
-        self.prepare("pinned")
-        pinned = dict(self.work, workGrant=self.work_req)
-        other = dict(self.work_req, task="trial-99", attempt="edit-99")
-        async with self.server(pinned) as (call, _, _):
-            await call("init", error=True, request=other)
+    async def test_work_spine_optional_ability_filter(self):
+        self.prepare("filtered")
+        filtered = dict(self.work, abilities={"python_dev": 2})
+        async with self.server(filtered) as (call, _, _):
+            desc = await call("describe")
+            self.assertEqual([a["ability"] for a in desc["abilities"]], ["python_dev"])
+            await call("init", error=True, request=dict(self.work_req, ability="ue_cpp"))
             init = await call("init", request=self.work_req)
             await call("cancel", request=self.work_req, instance=init["instance"], revision=0)
 
-    async def test_reusable_validation_artifact_review_and_ue_guard(self):
+    async def test_validation_spine_and_missing_capability_guard(self):
         self.prepare("gamma")
         r_py = dict(
             task="code-01", planVersion=1, attempt="rev-01", mode="validation",
@@ -177,21 +178,20 @@ class Providers(unittest.IsolatedAsyncioTestCase):
         )
         r_py2 = dict(
             task="code-02", planVersion=1, attempt="rev-02", mode="validation",
-            ability="artifact_review", abilityLevel=2, goal="Review JSON ref",
+            ability="code_review", abilityLevel=2, goal="Review JSON ref",
             criteria=["Valid JSON"], outputs=[self.other], references=[],
         )
         async with self.server(self.config) as (call, names, key):
             self.assertEqual(names, {"agent_" + name for name in
                              ("describe", "preflight", "init", "read_artifact", "validate", "deliver", "cancel")})
             desc = await call("describe")
-            self.assertTrue(desc["configured"])
-            self.assertFalse(desc["ueConfigured"])
-            self.assertEqual([a["ability"] for a in desc["abilities"]], ["artifact_review"])
+            self.assertTrue(desc["validationSpine"])
+            self.assertEqual(desc["capabilities"], [])
 
-            # Without stage, ue_level_validation is strictly refused.
-            self.assertIn("no UE profile", await call("init", request=self.request, error=True))
+            # Without mounted ue_level_validation capability, requests for it are strictly refused.
+            self.assertIn("capability not configured", await call("init", request=self.request, error=True))
 
-            # Task 1: Python code review with read_artifact + direct deliver (auto-writes report)
+            # Task 1: Python review with read_artifact + direct deliver
             req1 = WorkRequest.model_validate(r_py)
             init1 = await call("init", request=r_py)
             Admission.model_validate(init1["admission"]).verify(key, req1)
@@ -207,7 +207,7 @@ class Providers(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((sha256(data1).hexdigest(), len(data1)), (art1.sha256, art1.bytes))
             self.assertEqual(json.loads(data1)["observations"]["kind"], "artifact_review")
 
-            # Task 2 on the SAME running validation process
+            # Task 2 on the same reusable Validation MCP spine
             req2 = WorkRequest.model_validate(r_py2)
             init2 = await call("init", request=r_py2)
             Admission.model_validate(init2["admission"]).verify(key, req2)
@@ -222,37 +222,14 @@ class Providers(unittest.IsolatedAsyncioTestCase):
             await call("cancel", request=dict(r_py, task="code-03", attempt="rev-03"))
             self.assertFalse((await call("describe"))["ready"])
 
-    async def test_json_review_mode(self):
-        self.prepare("json")
-        self.config.update(provider="json_review", stage=None)
-        r = dict(
-            task="json-01", planVersion=1, attempt="j-01", mode="validation",
-            ability="artifact_review", abilityLevel=1, goal="Check JSON",
-            criteria=[JSON_CRITERION], outputs=[self.ref], references=[self.other],
-        )
-        req = WorkRequest.model_validate(r)
-        async with self.server(self.config) as (call, _, key):
-            await call("init", error=True, request=dict(r, outputs=[self.pyref]))
-            init = await call("init", request=r)
-            Admission.model_validate(init["admission"]).verify(key, req)
-            result = await call("validate", request=r)
-            decisions = result["decisions"]
-            await call("deliver", error=True, request=r, decisions=[dict(decisions[0], passed=False)])
-            done = await call("deliver", request=r, decisions=decisions)
-            insp = Inspection.model_validate(done["receipt"])
-            insp.verify(key, req)
-            art, = insp.artifacts
-            body = GitRepository(self.reports).read(art.ref.file, art.ref.version)
-            self.assertEqual(json.loads(body)["observations"]["kind"], "cpu_json")
-
     def review(self):
-        return Review(ReportValidator.model_validate(self.config),
+        return Review(ValidationTools.model_validate(self.config),
                       {k: GitRepository(Path(v)) for k, v in self.config["repositories"].items()},
                       Ed25519PrivateKey.generate())
 
     def stage_files(self, kit=None):
         self.prepare("native")
-        kit = Path(kit) if kit is not None else ROOT / "ops/providers/ue/r5"
+        kit = Path(kit) if kit is not None else ROOT / "ops/tools/validation/ue/runtime"
         def root(name):
             path = self.base / name
             path.mkdir(exist_ok=True)
@@ -278,8 +255,7 @@ class Providers(unittest.IsolatedAsyncioTestCase):
         )
         profile_path = self.base / "profile.json"
         profile_path.write_text(json.dumps(c), encoding="utf8")
-        self.config["stage"] = dict(profile=str(profile_path), python=sys.executable, r5=str(kit))
-        self.config["provider"] = "ue_validation"
+        self.config["capabilities"] = dict(ue_level_validation=dict(profile=str(profile_path), runtime=str(kit)))
         return c, profile_path
 
     def write_profile(self, c, profile_path):
@@ -294,41 +270,32 @@ class Providers(unittest.IsolatedAsyncioTestCase):
             status = r.preflight(req)
             self.assertTrue(status["configured"])
             self.assertEqual(status["map"], self.request["outputs"][0])
-            # Changing mounted file bytes must fail
             (self.repo / "level.umap").write_bytes(b"changed")
             with self.assertRaisesRegex(ValueError, "mounted"):
                 r.preflight(req)
             (self.repo / "level.umap").write_bytes(b"{}")
-            # Duplicate .umap must fail
             dup = WorkRequest.model_validate(dict(self.request, references=[dict(self.ref, file="second.umap")]))
             with self.assertRaisesRegex(ValueError, "exactly one"):
                 r.preflight(dup)
-            # Overlapping runs dir must fail
             c["runs"] = str(self.repo)
             self.write_profile(c, profile_path)
             with self.assertRaisesRegex(ValueError, "separate"):
                 self.review().preflight(req)
-        # Report repo cannot be source
-        self.config["validationGrant"] = dict(request=dict(self.request, source=dict(self.ref, repository="reports")))
+        bad_source = WorkRequest.model_validate(dict(self.request, source=dict(self.ref, repository="reports")))
         with self.assertRaisesRegex(ValueError, "separate"):
-            self.review()
+            self.review().invoke(bad_source, "init")
 
     def test_report_readback_before_signature(self):
         self.prepare("epsilon")
-        self.config.update(provider="json_review", stage=None)
-        r = dict(
-            task="json-02", planVersion=1, attempt="j-02", mode="validation",
-            ability="artifact_review", abilityLevel=1, goal="Check JSON",
-            criteria=[JSON_CRITERION], outputs=[self.ref], references=[],
-        )
-        self.config["validationGrant"] = dict(request=r)
+        r = WorkRequest.model_validate(dict(
+            task="doc-01", planVersion=1, attempt="d-01", mode="validation",
+            ability="artifact_review", abilityLevel=1, goal="Check doc",
+            criteria=["Readable"], outputs=[self.ref], references=[],
+        ))
         p = self.review()
-        req = p.request
-        p.invoke(req, "init")
-        result = p.invoke(req, "validate")
+        p.invoke(r, "init")
+        result = p.invoke(r, "validate")
         with patch.object(p.repo, "read", return_value=b"tampered"), self.assertRaisesRegex(ValueError, "report changed"):
-            p.invoke(req, "deliver", [Decision.model_validate(d) for d in result["decisions"]])
-        self.assertTrue(p.closed)
-        self.config.update(provider="ue_validation")
-        with self.assertRaises(ValueError):
-            self.review()
+            p.invoke(r, "deliver", [Decision(criterion="Readable", passed=True, reason="ok")])
+        self.assertIsNone(p.request)
+        self.assertNotIn(r.digest(), p.completed)

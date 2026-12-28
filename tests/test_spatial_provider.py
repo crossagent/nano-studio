@@ -12,7 +12,7 @@ from pydantic import TypeAdapter, ValidationError
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp"))
 from exchange import Decision, Destination, DeliveryProof, FileRef, Inspection, WorkRequest
 from working.actions import Action, AddCube, Inspect, WriteText
-from working.provider import Provider
+from working.workspace import Provider
 
 
 class Memory:
@@ -83,7 +83,7 @@ class ProviderTests(unittest.TestCase):
                 service.open(request(abilityLevel=level))
 
     def test_describe_never_probes_the_workspace(self):
-        with patch("working.provider._slot") as slot:
+        with patch("working.workspace._slot") as slot:
             for ability in (None, "writing", "unknown"):
                 info = self.service.describe(ability)
                 self.assertNotIn("available", info)

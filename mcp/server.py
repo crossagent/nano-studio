@@ -58,18 +58,18 @@ def ingress(render, host, origin):
 def stdio(path, raw):
     """Local child process only. No planner, HTTP listener or transport credential."""
     try:
-        kind = json.loads(raw)["provider"]
-        if kind == "local_git":
-            from working.config import LocalGit as Model
-            from working.service import configure_git as configure
-        elif kind in ("validation", "artifact_review", "ue_validation", "json_review"):
-            from validation.config import ReportValidator as Model
-            from validation.service import configure_report as configure
+        kind = json.loads(raw)["tool"]
+        if kind == "working":
+            from working.config import WorkingTools as Model
+            from working.service import configure_working_tools as configure
+        elif kind == "validation":
+            from validation.config import ValidationTools as Model
+            from validation.service import configure_validation_tools as configure
         else:
             raise ValueError
         config = Model.model_validate_json(raw)
     except (TypeError, KeyError, ValueError):
-        raise SystemExit("local provider: invalid config or R2 grant") from None
+        raise SystemExit("local tools: invalid working or validation config") from None
     class LocalMCP(StudioMCP):
         async def call_tool(self, name, arguments):
             try:
@@ -77,19 +77,19 @@ def stdio(path, raw):
             except OSError:
                 unchanged = False
             if not unchanged:
-                provider.close()
-                raise ValueError("local grant changed or withdrawn, restart with a new grant")
+                tools.close()
+                raise ValueError("local tools config changed or withdrawn, restart with a new config")
             return await super().call_tool(name, arguments)
 
-    app = LocalMCP("Nano Studio · " + kind)
+    app = LocalMCP("Nano Studio · " + kind + "_tools")
     try:
-        provider = configure(app, config)
+        tools = configure(app, config)
     except (OSError, ValueError, KeyError):
-        raise SystemExit("local provider: check role, signing environment and separate local roots") from None
+        raise SystemExit("local tools: check role, signing environment and separate local roots") from None
     try:
         app.run(transport="stdio")
     finally:
-        provider.close()
+        tools.close()
 
 
 def main():
@@ -97,7 +97,7 @@ def main():
     parser.add_argument("--config", required=True, type=Path)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--port", type=int, help="loopback port")
-    mode.add_argument("--stdio", action="store_true", help="private local execution provider only")
+    mode.add_argument("--stdio", action="store_true", help="local working or validation tools only")
     mode.add_argument("--cloud-run", action="store_true", help="HTTPS ingress supplied by Cloud Run; planning only")
     mode.add_argument("--render", action="store_true", help="Render HTTPS ingress; planning only")
     args = parser.parse_args()

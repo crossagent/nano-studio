@@ -14,20 +14,20 @@ class ArchitectureTests(unittest.TestCase):
 
     def test_rejects_wrong_layer_sibling_or_interface(self):
         for source, target in [
-            ("planning.lifecycle", "working.provider"),
+            ("planning.lifecycle", "working.workspace"),
             ("planning.tools", "infrastructure.storage"),
-            ("working.provider", "planning.store"),
-            ("working.provider", "application.tasks"),
+            ("working.workspace", "planning.store"),
+            ("working.workspace", "application.tasks"),
             ("exchange", "working.tools"),
             ("server", "transition"),
-            ("validation.tools", "working.provider"),
+            ("validation.tools", "working.workspace"),
             ("planning.tools", "validation.tools"),
-            ("working.tools", "validation.artifact_provider"),
+            ("working.tools", "validation.artifacts"),
             ("working.editor", "infrastructure.services.resources"),
-            ("working.provider", "mcp.client.stdio"),
+            ("working.workspace", "mcp.client.stdio"),
             ("planning.tools", "subprocess"),
             ("exchange", "pathlib"),
-            ("spatial.repository", "working.provider"),
+            ("spatial.repository", "working.workspace"),
         ]:
             with self.subTest(source=source, target=target):
                 self.assertTrue(checks.violation(source, target, self.rules))

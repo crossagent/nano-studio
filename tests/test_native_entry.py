@@ -1,5 +1,4 @@
-"""Generic UE5 entry, timeline, capture cadence, audio policy, and closed-session replay tests."""
-from copy import deepcopy
+"""Generic UE5 in-process capability, timeline, capture cadence, audio policy, and replay tests."""
 from hashlib import sha256
 import json
 import os
@@ -12,12 +11,11 @@ from unittest.mock import MagicMock, Mock, patch
 
 import test_provider_stdio as stdio
 from validation import evidence
-from validation.artifact_provider import observe as stdio_observe
+from validation.artifacts import observe as stdio_observe
 
-KIT = Path(os.environ.get("STUDIO_TEST_R5", stdio.ROOT / "ops/providers/ue/r5")).resolve()
+KIT = Path(os.environ.get("STUDIO_TEST_UE_RUNTIME", stdio.ROOT / "ops/tools/validation/ue/runtime")).resolve()
 sys.path.insert(0, str(KIT))
 import native_entry as entry
-import round_timeline as timeline_mod
 import scoped_capture as capture
 import ue_workspace
 import win_owner
@@ -35,7 +33,7 @@ class GenericUE(unittest.TestCase):
         t.base = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         c, self.profile_path = t.stage_files(KIT)
         self.c = c
-        self.root = root = t.base
+        self.root = t.base
         world = t.repo / "world"
         level = world / "Plugins/Room/Content/Maps/A.umap"
         c["files"]["map"] = write(level, b"test map")
@@ -107,7 +105,7 @@ class GenericUE(unittest.TestCase):
             "[2026.01.01-00.00.06:100][  0]LogGlobalStatus: UEngine::LoadMap Load map complete /Room/Maps/A",
             "[2026.01.01-00.01.00:200][400]LogExit: Exiting.",
         ]
-        return self.t.review().config.stage, c, run, start, release, lines, pic
+        return self.t.review().config.capabilities.ue_level_validation, c, run, start, release, lines, pic
 
     def test_validate_supports_multiple_ports_and_rejects_studio_env(self):
         self.c["portPairs"] = [[27101, 27102], [27201, 27202]]
@@ -121,9 +119,16 @@ class GenericUE(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "map mount"):
                 entry.validate(self.c)
 
+    def test_in_process_workspace_provider_stops_watch_thread(self):
+        ws = ue_workspace.Provider(str(self.profile_path))
+        self.assertTrue(ws.worker.is_alive())
+        ws.shutdown()
+        ws.worker.join(timeout=3)
+        self.assertFalse(ws.worker.is_alive())
+
     def test_generic_timeline_and_optional_markers(self):
         values = self.sample("round", preroll=True, markers=dict(start=r"ROUND_BEGIN", end=r"ROUND_END"))
-        _, c, _, start, _, lines, _ = values
+        lines = values[5]
         lines[-1:-1] = [
             "[2026.01.01-00.00.26:000][100]ROUND_BEGIN",
             "[2026.01.01-00.00.55:000][300]ROUND_END",
@@ -132,7 +137,6 @@ class GenericUE(unittest.TestCase):
         self.assertEqual(window, [270000000, 560000000])
         self.assertIn("firstUtc", timeline)
         self.assertIn("programmeEndUtc", timeline)
-        # Missing end marker fails
         lines.pop(-2)
         with self.assertRaises(ValueError):
             evidence.native_evidence(*values)
@@ -220,8 +224,8 @@ class GenericUE(unittest.TestCase):
         self.assertEqual(pic["recorderSHA256"], expected_sha)
         self.assertEqual(capture.native_window(root, pic, self.c["entry"])["firstQpc100"], pts[1])
 
-    def test_native_report_uses_original_receipts_and_agent_decision(self):
-        stage, c, run, start, release, lines, pic = self.sample()
+    def test_in_process_native_report_and_signed_inspection(self):
+        cap, c, run, start, release, lines, pic = self.sample()
         pid, sid = start["processPID"], start["instance"]
         start.update(state="started", nativeMediaDir=str(run / "av"), log=str(run / "Trip.log"))
         av = run / "av"
@@ -244,37 +248,39 @@ class GenericUE(unittest.TestCase):
         write(records / "started.json", start)
         write(records / "release.json", release)
 
-        self.t.config["validationGrant"] = dict(request=self.t.request)
         review = self.t.review()
-        req = review.request
+        req = stdio.WorkRequest.model_validate(self.t.request)
         self.addCleanup(review.close)
-        review.native.preflight(stdio_observe(review.inputs, req))
-        review.native.instance, review.native.run = sid, run
+        review._bind(req)
+        review.capability.preflight(stdio_observe(review.inputs, req))
+        review.capability.instance, review.capability.run = sid, run
         review.instance = sid
         review.init_result = dict(files=list(stdio_observe(review.inputs, req)))
-        review.native.started = start
-        client = Mock()
-        review.native.workspace, review.native.lease = client, dict(instance=sid)
-        client.call.return_value = release
+        review.capability.started = start
+        ws = Mock()
+        ws.observe.return_value = release
+        ws.release.return_value = release
+        review.capability.workspace, review.capability.lease = ws, dict(i=sid, t="tok")
         real = evidence.audit
 
-        def fake_audit(stage_, name):
+        def fake_audit(capability_, name):
             if name == "scoped_audio":
                 return Mock(verify_audio=lambda *args: audio)
             if name == "movie_audit":
                 return Mock(validate_movie=lambda *args: dict(fullyDecoded=True))
-            return real(stage_, name)
+            return real(capability_, name)
 
         def fake_mux(*args):
             write(av / "review.mp4", b"CPU only")
             write(av / "mux.json", dict(audio=audio))
 
-        with patch("validation.evidence.audit", fake_audit), patch("validation.native.mux", fake_mux):
+        with patch("validation.evidence.audit", fake_audit), patch("validation.native._mux", fake_mux):
             result = review.invoke(req, "validate")
         self.assertEqual(result["mode"], "native-window")
         self.assertEqual(result["decisions"], [])
         self.assertIsNone(result["productVerdict"])
-        decision = stdio.Decision(criterion=req.criteria[0], passed=True, reason="CPU mock pass")
+        ws.shutdown.assert_called_once()
+        decision = stdio.Decision(criterion=req.criteria[0], passed=True, reason="In-process pass")
         receipt = review.invoke(req, "deliver", [decision])["receipt"]
         inspection = stdio.Inspection.model_validate(receipt)
         inspection.verify(review.key.public_key(), req)
