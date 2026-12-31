@@ -53,3 +53,8 @@ The stdio server is independent of Planner/Task Workflow. Tools: review_open, re
 The GNM Python environment is required only for data generation and applying review
 coordinates; the MCP server itself uses the standard MCP Python package and stdlib.
 A reviewer opens the actual approved task's review-data.json, not a test fixture.
+
+## Final 3D semantic review
+
+Use the same review Editor MCP, with private cached 3D review data prepared by build_3d_review.py. The default view is a freely rotatable native gray model and all visible observations from the selected template on the original photos. Single-point focus, filtering and manual correction are advanced; template switching never runs GLR or GNM. The projection fingerprint ties every exported decision to the exact Blender candidate. The initial observation-only review remains supported.
+Batch AI corrections: review_get_batch reads point groups across images; review_propose_batch atomically stages only unconfirmed proposals and can replace an earlier unconfirmed set. Confirmed human edits cannot be silently overwritten. Right-hand photos are previews; switch between original observations and AI proposals and confirm explicitly. Final review JSON is bound to the exact Blender projection artifact and includes each reviewed projection coordinate.

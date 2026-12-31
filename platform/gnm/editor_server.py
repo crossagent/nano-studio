@@ -3,6 +3,9 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import base64
+import hashlib
+import struct
 from pathlib import Path
 from typing import Literal
 from mcp.server.fastmcp import FastMCP
@@ -38,6 +41,29 @@ class Editor:
         tiers=d["tiers"]
         if set(tiers)!={"compact","professional","full"} or not set(tiers["compact"])<=set(tiers["professional"])<=set(tiers["full"]) or set(tiers["full"])!=set(range(729)):raise ValueError("invalid review tiers")
         if set(d["model_fingerprint"])!={"glr_metadata_sha256","gnm_head_sha256"}:raise ValueError("missing model fingerprint")
+        mv=d.get("mesh_viewer")
+        if mv is not None:
+            if d.get("projection_stage")!="blender_final" or not isinstance(d.get("projection_fingerprint"),dict):
+                raise ValueError("3D review requires final Blender projection provenance")
+            required={"blender_sha256","projection_npz_sha256","fixed_material_source"}
+            fp=d["projection_fingerprint"]
+            if not required <= set(fp) or any(len(fp[k])!=64 or any(c not in "0123456789abcdef" for c in fp[k]) for k in ("blender_sha256","projection_npz_sha256")):
+                raise ValueError("invalid Blender projection fingerprint")
+            if mv["vertex_count"]!=17821 or mv["triangle_count"]!=35324 or set(mv["frames"])!={"neutral",*(i["id"] for i in imgs)}:
+                raise ValueError("unexpected GNM mesh topology/frames")
+            tri=base64.b64decode(mv["triangles"],validate=True)
+            if len(tri)!=35324*6 or max(v[0] for v in struct.iter_unpack("<H",tri))>=17821 or max(ids)>=17821 or min(ids)<0:
+                raise ValueError("mesh triangle or landmark indices invalid")
+            for frame in mv["frames"].values():
+                for field in ("vertices","normals"):
+                    raw=base64.b64decode(frame[field],validate=True)
+                    if len(raw)!=17821*12 or not all(math.isfinite(v[0]) for v in struct.iter_unpack("<f",raw)):
+                        raise ValueError("invalid 3D frame data")
+            for i in imgs:
+                for q in i["points"]:
+                    for field in ("xy","display","reprojected","reprojection_display"):
+                        if len(q[field])!=2 or not all(math.isfinite(v) for v in q[field]):
+                            raise ValueError("invalid photo coordinate")
         self.data=d;self.document=file;self.changes={};self.tier="compact"
         return self.summary()
     def summary(self):
@@ -62,6 +88,7 @@ class Editor:
             if original_xy is None or len(original_xy)!=2 or any(not math.isfinite(x) or x<0 or x>=m for x,m in zip(original_xy,i["original_wh"])):raise ValueError("corrected original-image coordinate out of bounds")
         else:original_xy=p["xy"]
         r={"image_id":i["id"],"image_sha256":i["sha256"],"point_id":p["id"],"vertex":p["vertex"],"region":p["region"],"status":status,"original_xy":original_xy,"initial_xy":p["xy"],"provenance":provenance}
+        if self.need().get("mesh_viewer") is not None:r["model_projection_xy"]=p["reprojected"]
         self.changes[(image_id,point_id)]=r;return r
     def import_review(self,file):
         d=self.need();j=json.loads(self.path(file).read_text("utf-8-sig"))
@@ -69,17 +96,21 @@ class Editor:
     def import_payload(self,j):
         d=self.need()
         if j.get("schema")!=d["schema"] or j.get("point_count")!=729 or j.get("model_fingerprint")!=d["model_fingerprint"]:raise ValueError("model or review version mismatch")
+        if d.get("projection_fingerprint") is not None and j.get("projection_fingerprint")!=d["projection_fingerprint"]:
+            raise ValueError("Blender projection version mismatch")
         previous=self.changes;self.changes={}
         try:
             for r in j["changes"]:
                 i,p=self.source(r["image_id"],r["point_id"])
                 if (i["id"],p["id"]) in self.changes or i["sha256"]!=r["image_sha256"] or p["vertex"]!=r["vertex"] or p["xy"]!=r["initial_xy"]:raise ValueError("duplicate or mismatched source/index/initial coordinate")
+                if d.get("mesh_viewer") is not None and r.get("model_projection_xy")!=p["reprojected"]:
+                    raise ValueError("reviewed projection coordinate mismatch")
                 self.decision(i["id"],p["id"],r["status"],r["original_xy"],provenance=("agent_proposal" if r.get("provenance")=="agent_proposal" else "imported_reviewer_record"))
         except Exception:self.changes=previous;raise
         return self.summary()
     def payload(self):
         d=self.need()
-        return {"schema":d["schema"],"model":d["model"],"source":d["source"],"point_count":729,"tier":self.tier,"model_fingerprint":d["model_fingerprint"],"anchor_definition":d.get("anchor_basis",{}),
+        return {**({"projection_stage":d["projection_stage"],"projection_fingerprint":d["projection_fingerprint"]} if d.get("mesh_viewer") is not None else {}),"schema":d["schema"],"model":d["model"],"source":d["source"],"point_count":729,"tier":self.tier,"model_fingerprint":d["model_fingerprint"],"anchor_definition":d.get("anchor_basis",{}),
          "changes":list(self.changes.values()),"observations":[{"image_id":i["id"],"image_sha256":i["sha256"],"image_wh":i["original_wh"],"points":[{"point_id":p["id"],"vertex":p["vertex"],"region":p["region"],"initial_xy":p["xy"],"original_xy":self.changes.get((i["id"],p["id"]),{}).get("original_xy",p["xy"]),"status":self.status(i,p),"weight":p["weight"],"reviewed":(i["id"],p["id"]) in self.changes and self.changes[(i["id"],p["id"])]["provenance"]=="imported_reviewer_record","provenance":self.changes.get((i["id"],p["id"]),{}).get("provenance","model")} for p in i["points"]]} for i in d["images"]]}
     def write_new(self,file,content):
         p=self.path(file)
@@ -89,7 +120,7 @@ class Editor:
         return {"file":file,"bytes":p.stat().st_size}
     def html(self,embedded=False):
         d=dict(self.need());d["initialChanges"]=list(self.changes.values());d["mcp_embedded"]=embedded
-        t=(HERE/"template.html").read_text("utf8")
+        t=(HERE/("template_3d.html" if d.get("mesh_viewer") else "template.html")).read_text("utf8")
         return t.replace("__DATA__",json.dumps(d,ensure_ascii=False,separators=(",",":")).replace("<","\\u003c"))
 def make_server(workspace:Path):
     e=Editor(workspace);m=FastMCP("GNM Landmark Editor")
@@ -118,6 +149,28 @@ def make_server(workspace:Path):
     def review_propose(image_id:str,point_id:int,status:Literal["corrected","uncertain","hidden"],original_xy:list[float]|None=None)->dict:
         """Propose a correction or visibility status, not human approval. Save/export for operator review."""
         return e.decision(image_id,point_id,status,original_xy)
+    @m.tool(annotations=read)
+    def review_get_batch(point_ids:list[int])->dict:
+        """Inspect several canonical point IDs across all photos without running the model."""
+        if not 1<=len(point_ids)<=729 or len(set(point_ids))!=len(point_ids):raise ValueError("unique point IDs required")
+        return {"points":{str(k):e.point(k) for k in point_ids}}
+    @m.tool(annotations=edit)
+    def review_propose_batch(proposals:list[dict],replace_unconfirmed:bool=False)->dict:
+        """Atomically stage AI corrections across photos. Unconfirmed proposals never count as human review. Use replace_unconfirmed for a full new preview."""
+        if len(proposals)>len(e.need()["images"])*729:raise ValueError("too many proposals")
+        previous=e.changes.copy()
+        try:
+            if replace_unconfirmed:e.changes={k:v for k,v in e.changes.items() if v["provenance"]!="agent_proposal"}
+            seen=set()
+            for row in proposals:
+                image_id=row["image_id"];point_id=row["point_id"];key=(image_id,point_id)
+                if key in seen:raise ValueError("duplicate proposed observation")
+                seen.add(key)
+                if key in e.changes and e.changes[key]["provenance"]!="agent_proposal":raise ValueError("cannot replace a confirmed human observation")
+                if row["status"] not in ("corrected","uncertain","hidden"):raise ValueError("AI may propose corrections or visibility, not human approval")
+                e.decision(image_id,point_id,row["status"],row.get("original_xy"))
+        except Exception:e.changes=previous;raise
+        return e.summary()
     @m.tool(annotations=edit)
     def review_reset(image_id:str,point_id:int)->dict:
         """Remove one proposed or imported change, preserving automatic observations."""
