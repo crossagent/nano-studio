@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GNM 729 · 跨图关键点审核</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,"Microsoft YaHei",sans-serif;background:#141519;color:#edf0f5}*{box-sizing:border-box}body{max-width:1700px;margin:0 auto;padding:16px}h1{font-size:23px;margin:4px 0}p{color:#b8c0ce;font-size:14px;line-height:1.6;margin:8px 0}.bar{position:sticky;top:0;z-index:10;background:#191c22f5;border:1px solid #3a414d;border-radius:12px;padding:12px;display:flex;gap:9px;flex-wrap:wrap;align-items:center}button,select,input{background:#252a33;color:#edf0f5;border:1px solid #505b6c;border-radius:8px;padding:8px;font:inherit}button{cursor:pointer}button.active{border-color:#70afff;background:#1d3953}input[type=number]{width:88px}label{font-size:13px;display:flex;align-items:center;gap:5px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;margin-top:12px}.card{min-width:0;background:#20232a;border:1px solid #3a414d;border-radius:12px;padding:10px}.card h3{font-size:15px;margin:0 0 4px}.sub{font-size:12px;color:#adb7c6;margin-bottom:8px}.stage{position:relative;line-height:0;overflow:hidden;border-radius:8px;background:#101115}.stage img{width:100%;height:auto;display:block}.stage svg{position:absolute;inset:0;width:100%;height:100%;touch-action:manipulation;cursor:crosshair;overflow:visible}.card .actions{display:flex;gap:5px;flex-wrap:wrap;margin-top:8px}.actions button{font-size:12px;padding:6px}.stat{padding:10px;border:1px solid #343945;background:#1e222a;margin-top:10px;border-radius:10px;font-size:13px;line-height:1.5}.selected{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.swatch{width:20px;height:20px;border:2px solid white;border-radius:50%;display:inline-block}.legend{color:#bac3d2;font-size:12px}.card.current{border-color:#70afff}.badge{font-weight:600;color:#7ab9ff}.pointlabel{font-weight:700;paint-order:stroke;stroke:#141519;stroke-width:3px;fill:white;pointer-events:none}details{margin:10px 0}summary{cursor:pointer;font-size:13px;color:#b6c8e2}@media(max-width:550px){body{padding:9px}.grid{grid-template-columns:1fr}.bar{padding:8px;position:relative}.stage{max-height:none}}
+</style></head>
+<body>
+<h1>GNM 729 · 跨照片关键点审核器</h1>
+<p>同一个点编号和颜色在所有照片上保持一致。精简版使用官方稀疏68点近邻与耳廓极点构造候选审核锚点（非官方729独立语义名称）；专业版展示五官密集点，完整版展示全部点。点击任一点或输入编号，所有照片同步显示同一解剖位置。当前是输入素材审核；自动标记不代表最终选型或人审通过。</p>
+<div class="bar">
+  <select id="viewFilter" aria-label="照片组"><option value="all">所有照片与视频</option><option value="photo">仅原始照片</option><option value="video">仅直播帧</option></select>
+  <select id="tier" aria-label="审核点数"><option value="compact">精简版</option><option value="professional">专业版</option><option value="full">完整版729点</option></select>
+  <select id="region" aria-label="解剖区域"><option value="all">全部解剖区</option></select>
+  <label>点 ID <input id="pointid" type="number" min="0" max="728" placeholder="0–728"></label>
+  <button id="prev" type="button">上一点</button><button id="next" type="button">下一点</button>
+  <button id="clear" type="button">取消选择</button>
+  <label><input id="numberlabels" type="checkbox">显示编号</label><label><input id="only" type="checkbox">只显示选中点</label>
+  <label><input id="uncertain" type="checkbox">显示不确定</label>
+  <label><input id="hidden" type="checkbox">显示推测遮挡</label>
+  <label><input id="edges" type="checkbox">官方连线</label>
+  <label><input id="fit" type="checkbox">显示Fitter重投影</label>
+  <label><input id="edit" type="checkbox">手动纠点模式</label>
+  <button id="export" type="button">导出审核 JSON</button><button id="mcp-save" type="button" hidden>保存至 Editor MCP</button><label>导入审核 <input id="import" type="file" accept=".json,application/json"></label>
+</div>
+<div id="status" class="stat"></div>
+<details><summary>显示与校准规则</summary><p>实心圆是模型估计自可见且通过低置信度筛选的候选，不代表已人工确认；空心圆表示不确定、遮挡或者内部结构。几何可见性使用当前拟合网格的深度比较，不能自动识别遮挡的头发、手或外物。牙齿、舌头默认隐藏，除非人工确认可见。选中点即使在其他照片上不可见，也会在该照片状态栏写明，不伪造可见点。勾选Fitter后，白色十字是重投影，彩色圆是GLR观察，二者之间的线展示偏差。手动纠点先选ID，再勾选纠点模式，点击其他照片上的正确位置；只有导出JSON后才产生审核记录，不自动改模型或原图。</p></details>
+<div id="grid" class="grid"></div>
+<script id="dataset" type="application/json">__DATA__</script>
+<script>
+'use strict';
+const data=JSON.parse(document.getElementById('dataset').textContent);if(data.projection_stage==='initial'){document.getElementById('fit').parentElement.lastChild.textContent='显示GMR初始投影'}
+const ns='http://www.w3.org/2000/svg', $=id=>document.getElementById(id);
+const tierIDs=Object.fromEntries(Object.entries(data.tiers).map(([k,v])=>[k,new Set(v)]));for(const o of $('tier').options){o.textContent=o.textContent.split(' · ')[0]+' · '+data.tiers[o.value].length+'点'};
+const regionNames=[...new Set(data.images[0].points.map(p=>p.region))];
+for (const r of regionNames){const o=document.createElement('option');o.value=o.textContent=r;$('region').append(o)}
+const corrections=new Map(), reviews=new Map(), provenance=new Map();let selected=null;const cards=[];
+const color=id=>'hsl('+((id*137.507764)%360).toFixed(3)+' 92% 64%)';
+const key=(i,id)=>i.id+':'+id;
+const state=(i,p)=>reviews.get(key(i,p.id))||p.state;
+const pos=(i,p)=>{const q=corrections.get(key(i,p.id));return q?q.display:p.display};
+function el(tag,attrs){const e=document.createElementNS(ns,tag);Object.entries(attrs).forEach(([k,v])=>e.setAttribute(k,v));return e}
+function select(id){selected=Number.isInteger(id)&&id>=0&&id<729?id:null;$('pointid').value=selected===null?'':selected;draw()}
+function show(i,p){if(!tierIDs[$('tier').value].has(p.id)&&p.id!==selected)return false;const s=state(i,p);if($('only').checked&&p.id!==selected)return false;if($('region').value!=='all'&&p.region!==$('region').value&&p.id!==selected)return false;return s==='candidate'||s==='approved'||s==='corrected'||(s==='uncertain'&&$('uncertain').checked)||(s==='hidden'&&$('hidden').checked)}
+for(const i of data.images){
+ const card=document.createElement('section');card.className='card';
+ const head=document.createElement('h3');head.textContent=i.id+'　'+(i.kind==='photo'?'原照':'直播取帧');
+ const sub=document.createElement('div');sub.className='sub';
+ const stage=document.createElement('div');stage.className='stage';const img=new Image();img.src=i.image;img.alt=i.id;
+ const svg=el('svg',{viewBox:'0 0 '+i.width+' '+i.height,'aria-label':i.id+' landmarks'});
+ stage.append(img,svg);card.append(head,sub,stage);
+ const detail=document.createElement('div');detail.className='stat';
+ const actions=document.createElement('div');actions.className='actions';
+ for(const [label,s] of [['确认可见','approved'],['不确定','uncertain'],['标为不可见','hidden'],['恢复自动','reset']]){
+  const b=document.createElement('button');b.textContent=label;b.onclick=()=>{if(selected===null)return;const k=key(i,selected);if(s==='reset'){reviews.delete(k);corrections.delete(k);provenance.delete(k)}else {reviews.set(k,s);provenance.set(k,'human_ui')}draw()};actions.append(b)}
+ const batch=document.createElement('button');batch.textContent='确认本档可见候选';batch.onclick=()=>{if(!confirm('仅将本图当前档位的自动可见候选标为人工确认。请先检查头发/手遮挡及各区域。继续？'))return;for(const p of i.points){if(tierIDs[$('tier').value].has(p.id)&&state(i,p)==='candidate'){reviews.set(key(i,p.id),'approved');provenance.set(key(i,p.id),'human_ui')}}draw()};actions.append(batch);card.append(detail,actions);$('grid').append(card);cards.push({i,card,sub,svg,detail,actions});
+ svg.addEventListener('pointerdown',ev=>{
+   const r=svg.getBoundingClientRect(), x=(ev.clientX-r.left)*i.width/r.width,y=(ev.clientY-r.top)*i.height/r.height;
+   if($('edit').checked&&selected!==null){let original=[x/i.display_scale[0]+i.crop[0],y/i.display_scale[1]+i.crop[1]];corrections.set(key(i,selected),{image_id:i.id,point_id:selected,vertex:i.points[selected].vertex,original_xy:original,display:[x,y]});reviews.set(key(i,selected),'corrected');provenance.set(key(i,selected),'human_ui');draw();return}
+   let k=null,best=Infinity;for(const p of i.points){if(!show(i,p))continue;const z=pos(i,p),d=(z[0]-x)**2+(z[1]-y)**2;if(d<best){best=d;k=p.id}}
+   if(k!==null&&best<(22*i.width/r.width)**2)select(k);
+ });
+}
+function draw(){
+ const p=selected===null?null:data.images[0].points[selected];$('status').replaceChildren();
+ const row=document.createElement('div');row.className='selected';
+ if(p){const span=document.createElement('span');span.className='swatch';span.style.background=color(p.id);row.append(span);row.append(document.createTextNode('选中 #'+p.id+' · 官方网格顶点 '+p.vertex+' · '+p.region))}
+ else row.textContent='未选中点 · 点图片即可跨图联动';
+ const hint=document.createElement('span');hint.className='legend';hint.textContent=' | '+reviews.size+' 条人工状态，'+corrections.size+' 条修正';row.append(hint);$('status').append(row);
+ for(const c of cards){
+  const {i,card,sub,svg,detail}=c;card.style.display=$('viewFilter').value==='all'||$('viewFilter').value===i.kind?'':'none';svg.replaceChildren();
+  const visible=i.points.filter(p=>show(i,p)),n=i.points.filter(p=>tierIDs[$('tier').value].has(p.id)&&['candidate','approved','corrected'].includes(state(i,p))).length;
+  sub.textContent='估计可见 '+n+'/'+data.tiers[$('tier').value].length+' · Yaw '+i.yaw+'° · Pitch '+i.pitch+'°';
+  if($('edges').checked){for(const [a,b] of data.connectivity||[]){const pa=i.points[a],pb=i.points[b];if(!show(i,pa)||!show(i,pb))continue;const va=pos(i,pa),vb=pos(i,pb);svg.append(el('line',{x1:va[0],y1:va[1],x2:vb[0],y2:vb[1],stroke:'#e7ecf8','stroke-opacity':selected===null?.37:.10,'stroke-width':Math.max(.8,i.width/800)}))}}
+  for(const p of visible){
+   const zz=pos(i,p);if(zz[0]<0||zz[1]<0||zz[0]>i.width||zz[1]>i.height)continue;
+   const s=state(i,p),sel=selected===p.id,rad=sel?10:($("tier").value==="compact"?Math.max(4.5,i.width/155):$("tier").value==="professional"?Math.max(2.5,i.width/245):Math.max(2.0,i.width/330));
+   if($('fit').checked){
+    const pp=p.reprojection_display;svg.append(el('line',{x1:zz[0],y1:zz[1],x2:pp[0],y2:pp[1],stroke:'white','stroke-opacity':sel?.9:.3,'stroke-width':sel?1.4:.6}));
+    svg.append(el('path',{d:'M '+(pp[0]-3)+' '+pp[1]+' h 6 M '+pp[0]+' '+(pp[1]-3)+' v 6',stroke:'white','stroke-width':sel?2:1,opacity:sel?1:.6,fill:'none'}));
+   }
+   const circle=el('circle',{cx:zz[0],cy:zz[1],r:rad,fill:(s==='hidden'||s==='uncertain')?'none':color(p.id),stroke:sel?'white':color(p.id),'stroke-width':sel?3:1,opacity:sel?1:(selected===null?.84:.24)});
+   const title=el('title',{});title.textContent='#'+p.id+' '+p.region;circle.append(title);svg.append(circle);
+   if(sel||$('numberlabels').checked){const t=el('text',{x:zz[0]+10,y:zz[1]-9,class:'pointlabel','font-size':sel?Math.max(15,i.width/42):Math.max(9,i.width/82)});t.textContent='#'+p.id;svg.append(t)}
+  }
+  if(selected===null){detail.textContent='点击同一编号即可对照其他照片。';c.actions.style.display='flex'}else {
+   c.actions.style.display='flex';const pp=i.points[selected],s=state(i,pp),xy=corrections.get(key(i,selected))?.original_xy||pp.xy;
+   const labels={candidate:'自动可见候选，待审',approved:'人工确认可见',corrected:'人工已纠正',uncertain:'不确定',hidden:'推测遮挡/内部或人工标记不可见'};
+   detail.textContent='#'+selected+' '+pp.region+' · '+labels[s]+' · '+(provenance.get(key(i,selected))==='agent_proposal'?'Agent建议，尚未人审 · ':'')+'原图坐标 '+xy.map(x=>x.toFixed(1)).join(', ')+' · 权重 '+pp.weight;
+  }
+ }
+}
+$('pointid').onchange=e=>select(e.target.value===''?null:Number(e.target.value));
+$('prev').onclick=()=>select(selected===null?0:(selected+728)%729);
+$('next').onclick=()=>select(selected===null?0:(selected+1)%729);
+$('clear').onclick=()=>select(null);
+for(const id of ['viewFilter','tier','region','numberlabels','only','uncertain','hidden','edges','fit','edit'])$(id).onchange=draw;
+function reviewRecord(){
+ const rows=[...reviews].map(([k,s])=>{let [image_id,n]=k.split(':');const point_id=Number(n),image=data.images.find(x=>x.id===image_id),p=image.points[point_id],c=corrections.get(k);return {image_id,image_sha256:image.sha256,point_id,vertex:p.vertex,region:p.region,status:s,provenance:provenance.get(k)||'human_ui',original_xy:c?.original_xy||p.xy,initial_xy:p.xy}});
+ return {schema:data.schema,model:data.model,source:data.source,point_count:729,tier:$('tier').value,anchor_definition:data.anchor_basis,model_fingerprint:data.model_fingerprint,changes:rows,observations:data.images.map(i=>({image_id:i.id,image_sha256:i.sha256,image_wh:i.original_wh,points:i.points.map(p=>({point_id:p.id,vertex:p.vertex,region:p.region,initial_xy:p.xy,original_xy:corrections.get(key(i,p.id))?.original_xy||p.xy,status:state(i,p),weight:p.weight,reviewed:reviews.has(key(i,p.id))&&provenance.get(key(i,p.id))!=='agent_proposal',provenance:provenance.get(key(i,p.id))||'model'}))}))};}
+$('export').onclick=()=>{const blob=new Blob([JSON.stringify(reviewRecord(),null,2)],{type:'application/json'});
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='GNM-729-review.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500);
+};
+$('import').onchange=async e=>{try{const f=e.target.files[0];if(!f)return;const j=JSON.parse(await f.text());if(j.schema!==data.schema||j.point_count!==729||JSON.stringify(j.model_fingerprint)!==JSON.stringify(data.model_fingerprint))throw Error('审核记录模型版本不匹配');let newReviews=new Map(),newCorrections=new Map(),newProvenance=new Map();for(const r of j.changes||[]){const i=data.images.find(x=>x.id===r.image_id&&x.sha256===r.image_sha256);if(!i||!Number.isInteger(r.point_id)||r.point_id<0||r.point_id>=729||i.points[r.point_id].vertex!==r.vertex)throw Error('照片或点编号不匹配');if(!['approved','corrected','hidden','uncertain'].includes(r.status))throw Error('状态无效');const coords=r.original_xy;if(!Array.isArray(coords)||coords.length!==2||!coords.every(Number.isFinite))throw Error('坐标无效');const k=key(i,r.point_id);newReviews.set(k,r.status);newProvenance.set(k,r.provenance||'imported_reviewer_record');if(r.status==='corrected'){if(coords[0]<0||coords[1]<0||coords[0]>=i.original_wh[0]||coords[1]>=i.original_wh[1])throw Error('修正超出照片');newCorrections.set(k,{original_xy:coords,display:[(coords[0]-i.crop[0])*i.display_scale[0],(coords[1]-i.crop[1])*i.display_scale[1]]})}}reviews.clear();corrections.clear();provenance.clear();for(const [k,v] of newProvenance)provenance.set(k,v);for(const [k,v] of newReviews)reviews.set(k,v);for(const [k,v] of newCorrections)corrections.set(k,v);draw()}catch(err){alert('载入失败：'+err.message)}finally{e.target.value=''}};
+for(const c of data.initialChanges||[]){const i=data.images.find(i=>i.id===c.image_id);if(!i)continue;const k=key(i,c.point_id);reviews.set(k,c.status);provenance.set(k,c.provenance||'imported_reviewer_record');if(c.status==='corrected')corrections.set(k,{original_xy:c.original_xy,display:[(c.original_xy[0]-i.crop[0])*i.display_scale[0],(c.original_xy[1]-i.crop[1])*i.display_scale[1]]})}
+if(data.mcp_embedded&&window.parent!==window){
+ const b=$('mcp-save');b.hidden=false;b.disabled=true;let seq=3,pending=0;
+ const send=o=>parent.postMessage({jsonrpc:'2.0',...o},'*');
+ window.addEventListener('message',event=>{if(event.source!==parent||event.data?.jsonrpc!=='2.0')return;const {id,result,error}=event.data;if(id===1&&result){send({method:'ui/notifications/initialized',params:{}});b.disabled=false}
+ else if(id===pending){b.disabled=false;b.textContent=(!error&&result&&!result.isError)?'已保存到 Editor MCP':'保存失败，仍可导出JSON';pending=0}});
+ b.onclick=()=>{b.disabled=true;b.textContent='保存中';pending=++seq;send({id:pending,method:'tools/call',params:{name:'review_import_ui',arguments:{record:reviewRecord()}}})};
+ send({id:1,method:'ui/initialize',params:{appInfo:{name:'GNM Landmark Editor',version:'1.0.0'},appCapabilities:{},protocolVersion:'2026-01-26'}})
+}
+draw();
+</script></body></html>
